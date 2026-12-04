@@ -165,7 +165,7 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
     "vite-plus": "1.8.0",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "peerDependencies": {
     "@askrjs/auth": ">=0.5.0 <0.6.0",
@@ -181,7 +181,7 @@
   },
   "overrides": {
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "tsd": {
     "compilerOptions": {
