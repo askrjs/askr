@@ -12,6 +12,7 @@
     "rootDir": null,
     "paths": {
       "@askrjs/askr": ["../src/index.ts"],
+      "@askrjs/askr/actions": ["../src/actions/index.tsx"],
       "@askrjs/askr/boot": ["../src/boot/index.ts"],
       "@askrjs/askr/components": ["../src/components/index.ts"],
       "@askrjs/askr/control": ["../src/control/index.ts"],
