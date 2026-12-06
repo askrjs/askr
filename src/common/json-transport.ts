@@ -14,6 +14,7 @@ type Frame = {
   readonly k: string;
   /** Whether its children were pushed; the next pop leaves it. */
   seen: boolean;
+  copy?: object;
 };
 
 /** Format a diagnostic path only when a value actually fails. */
@@ -83,20 +84,32 @@ function hasCustomJsonSerializer(object: object): boolean {
 }
 
 /**
- * Validate `null`, strings, booleans, finite numbers, dense arrays, and plain
- * objects for JSON transport. Hydration also accepts framework deferred
- * values. Plain JSON mode accepts ordinary objects from other realms and
- * rejects custom serializers. Invalid data throws a `TypeError` naming
- * `subject` and the value's path, then `hint`. The walk is iterative and checks
- * property descriptors without invoking accessors.
+ * Validate hydration values for JSON transport, including framework deferred values.
  */
 export function validateJsonTransportValue(
   value: unknown,
   subject: string,
-  hint: string,
-  options?: { readonly plainJson?: boolean }
+  hint: string
 ): void {
-  const plainJson = options?.plainJson === true;
+  inspectJsonTransportValue(value, subject, hint, false);
+}
+
+/** Detach plain JSON from its source as each property is checked. */
+export function snapshotJsonTransportValue(
+  value: unknown,
+  subject: string,
+  hint: string
+): unknown {
+  return inspectJsonTransportValue(value, subject, hint, true);
+}
+
+/** Validate descriptors in property order without invoking accessors. */
+function inspectJsonTransportValue(
+  value: unknown,
+  subject: string,
+  hint: string,
+  snapshot: boolean
+): unknown {
   const fail = (path: string, reason: string): never => {
     throw new TypeError(
       `[Askr] ${subject} at "${path}" is not JSON transport-safe: ${reason}. ${hint}`
@@ -104,6 +117,23 @@ export function validateJsonTransportValue(
   };
   const stack: Frame[] = [];
   const ancestors = new Set<object>();
+  let copy: unknown;
+  const writeCopy = (
+    parent: Frame | undefined,
+    key: string,
+    value: unknown
+  ) => {
+    if (!parent) {
+      copy = value;
+      return;
+    }
+    Object.defineProperty(parent.copy!, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  };
   const visit = (
     child: unknown,
     parent: Frame | undefined,
@@ -113,6 +143,7 @@ export function validateJsonTransportValue(
     if (reason) fail(parent ? pathOf(parent, key) : '$', reason);
     if (child !== null && typeof child === 'object')
       stack.push({ o: child, p: parent, k: key, seen: false });
+    else if (snapshot) writeCopy(parent, key, child);
   };
 
   visit(value, undefined, '');
@@ -133,7 +164,7 @@ export function validateJsonTransportValue(
     // Deferred values carry a symbol marker; plain data has no symbols. A
     // deferred stays an ancestor while its value is walked.
     const hasSymbols = Object.getOwnPropertySymbols(object).length > 0;
-    if (hasSymbols && !plainJson && isDeferred(object)) {
+    if (hasSymbols && !snapshot && isDeferred(object)) {
       if (object.state === 'fulfilled') visit(object.value, frame, 'value');
       continue;
     }
@@ -144,7 +175,7 @@ export function validateJsonTransportValue(
       if (
         prototype !== Object.prototype &&
         prototype !== null &&
-        !(plainJson && isForeignObjectPrototype(prototype))
+        !(snapshot && isForeignObjectPrototype(prototype))
       ) {
         fail(
           pathOf(frame),
@@ -154,22 +185,29 @@ export function validateJsonTransportValue(
     }
     if (hasSymbols)
       fail(pathOf(frame), 'symbol-keyed properties are not supported');
-    if (plainJson && 'toJSON' in object && hasCustomJsonSerializer(object)) {
+    if (snapshot && 'toJSON' in object && hasCustomJsonSerializer(object)) {
       fail(pathOf(frame), 'custom JSON serializers are not supported');
+    }
+    if (snapshot) {
+      frame.copy = array ? [] : {};
+      writeCopy(frame.p, frame.k, frame.copy);
     }
 
     const keys = Object.keys(object);
     // A dense array without named properties owns exactly its indices, in
     // order; anything else takes the slow path that names the offender.
     let named = false;
+    let length = 0;
     if (array) {
-      const length = array.length;
+      length = snapshot
+        ? Object.getOwnPropertyDescriptor(array, 'length')!.value
+        : array.length;
       if (
         keys.length !== length ||
         (length > 0 && keys[length - 1] !== String(length - 1))
       ) {
         for (let index = 0; index < length; index += 1) {
-          if (!(index in array))
+          if (!Object.prototype.hasOwnProperty.call(array, index))
             fail(
               pathOf(frame, String(index)),
               'sparse arrays are not supported'
@@ -193,12 +231,9 @@ export function validateJsonTransportValue(
     const firstChild = stack.length;
     for (const key of keys) {
       const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
-      if (!('value' in descriptor))
+      if (!descriptor || !('value' in descriptor))
         fail(pathOf(frame, key), 'accessors are not supported');
-      if (
-        named &&
-        (!/^(?:0|[1-9]\d*)$/.test(key) || Number(key) >= array!.length)
-      )
+      if (named && (!/^(?:0|[1-9]\d*)$/.test(key) || Number(key) >= length))
         fail(pathOf(frame, key), 'named array properties are not supported');
       visit(descriptor.value, frame, key);
     }
@@ -210,4 +245,5 @@ export function validateJsonTransportValue(
       stack[high--] = child;
     }
   }
+  return copy;
 }

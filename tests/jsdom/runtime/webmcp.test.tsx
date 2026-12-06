@@ -15,6 +15,7 @@ import {
   type WebMcpSubmitEvent,
 } from '@askrjs/askr/webmcp';
 import { schema } from '@askrjs/schema';
+import { clearScheduler, schedule } from '../../../src/core/reactive/scheduler';
 import { deferredPromise } from '../../../test-utils/promise';
 import {
   createTestContainer,
@@ -131,6 +132,45 @@ test('should announce registration readiness and settle it when pending registra
   pending.resolve();
   await pending.promise;
   expect(statuses).toEqual(['registering']);
+});
+
+test('should settle discovery and retry if the scheduler drops a queued registration', async () => {
+  const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const wait = vi.fn<(ready: Promise<void>) => void>();
+  const register = mockContext(document, wait);
+  let rerender!: (value: number) => void;
+  let drop = true;
+  createIsland({
+    root: fixture.container,
+    component: () => {
+      const [count, setCount] = state(1);
+      const value = count();
+      rerender = setCount;
+      webMcpTool(lookup, () => ({ count: value }), {
+        onStatusChange({ status }) {
+          if (status !== 'registering' || !drop) return;
+          drop = false;
+          schedule({ run: clearScheduler }, 'effect');
+        },
+      });
+      return null;
+    },
+  });
+  flushScheduler();
+  expect(register).not.toHaveBeenCalled();
+  let ready = false;
+  void wait.mock.calls[0]![0].then(() => {
+    ready = true;
+  });
+  await Promise.resolve();
+  expect(ready).toBe(true);
+  rerender(2);
+  flushScheduler();
+  expect(register).toHaveBeenCalledOnce();
+  expect(diagnostic).toHaveBeenCalledOnce();
+  await expect(register.mock.calls[0]![0].execute({ id: 1 })).resolves.toEqual({
+    count: 2,
+  });
 });
 
 test('should announce initial and subsequent lazy route work before the tool can register', async () => {
@@ -449,6 +489,36 @@ test('should validate input and output and deliver parsed data', async () => {
   await expect(register.mock.calls[1]![0].execute({ id: 2 })).rejects.toThrow(
     'non-finite numbers'
   );
+});
+
+test('should snapshot checked output properties without re-reading the original object', async () => {
+  const register = mockContext();
+  const value = new Proxy(
+    { items: [1, 2], count: 2 },
+    {
+      get(target, key, receiver) {
+        if (key === 'count') return 'a different value';
+        return Reflect.get(target, key, receiver);
+      },
+    }
+  );
+  createIsland({
+    root: fixture.container,
+    component: () => {
+      webMcpTool({
+        name: 'snapshot',
+        description: 'Read stock.',
+        input: lookup.input,
+        execute: () => value,
+      });
+      return null;
+    },
+  });
+  flushScheduler();
+  await expect(register.mock.calls[0]![0].execute({ id: 1 })).resolves.toEqual({
+    items: [1, 2],
+    count: 2,
+  });
 });
 
 test('should cancel calls independently on browser abort and cancel remaining calls on unmount', async () => {

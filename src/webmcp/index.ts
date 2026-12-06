@@ -1,6 +1,6 @@
 import type { Issue, ObjectSchema, Schema } from '@askrjs/schema';
 import { anyAbortSignal } from '../common/abort-signal';
-import { validateJsonTransportValue } from '../common/json-transport';
+import { snapshotJsonTransportValue } from '../common/json-transport';
 import { logger } from '../common/logger';
 import {
   currentComponent,
@@ -9,7 +9,7 @@ import {
   withOwner,
 } from '../core/api/hooks';
 import { containerOf, type ComponentNode } from '../core/dom/tree';
-import { queueTask } from '../core/reactive/scheduler';
+import { schedule } from '../core/reactive/scheduler';
 import { raceAbort } from '../data/shared';
 import { beginWebMcpReadiness } from './readiness';
 
@@ -273,16 +273,13 @@ export function webMcpTool<TInput extends Record<string, unknown>, TOutput>(
     const ready = beginWebMcpReadiness(document, registrationSignal);
     report({ status: 'registering' });
 
-    // Every committed owner releases its old registration before the queued
-    // registrations claim names for the new render.
-    queueTask(() => {
+    const failed = (error: unknown) => {
       if (registrationSignal.aborted) return;
-      const failed = (error: unknown) => {
-        if (registrationSignal.aborted) return;
-        controller.abort();
-        reportFailure(error);
-      };
-
+      controller.abort();
+      reportFailure(error);
+    };
+    const register = () => {
+      if (registrationSignal.aborted) return;
       try {
         const result = modelContext.registerTool(
           {
@@ -317,13 +314,11 @@ export function webMcpTool<TInput extends Record<string, unknown>, TOutput>(
                   throw validationFailure(output.issues, `${subject} output`);
                 }
                 const value = output?.success ? output.data : result;
-                validateJsonTransportValue(
+                const snapshot = snapshotJsonTransportValue(
                   value,
                   `${subject} output`,
-                  'Return a JSON value.',
-                  { plainJson: true }
+                  'Return a JSON value.'
                 );
-                const snapshot: unknown = JSON.parse(JSON.stringify(value));
                 signal.throwIfAborted();
                 return snapshot;
               } finally {
@@ -340,6 +335,23 @@ export function webMcpTool<TInput extends Record<string, unknown>, TOutput>(
       } catch (error) {
         failed(error);
       }
-    });
+    };
+    // Every committed owner releases its old registration before the queued
+    // registrations claim names for the new render.
+    schedule(
+      {
+        run: () => withOwner(instance, register),
+        cancel() {
+          if (
+            slot.registration?.controller !== controller ||
+            registrationSignal.aborted
+          )
+            return;
+          slot.registration = null;
+          failed(new Error('The scheduler dropped the pending registration.'));
+        },
+      },
+      'post'
+    );
   });
 }
