@@ -23,11 +23,12 @@ describe('published subpath map', () => {
     );
     for (const [subpath, entry] of Object.entries(map.subpaths)) {
       expect(entry.purpose.length).toBeGreaterThan(0);
-      const expectedStability =
-        subpath === './foundations/interactions' ||
-        subpath === './foundations/icon'
-          ? 'internal'
-          : 'stable';
+      const exceptions: Record<string, string> = {
+        './foundations/interactions': 'internal',
+        './foundations/icon': 'internal',
+        './webmcp': 'preview',
+      };
+      const expectedStability = exceptions[subpath] ?? 'stable';
       expect(entry.stability).toBe(expectedStability);
     }
   });

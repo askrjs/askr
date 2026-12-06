@@ -9,6 +9,9 @@ For reusable or server-rendered fields, pass a stable application-owned ID and
 derive label/description associations from it. See [Stable IDs](./stable-ids.md)
 for instance namespaces, keyed lists and verified hydration.
 
+Use the [WebMCP preview](./webmcp.md) to let a supported browser prefill a native
+form or `ActionForm` for user review.
+
 ## Typical Form Structure
 
 ```tsx
@@ -100,6 +103,11 @@ changes identity, such as a sign-in, rely on the router's auth resolution
 (for example `createSessionAuth()`), or submit the form natively to get a fresh
 document.
 
+Pass `submit(input, { signal })` when the caller owns a cancellable interaction,
+such as a WebMCP invocation. Cancellation ends the client submission and stops
+any pending CSRF resolution or request. A write already committed by the server
+still takes effect.
+
 A failed client-driven submission rejects, and sets `state().error`, with one
 of two shapes. A 422 validation replay for the same action stays the
 structured `ActionValidationError` (`kind: 'invalid'`, `values`, `issues`,
@@ -116,9 +124,9 @@ with `undefined` and still invalidates the action's declared prefixes.
 
 Overlapping client-driven submissions use last-started-wins state semantics,
 including when the first submission's pending state rerenders the component.
-An older request still settles for its direct caller, but it cannot replace the
-newer result or error, invalidate queries, or navigate after a newer submission
-has started from a rerendered `action()` command.
+An older request still settles for its direct caller. Only the latest request
+updates the action result or error and follows a redirect. If the client still
+receives a successful write response, its query invalidations apply.
 
 The default CSRF session comes from authenticated session state. Login and
 other pre-authentication forms need a custom server-side CSRF `sessionId`

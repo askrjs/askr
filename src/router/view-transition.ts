@@ -4,7 +4,11 @@
  * transition's update callback so the browser can animate old to new.
  */
 import { logger } from '../common/logger';
-import { isStaleRouteRequest } from './navigation-request';
+import { beginWebMcpReadiness } from '../webmcp/readiness';
+import {
+  getRouteRequestSignal,
+  isStaleRouteRequest,
+} from './navigation-request';
 
 /** The `viewTransitions` option of `createSPA()` and `hydrateSPA()`. */
 export type ViewTransitionsOption =
@@ -69,6 +73,8 @@ export function runNavigationCommit(
     commit();
     return;
   }
+  const signal = getRouteRequestSignal(requestId);
+  const webMcpReady = signal && beginWebMcpReadiness(document, signal);
   let commitStarted = false;
   const update = () => {
     if (commitStarted) return;
@@ -80,6 +86,8 @@ export function runNavigationCommit(
       // The browser owns this callback: a failure here cannot reach the
       // caller the way a direct commit's does, so it is reported here.
       logger.error('[Askr] navigation failed:', error);
+    } finally {
+      webMcpReady?.();
     }
   };
   let transition: ViewTransitionLike | undefined;
@@ -87,9 +95,13 @@ export function runNavigationCommit(
     transition = start.call(document, update) as ViewTransitionLike | undefined;
   } catch (error) {
     logger.error('[Askr] view transition failed:', error);
-    if (!commitStarted) {
-      commitStarted = true;
-      if (!isStaleRouteRequest(requestId)) commit();
+    try {
+      if (!commitStarted) {
+        commitStarted = true;
+        if (!isStaleRouteRequest(requestId)) commit();
+      }
+    } finally {
+      webMcpReady?.();
     }
     return;
   }
@@ -101,4 +113,6 @@ export function runNavigationCommit(
   ]) {
     promise?.catch(() => undefined);
   }
+  if (webMcpReady)
+    void transition?.updateCallbackDone?.then(webMcpReady, webMcpReady);
 }

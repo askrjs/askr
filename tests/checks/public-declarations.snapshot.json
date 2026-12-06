@@ -581,6 +581,21 @@
       "submit": ["declare function submit(form: HTMLFormElement): boolean;"],
       "type": [
         "declare function type(element: HTMLInputElement | HTMLTextAreaElement, text: string): void;"
+      ],
+      "webMcpBrowser": [
+        "export declare function webMcpBrowser(page: WebMcpTestPage): WebMcpBrowserTest;"
+      ],
+      "WebMcpBrowserTest": [
+        "export interface WebMcpBrowserTest {\n    list(): Promise<readonly WebMcpTestTool[]>;\n    inspectForm(selector: string): Promise<WebMcpFormInspection>;\n    invoke(name: string, input?: object, options?: {\n        readonly signal?: AbortSignal;\n    }): Promise<unknown>;\n}"
+      ],
+      "WebMcpFormInspection": [
+        "export interface WebMcpFormInspection {\n    readonly name: string | null;\n    readonly status: \"unsupported\" | \"missing-metadata\" | \"ambiguous\" | \"not-discovered\" | \"discovered\";\n    readonly missingAttributes: readonly (\"toolname\" | \"tooldescription\")[];\n    readonly parameters: readonly string[];\n    readonly fields: readonly {\n        readonly name: string;\n        readonly control: string;\n        readonly status: \"hidden\" | \"disabled\" | \"unnamed\" | \"unverified\" | \"exposed\" | \"not-exposed\";\n    }[];\n}"
+      ],
+      "WebMcpTestPage": [
+        "export interface WebMcpTestPage {\n    evaluate<TResult, TArg>(run: (argument: TArg) => TResult | Promise<TResult>, argument: TArg): Promise<TResult>;\n    evaluateHandle<THandle, TArg>(run: (argument: TArg) => THandle, argument: TArg): Promise<{\n        evaluate<TResult>(run: (handle: THandle) => TResult | Promise<TResult>): Promise<TResult>;\n        dispose(): Promise<void>;\n    }>;\n}"
+      ],
+      "WebMcpTestTool": [
+        "export interface WebMcpTestTool {\n    readonly name: string;\n    readonly description: string;\n    readonly title: string;\n    readonly inputSchema: {\n        readonly properties?: Readonly<Record<string, unknown>>;\n    } | null;\n    readonly outputSchema: object | null;\n    readonly annotations: object | null;\n}"
       ]
     },
     "./fx": {
@@ -898,13 +913,13 @@
     },
     "./actions": {
       "action": [
-        "declare function action<TInput extends Record<string, unknown>, TResult = unknown>(descriptor: ActionDescriptor<TInput>, options?: {\n    readonly csrfToken?: (signal: AbortSignal) => Promise<string | undefined>;\n    readonly csrfCookie?: string;\n}): {\n    state: StateTuple<ActionStatus<TResult>>;\n    submit(input: TInput): Promise<TResult>;\n};"
+        "declare function action<TInput extends Record<string, unknown>, TResult = unknown>(descriptor: ActionDescriptor<TInput>, options?: {\n    readonly csrfToken?: (signal: AbortSignal) => Promise<string | undefined>;\n    readonly csrfCookie?: string;\n}): {\n    state: StateTuple<ActionStatus<TResult>>;\n    submit(input: TInput, options?: {\n        readonly signal?: AbortSignal;\n    }): Promise<TResult>;\n};"
       ],
       "ActionDescriptor": [
         "interface ActionDescriptor<TInput extends Record<string, unknown> = Record<string, unknown>> {\n    readonly id: string;\n    readonly input: ObjectSchema<TInput>;\n    readonly invalidates: readonly string[];\n}"
       ],
       "ActionForm": [
-        "declare function ActionForm<TInput extends Record<string, unknown>>({ action, children, ...props }: {\n    readonly action: ActionDescriptor<TInput>;\n    readonly children?: RenderableChild;\n    readonly [key: string]: unknown;\n}): JSXElement;"
+        "declare function ActionForm<TInput extends Record<string, unknown>>({ action, children, ...props }: {\n    readonly action: ActionDescriptor<TInput>;\n    readonly children?: RenderableChild;\n    readonly [key: string]: unknown;\n} & Pick<KnownIntrinsicElementProps[\"form\"], \"toolname\" | \"tooldescription\" | \"toolautosubmit\" | Extract<keyof KnownIntrinsicElementProps[\"form\"], `onSubmit${string}`>>): JSXElement;"
       ],
       "ActionStatus": [
         "interface ActionStatus<TResult = unknown> {\n    readonly pending: boolean;\n    readonly result?: TResult;\n    readonly error?: unknown;\n}"
@@ -914,6 +929,39 @@
       ],
       "defineAction": [
         "declare function defineAction<TInput extends Record<string, unknown>>(options: {\n    readonly id: string;\n    readonly input: ObjectSchema<TInput>;\n    readonly invalidates?: readonly string[];\n}): ActionDescriptor<TInput>;"
+      ]
+    },
+    "./webmcp": {
+      "defineWebMcpTool": [
+        "export declare function defineWebMcpTool<TInput extends Record<string, unknown>, TOutput = unknown>(tool: WebMcpTool<TInput, TOutput>): WebMcpTool<TInput, TOutput>;"
+      ],
+      "waitForWebMcpToolsUntil": [
+        "export declare function waitForWebMcpToolsUntil(ready: Promise<unknown>, ownerDocument?: Document): boolean;"
+      ],
+      "webMcpSubmit": [
+        "export declare function webMcpSubmit<TResult>(submit: (event: WebMcpSubmitEvent) => TResult): (event: WebMcpSubmitEvent) => TResult;"
+      ],
+      "WebMcpSubmitEvent": [
+        "export type WebMcpSubmitEvent = SubmitEvent & {\n    readonly agentInvoked?: boolean;\n    respondWith?(response: Promise<unknown>): void;\n};"
+      ],
+      "webMcpTool": [
+        "export declare function webMcpTool<TInput extends Record<string, unknown>, TOutput>(tool: WebMcpTool<TInput, TOutput> & WebMcpToolOptions<NoInfer<TOutput>> & {\n    readonly execute: Execute<TInput, NoInfer<TOutput>>;\n}): void;",
+        "export declare function webMcpTool<TInput extends Record<string, unknown>, TOutput>(tool: WebMcpTool<TInput, TOutput>, execute: Execute<TInput, NoInfer<TOutput>>, options?: WebMcpToolOptions<NoInfer<TOutput>>): void;"
+      ],
+      "WebMcpTool": [
+        "export interface WebMcpTool<TInput extends Record<string, unknown> = Record<string, unknown>, TOutput = unknown> {\n    readonly name: string;\n    readonly description: string;\n    readonly input: ObjectSchema<TInput>;\n    readonly title?: string;\n    readonly annotations?: WebMcpToolAnnotations;\n    readonly output?: Schema<TOutput>;\n}"
+      ],
+      "WebMcpToolAnnotations": [
+        "export interface WebMcpToolAnnotations {\n    readonly readOnlyHint?: boolean;\n    readonly untrustedContentHint?: boolean;\n    readonly consequentialHint?: boolean;\n    readonly debugging?: boolean;\n}"
+      ],
+      "WebMcpToolContext": [
+        "export interface WebMcpToolContext {\n    readonly signal: AbortSignal;\n}"
+      ],
+      "WebMcpToolOptions": [
+        "export interface WebMcpToolOptions<TOutput = unknown> {\n    readonly enabled?: boolean;\n    readonly onStatusChange?: (status: WebMcpToolStatus) => void;\n    readonly onInvalidInput?: (issues: readonly Issue[], context: WebMcpToolContext) => TOutput | PromiseLike<TOutput>;\n}"
+      ],
+      "WebMcpToolStatus": [
+        "export type WebMcpToolStatus = {\n    readonly status: \"disabled\" | \"unsupported\" | \"registering\" | \"registered\";\n} | {\n    readonly status: \"failed\";\n    readonly error: unknown;\n};"
       ]
     },
     "./ssr": {
@@ -1077,13 +1125,13 @@
       "type AccessRedirectStatus = 301 | 302 | 303 | 307 | 308;"
     ],
     "action": [
-      "declare function action<TInput extends Record<string, unknown>, TResult = unknown>(descriptor: ActionDescriptor<TInput>, options?: {\n    readonly csrfToken?: (signal: AbortSignal) => Promise<string | undefined>;\n    readonly csrfCookie?: string;\n}): {\n    state: StateTuple<ActionStatus<TResult>>;\n    submit(input: TInput): Promise<TResult>;\n};"
+      "declare function action<TInput extends Record<string, unknown>, TResult = unknown>(descriptor: ActionDescriptor<TInput>, options?: {\n    readonly csrfToken?: (signal: AbortSignal) => Promise<string | undefined>;\n    readonly csrfCookie?: string;\n}): {\n    state: StateTuple<ActionStatus<TResult>>;\n    submit(input: TInput, options?: {\n        readonly signal?: AbortSignal;\n    }): Promise<TResult>;\n};"
     ],
     "ActionDescriptor": [
       "interface ActionDescriptor<TInput extends Record<string, unknown> = Record<string, unknown>> {\n    readonly id: string;\n    readonly input: ObjectSchema<TInput>;\n    readonly invalidates: readonly string[];\n}"
     ],
     "ActionForm": [
-      "declare function ActionForm<TInput extends Record<string, unknown>>({ action, children, ...props }: {\n    readonly action: ActionDescriptor<TInput>;\n    readonly children?: RenderableChild;\n    readonly [key: string]: unknown;\n}): JSXElement;"
+      "declare function ActionForm<TInput extends Record<string, unknown>>({ action, children, ...props }: {\n    readonly action: ActionDescriptor<TInput>;\n    readonly children?: RenderableChild;\n    readonly [key: string]: unknown;\n} & Pick<KnownIntrinsicElementProps[\"form\"], \"toolname\" | \"tooldescription\" | \"toolautosubmit\" | Extract<keyof KnownIntrinsicElementProps[\"form\"], `onSubmit${string}`>>): JSXElement;"
     ],
     "ActionStatus": [
       "interface ActionStatus<TResult = unknown> {\n    readonly pending: boolean;\n    readonly result?: TResult;\n    readonly error?: unknown;\n}"
@@ -1293,6 +1341,9 @@
     "defineServerQueries": [
       "declare function defineServerQueries(...entries: readonly ServerQueryEntry<any, any>[]): ServerQueryRegistry;"
     ],
+    "defineWebMcpTool": [
+      "export declare function defineWebMcpTool<TInput extends Record<string, unknown>, TOutput = unknown>(tool: WebMcpTool<TInput, TOutput>): WebMcpTool<TInput, TOutput>;"
+    ],
     "dehydrateDataRuntime": [
       "declare function dehydrateDataRuntime(runtime: DataRuntime): Record<string, unknown>;"
     ],
@@ -1377,6 +1428,9 @@
     "EventOptionSuffix": [
       "type EventOptionSuffix = \"Capture\" | \"Passive\" | \"Once\" | \"CapturePassive\" | \"CaptureOnce\" | \"PassiveOnce\" | \"CapturePassiveOnce\";"
     ],
+    "Execute": [
+      "type Execute<TInput, TOutput> = (input: TInput, context: WebMcpToolContext) => TOutput | PromiseLike<TOutput>;"
+    ],
     "ExtractRoutePathParamNames": [
       "type ExtractRoutePathParamNames<Path extends string> = TrimRoutePathSlashes<StripRoutePathSuffix<Path>> extends `${infer Segment}/${infer Rest}` ? ExtractRouteSegmentParam<Segment> | ExtractRoutePathParamNames<Rest> : ExtractRouteSegmentParam<TrimRoutePathSlashes<StripRoutePathSuffix<Path>>>;"
     ],
@@ -1426,7 +1480,7 @@
       "interface FormatIdOptions {\n    prefix?: string;\n    id: string | number;\n}"
     ],
     "FormIntrinsicProps": [
-      "interface FormIntrinsicProps extends IntrinsicProps {\n    action?: ReactiveProp<IntrinsicTextValue>;\n    autoComplete?: ReactiveProp<IntrinsicTextValue>;\n    autocomplete?: ReactiveProp<IntrinsicTextValue>;\n    method?: ReactiveProp<IntrinsicTextValue>;\n    noValidate?: ReactiveProp<IntrinsicBooleanValue>;\n}"
+      "interface FormIntrinsicProps extends IntrinsicProps {\n    toolname?: ReactiveProp<IntrinsicTextValue>;\n    tooldescription?: ReactiveProp<IntrinsicTextValue>;\n    toolautosubmit?: ReactiveProp<IntrinsicBooleanValue>;\n    action?: ReactiveProp<IntrinsicTextValue>;\n    autoComplete?: ReactiveProp<IntrinsicTextValue>;\n    autocomplete?: ReactiveProp<IntrinsicTextValue>;\n    method?: ReactiveProp<IntrinsicTextValue>;\n    noValidate?: ReactiveProp<IntrinsicBooleanValue>;\n}"
     ],
     "ForProps": [
       "type ForProps<T, K extends string | number = string | number> = KeyedForProps<T, K> | IndexedForProps<T>;"
@@ -1502,7 +1556,7 @@
       "type IndexedForProps<T> = ForBaseProps<T> & Extract<ForKeying<T, string | number>, {\n    byIndex: true;\n}>;"
     ],
     "InputIntrinsicProps": [
-      "interface InputIntrinsicProps extends IntrinsicProps {\n    formAction?: ReactiveProp<IntrinsicTextValue>;\n    formEncType?: ReactiveProp<IntrinsicTextValue>;\n    formMethod?: ReactiveProp<IntrinsicTextValue>;\n    formNoValidate?: ReactiveProp<IntrinsicBooleanValue>;\n    formTarget?: ReactiveProp<IntrinsicTextValue>;\n    autoComplete?: ReactiveProp<IntrinsicTextValue>;\n    autocomplete?: ReactiveProp<IntrinsicTextValue>;\n    checked?: ReactiveProp<IntrinsicBooleanValue>;\n    disabled?: ReactiveProp<IntrinsicBooleanValue>;\n    indeterminate?: ReactiveProp<IntrinsicBooleanValue>;\n    maxLength?: ReactiveProp<IntrinsicNumberValue>;\n    maxlength?: ReactiveProp<IntrinsicNumberValue>;\n    minLength?: ReactiveProp<IntrinsicNumberValue>;\n    minlength?: ReactiveProp<IntrinsicNumberValue>;\n    name?: ReactiveProp<IntrinsicTextValue>;\n    placeholder?: ReactiveProp<IntrinsicTextValue>;\n    readOnly?: ReactiveProp<IntrinsicBooleanValue>;\n    readonly?: ReactiveProp<IntrinsicBooleanValue>;\n    required?: ReactiveProp<IntrinsicBooleanValue>;\n    type?: ReactiveProp<IntrinsicTextValue>;\n    value?: ReactiveProp<IntrinsicFormValue>;\n}"
+      "interface InputIntrinsicProps extends IntrinsicProps {\n    toolparamdescription?: ReactiveProp<IntrinsicTextValue>;\n    formAction?: ReactiveProp<IntrinsicTextValue>;\n    formEncType?: ReactiveProp<IntrinsicTextValue>;\n    formMethod?: ReactiveProp<IntrinsicTextValue>;\n    formNoValidate?: ReactiveProp<IntrinsicBooleanValue>;\n    formTarget?: ReactiveProp<IntrinsicTextValue>;\n    autoComplete?: ReactiveProp<IntrinsicTextValue>;\n    autocomplete?: ReactiveProp<IntrinsicTextValue>;\n    checked?: ReactiveProp<IntrinsicBooleanValue>;\n    disabled?: ReactiveProp<IntrinsicBooleanValue>;\n    indeterminate?: ReactiveProp<IntrinsicBooleanValue>;\n    maxLength?: ReactiveProp<IntrinsicNumberValue>;\n    maxlength?: ReactiveProp<IntrinsicNumberValue>;\n    minLength?: ReactiveProp<IntrinsicNumberValue>;\n    minlength?: ReactiveProp<IntrinsicNumberValue>;\n    name?: ReactiveProp<IntrinsicTextValue>;\n    placeholder?: ReactiveProp<IntrinsicTextValue>;\n    readOnly?: ReactiveProp<IntrinsicBooleanValue>;\n    readonly?: ReactiveProp<IntrinsicBooleanValue>;\n    required?: ReactiveProp<IntrinsicBooleanValue>;\n    type?: ReactiveProp<IntrinsicTextValue>;\n    value?: ReactiveProp<IntrinsicFormValue>;\n}"
     ],
     "InteractionPolicyInput": [
       "interface InteractionPolicyInput {\n    isNative: boolean;\n    disabled: boolean;\n    onPress?: (e: Event) => void;\n    ref?: Ref$2<unknown>;\n}"
@@ -1539,7 +1593,7 @@
       "type IntrinsicEnumeratedValue = string | boolean | null | undefined;"
     ],
     "IntrinsicEventProps": [
-      "interface IntrinsicEventProps {\n    onAbort?: BivariantHandler<Event> | null;\n    onAnimationCancel?: BivariantHandler<AnimationEvent> | null;\n    onAnimationEnd?: BivariantHandler<AnimationEvent> | null;\n    onAnimationIteration?: BivariantHandler<AnimationEvent> | null;\n    onAnimationStart?: BivariantHandler<AnimationEvent> | null;\n    onAuxClick?: BivariantHandler<PointerEvent> | null;\n    onBeforeInput?: BivariantHandler<InputEvent> | null;\n    onBeforeMatch?: BivariantHandler<Event> | null;\n    onBeforeToggle?: BivariantHandler<ToggleEvent> | null;\n    onBlur?: BivariantHandler<FocusEvent> | null;\n    onCancel?: BivariantHandler<Event> | null;\n    onCanPlay?: BivariantHandler<Event> | null;\n    onCanPlayThrough?: BivariantHandler<Event> | null;\n    onChange?: BivariantHandler<Event> | null;\n    onClick?: BivariantHandler<MouseEvent> | null;\n    onClose?: BivariantHandler<Event> | null;\n    onCommand?: BivariantHandler<Event> | null;\n    onCompositionEnd?: BivariantHandler<CompositionEvent> | null;\n    onCompositionStart?: BivariantHandler<CompositionEvent> | null;\n    onCompositionUpdate?: BivariantHandler<CompositionEvent> | null;\n    onContextLost?: BivariantHandler<Event> | null;\n    onContextMenu?: BivariantHandler<PointerEvent> | null;\n    onContextRestored?: BivariantHandler<Event> | null;\n    onCopy?: BivariantHandler<ClipboardEvent> | null;\n    onCueChange?: BivariantHandler<Event> | null;\n    onCut?: BivariantHandler<ClipboardEvent> | null;\n    onDblClick?: BivariantHandler<MouseEvent> | null;\n    onDoubleClick?: BivariantHandler<MouseEvent> | null;\n    onDrag?: BivariantHandler<DragEvent> | null;\n    onDragEnd?: BivariantHandler<DragEvent> | null;\n    onDragEnter?: BivariantHandler<DragEvent> | null;\n    onDragLeave?: BivariantHandler<DragEvent> | null;\n    onDragOver?: BivariantHandler<DragEvent> | null;\n    onDragStart?: BivariantHandler<DragEvent> | null;\n    onDrop?: BivariantHandler<DragEvent> | null;\n    onDurationChange?: BivariantHandler<Event> | null;\n    onEmptied?: BivariantHandler<Event> | null;\n    onEnded?: BivariantHandler<Event> | null;\n    onError?: BivariantHandler<ErrorEvent> | null;\n    onFocus?: BivariantHandler<FocusEvent> | null;\n    onFocusIn?: BivariantHandler<FocusEvent> | null;\n    onFocusOut?: BivariantHandler<FocusEvent> | null;\n    onFormData?: BivariantHandler<FormDataEvent> | null;\n    onGotPointerCapture?: BivariantHandler<PointerEvent> | null;\n    onInput?: BivariantHandler<InputEvent> | null;\n    onInvalid?: BivariantHandler<Event> | null;\n    onKeyDown?: BivariantHandler<KeyboardEvent> | null;\n    onKeyPress?: BivariantHandler<KeyboardEvent> | null;\n    onKeyUp?: BivariantHandler<KeyboardEvent> | null;\n    onLoad?: BivariantHandler<Event> | null;\n    onLoadedData?: BivariantHandler<Event> | null;\n    onLoadedMetadata?: BivariantHandler<Event> | null;\n    onLoadStart?: BivariantHandler<Event> | null;\n    onLostPointerCapture?: BivariantHandler<PointerEvent> | null;\n    onMouseDown?: BivariantHandler<MouseEvent> | null;\n    onMouseEnter?: BivariantHandler<MouseEvent> | null;\n    onMouseLeave?: BivariantHandler<MouseEvent> | null;\n    onMouseMove?: BivariantHandler<MouseEvent> | null;\n    onMouseOut?: BivariantHandler<MouseEvent> | null;\n    onMouseOver?: BivariantHandler<MouseEvent> | null;\n    onMouseUp?: BivariantHandler<MouseEvent> | null;\n    onPaste?: BivariantHandler<ClipboardEvent> | null;\n    onPause?: BivariantHandler<Event> | null;\n    onPlay?: BivariantHandler<Event> | null;\n    onPlaying?: BivariantHandler<Event> | null;\n    onPointerCancel?: BivariantHandler<PointerEvent> | null;\n    onPointerDown?: BivariantHandler<PointerEvent> | null;\n    onPointerEnter?: BivariantHandler<PointerEvent> | null;\n    onPointerLeave?: BivariantHandler<PointerEvent> | null;\n    onPointerMove?: BivariantHandler<PointerEvent> | null;\n    onPointerOut?: BivariantHandler<PointerEvent> | null;\n    onPointerOver?: BivariantHandler<PointerEvent> | null;\n    onPointerRawUpdate?: BivariantHandler<Event> | null;\n    onPointerUp?: BivariantHandler<PointerEvent> | null;\n    onProgress?: BivariantHandler<ProgressEvent<EventTarget>> | null;\n    onRateChange?: BivariantHandler<Event> | null;\n    onReset?: BivariantHandler<Event> | null;\n    onResize?: BivariantHandler<UIEvent> | null;\n    onScroll?: BivariantHandler<Event> | null;\n    onScrollEnd?: BivariantHandler<Event> | null;\n    onSecurityPolicyViolation?: BivariantHandler<SecurityPolicyViolationEvent> | null;\n    onSeeked?: BivariantHandler<Event> | null;\n    onSeeking?: BivariantHandler<Event> | null;\n    onSelect?: BivariantHandler<Event> | null;\n    onSelectionChange?: BivariantHandler<Event> | null;\n    onSelectStart?: BivariantHandler<Event> | null;\n    onSlotChange?: BivariantHandler<Event> | null;\n    onStalled?: BivariantHandler<Event> | null;\n    onSubmit?: BivariantHandler<SubmitEvent> | null;\n    onSuspend?: BivariantHandler<Event> | null;\n    onTimeUpdate?: BivariantHandler<Event> | null;\n    onToggle?: BivariantHandler<ToggleEvent> | null;\n    onTouchCancel?: BivariantHandler<TouchEvent> | null;\n    onTouchEnd?: BivariantHandler<TouchEvent> | null;\n    onTouchMove?: BivariantHandler<TouchEvent> | null;\n    onTouchStart?: BivariantHandler<TouchEvent> | null;\n    onTransitionCancel?: BivariantHandler<TransitionEvent> | null;\n    onTransitionEnd?: BivariantHandler<TransitionEvent> | null;\n    onTransitionRun?: BivariantHandler<TransitionEvent> | null;\n    onTransitionStart?: BivariantHandler<TransitionEvent> | null;\n    onVolumeChange?: BivariantHandler<Event> | null;\n    onWaiting?: BivariantHandler<Event> | null;\n    onWebkitAnimationEnd?: BivariantHandler<Event> | null;\n    onWebkitAnimationIteration?: BivariantHandler<Event> | null;\n    onWebkitAnimationStart?: BivariantHandler<Event> | null;\n    onWebkitTransitionEnd?: BivariantHandler<Event> | null;\n    onWheel?: BivariantHandler<WheelEvent> | null;\n}"
+      "interface IntrinsicEventProps {\n    onAbort?: BivariantHandler<Event> | null;\n    onAnimationCancel?: BivariantHandler<AnimationEvent> | null;\n    onAnimationEnd?: BivariantHandler<AnimationEvent> | null;\n    onAnimationIteration?: BivariantHandler<AnimationEvent> | null;\n    onAnimationStart?: BivariantHandler<AnimationEvent> | null;\n    onAuxClick?: BivariantHandler<PointerEvent> | null;\n    onBeforeInput?: BivariantHandler<InputEvent> | null;\n    onBeforeMatch?: BivariantHandler<Event> | null;\n    onBeforeToggle?: BivariantHandler<ToggleEvent> | null;\n    onBlur?: BivariantHandler<FocusEvent> | null;\n    onCancel?: BivariantHandler<Event> | null;\n    onCanPlay?: BivariantHandler<Event> | null;\n    onCanPlayThrough?: BivariantHandler<Event> | null;\n    onChange?: BivariantHandler<Event> | null;\n    onClick?: BivariantHandler<MouseEvent> | null;\n    onClose?: BivariantHandler<Event> | null;\n    onCommand?: BivariantHandler<Event> | null;\n    onCompositionEnd?: BivariantHandler<CompositionEvent> | null;\n    onCompositionStart?: BivariantHandler<CompositionEvent> | null;\n    onCompositionUpdate?: BivariantHandler<CompositionEvent> | null;\n    onContextLost?: BivariantHandler<Event> | null;\n    onContextMenu?: BivariantHandler<PointerEvent> | null;\n    onContextRestored?: BivariantHandler<Event> | null;\n    onCopy?: BivariantHandler<ClipboardEvent> | null;\n    onCueChange?: BivariantHandler<Event> | null;\n    onCut?: BivariantHandler<ClipboardEvent> | null;\n    onDblClick?: BivariantHandler<MouseEvent> | null;\n    onDoubleClick?: BivariantHandler<MouseEvent> | null;\n    onDrag?: BivariantHandler<DragEvent> | null;\n    onDragEnd?: BivariantHandler<DragEvent> | null;\n    onDragEnter?: BivariantHandler<DragEvent> | null;\n    onDragLeave?: BivariantHandler<DragEvent> | null;\n    onDragOver?: BivariantHandler<DragEvent> | null;\n    onDragStart?: BivariantHandler<DragEvent> | null;\n    onDrop?: BivariantHandler<DragEvent> | null;\n    onDurationChange?: BivariantHandler<Event> | null;\n    onEmptied?: BivariantHandler<Event> | null;\n    onEnded?: BivariantHandler<Event> | null;\n    onError?: BivariantHandler<ErrorEvent> | null;\n    onFocus?: BivariantHandler<FocusEvent> | null;\n    onFocusIn?: BivariantHandler<FocusEvent> | null;\n    onFocusOut?: BivariantHandler<FocusEvent> | null;\n    onFormData?: BivariantHandler<FormDataEvent> | null;\n    onGotPointerCapture?: BivariantHandler<PointerEvent> | null;\n    onInput?: BivariantHandler<InputEvent> | null;\n    onInvalid?: BivariantHandler<Event> | null;\n    onKeyDown?: BivariantHandler<KeyboardEvent> | null;\n    onKeyPress?: BivariantHandler<KeyboardEvent> | null;\n    onKeyUp?: BivariantHandler<KeyboardEvent> | null;\n    onLoad?: BivariantHandler<Event> | null;\n    onLoadedData?: BivariantHandler<Event> | null;\n    onLoadedMetadata?: BivariantHandler<Event> | null;\n    onLoadStart?: BivariantHandler<Event> | null;\n    onLostPointerCapture?: BivariantHandler<PointerEvent> | null;\n    onMouseDown?: BivariantHandler<MouseEvent> | null;\n    onMouseEnter?: BivariantHandler<MouseEvent> | null;\n    onMouseLeave?: BivariantHandler<MouseEvent> | null;\n    onMouseMove?: BivariantHandler<MouseEvent> | null;\n    onMouseOut?: BivariantHandler<MouseEvent> | null;\n    onMouseOver?: BivariantHandler<MouseEvent> | null;\n    onMouseUp?: BivariantHandler<MouseEvent> | null;\n    onPaste?: BivariantHandler<ClipboardEvent> | null;\n    onPause?: BivariantHandler<Event> | null;\n    onPlay?: BivariantHandler<Event> | null;\n    onPlaying?: BivariantHandler<Event> | null;\n    onPointerCancel?: BivariantHandler<PointerEvent> | null;\n    onPointerDown?: BivariantHandler<PointerEvent> | null;\n    onPointerEnter?: BivariantHandler<PointerEvent> | null;\n    onPointerLeave?: BivariantHandler<PointerEvent> | null;\n    onPointerMove?: BivariantHandler<PointerEvent> | null;\n    onPointerOut?: BivariantHandler<PointerEvent> | null;\n    onPointerOver?: BivariantHandler<PointerEvent> | null;\n    onPointerRawUpdate?: BivariantHandler<Event> | null;\n    onPointerUp?: BivariantHandler<PointerEvent> | null;\n    onProgress?: BivariantHandler<ProgressEvent<EventTarget>> | null;\n    onRateChange?: BivariantHandler<Event> | null;\n    onReset?: BivariantHandler<Event> | null;\n    onResize?: BivariantHandler<UIEvent> | null;\n    onScroll?: BivariantHandler<Event> | null;\n    onScrollEnd?: BivariantHandler<Event> | null;\n    onSecurityPolicyViolation?: BivariantHandler<SecurityPolicyViolationEvent> | null;\n    onSeeked?: BivariantHandler<Event> | null;\n    onSeeking?: BivariantHandler<Event> | null;\n    onSelect?: BivariantHandler<Event> | null;\n    onSelectionChange?: BivariantHandler<Event> | null;\n    onSelectStart?: BivariantHandler<Event> | null;\n    onSlotChange?: BivariantHandler<Event> | null;\n    onStalled?: BivariantHandler<Event> | null;\n    onSubmit?: BivariantHandler<WebMcpSubmitEvent> | null;\n    onSuspend?: BivariantHandler<Event> | null;\n    onTimeUpdate?: BivariantHandler<Event> | null;\n    onToggle?: BivariantHandler<ToggleEvent> | null;\n    onTouchCancel?: BivariantHandler<TouchEvent> | null;\n    onTouchEnd?: BivariantHandler<TouchEvent> | null;\n    onTouchMove?: BivariantHandler<TouchEvent> | null;\n    onTouchStart?: BivariantHandler<TouchEvent> | null;\n    onTransitionCancel?: BivariantHandler<TransitionEvent> | null;\n    onTransitionEnd?: BivariantHandler<TransitionEvent> | null;\n    onTransitionRun?: BivariantHandler<TransitionEvent> | null;\n    onTransitionStart?: BivariantHandler<TransitionEvent> | null;\n    onVolumeChange?: BivariantHandler<Event> | null;\n    onWaiting?: BivariantHandler<Event> | null;\n    onWebkitAnimationEnd?: BivariantHandler<Event> | null;\n    onWebkitAnimationIteration?: BivariantHandler<Event> | null;\n    onWebkitAnimationStart?: BivariantHandler<Event> | null;\n    onWebkitTransitionEnd?: BivariantHandler<Event> | null;\n    onWheel?: BivariantHandler<WheelEvent> | null;\n}"
     ],
     "IntrinsicFallbackProps": [
       "type IntrinsicFallbackProps = IntrinsicProps & Props;"
@@ -2234,7 +2288,7 @@
       "type ScrollRestorationOptions = {\n    navigation?: NavigationScrollBehavior;\n    history?: HistoryScrollBehavior;\n};"
     ],
     "SelectIntrinsicProps": [
-      "interface SelectIntrinsicProps extends IntrinsicProps {\n    disabled?: ReactiveProp<IntrinsicBooleanValue>;\n    multiple?: ReactiveProp<IntrinsicBooleanValue>;\n    name?: ReactiveProp<IntrinsicTextValue>;\n    required?: ReactiveProp<IntrinsicBooleanValue>;\n    value?: ReactiveProp<IntrinsicFormValue>;\n}"
+      "interface SelectIntrinsicProps extends IntrinsicProps {\n    toolparamdescription?: ReactiveProp<IntrinsicTextValue>;\n    disabled?: ReactiveProp<IntrinsicBooleanValue>;\n    multiple?: ReactiveProp<IntrinsicBooleanValue>;\n    name?: ReactiveProp<IntrinsicTextValue>;\n    required?: ReactiveProp<IntrinsicBooleanValue>;\n    value?: ReactiveProp<IntrinsicFormValue>;\n}"
     ],
     "selector": [
       "declare function selector<T>(source: () => T, equals?: SelectorEquals<T> | SelectorOptions<T>): Selector<T>;"
@@ -2428,7 +2482,7 @@
       "type TelemetrySpan = <T>(fields: TelemetryFields, work: () => T) => T;"
     ],
     "TextareaIntrinsicProps": [
-      "interface TextareaIntrinsicProps extends IntrinsicProps {\n    autoComplete?: ReactiveProp<IntrinsicTextValue>;\n    autocomplete?: ReactiveProp<IntrinsicTextValue>;\n    cols?: ReactiveProp<IntrinsicNumberValue>;\n    disabled?: ReactiveProp<IntrinsicBooleanValue>;\n    maxLength?: ReactiveProp<IntrinsicNumberValue>;\n    maxlength?: ReactiveProp<IntrinsicNumberValue>;\n    minLength?: ReactiveProp<IntrinsicNumberValue>;\n    minlength?: ReactiveProp<IntrinsicNumberValue>;\n    name?: ReactiveProp<IntrinsicTextValue>;\n    placeholder?: ReactiveProp<IntrinsicTextValue>;\n    readOnly?: ReactiveProp<IntrinsicBooleanValue>;\n    readonly?: ReactiveProp<IntrinsicBooleanValue>;\n    required?: ReactiveProp<IntrinsicBooleanValue>;\n    rows?: ReactiveProp<IntrinsicNumberValue>;\n    value?: ReactiveProp<IntrinsicTextValue>;\n}"
+      "interface TextareaIntrinsicProps extends IntrinsicProps {\n    toolparamdescription?: ReactiveProp<IntrinsicTextValue>;\n    autoComplete?: ReactiveProp<IntrinsicTextValue>;\n    autocomplete?: ReactiveProp<IntrinsicTextValue>;\n    cols?: ReactiveProp<IntrinsicNumberValue>;\n    disabled?: ReactiveProp<IntrinsicBooleanValue>;\n    maxLength?: ReactiveProp<IntrinsicNumberValue>;\n    maxlength?: ReactiveProp<IntrinsicNumberValue>;\n    minLength?: ReactiveProp<IntrinsicNumberValue>;\n    minlength?: ReactiveProp<IntrinsicNumberValue>;\n    name?: ReactiveProp<IntrinsicTextValue>;\n    placeholder?: ReactiveProp<IntrinsicTextValue>;\n    readOnly?: ReactiveProp<IntrinsicBooleanValue>;\n    readonly?: ReactiveProp<IntrinsicBooleanValue>;\n    required?: ReactiveProp<IntrinsicBooleanValue>;\n    rows?: ReactiveProp<IntrinsicNumberValue>;\n    value?: ReactiveProp<IntrinsicTextValue>;\n}"
     ],
     "throttle": [
       "declare function throttle<T extends AnyFn>(fn: T, ms: number, options?: ThrottleOptions): Scheduled<T> & {\n    cancel(): void;\n};"
@@ -2476,6 +2530,9 @@
     "VNode$2": [
       "type VNode$2 = {\n    type: string | SSRComponent | symbol;\n    props?: Props;\n    children?: unknown[];\n    key?: string | number | null;\n};"
     ],
+    "waitForWebMcpToolsUntil": [
+      "export declare function waitForWebMcpToolsUntil(ready: Promise<unknown>, ownerDocument?: Document): boolean;"
+    ],
     "watch": [
       "declare function watch<TValue>(source: WatchSource<TValue>, callback: WatchCallback<TValue>): void;",
       "declare function watch<const TSources extends readonly WatchSource<unknown>[]>(sources: TSources extends WatchSource<unknown> ? never : TSources, callback: WatchCallback<WatchValues<TSources>>): void;"
@@ -2489,6 +2546,46 @@
     "WatchSource": ["type WatchSource<T> = () => T;"],
     "WatchValues": [
       "type WatchValues<TSources extends readonly WatchSource<unknown>[]> = {\n    -readonly [TIndex in keyof TSources]: ReturnType<TSources[TIndex]>;\n};"
+    ],
+    "webMcpBrowser": [
+      "export declare function webMcpBrowser(page: WebMcpTestPage): WebMcpBrowserTest;"
+    ],
+    "WebMcpBrowserTest": [
+      "export interface WebMcpBrowserTest {\n    list(): Promise<readonly WebMcpTestTool[]>;\n    inspectForm(selector: string): Promise<WebMcpFormInspection>;\n    invoke(name: string, input?: object, options?: {\n        readonly signal?: AbortSignal;\n    }): Promise<unknown>;\n}"
+    ],
+    "WebMcpFormInspection": [
+      "export interface WebMcpFormInspection {\n    readonly name: string | null;\n    readonly status: \"unsupported\" | \"missing-metadata\" | \"ambiguous\" | \"not-discovered\" | \"discovered\";\n    readonly missingAttributes: readonly (\"toolname\" | \"tooldescription\")[];\n    readonly parameters: readonly string[];\n    readonly fields: readonly {\n        readonly name: string;\n        readonly control: string;\n        readonly status: \"hidden\" | \"disabled\" | \"unnamed\" | \"unverified\" | \"exposed\" | \"not-exposed\";\n    }[];\n}"
+    ],
+    "webMcpSubmit": [
+      "export declare function webMcpSubmit<TResult>(submit: (event: WebMcpSubmitEvent) => TResult): (event: WebMcpSubmitEvent) => TResult;"
+    ],
+    "WebMcpSubmitEvent": [
+      "export type WebMcpSubmitEvent = SubmitEvent & {\n    readonly agentInvoked?: boolean;\n    respondWith?(response: Promise<unknown>): void;\n};"
+    ],
+    "WebMcpTestPage": [
+      "export interface WebMcpTestPage {\n    evaluate<TResult, TArg>(run: (argument: TArg) => TResult | Promise<TResult>, argument: TArg): Promise<TResult>;\n    evaluateHandle<THandle, TArg>(run: (argument: TArg) => THandle, argument: TArg): Promise<{\n        evaluate<TResult>(run: (handle: THandle) => TResult | Promise<TResult>): Promise<TResult>;\n        dispose(): Promise<void>;\n    }>;\n}"
+    ],
+    "WebMcpTestTool": [
+      "export interface WebMcpTestTool {\n    readonly name: string;\n    readonly description: string;\n    readonly title: string;\n    readonly inputSchema: {\n        readonly properties?: Readonly<Record<string, unknown>>;\n    } | null;\n    readonly outputSchema: object | null;\n    readonly annotations: object | null;\n}"
+    ],
+    "webMcpTool": [
+      "export declare function webMcpTool<TInput extends Record<string, unknown>, TOutput>(tool: WebMcpTool<TInput, TOutput> & WebMcpToolOptions<NoInfer<TOutput>> & {\n    readonly execute: Execute<TInput, NoInfer<TOutput>>;\n}): void;",
+      "export declare function webMcpTool<TInput extends Record<string, unknown>, TOutput>(tool: WebMcpTool<TInput, TOutput>, execute: Execute<TInput, NoInfer<TOutput>>, options?: WebMcpToolOptions<NoInfer<TOutput>>): void;"
+    ],
+    "WebMcpTool": [
+      "export interface WebMcpTool<TInput extends Record<string, unknown> = Record<string, unknown>, TOutput = unknown> {\n    readonly name: string;\n    readonly description: string;\n    readonly input: ObjectSchema<TInput>;\n    readonly title?: string;\n    readonly annotations?: WebMcpToolAnnotations;\n    readonly output?: Schema<TOutput>;\n}"
+    ],
+    "WebMcpToolAnnotations": [
+      "export interface WebMcpToolAnnotations {\n    readonly readOnlyHint?: boolean;\n    readonly untrustedContentHint?: boolean;\n    readonly consequentialHint?: boolean;\n    readonly debugging?: boolean;\n}"
+    ],
+    "WebMcpToolContext": [
+      "export interface WebMcpToolContext {\n    readonly signal: AbortSignal;\n}"
+    ],
+    "WebMcpToolOptions": [
+      "export interface WebMcpToolOptions<TOutput = unknown> {\n    readonly enabled?: boolean;\n    readonly onStatusChange?: (status: WebMcpToolStatus) => void;\n    readonly onInvalidInput?: (issues: readonly Issue[], context: WebMcpToolContext) => TOutput | PromiseLike<TOutput>;\n}"
+    ],
+    "WebMcpToolStatus": [
+      "export type WebMcpToolStatus = {\n    readonly status: \"disabled\" | \"unsupported\" | \"registering\" | \"registered\";\n} | {\n    readonly status: \"failed\";\n    readonly error: unknown;\n};"
     ],
     "windowFocused": ["declare function windowFocused(): ActivityPredicate;"],
     "WithElementRef": [

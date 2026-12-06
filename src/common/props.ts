@@ -1,3 +1,5 @@
+import type { WebMcpSubmitEvent } from '../webmcp';
+
 /**
  * Common call contracts: Props
  *
@@ -163,7 +165,7 @@ interface IntrinsicEventProps {
   onSelectStart?: BivariantHandler<Event> | null;
   onSlotChange?: BivariantHandler<Event> | null;
   onStalled?: BivariantHandler<Event> | null;
-  onSubmit?: BivariantHandler<SubmitEvent> | null;
+  onSubmit?: BivariantHandler<WebMcpSubmitEvent> | null;
   onSuspend?: BivariantHandler<Event> | null;
   onTimeUpdate?: BivariantHandler<Event> | null;
   onToggle?: BivariantHandler<ToggleEvent> | null;
@@ -363,6 +365,9 @@ export interface ButtonIntrinsicProps extends IntrinsicProps {
 }
 
 export interface FormIntrinsicProps extends IntrinsicProps {
+  toolname?: ReactiveProp<IntrinsicTextValue>;
+  tooldescription?: ReactiveProp<IntrinsicTextValue>;
+  toolautosubmit?: ReactiveProp<IntrinsicBooleanValue>;
   action?: ReactiveProp<IntrinsicTextValue>;
   autoComplete?: ReactiveProp<IntrinsicTextValue>;
   autocomplete?: ReactiveProp<IntrinsicTextValue>;
@@ -378,6 +383,7 @@ export interface ImageIntrinsicProps extends IntrinsicProps {
 }
 
 export interface InputIntrinsicProps extends IntrinsicProps {
+  toolparamdescription?: ReactiveProp<IntrinsicTextValue>;
   formAction?: ReactiveProp<IntrinsicTextValue>;
   formEncType?: ReactiveProp<IntrinsicTextValue>;
   formMethod?: ReactiveProp<IntrinsicTextValue>;
@@ -510,6 +516,7 @@ export interface OptionIntrinsicProps extends IntrinsicProps {
 }
 
 export interface SelectIntrinsicProps extends IntrinsicProps {
+  toolparamdescription?: ReactiveProp<IntrinsicTextValue>;
   disabled?: ReactiveProp<IntrinsicBooleanValue>;
   multiple?: ReactiveProp<IntrinsicBooleanValue>;
   name?: ReactiveProp<IntrinsicTextValue>;
@@ -518,6 +525,7 @@ export interface SelectIntrinsicProps extends IntrinsicProps {
 }
 
 export interface TextareaIntrinsicProps extends IntrinsicProps {
+  toolparamdescription?: ReactiveProp<IntrinsicTextValue>;
   autoComplete?: ReactiveProp<IntrinsicTextValue>;
   autocomplete?: ReactiveProp<IntrinsicTextValue>;
   cols?: ReactiveProp<IntrinsicNumberValue>;

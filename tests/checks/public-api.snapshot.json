@@ -206,6 +206,10 @@
     "RenderResult",
     "RoutePatternWarning",
     "RouteRenderOptions",
+    "WebMcpBrowserTest",
+    "WebMcpFormInspection",
+    "WebMcpTestPage",
+    "WebMcpTestTool",
     "cleanup",
     "click",
     "createInvalidationRecorder",
@@ -219,7 +223,8 @@
     "render",
     "renderRoute",
     "submit",
-    "type"
+    "type",
+    "webMcpBrowser"
   ],
   "./fx": [
     "RetryOptions",
@@ -343,6 +348,18 @@
     "ActionValidationError",
     "action",
     "defineAction"
+  ],
+  "./webmcp": [
+    "WebMcpSubmitEvent",
+    "WebMcpTool",
+    "WebMcpToolAnnotations",
+    "WebMcpToolContext",
+    "WebMcpToolOptions",
+    "WebMcpToolStatus",
+    "defineWebMcpTool",
+    "waitForWebMcpToolsUntil",
+    "webMcpSubmit",
+    "webMcpTool"
   ],
   "./ssr": [
     "DocumentRenderArgs",

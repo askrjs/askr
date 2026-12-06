@@ -5,4 +5,4 @@
 // @ts-ignore -- optional peer: resolves only when @askrjs/auth is installed.
 export type { AuthContext, AuthRequirement } from '@askrjs/auth';
 // @ts-ignore -- optional peer: resolves only when @askrjs/schema is installed.
-export type { InferSchema, ObjectSchema } from '@askrjs/schema';
+export type { InferSchema, Issue, ObjectSchema, Schema } from '@askrjs/schema';

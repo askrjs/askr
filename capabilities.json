@@ -65,6 +65,37 @@
       "docsPath": "docs/guides/router.md"
     },
     {
+      "intent": "browser agent tools for components and forms",
+      "package": "@askrjs/askr",
+      "import": "@askrjs/askr/webmcp",
+      "exports": [
+        "defineWebMcpTool",
+        "webMcpTool",
+        "webMcpSubmit",
+        "waitForWebMcpToolsUntil"
+      ],
+      "constraints": [
+        "requires a browser with WebMCP enabled",
+        "imperative tools register after their component commits",
+        "declarative forms wait for user submission unless toolautosubmit is present"
+      ],
+      "stability": "preview",
+      "docs": "https://github.com/askrjs/askr/blob/main/docs/guides/webmcp.md",
+      "docsPath": "docs/guides/webmcp.md"
+    },
+    {
+      "intent": "inspect native browser tools and test WebMCP forms and invocations",
+      "package": "@askrjs/askr",
+      "import": "@askrjs/askr/testing",
+      "exports": ["webMcpBrowser"],
+      "constraints": [
+        "requires a Playwright page or frame with WebMCP available to discover or invoke tools"
+      ],
+      "stability": "preview",
+      "docs": "https://github.com/askrjs/askr/blob/main/docs/guides/webmcp.md#inspect-and-test-browser-discovery",
+      "docsPath": "docs/guides/webmcp.md"
+    },
+    {
       "intent": "server rendering",
       "package": "@askrjs/askr",
       "import": "@askrjs/askr/ssr",

@@ -107,7 +107,7 @@ export function styleValueText(propertyName: string, value: unknown): string {
  * because for those the value carries the meaning.
  */
 const BOOLEAN_HTML_ATTRIBUTES = new Set(
-  'allowfullscreen async autofocus autoplay checked controls default defer disabled download formnovalidate inert ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected'.split(
+  'allowfullscreen async autofocus autoplay checked controls default defer disabled download formnovalidate inert ismap itemscope loop multiple muted nomodule novalidate open playsinline readonly required reversed selected toolautosubmit'.split(
     ' '
   )
 );

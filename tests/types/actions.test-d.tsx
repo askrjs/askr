@@ -26,6 +26,10 @@ expectAssignable<JSX.Element>(
 const command = action<{ name: string }, { id: string }>(rename);
 expectType<ActionStatus<{ id: string }>>(command.state());
 expectType<Promise<{ id: string }>>(command.submit({ name: 'Askr' }));
+expectType<Promise<{ id: string }>>(
+  command.submit({ name: 'Askr' }, { signal: new AbortController().signal })
+);
+expectError(command.submit({ name: 'Askr' }, { signal: 'abort' }));
 
 const explicitCsrf = action<{ name: string }, { id: string }>(rename, {
   csrfToken: async (signal) => {

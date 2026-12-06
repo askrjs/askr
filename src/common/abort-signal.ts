@@ -4,7 +4,10 @@
  * `AbortSignal.any` is not available in every browser and host Askr targets,
  * so this uses it when present and otherwise forwards aborts itself.
  */
-export function anyAbortSignal(signals: readonly AbortSignal[]): AbortSignal {
+export function anyAbortSignal(
+  signals: readonly AbortSignal[],
+  onRelease?: (release: () => void) => void
+): AbortSignal {
   const native = (AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal })
     .any;
   if (typeof native === 'function')
@@ -31,5 +34,6 @@ export function anyAbortSignal(signals: readonly AbortSignal[]): AbortSignal {
     listeners.set(signal, listener);
     signal.addEventListener('abort', listener, { once: true });
   }
+  onRelease?.(release);
   return controller.signal;
 }

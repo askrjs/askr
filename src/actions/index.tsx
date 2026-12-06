@@ -1,6 +1,7 @@
 import type { RenderableChild } from '../common/vnode';
 import { anyAbortSignal } from '../common/abort-signal';
 import type { JSXElement } from '../common/jsx';
+import type { KnownIntrinsicElementProps } from '../common/props';
 import type { ObjectSchema } from '@askrjs/schema';
 import { getSignal, state } from '../core/api/state';
 import {
@@ -69,7 +70,13 @@ export function ActionForm<TInput extends Record<string, unknown>>({
   readonly action: ActionDescriptor<TInput>;
   readonly children?: RenderableChild;
   readonly [key: string]: unknown;
-}): JSXElement {
+} & Pick<
+  KnownIntrinsicElementProps['form'],
+  | 'toolname'
+  | 'tooldescription'
+  | 'toolautosubmit'
+  | Extract<keyof KnownIntrinsicElementProps['form'], `onSubmit${string}`>
+>): JSXElement {
   const token = csrfToken();
   return (
     <form {...props} method="post">
@@ -230,7 +237,7 @@ export function action<
     if (binding?.runtime !== runtime || binding?.actionId !== descriptor.id)
       assertDataRuntimeActive(runtime);
   }
-  const signal = composedActionSignal(getSignal(), runtime.retirement.signal);
+  const lifetime = composedActionSignal(getSignal(), runtime.retirement.signal);
   const value = state<ActionStatus<TResult>>(
     initialStatus<TResult>(descriptor.id)
   );
@@ -250,19 +257,30 @@ export function action<
   const setValue = value.set;
   return {
     state: value,
-    async submit(input: TInput): Promise<TResult> {
-      signal?.throwIfAborted();
+    async submit(
+      input: TInput,
+      { signal: callerSignal }: { readonly signal?: AbortSignal } = {}
+    ): Promise<TResult> {
+      lifetime.throwIfAborted();
+      callerSignal?.throwIfAborted();
+      let releaseSignal: (() => void) | undefined;
+      const signal = callerSignal
+        ? anyAbortSignal([lifetime, callerSignal], (release) => {
+            releaseSignal = release;
+          })
+        : lifetime;
       const generation = (actionSubmissionGenerations.get(value) ?? 0) + 1;
       actionSubmissionGenerations.set(value, generation);
       // Keep the last settled result visible while a replacement submission
       // is in flight. This is important for hydrated forms, where users may
       // submit again before the first request settles.
-      setValue((previous) => ({ pending: true, result: previous.result }));
       try {
+        setValue((previous) => ({ pending: true, result: previous.result }));
+        signal.throwIfAborted();
         const submissionToken = resolveToken
-          ? await raceAbort(Promise.resolve(resolveToken(signal!)), [signal!])
+          ? await raceAbort(Promise.resolve(resolveToken(signal)), [signal])
           : readSubmitTimeCsrfToken(token, csrfCookie);
-        signal?.throwIfAborted();
+        signal.throwIfAborted();
         if (
           resolveToken &&
           submissionToken !== undefined &&
@@ -284,7 +302,7 @@ export function action<
               : {}),
           },
           body: JSON.stringify(input),
-          ...(signal ? { signal } : {}),
+          signal,
         });
         const responseResult = responsePromise.then(async (response) => {
           let parsed: unknown;
@@ -347,10 +365,10 @@ export function action<
         // If cancellation wins the race, the response observer still needs
         // to consume and classify a later response without an unhandled error.
         void responseResult.catch(() => undefined);
-        const { envelope, redirect } = await (signal
-          ? raceAbort(responseResult, [signal])
-          : responseResult);
-        signal?.throwIfAborted();
+        const { envelope, redirect } = await raceAbort(responseResult, [
+          signal,
+        ]);
+        signal.throwIfAborted();
         if (
           isCurrentAsyncGeneration(
             actionSubmissionGenerations.get(value) ?? 0,
@@ -358,21 +376,30 @@ export function action<
           )
         ) {
           setValue({ pending: false, result: envelope.result });
-          signal?.throwIfAborted();
+          signal.throwIfAborted();
           if (redirect) followSameOriginRedirect(redirect);
         }
         return envelope.result as TResult;
       } catch (error) {
         if (
-          !signal?.aborted &&
+          !lifetime.aborted &&
           isCurrentAsyncGeneration(
             actionSubmissionGenerations.get(value) ?? 0,
             generation
           )
         ) {
-          setValue({ pending: false, error });
+          if (signal.aborted) {
+            setValue((previous) => ({
+              pending: false,
+              result: previous.result,
+            }));
+          } else {
+            setValue({ pending: false, error });
+          }
         }
         throw error;
+      } finally {
+        releaseSignal?.();
       }
     },
   };

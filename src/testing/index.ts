@@ -9,3 +9,10 @@ export type { MockQueryOptions, MockRefresh } from './query-fixtures';
 export * from './invalidation';
 export { getRouteWarnings } from './routes';
 export type { RoutePatternWarning } from './routes';
+export { webMcpBrowser } from './webmcp';
+export type {
+  WebMcpBrowserTest,
+  WebMcpFormInspection,
+  WebMcpTestPage,
+  WebMcpTestTool,
+} from './webmcp';
