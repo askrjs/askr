@@ -24,6 +24,14 @@ export function getCurrentRouteRequestId(): number {
   return activeRouteRequestId;
 }
 
+export function getRouteRequestSignal(
+  requestId: number
+): AbortSignal | undefined {
+  return isStaleRouteRequest(requestId)
+    ? undefined
+    : activeRouteRequestController?.signal;
+}
+
 /**
  * @internal Teardown-only cancellation. Prefer aborting through the signal
  * returned by `beginRouteRequest()`; this exists for registry teardown, where

@@ -123,12 +123,13 @@ try {
       'import { renderToString } from "@askrjs/askr/ssr";',
       'import { createStaticGen } from "@askrjs/askr/ssg";',
       'import { defineAction } from "@askrjs/askr/actions";',
+      'import { defineWebMcpTool, webMcpTool } from "@askrjs/askr/webmcp";',
       'const [count] = state(1);',
       'const view = <><span>{count()}</span></>;',
       'const spread = { title: "spread props" };',
       'const keyed = <span {...spread} key="after-spread">keyed</span>;',
       'route("/", () => view);',
-      'void [Fragment, jsx, jsxs, view, keyed, createRouteRegistry, renderToString, createStaticGen, defineAction];',
+      'void [Fragment, jsx, jsxs, view, keyed, createRouteRegistry, renderToString, createStaticGen, defineAction, defineWebMcpTool, webMcpTool];',
     ].join('\n')
   );
   // Without the peers, their own types degrade to `any`, but Askr's types
@@ -233,7 +234,7 @@ try {
     [
       '--input-type=module',
       '-e',
-      `const { default: config } = await import(${JSON.stringify(pathToFileURL(join(consumerRoot, 'vite.config.ts')).href)}); if (config.test?.environment !== 'jsdom') throw new Error('Installed Vite+ config did not load');`,
+      `const { default: config } = await import(${JSON.stringify(pathToFileURL(join(consumerRoot, 'vite.config.ts')).href)}); if (config.test?.environment !== 'jsdom') throw new Error('Installed Vite+ config did not load'); await import('@askrjs/askr/webmcp');`,
     ],
     { cwd: consumerRoot, stdio: 'inherit' }
   );

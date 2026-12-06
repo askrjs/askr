@@ -60,6 +60,35 @@ function mount(resolve?: Resolver) {
   };
 }
 
+it('should forward caller cancellation without retiring the action owner', async () => {
+  const work = deferred<Response>();
+  const request = vi.fn(
+    (_input: RequestInfo | URL, _init?: RequestInit) => work.promise
+  );
+  vi.stubGlobal('fetch', request);
+  const { command } = mount();
+  const caller = new AbortController();
+  const submission = command.submit(
+    { name: 'first' },
+    { signal: caller.signal }
+  );
+  const outcome = submission.catch((error: unknown) => error);
+  const reason = new Error('caller canceled');
+  caller.abort(reason);
+
+  expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  await expect(outcome).resolves.toBe(reason);
+  expect(command.state().pending).toBe(false);
+
+  work.resolve(Response.json({ result: { saved: 'late' }, redirect: '/late' }));
+  await Promise.resolve();
+  expect(command.state().result).toBeUndefined();
+  request.mockResolvedValueOnce(Response.json({ result: { saved: 'second' } }));
+  await expect(command.submit({ name: 'second' })).resolves.toEqual({
+    saved: 'second',
+  });
+});
+
 it('should abort a default-token POST when its data runtime retires', async () => {
   const pending = deferred<Response>();
   const request = vi.fn(

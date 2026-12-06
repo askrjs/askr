@@ -256,3 +256,71 @@ export {
   submit,
   type,
 };
+
+/** The browser evaluation and handle operations needed from Playwright Page or Frame. */
+export interface WebMcpTestPage {
+  evaluate<TResult, TArg>(
+    run: (argument: TArg) => TResult | Promise<TResult>,
+    argument: TArg
+  ): Promise<TResult>;
+  evaluateHandle<THandle, TArg>(
+    run: (argument: TArg) => THandle,
+    argument: TArg
+  ): Promise<{
+    evaluate<TResult>(
+      run: (handle: THandle) => TResult | Promise<TResult>
+    ): Promise<TResult>;
+    dispose(): Promise<void>;
+  }>;
+}
+
+/** A serializable snapshot of the metadata the browser exposed for a tool. */
+export interface WebMcpTestTool {
+  readonly name: string;
+  readonly description: string;
+  readonly title: string;
+  readonly inputSchema: {
+    readonly properties?: Readonly<Record<string, unknown>>;
+  } | null;
+  readonly outputSchema: object | null;
+  readonly annotations: object | null;
+}
+
+/** Compare native form controls with the parameters the browser exposes. */
+export interface WebMcpFormInspection {
+  readonly name: string | null;
+  readonly status:
+    | 'unsupported'
+    | 'missing-metadata'
+    | 'ambiguous'
+    | 'not-discovered'
+    | 'discovered';
+  readonly missingAttributes: readonly ('toolname' | 'tooldescription')[];
+  readonly parameters: readonly string[];
+  readonly fields: readonly {
+    readonly name: string;
+    readonly control: string;
+    readonly status:
+      | 'hidden'
+      | 'disabled'
+      | 'unnamed'
+      | 'unverified'
+      | 'exposed'
+      | 'not-exposed';
+  }[];
+}
+
+/** Drive genuine, document-local WebMCP discovery and invocation in browser tests. */
+export interface WebMcpBrowserTest {
+  list(): Promise<readonly WebMcpTestTool[]>;
+  inspectForm(selector: string): Promise<WebMcpFormInspection>;
+  /** Resolve with the decoded result, or undefined when the tool navigates. */
+  invoke(
+    name: string,
+    input?: object,
+    options?: { readonly signal?: AbortSignal }
+  ): Promise<unknown>;
+}
+
+/** Test agent discovery, reviewed submission, and cancellation in a Playwright Page or Frame. */
+export declare function webMcpBrowser(page: WebMcpTestPage): WebMcpBrowserTest;

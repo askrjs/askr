@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- Preview component-owned browser tools in `@askrjs/askr/webmcp` and declarative WebMCP attributes on native forms and `ActionForm`. Forms wait for user submission by default.
+- Author typed tools inline, observe registration, and return actionable input errors. Use `webMcpSubmit` to return an existing client submit handler's result to a browser agent.
+- Accept a caller's `AbortSignal` in `action().submit(input, { signal })`.
+- Signal WebMCP discovery readiness during startup and route changes. Use `waitForWebMcpToolsUntil` for asynchronous setup owned by the application.
+- Inspect native WebMCP form exposure and drive cancellable browser invocations with `webMcpBrowser` from `@askrjs/askr/testing`.
+
 ## 0.5.2 - 2026-11-28
 
 ### Fixed

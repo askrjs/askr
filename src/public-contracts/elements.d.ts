@@ -1,3 +1,5 @@
+import type { WebMcpSubmitEvent } from './webmcp/index.js';
+
 /**
  * Common call contracts: Props
  *
@@ -158,7 +160,7 @@ interface IntrinsicEventProps {
   onSelectStart?: BivariantHandler<Event> | null;
   onSlotChange?: BivariantHandler<Event> | null;
   onStalled?: BivariantHandler<Event> | null;
-  onSubmit?: BivariantHandler<SubmitEvent> | null;
+  onSubmit?: BivariantHandler<WebMcpSubmitEvent> | null;
   onSuspend?: BivariantHandler<Event> | null;
   onTimeUpdate?: BivariantHandler<Event> | null;
   onToggle?: BivariantHandler<ToggleEvent> | null;
@@ -344,6 +346,9 @@ interface ButtonIntrinsicProps extends IntrinsicProps {
   value?: ReactiveProp<IntrinsicFormValue>;
 }
 interface FormIntrinsicProps extends IntrinsicProps {
+  toolname?: ReactiveProp<IntrinsicTextValue>;
+  tooldescription?: ReactiveProp<IntrinsicTextValue>;
+  toolautosubmit?: ReactiveProp<IntrinsicBooleanValue>;
   action?: ReactiveProp<IntrinsicTextValue>;
   autoComplete?: ReactiveProp<IntrinsicTextValue>;
   autocomplete?: ReactiveProp<IntrinsicTextValue>;
@@ -357,6 +362,7 @@ interface ImageIntrinsicProps extends IntrinsicProps {
   width?: ReactiveProp<IntrinsicTextLikeValue>;
 }
 interface InputIntrinsicProps extends IntrinsicProps {
+  toolparamdescription?: ReactiveProp<IntrinsicTextValue>;
   formAction?: ReactiveProp<IntrinsicTextValue>;
   formEncType?: ReactiveProp<IntrinsicTextValue>;
   formMethod?: ReactiveProp<IntrinsicTextValue>;
@@ -479,6 +485,7 @@ interface OptionIntrinsicProps extends IntrinsicProps {
   value?: ReactiveProp<IntrinsicFormValue>;
 }
 interface SelectIntrinsicProps extends IntrinsicProps {
+  toolparamdescription?: ReactiveProp<IntrinsicTextValue>;
   disabled?: ReactiveProp<IntrinsicBooleanValue>;
   multiple?: ReactiveProp<IntrinsicBooleanValue>;
   name?: ReactiveProp<IntrinsicTextValue>;
@@ -486,6 +493,7 @@ interface SelectIntrinsicProps extends IntrinsicProps {
   value?: ReactiveProp<IntrinsicFormValue>;
 }
 interface TextareaIntrinsicProps extends IntrinsicProps {
+  toolparamdescription?: ReactiveProp<IntrinsicTextValue>;
   autoComplete?: ReactiveProp<IntrinsicTextValue>;
   autocomplete?: ReactiveProp<IntrinsicTextValue>;
   cols?: ReactiveProp<IntrinsicNumberValue>;

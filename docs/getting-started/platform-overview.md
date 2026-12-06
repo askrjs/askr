@@ -33,6 +33,8 @@ published set and the distinction between `@askrjs/testing` and
   through `Resolve` and can stream after the document shell.
 - `defineAction()` creates a browser-safe descriptor. A matched route must
   authorize it, while the server composition root registers its handler once.
+- Components and forms can expose tools to browser agents through the
+  [WebMCP preview](../guides/webmcp.md).
 - `defineScope()` and `readScope()` provide lexical context without a global
   singleton. Render-scoped state and data primitives use call-order slots.
 - Functions, closures, and structural interfaces are preferred over classes.

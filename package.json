@@ -100,6 +100,10 @@
       "types": "./dist/actions/index.d.ts",
       "import": "./dist/actions/index.js"
     },
+    "./webmcp": {
+      "types": "./dist/webmcp/index.d.ts",
+      "import": "./dist/webmcp/index.js"
+    },
     "./ssr": {
       "types": "./dist/ssr/index.d.ts",
       "import": "./dist/ssr/index.js"

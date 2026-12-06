@@ -47,6 +47,7 @@ import {
   shouldMountRoutedShellFromPath,
 } from './scenarios/routed-shell';
 import { mountAdjacentForBoundariesScenario as mountAdjacentForBoundariesFixture } from './scenarios/adjacent-for-boundaries';
+import { mountWebMcpInventoryScenario } from './scenarios/webmcp-inventory';
 
 function flushSchedulers(): void {
   flushCoreScheduler();
@@ -936,7 +937,9 @@ const autoStartEnabled =
   ).__ASKR_BROWSER_AUTOSTART__ !== false;
 
 if (autoStartEnabled) {
-  if (scenario === 'interaction') {
+  if (pathname === '/webmcp/inventory' || pathname === '/webmcp/about') {
+    void mountWebMcpInventoryScenario(root);
+  } else if (scenario === 'interaction') {
     mountInteractionScenario();
   } else if (scenario === 'guarded') {
     void mountGuardedRouterScenario();

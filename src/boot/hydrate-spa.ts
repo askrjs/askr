@@ -3,6 +3,7 @@
  */
 import { resetHydratedCsrfToken } from '../common/csrf-token';
 import { isProductionEnvironment } from '../common/env';
+import { beginWebMcpReadiness } from '../webmcp/readiness';
 import type { ResolvedRoute } from '../common/router';
 import {
   configureNavigationFocus,
@@ -132,6 +133,10 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
         activateHydrationBoundary(rootElement, boundary)
       ),
     config.hydrate?.skipSelectors
+  );
+  const webMcpReady = beginWebMcpReadiness(
+    rootElement.ownerDocument,
+    boot.signal
   );
   try {
     applyDeferredStreamPatches(rootElement);
@@ -459,6 +464,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
     if (!boot.stale()) throw error;
     restart = boot.restart();
   } finally {
+    webMcpReady?.();
     boot.detach();
   }
   if (restart) await createSPA(config);

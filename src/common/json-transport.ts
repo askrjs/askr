@@ -55,21 +55,48 @@ function objectLabel(value: object): string {
     : 'class instance';
 }
 
+const objectConstructorSource = Function.prototype.toString.call(Object);
+
+function isForeignObjectPrototype(prototype: object): boolean {
+  const constructor: unknown = Object.getOwnPropertyDescriptor(
+    prototype,
+    'constructor'
+  )?.value;
+  return (
+    typeof constructor === 'function' &&
+    Function.prototype.toString.call(constructor) === objectConstructorSource &&
+    constructor.prototype === prototype
+  );
+}
+
+function hasCustomJsonSerializer(object: object): boolean {
+  for (
+    let owner: object | null = object;
+    owner;
+    owner = Object.getPrototypeOf(owner)
+  ) {
+    const property = Object.getOwnPropertyDescriptor(owner, 'toJSON');
+    if (property)
+      return !('value' in property) || typeof property.value === 'function';
+  }
+  return false;
+}
+
 /**
- * Validate that `value` survives the hydration JSON transport unchanged:
- * `null`, strings, booleans, finite numbers, dense arrays, plain objects, and
- * framework deferred values. Anything `JSON.stringify()` would drop, coerce, or
- * reject (undefined, functions, bigint, `Date`, `Map`, class instances, cycles,
- * and so on) throws a `TypeError` naming `subject` and the value's path, then
- * `hint`. Accessors are rejected without being invoked. The walk is
- * iterative, so nesting depth is bounded by memory rather than the call
- * stack, and paths are formatted only on failure.
+ * Validate `null`, strings, booleans, finite numbers, dense arrays, and plain
+ * objects for JSON transport. Hydration also accepts framework deferred
+ * values. Plain JSON mode accepts ordinary objects from other realms and
+ * rejects custom serializers. Invalid data throws a `TypeError` naming
+ * `subject` and the value's path, then `hint`. The walk is iterative and checks
+ * property descriptors without invoking accessors.
  */
 export function validateJsonTransportValue(
   value: unknown,
   subject: string,
-  hint: string
+  hint: string,
+  options?: { readonly plainJson?: boolean }
 ): void {
+  const plainJson = options?.plainJson === true;
   const fail = (path: string, reason: string): never => {
     throw new TypeError(
       `[Askr] ${subject} at "${path}" is not JSON transport-safe: ${reason}. ${hint}`
@@ -106,7 +133,7 @@ export function validateJsonTransportValue(
     // Deferred values carry a symbol marker; plain data has no symbols. A
     // deferred stays an ancestor while its value is walked.
     const hasSymbols = Object.getOwnPropertySymbols(object).length > 0;
-    if (hasSymbols && isDeferred(object)) {
+    if (hasSymbols && !plainJson && isDeferred(object)) {
       if (object.state === 'fulfilled') visit(object.value, frame, 'value');
       continue;
     }
@@ -114,7 +141,11 @@ export function validateJsonTransportValue(
     const array = Array.isArray(object) ? (object as unknown[]) : undefined;
     if (!array) {
       const prototype = Object.getPrototypeOf(object);
-      if (prototype !== Object.prototype && prototype !== null) {
+      if (
+        prototype !== Object.prototype &&
+        prototype !== null &&
+        !(plainJson && isForeignObjectPrototype(prototype))
+      ) {
         fail(
           pathOf(frame),
           `${objectLabel(object)} instances are not supported; use a plain object`
@@ -123,6 +154,9 @@ export function validateJsonTransportValue(
     }
     if (hasSymbols)
       fail(pathOf(frame), 'symbol-keyed properties are not supported');
+    if (plainJson && 'toJSON' in object && hasCustomJsonSerializer(object)) {
+      fail(pathOf(frame), 'custom JSON serializers are not supported');
+    }
 
     const keys = Object.keys(object);
     // A dense array without named properties owns exactly its indices, in

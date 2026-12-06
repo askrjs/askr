@@ -2,6 +2,7 @@
  * App bootstrap and mount
  */
 import { isProductionEnvironment } from '../common/env';
+import { beginWebMcpReadiness } from '../webmcp/readiness';
 import { jsx } from '../jsx/jsx-runtime';
 import {
   configureNavigationFocus,
@@ -109,6 +110,10 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
 
   // The initial route owns an epoch before any asynchronous auth/loader work.
   const boot = beginSessionAuthBoot(routeAuth, dataRuntime);
+  const webMcpReady = beginWebMcpReadiness(
+    rootElement.ownerDocument,
+    boot.signal
+  );
   let restart = false;
   try {
     const initialRoute = await boot.wait(
@@ -201,6 +206,7 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
     if (!boot.stale()) throw error;
     restart = boot.restart();
   } finally {
+    webMcpReady?.();
     boot.detach();
   }
   if (restart) await createSPA(config);

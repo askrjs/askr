@@ -26,7 +26,15 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      provider: playwright(
+        browser === 'chromium'
+          ? {
+              launchOptions: {
+                args: ['--enable-features=WebMCP,WebMCPTesting'],
+              },
+            }
+          : {}
+      ),
       instances: [{ browser }],
     },
     globals: true,

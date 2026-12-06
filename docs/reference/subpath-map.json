@@ -53,6 +53,10 @@
       "purpose": "action descriptors and forms",
       "stability": "stable"
     },
+    "./webmcp": {
+      "purpose": "component-owned browser agent tools",
+      "stability": "preview"
+    },
     "./ssr": { "purpose": "server rendering", "stability": "stable" },
     "./ssg": { "purpose": "static generation", "stability": "stable" },
     "./jsx-runtime": {

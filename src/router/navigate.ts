@@ -4,6 +4,7 @@
 
 import { isPromiseLike } from '../common/promise';
 import { logger } from '../common/logger';
+import { beginWebMcpReadiness } from '../webmcp/readiness';
 import {
   configureNavigationRegistryHost,
   getCurrentHref,
@@ -277,8 +278,9 @@ function navigateWithRedirectState(
   );
 
   if (isPromiseLike(resolvedTargets)) {
+    const webMcpReady = beginWebMcpReadiness(document, request.signal);
     beginPendingNavigation(request.id, href);
-    void Promise.resolve(resolvedTargets).then(
+    const resolving = Promise.resolve(resolvedTargets).then(
       (targets) => {
         endPendingNavigation(request.id);
         if (isStaleRouteRequest(request.id)) {
@@ -313,6 +315,7 @@ function navigateWithRedirectState(
         );
       }
     );
+    if (webMcpReady) void resolving.then(webMcpReady, webMcpReady);
     return;
   }
 
@@ -415,8 +418,9 @@ function handlePopState(event: PopStateEvent): void {
   );
 
   if (isPromiseLike<AppNavigationTarget[]>(resolvedTargets)) {
+    const webMcpReady = beginWebMcpReadiness(document, request.signal);
     beginPendingNavigation(request.id, href);
-    void Promise.resolve(resolvedTargets).then(
+    const resolving = Promise.resolve(resolvedTargets).then(
       (next) => {
         endPendingNavigation(request.id);
         applyResolved(next);
@@ -434,6 +438,7 @@ function handlePopState(event: PopStateEvent): void {
         if (!returnToRenderedHistoryEntry()) reloadDocument();
       }
     );
+    if (webMcpReady) void resolving.then(webMcpReady, webMcpReady);
     return;
   }
 

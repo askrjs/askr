@@ -1,4 +1,9 @@
-import { JSXElementType, JSXElement, Props } from '../elements.js';
+import {
+  JSXElementType,
+  JSXElement,
+  Props,
+  KnownIntrinsicElementProps,
+} from '../elements.js';
 import '../jsx-globals.js';
 import { InferSchema, ObjectSchema } from '../peer-types.js';
 import { StateTuple, state } from './state.js';
@@ -31,7 +36,13 @@ declare function ActionForm<TInput extends Record<string, unknown>>({
   readonly action: ActionDescriptor<TInput>;
   readonly children?: RenderableChild;
   readonly [key: string]: unknown;
-}): JSXElement;
+} & Pick<
+  KnownIntrinsicElementProps['form'],
+  | 'toolname'
+  | 'tooldescription'
+  | 'toolautosubmit'
+  | Extract<keyof KnownIntrinsicElementProps['form'], `onSubmit${string}`>
+>): JSXElement;
 
 /** Server-replayed validation failure for an {@link ActionForm} submission. */
 interface ActionValidationError {
@@ -73,7 +84,11 @@ declare function action<
   }
 ): {
   state: StateTuple<ActionStatus<TResult>>;
-  submit(input: TInput): Promise<TResult>;
+  /** Submit the action, optionally canceling the client request with a caller signal. */
+  submit(
+    input: TInput,
+    options?: { readonly signal?: AbortSignal }
+  ): Promise<TResult>;
 };
 export {
   ActionDescriptor,
