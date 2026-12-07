@@ -10,6 +10,12 @@
 - Signal WebMCP discovery readiness during startup and route changes. Use `waitForWebMcpToolsUntil` for asynchronous setup owned by the application.
 - Inspect native WebMCP form exposure and drive cancellable browser invocations with `webMcpBrowser` from `@askrjs/askr/testing`.
 
+## 0.5.3 - 2026-12-07
+
+### Fixed
+
+- Run tests through Vite+ instead of a direct Vitest dependency.
+
 ## 0.5.2 - 2026-11-28
 
 ### Fixed
