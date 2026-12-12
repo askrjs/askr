@@ -38,7 +38,7 @@ Static generation is demonstrated separately in `../ssg`.
 - `src/api.ts` composes the OpenAPI definition.
 - `src/boot/*` composes dependencies and query handlers.
 - `src/app.ts` composes auth, middleware, API fallback, probes, and page SSR.
-- `src/server/*` and `serve.mjs` are the Vite and Node hosting boundaries.
+- `src/server/*` and `serve.ts` are the Vite and Node hosting boundaries.
 
 ## Try it
 

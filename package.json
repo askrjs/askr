@@ -2,10 +2,6 @@
   "name": "askr-workspace",
   "private": true,
   "license": "Apache-2.0",
-  "packageManager": "npm@12.2.3",
-  "engines": {
-    "node": ">=24.0.0"
-  },
   "workspaces": [
     "packages/auth",
     "packages/schema",
@@ -36,27 +32,45 @@
     "examples/provider-auth",
     "examples/destroyer"
   ],
+  "type": "module",
   "scripts": {
     "build": "npm run build --workspace packages && npm rebuild @askrjs/cli",
     "build:examples": "npm run build -w askr-examples -w destroyer",
     "test": "npm run test:workspace && npm test --workspace packages && npm test -w askr-examples -w destroyer",
-    "check": "npm run build && npm run test:workspace && npm run check --workspace packages && npm run check -w askr-examples -w destroyer",
+    "check": "npm run build && tsc -p tsconfig.json && npm run test:workspace && npm run check --workspace packages && npm run check -w askr-examples -w destroyer",
     "acceptance": "npm run build && npm run acceptance -w askr-examples -w destroyer",
-    "publish:order": "node packages/askr/scripts/publish-order.mjs",
-    "lint": "npm run lint --workspace packages --if-present",
-    "typecheck": "npm run typecheck --workspace packages --if-present",
+    "publish:order": "node tooling/publish-order.ts",
+    "lint": "vp lint lint tooling tests && npm run lint --workspace packages",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspace packages",
     "fmt": "npm run fmt --workspace packages --if-present --",
     "pack:check": "npm run pack:check --workspace packages --if-present",
     "test:types": "npm run test:types --workspace packages --if-present",
     "test:installed": "npm run test:installed --workspace packages --if-present",
     "test:coverage": "npm run test:coverage --workspace packages --if-present",
-    "test:workspace": "npm ls --depth=0 --parseable && node --test tests/workspace.test.mjs"
+    "test:workspace": "npm ls --depth=0 --parseable && node --test lint/*.test.ts tests/*.test.ts tests/actions/*.test.ts",
+    "test:packed": "npm run test:packed --workspace packages --if-present"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^26.6.10",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "@vitest/browser-playwright": "5.1.1",
+    "@vitest/coverage-v8": "5.1.1",
+    "cross-env": "^10.1.0",
+    "playwright": "1.65.1",
+    "publint": "^0.3.25",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite-plus": "1.8.0"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1",
-    "dompurify": "3.4.18"
+    "dompurify": "3.4.18",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
   },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "npm@12.2.3",
   "allowScripts": {
     "fsevents@2.3.3": true,
     "fsevents@2.3.2": true,

@@ -835,7 +835,6 @@
   },
   "scripts": {
     "new:theme": "node ./scripts/new-theme.js",
-    "clean": "npx --yes rimraf dist node_modules",
     "bench": "npm run bench:tier1 && npm run bench:tier2 && npm run bench:tier3",
     "bench:tier1": "cross-env NODE_ENV=production vp test bench --run --reporter=default --config vitest.bench.tier1.config.ts",
     "bench:tier2": "cross-env NODE_ENV=production vp test bench --run --reporter=default --config vitest.bench.tier2.config.ts",
@@ -846,14 +845,14 @@
     "test:browser": "playwright test",
     "test:forced-colors": "playwright test --project=forced-colors",
     "test:publint": "publint",
-    "test:installed": "node tests/installed-types.js",
+    "test:installed": "node tests/installed-types.ts",
     "fmt": "vp fmt .",
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.pack.json --noEmit",
-    "build": "vp pack",
-    "pack:check": "node tests/package-artifacts.js",
-    "test:bundle": "node tests/granular-bundle.js",
-    "changelog:check": "node scripts/check-changelog.mjs",
+    "build": "vp pack && tsc --ignoreConfig --target es2022 --module nodenext --types node --skipLibCheck --outDir scripts scripts/new-theme.ts",
+    "pack:check": "node tests/package-artifacts.ts",
+    "test:bundle": "node tests/granular-bundle.ts",
+    "changelog:check": "node ../../tooling/check-changelog.ts",
     "check": "npm run changelog:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:installed && npm run test:publint && npm run pack:check && npm run test:bundle",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
@@ -863,16 +862,8 @@
     "@askrjs/askr": ">=0.5.0 <0.6.0",
     "@askrjs/ui": ">=0.5.0 <0.6.0",
     "@askrjs/vite": ">=0.5.0 <0.6.0",
-    "@playwright/test": "1.65.1",
-    "@tsdown/css": "0.23.7",
-    "@types/node": "^26.6.10",
-    "@typescript/native": "npm:typescript@^7.0.2",
     "axe-core": "^4.14.1",
-    "cross-env": "^10.1.0",
-    "jsdom": "^31.0.1",
-    "publint": "^0.3.25",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite-plus": "1.8.0"
+    "jsdom": "^31.0.1"
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.0 <0.6.0",
@@ -880,6 +871,5 @@
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.0.1"
+  }
 }

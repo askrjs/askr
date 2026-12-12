@@ -1,71 +1,17 @@
-# Development: Repository Structure
+# Repository structure
 
-The Askr platform is developed as a set of sibling package repositories under
-the `askrjs` GitHub organization. This `askr` repository owns the core runtime
-and the platform-level documentation.
+The [workspace root](../../../../README.md) owns installation, the npm lockfile,
+repository hooks, formatting and lint commands. See the [history index](../../../../HISTORY.md)
+for commits from the original repositories.
 
-## Local Checkout Layout
+- `packages/askr` owns the runtime and platform documentation.
+- Each directory in `packages/` contains a separately published npm package.
+- `packages/cli/templates` contains complete projects copied to user applications.
+- `examples/` contains private applications, including Destroyer. Shared example checks live in `examples/tests`.
+- `lint/` holds repository rules. `packages/lint` is the published plugin.
+- `tooling/` and `tests/` hold shared TypeScript tools and workspace checks.
 
-```text
-askrjs/
-  askr/          - core runtime and platform docs
-  askr-ui/       - headless UI primitives
-  askr-themes/   - optional styling layer
-  askr-lucide/   - Lucide icon wrappers
-  askr-cli/      - CLI tooling and project templates
-  askr-vite/     - Vite integration
-  askr-charts/   - chart presentation primitives
-```
-
-Each package has its own Git history, package metadata, tests, and release
-configuration.
-
-## Package Relationships
-
-```text
-application
-  depends on askr
-  optionally depends on askr-ui, askr-themes, askr-lucide, and askr-charts
-  uses askr-cli and askr-vite as development tooling
-
-askr-ui, askr-themes, askr-lucide, askr-cli, askr-vite, and askr-charts
-  depend on or peer-depend on askr where runtime integration is required
-```
-
-Package-specific docs live in the package repo that owns the behavior. The
-`askr` docs may describe package boundaries and platform-level workflows, but
-they should not duplicate package-owned references.
-
-## CLI Templates
-
-Scaffold templates live in the CLI repo:
-
-```text
-askr-cli/
-  src/
-  templates/
-    spa/
-    ssr/
-    ssg/
-    startkit/
-```
-
-## Common Scripts
-
-Most package repos expose a small set of npm scripts:
-
-| Script          | Purpose                         |
-| --------------- | ------------------------------- |
-| `npm run build` | Build package artifacts         |
-| `npm test`      | Run package tests where present |
-| `npm run lint`  | Run package formatting checks   |
-| `npm run fmt`   | Format package files            |
-
-Check the target repo's `package.json` for the exact script list before running
-automation.
-
-## See Also
-
-- [Core source layout](./core-layout.md)
-- [Contributing](../../CONTRIBUTING.md)
-- [Release](./release.md)
+Use public package imports between workspaces. Run `npm ci` and `npm run build`
+at the root, then `npm run check -w @askrjs/askr` for runtime checks.
+See [core source layout](./core-layout.md), [contributing](../../../../CONTRIBUTING.md)
+and [coordinated releases](./coordinated-release.md).

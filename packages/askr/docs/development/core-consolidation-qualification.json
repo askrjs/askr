@@ -144,7 +144,7 @@
       ],
       "fixture_adaptations": [
         {
-          "file": "tests/package-artifacts.js",
+          "file": "tests/package-artifacts.ts",
           "original_sha256": "8a206696eae3127d2d8994f6fcc664d237855a89f151045dab35b4ee7676094e",
           "adapted_sha256": "a7eecb86109d9eadf492cbc673ea1b44d0e245d3f1f65326ee04d2a1fdc5e597"
         }
@@ -174,7 +174,7 @@
       ],
       "fixture_adaptations": [
         {
-          "file": "tests/installed-smoke.js",
+          "file": "tests/installed-smoke.ts",
           "original_sha256": "9750fcef185b2682bb8f769d1d8903a07ab0d2bbee5d310f6a2fc48daa69e202",
           "adapted_sha256": "c41f3b8c7405aa7a4189d8dc78e219a77cf4479eb7d9b04f013b92bc338d27ff"
         }
@@ -234,7 +234,7 @@
       ],
       "fixture_adaptations": [
         {
-          "file": "tests/package-artifacts.js",
+          "file": "tests/package-artifacts.ts",
           "original_sha256": "9405d28e6aa5d1e1cfb742b8b3e29c1559e7b702b3f1973695ce61503bf84858",
           "adapted_sha256": "e453b2feea1281d68c0a6dcd2e48c9417eb6b2f7fe0124bc9c888aa4b97b89e7"
         }
@@ -264,12 +264,12 @@
       ],
       "fixture_adaptations": [
         {
-          "file": "tests/package-artifacts.js",
+          "file": "tests/package-artifacts.ts",
           "original_sha256": "e3ce58124def62ed4fde59d871b891d970c441163cbae46f15814297dbd9fb05",
           "adapted_sha256": "fb05858198dd261abd5b0436008db1c0d3753ec64d9e5f7d0ced5a12817ae8f4"
         },
         {
-          "file": "tests/installed-types.js",
+          "file": "tests/installed-types.ts",
           "original_sha256": "6bf7d958504c1f6f726600b5de43020b46e3608d80101af5bc3139b2cb2d8caa",
           "adapted_sha256": "ea3f5d105005013b8f28b4f44de59a28d659b235031d617ceada1ce6dfc42370"
         }
@@ -307,7 +307,7 @@
       ],
       "fixture_adaptations": [
         {
-          "file": "scripts/check-package.mjs",
+          "file": "scripts/check-package.ts",
           "original_sha256": "78929dc3ff77ed050f025697b744a6d2dd81c8e40a948f9247d2907faf2088cb",
           "adapted_sha256": "a515b3a7364c9389242c9fdfe1249c3b4dd21eb4220b3c0918a0b65b295d1dc1"
         }
@@ -337,7 +337,7 @@
       ],
       "fixture_adaptations": [
         {
-          "file": "tests/package-artifacts.js",
+          "file": "tests/package-artifacts.ts",
           "original_sha256": "d4d3b52c971f37d1a2c245f2e4d4268d97359741809b367ccaad2359838f9623",
           "adapted_sha256": "4b841e70deb5fe7429241d270266cb8f654df3ad526797fb78fa41fc9b2bb612"
         }

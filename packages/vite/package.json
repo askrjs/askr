@@ -57,7 +57,7 @@
     "fmt": "vp fmt .",
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "pack:check": "node tests/package-artifacts.js && node tests/installed-surface.js",
+    "pack:check": "node tests/package-artifacts.ts && node tests/installed-surface.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:publint && npm run pack:check",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check"
@@ -70,16 +70,7 @@
   "devDependencies": {
     "@askrjs/askr": "^0.5.1",
     "@askrjs/server": ">=0.5.0 <0.6.0",
-    "@playwright/test": "1.65.1",
-    "@types/node": "^26.6.10",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "@typescript/typescript6": "npm:typescript@6.0.3",
-    "publint": "^0.3.25",
-    "sharp": "^0.35.5",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0",
-    "vitest": "5.1.1"
+    "sharp": "^0.35.5"
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.0 <0.6.0",
@@ -93,6 +84,5 @@
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.2.3"
+  }
 }

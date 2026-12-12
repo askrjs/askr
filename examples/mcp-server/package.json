@@ -19,7 +19,6 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.10",
-    "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
@@ -27,6 +26,5 @@
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.0.1"
+  }
 }

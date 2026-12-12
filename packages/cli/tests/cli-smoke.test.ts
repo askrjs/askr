@@ -206,7 +206,10 @@ test("should ship the TypeScript 6 compiler API given the TypeScript 7 compiler 
   };
 
   expect(packageJson.dependencies?.typescript).toBe("npm:@typescript/typescript6@^6.0.2");
-  expect(packageJson.devDependencies?.["@typescript/native"]).toBe("npm:typescript@^7.0.2");
+  const workspace = JSON.parse(
+    await fs.readFile(new URL("../../../package.json", import.meta.url), "utf8"),
+  );
+  expect(workspace.devDependencies["@typescript/native"]).toBe("npm:typescript@^7.0.2");
   expect(packageJson.devDependencies?.typescript).toBeUndefined();
 });
 

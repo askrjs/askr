@@ -17,9 +17,9 @@
     "test:browser": "playwright test --grep-invert @finding",
     "test:scenarios": "playwright test --grep-invert @finding",
     "test:development": "playwright test --config playwright.dev-findings.config.ts",
-    "test:findings": "node scripts/run-findings.mjs",
+    "test:findings": "node scripts/run-findings.ts",
     "test:visual": "playwright test --config playwright.visual.config.ts",
-    "test:visual:update": "node scripts/visual-update.mjs",
+    "test:visual:update": "node scripts/visual-update.ts",
     "test:visual:canonical": "docker build -f Dockerfile.visual -t destroyer-visual ../.. && docker run --rm destroyer-visual",
     "test:journey": "playwright test tests/browser/operations-workspace.spec.ts --grep responsive",
     "test:heap": "playwright test tests/browser/operations-workspace.spec.ts --grep 'heap plateau'",
@@ -49,6 +49,5 @@
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.2.3"
+  }
 }

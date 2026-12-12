@@ -227,7 +227,7 @@ describe("createIcon — rendered output", () => {
   });
 
   it("accepts every SVG element and attribute emitted by the pinned Lucide source", async () => {
-    const { collectIcons } = await import("../scripts/generate.js");
+    const { collectIcons } = await import("../scripts/generate.ts");
     for (const { name, iconNode } of collectIcons()) {
       expect(() => createIcon(`${name}Icon`, iconNode)).not.toThrow();
     }

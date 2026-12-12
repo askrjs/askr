@@ -42,7 +42,6 @@
     "access": "public"
   },
   "scripts": {
-    "clean": "npx rimraf node_modules dist",
     "build": "vp pack",
     "rebuild": "npm run clean && npm ci && npm run build",
     "dev": "vp pack --watch",
@@ -50,29 +49,24 @@
     "lint": "vp lint .",
     "typecheck": "npm run test:types",
     "test:publint": "publint",
-    "pack:check": "node tests/package-artifacts.js",
+    "pack:check": "node tests/package-artifacts.ts",
     "check": "npm run lint && npm run typecheck && npm run build && npm test && npm run test:publint && npm run pack:check",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
     "test": "npm run test:unit && npm run test:checks && npm run test:exports",
     "test:checks": "vp test run -c vitest.test.checks.config.ts",
-    "test:exports": "node tests/package-surface.js",
+    "test:exports": "node tests/package-surface.ts",
     "test:types": "tsc -p tsconfig.pack.json --noEmit",
     "test:unit": "vp test run -c vitest.config.ts"
   },
   "devDependencies": {
     "@askrjs/askr": "^0.5.1",
-    "jsdom": "^31.0.1",
-    "publint": "^0.3.25",
-    "typescript": "^7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0"
+    "jsdom": "^31.0.1"
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.0 <0.6.0"
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.2.3"
+  }
 }

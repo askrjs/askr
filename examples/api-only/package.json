@@ -16,7 +16,6 @@
     "check": "npm run lint && npm run typecheck && npm test && npm run openapi:check"
   },
   "dependencies": {
-    "@askrjs/auth": ">=0.5.1 <0.6.0",
     "@askrjs/node": ">=0.5.0 <0.6.0",
     "@askrjs/schema": ">=0.5.0 <0.6.0",
     "@askrjs/server": ">=0.5.0 <0.6.0"
@@ -30,6 +29,5 @@
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.0.1"
+  }
 }

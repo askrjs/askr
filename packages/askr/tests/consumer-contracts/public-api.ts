@@ -1,5 +1,5 @@
 // Every retained 0.5.0 named/entrypoint pair is an explicit installed import.
-// This fixture is copied outside the repository and compiled with TS6 and TS7.
+// This fixture is copied outside the repository and compiled with TypeScript 7.
 
 import {
   configureRenderDiagnostics as Entry0_configureRenderDiagnostics,

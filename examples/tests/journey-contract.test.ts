@@ -125,9 +125,9 @@ describe("progressive example journey contract", () => {
 
   it("should convert asset file URLs to native paths on every Node server entry", async () => {
     for (const file of [
-      "../ssr-only/serve.mjs",
+      "../ssr-only/serve.ts",
       "../ssr-only/src/server.ts",
-      "../api-ssr/serve.mjs",
+      "../api-ssr/serve.ts",
       "../api-ssr/src/server.ts",
     ]) {
       const source = await readFile(new URL(file, import.meta.url), "utf8");
@@ -162,7 +162,7 @@ describe("provider session application journey", () => {
     expect(stage.devDependencies.vitest).toBeUndefined();
     expect(stage.scripts.dev).toBe("npm run build && npm start");
     expect(stage.scripts.build).toContain("vp build");
-    expect(root.scripts.acceptance).toContain("test:provider-types");
+    expect(stage.scripts.check).toContain("npm run typecheck");
     expect(root.scripts.acceptance).toContain("test:provider-browser");
   });
   it("keeps provider secrets and transport in server modules with public package imports", async () => {

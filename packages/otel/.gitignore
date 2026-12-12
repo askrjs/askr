@@ -1,8 +1,0 @@
-node_modules/
-dist/
-*.tgz
-.DS_Store
-
-# Local agent state and worktrees
-.claude/
-.vitest/

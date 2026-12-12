@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev --host 127.0.0.1 --port 3003",
-    "start": "node serve.mjs",
+    "start": "node serve.ts",
     "build": "npm run build:client && npm run generate",
     "build:client": "vp build --configLoader native",
     "generate": "askr ssg --config ./ssg.config.ts --output ./dist/static",
@@ -31,6 +31,5 @@
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.0.1"
+  }
 }

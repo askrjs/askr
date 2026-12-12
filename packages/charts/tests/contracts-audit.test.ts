@@ -57,11 +57,11 @@ describe("cross-package contract audit", () => {
     }
   });
 
-  for (const document of ["README.md", "AGENTS.md", "CHARTING.md"] as const) {
+  for (const document of ["README.md", "../../AGENTS.md", "CHARTING.md"] as const) {
     it(`should keep every ${document} fence nonempty and on a checked language surface`, () => {
       const source = readFileSync(join(ROOT, document), "utf8");
       const fences = [...source.matchAll(/^```([^\n]*)\n([\s\S]*?)^```\s*$/gmu)];
-      if (document !== "AGENTS.md") expect(fences.length, document).toBeGreaterThan(0);
+      if (document !== "../../AGENTS.md") expect(fences.length, document).toBeGreaterThan(0);
       for (const [index, fence] of fences.entries()) {
         expect(["bash", "css", "ts", "tsx"]).toContain(fence[1]!.trim());
         expect(fence[2]!.trim(), `${document} fence ${index + 1}`).not.toBe("");

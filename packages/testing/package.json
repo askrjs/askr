@@ -45,15 +45,15 @@
   "scripts": {
     "build": "vp pack",
     "fmt": "vp fmt .",
-    "lint": "vp lint src tests vite.config.ts vitest.config.ts",
+    "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit",
     "test:unit": "vp test run -c vitest.config.ts",
     "test:coverage": "vp test run -c vitest.config.ts --coverage",
     "test:types": "npm run build && tsc -p tests/types/tsconfig.json",
     "test:publint": "publint",
-    "pack:check": "node tests/package-artifacts.js",
-    "test:packed": "node tests/package-consumers.js",
+    "pack:check": "node tests/package-artifacts.ts",
+    "test:packed": "node tests/package-consumers.ts",
     "check": "npm run fmt -- --check && npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check"
@@ -62,16 +62,9 @@
     "tough-cookie": "^6.1.0"
   },
   "devDependencies": {
-    "@askrjs/server": "^0.5.0",
-    "@typescript/typescript6": "npm:typescript@6.0.3",
-    "@vitest/coverage-v8": "5.1.1",
-    "publint": "^0.3.25",
-    "typescript": "7.0.2",
-    "vite-plus": "1.8.0",
-    "vitest": "5.1.1"
+    "@askrjs/server": "^0.5.0"
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.2.3"
+  }
 }

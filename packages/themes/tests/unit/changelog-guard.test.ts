@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { PACKAGE_JSON, ROOT_DIR } from "./test-paths";
 
-const GUARD = join(ROOT_DIR, "scripts", "check-changelog.mjs");
+const GUARD = join(ROOT_DIR, "../../tooling", "check-changelog.ts");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const fixtures: string[] = [];
 
@@ -168,7 +168,7 @@ describe("changelog release guard", () => {
       scripts: Record<string, string>;
     };
 
-    expect(pkg.scripts["changelog:check"]).toBe("node scripts/check-changelog.mjs");
+    expect(pkg.scripts["changelog:check"]).toBe("node ../../tooling/check-changelog.ts");
     expect(pkg.scripts.check).toMatch(/^npm run changelog:check && /);
     expect(pkg.scripts.prepublishOnly).toBe("npm run check");
   });

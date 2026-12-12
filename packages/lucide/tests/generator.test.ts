@@ -9,7 +9,7 @@ import {
   indexEntry,
   indexPreamble,
   toKebab,
-} from "../scripts/generate.js";
+} from "../scripts/generate.ts";
 
 const sandboxes: string[] = [];
 

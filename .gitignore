@@ -1,131 +1,55 @@
-# Dependencies
+# Dependencies and build output
 node_modules/
-
-# Build outputs
 dist/
 build/
-.vite-hooks/
-
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-# Diagnostic reports (https://nodejs.org/api/report.html)
-report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
-
-# Runtime data
-pids
-*.pid
-*.seed
-*.pid.lock
-
-# Coverage
-coverage
-*.lcov
-.nyc_output
-
-# TypeScript
 *.tsbuildinfo
-
-# Build artifacts
 *.tgz
-
-# Caches
 .cache/
-.parcel-cache/
-.npm
-.eslintcache
-.stylelintcache
+.npm/
+.vite/
+.vite-hooks/
+vite.config.*.timestamp-*
+/packages/themes/scripts/new-theme.js
+/packages/lucide/src/icons/
+/packages/lucide/src/index.ts
 
-# IDE
+# Tests and benchmarks
+coverage/
+*.lcov
+.vitest/
+.vitest-attachments/
+playwright-report/
+blob-report/
+test-results/
+__screenshots__/
+.askr-quality-traces/
+bench-results/
+bench-results.txt
+bench-profiles/
+test-results.txt
+test-output.txt
+
+# Local settings and diagnostics
+.env
+.env.*
+!.env.example
+*.log
+logs/
+*.pid
+report.*.json
 .vscode/
 .idea/
+.claude/
+.DS_Store
+Thumbs.db
 *.swp
 *.swo
 *~
 
-# OS
-.DS_Store
-Thumbs.db
-
-# Environment
-.env
-.env.*
-!.env.example
-
-# Benching/benchmark results
-bench-results/
-target/
-
-# NextJS/Vite build outputs
-.next
-out
-.nuxt
-
-# Build caches
-.temp
-.svelte-kit/
-
-# vitepress build output
-**/.vitepress/dist
-
-# vitepress cache directory
-**/.vitepress/cache
-
-# Docusaurus cache and generated files
-.docusaurus
-
-# Serverless directories
-.serverless/
-
-# FuseBox cache
-.fusebox/
-
-# DynamoDB Local files
-.dynamodb/
-
-# Firebase cache directory
-.firebase/
-
-# TernJS port file
-.tern-port
-
-# Stores VSCode versions used for testing VSCode extensions
-.vscode-test
-
-# yarn v3
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/sdks
-!.yarn/versions
-
-# Vite logs files
-vite.config.js.timestamp-*
-vite.config.ts.timestamp-*
-bench-results.txt
-bench-profiles/
-inventory.md
-test-results.txt
-test-output.txt
-bench-results/
-
-demo/
-playwright-report/
-test-results/
-.vitest-attachments/
-__screenshots__/
-.askr-quality-traces/
-
-# Local agent state and worktrees
-.claude/
-
-# Vitest browser attachments (failure screenshots)
-.vitest/
+# Example output
+/examples/ssg/.askr/
+/examples/destroyer/.data/
+/examples/destroyer/.destroyer-packs/
+/examples/destroyer/artifacts/
+/examples/destroyer/dist-types/
+/examples/destroyer/tests/visual/*-snapshots/*-darwin.png

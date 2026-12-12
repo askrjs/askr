@@ -96,7 +96,7 @@ indexes, checks, views and standard query value types.
 
 The packed contract normally installs minimum `pg@8.23.0` and
 `pg-query-stream@4.17.0`, repeats generation/validation/no-op through the installed
-public tooling bridge and compiles the generated artifact under TypeScript 6 and 7. CI runs both source and installed workflows on PostgreSQL 16, 17 and 18.
+public tooling bridge and compiles the generated artifact under TypeScript 7. CI runs both source and installed workflows on PostgreSQL 16, 17 and 18.
 
 Local integration requires explicit isolated databases:
 

@@ -67,13 +67,13 @@
     "test:browser": "playwright test",
     "test:visual": "playwright test tests/visual",
     "test:types": "npm run build && tsc -p tsconfig.types.json --noEmit",
-    "test:installed": "npm run build && node tests/installed-smoke.js",
+    "test:installed": "npm run build && node tests/installed-smoke.ts",
     "test:publint": "publint",
     "fmt": "vp fmt .",
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "vp pack",
-    "pack:check": "node tests/package-artifacts.js",
+    "pack:check": "node tests/package-artifacts.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:types && npm run test:installed && npm run test:publint && npm run pack:check",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
@@ -83,19 +83,8 @@
     "@askrjs/askr": "^0.5.1",
     "@askrjs/ui": ">=0.5.0 <0.6.0",
     "@askrjs/vite": ">=0.5.0 <0.6.0",
-    "@playwright/test": "^1.65.1",
     "@types/jsdom": "^30.0.0",
-    "@types/node": "^26.6.10",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitest/browser-playwright": "5.1.1",
-    "cross-env": "^10.1.0",
-    "jsdom": "^31.0.1",
-    "playwright": "^1.65.1",
-    "publint": "^0.3.25",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0",
-    "vitest": "5.1.1"
+    "jsdom": "^31.0.1"
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.0 <0.6.0"
@@ -103,7 +92,6 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "packageManager": "npm@12.2.3",
   "askr": {
     "update": {
       "ignore": [

@@ -52,4 +52,16 @@ Use `npm run check -w @askrjs/ui` to check one package. Use `npm run check`
 for all package and application checks. Browser tests require Playwright.
 Run `npm run acceptance` for the example and Destroyer acceptance suites.
 
+## Shared tooling
+
+Run `npm run lint`, `npm run fmt -- --check` and `npm run typecheck` at the root.
+The root owns Vite+, Playwright and TypeScript. Use `vp test`
+and imports from `vite-plus/test`. Vite+ supplies Vitest. Coverage and browser
+providers are explicit development dependencies.
+
+TypeScript 7 runs `tsc`. The CLI, lint plugin and declaration checks use the
+TypeScript 6 compiler API for source analysis. Consumer checks target TypeScript 7.
+Keep repository checks in [lint](lint/), shared scripts in [tooling](tooling/)
+and the published lint plugin in [packages/lint](packages/lint/).
+
 See [contributing](CONTRIBUTING.md), [repository history](HISTORY.md) and [coordinated changes](packages/askr/docs/development/coordinated-release.md).

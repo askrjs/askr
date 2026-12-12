@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ROOT_DIR } from "./test-paths";
 
-const DOCUMENTS = ["README.md", "AGENTS.md", "THEMING.md"] as const;
+const DOCUMENTS = ["README.md", "../../AGENTS.md", "THEMING.md"] as const;
 const SUPPORTED_LANGUAGES = new Set(["bash", "css", "html", "ts", "tsx"]);
 const tokenSource = readFileSync(join(ROOT_DIR, "src/themes/default/tokens.css"), "utf8");
 

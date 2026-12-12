@@ -404,7 +404,7 @@ Server integration uses real createAskrApp and simulated provider HTTP. Native
 Chromium/Firefox/WebKit run SSR AND SPA for every provider, including genuinely
 cross-site form_post, no hydration refetch, denied policy, consent, renewal/loss,
 logout and cross-tab private data clearing. Packed normal installs use actual
-TS6/7 and Node floor/current, import server entries without window/document,
+TypeScript 7 and Node floor/current, import server entries without window/document,
 reject removed browser/auth0 exports and SDK dependencies, and inspect actual
 client chunks for server modules/secrets. Normal npm ci and lifecycle final pack,
 fmt/check/coverage and existing performance gates remain unchanged.

@@ -52,7 +52,7 @@
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vp test run",
-    "test:publint": "node tests/lint-package.js",
+    "test:publint": "node tests/lint-package.ts",
     "pack:check": "npm pack --ignore-scripts --dry-run --json",
     "check": "npm run fmt -- --check && npm run lint && npm run typecheck && npm run build && npm test && npm run test:publint && npm run pack:check",
     "prepack": "npm run build",
@@ -66,11 +66,7 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "devDependencies": {
-    "@types/js-yaml": "^4.0.9",
-    "@types/node": "^26.6.10",
-    "publint": "^0.3.25",
-    "vite-plus": "1.8.0",
-    "vitest": "5.1.1"
+    "@types/js-yaml": "^4.0.9"
   },
   "peerDependencies": {
     "vite-plus": "^1.8.0"
@@ -82,6 +78,5 @@
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.2.3"
+  }
 }

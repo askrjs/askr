@@ -59,8 +59,7 @@ setup and provider registration. It preserves the earlier deterministic login
 example as a small teaching stage rather than replacing it.
 
 `npm run check` and `npm run build` include the new stage. After installing all
-three Playwright engines, `npm run test:provider-types` checks its own strict
-TypeScript 6 and 7 compilers, and `npm run test:provider-browser` builds the
+three Playwright engines, `npm run test:provider-browser` builds the
 native fixture and exercises all four signed simulated providers in both SSR
 and pure SPA modes on Chromium, Firefox and WebKit. `npm run acceptance` includes
 these gates. The fixtures use real HTTPS, signatures, PKCE and server actions;

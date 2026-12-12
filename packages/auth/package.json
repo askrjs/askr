@@ -93,17 +93,17 @@
   },
   "scripts": {
     "build": "vp pack",
-    "lint": "vp lint src tests && npm run typecheck",
+    "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit && npm run test:browser",
     "test:unit": "vp test run -c vitest.config.ts",
     "test:browser": "npm run build && playwright test",
     "test:publint": "publint",
-    "pack:check": "node tests/package-artifacts.js",
+    "pack:check": "node tests/package-artifacts.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:publint && npm run pack:check && npm run test:packed",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
-    "test:packed": "node tests/packed-contract.mjs",
+    "test:packed": "node tests/packed-contract.ts",
     "test:coverage": "vp test run -c vitest.config.ts --coverage",
     "fmt": "vp fmt ."
   },
@@ -112,18 +112,7 @@
     "xml-crypto": "6.4.0",
     "xml-encryption": "6.0.2"
   },
-  "devDependencies": {
-    "@playwright/test": "1.65.1",
-    "@types/node": "^26.6.10",
-    "@typescript/typescript6": "npm:typescript@6.0.2",
-    "@vitest/coverage-v8": "5.1.1",
-    "publint": "^0.3.25",
-    "typescript": "7.0.2",
-    "vite-plus": "1.8.0",
-    "vitest": "5.1.1"
-  },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.2.3"
+  }
 }

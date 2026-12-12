@@ -31,7 +31,7 @@ This stage has no OpenAPI or static-generation command because it adds HTML host
 - `src/app.ts` adds the server page fallback.
 - `src/server/entry-server.ts` composes the development server app.
 - `src/server/production.ts` is Vite's production server build entry.
-- `serve.mjs` runs that built entry through `@askrjs/node`.
+- `serve.ts` runs that built entry through `@askrjs/node`.
 - `src/client.tsx` selects hydration or fresh client creation.
 
 ## Try it

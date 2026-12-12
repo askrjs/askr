@@ -390,7 +390,6 @@
   },
   "scripts": {
     "build": "vp pack",
-    "clean": "npx rimraf dist node_modules",
     "dev": "vp pack --watch",
     "bench": "npm run bench:tier1 && npm run bench:tier2 && npm run bench:tier3",
     "bench:tier1": "cross-env NODE_ENV=production vp test bench --run --reporter=default --config vitest.bench.tier1.config.ts",
@@ -403,11 +402,11 @@
     "test:browser": "playwright test",
     "test:component": "npm run test:browser",
     "test:jsdom": "npm run build && vp test run --config vitest.test.jsdom.config.ts",
-    "test:types": "tsc6 -p tsconfig.type-tests.json --noEmit && tsc -p tsconfig.type-tests.json --noEmit",
+    "test:types": "tsc -p tsconfig.type-tests.json --noEmit",
     "test:unit": "npm run test:types && vp test run --config vitest.test.unit.config.ts",
     "test:publint": "publint",
-    "pack:check": "node scripts/check-package.mjs",
-    "changelog:check": "node scripts/check-changelog.mjs",
+    "pack:check": "node scripts/check-package.ts",
+    "changelog:check": "node ../../tooling/check-changelog.ts",
     "check": "npm run changelog:check && npm run build && npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
@@ -417,24 +416,14 @@
   "devDependencies": {
     "@askrjs/askr": "^0.5.1",
     "@askrjs/vite": ">=0.5.0 <0.6.0",
-    "@playwright/test": "1.65.1",
-    "@types/node": "^26.6.10",
-    "@typescript/native": "npm:typescript@^7.0.2",
     "axe-core": "^4.14.1",
-    "cross-env": "^10.1.0",
     "jsdom": "^31.0.1",
-    "playwright": "^1.65.1",
-    "publint": "^0.3.25",
-    "tinybench": "^6.2.5",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0"
+    "tinybench": "^6.2.5"
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.0 <0.6.0"
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.2.3"
+  }
 }

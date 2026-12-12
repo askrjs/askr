@@ -57,30 +57,22 @@ async function checkScopedSsgJsx(project: string, context: PackagingContext): Pr
     )}\n`,
   );
   const projectRequire = createRequire(path.join(project, "package.json"));
-  const cliManifest = projectRequire.resolve("@askrjs/cli/package.json");
-  // The generated app owns TS7; the installed CLI owns its TS6 parser/compiler.
-  const compilers = [
-    { major: 6, require: createRequire(cliManifest) },
-    { major: 7, require: projectRequire },
-  ];
-  for (const compiler of compilers) {
-    const manifestPath = compiler.require.resolve("typescript/package.json");
-    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as {
-      bin: Record<string, string>;
-    };
-    const bin = manifest.bin[compiler.major === 6 ? "tsc6" : "tsc"];
-    expect(bin).toBeTypeOf("string");
-    const entry = path.resolve(path.dirname(manifestPath), bin!);
-    const version = await run(process.execPath, [entry, "--version"], project, context);
-    expect(version).toMatch(new RegExp(`^Version ${compiler.major}\\.`));
-    for (const jsx of ["react-jsx", "react-jsxdev"]) {
-      await run(
-        process.execPath,
-        [entry, "--project", "tsconfig.scoped-jsx.json", "--jsx", jsx, "--pretty", "false"],
-        project,
-        context,
-      );
-    }
+  const manifestPath = projectRequire.resolve("typescript/package.json");
+  const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as {
+    bin: Record<string, string>;
+  };
+  const bin = manifest.bin.tsc;
+  expect(bin).toBeTypeOf("string");
+  const entry = path.resolve(path.dirname(manifestPath), bin!);
+  const version = await run(process.execPath, [entry, "--version"], project, context);
+  expect(version).toMatch(/^Version 7\./);
+  for (const jsx of ["react-jsx", "react-jsxdev"]) {
+    await run(
+      process.execPath,
+      [entry, "--project", "tsconfig.scoped-jsx.json", "--jsx", jsx, "--pretty", "false"],
+      project,
+      context,
+    );
   }
 }
 

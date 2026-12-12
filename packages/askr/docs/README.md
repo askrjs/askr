@@ -122,7 +122,7 @@ Guides live in [guides](./guides/), and benchmark workflow in
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | [Platform charter](./development/platform-charter.md)                             | Package roles and operating model                                   |
 | [Repo structure](./development/repo-structure.md)                                 | Repository layout                                                   |
-| [Contributing](../CONTRIBUTING.md)                                                | Setup, build, test, lint                                            |
+| [Contributing](../../../CONTRIBUTING.md)                                          | Setup, build, test, lint                                            |
 | [Release](./development/release.md)                                               | Versioning and publish process                                      |
 | [0.5.0 readiness review](./development/0.5.0-readiness.md)                        | Current issue scope, package gates, and qualification sequence      |
 | [0.5.0 cross-package API acceptance](./development/0.5.0-api-acceptance.md)       | Frozen symbol/path inventory, source identities and remaining gates |

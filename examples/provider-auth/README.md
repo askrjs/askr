@@ -190,9 +190,7 @@ wrapper or automatic token-refresh retry.
 
 ```sh
 npm run fmt -- --check
-npm run check              # lint, strict typecheck, units, native installed surface
-npm run test:types6        # this stage's actual TypeScript 6 compiler
-npm run test:types7        # this stage's actual TypeScript 7 compiler
+npm run check              # lint, strict TypeScript 7, units, native installed surface
 npm run build              # real client and Vite-composed production server
 npm exec playwright install chromium firefox webkit
 npm run test:browser       # pretest builds the real server fixture entry

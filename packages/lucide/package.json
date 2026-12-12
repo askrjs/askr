@@ -53,12 +53,12 @@
     "build": "npm run generate && vp pack",
     "dev": "npm run generate && vp pack --watch",
     "fmt": "vp fmt .",
-    "generate": "node scripts/generate.js",
+    "generate": "node scripts/generate.ts",
     "lint": "vp lint .",
     "typecheck": "npm run test:types",
-    "test:installed": "node tests/installed-smoke.js",
+    "test:installed": "node tests/installed-smoke.ts",
     "test:publint": "publint",
-    "pack:check": "node tests/package-artifacts.js",
+    "pack:check": "node tests/package-artifacts.ts",
     "check": "npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run test:installed && npm run test:publint && npm run pack:check",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
@@ -69,19 +69,13 @@
   },
   "devDependencies": {
     "@askrjs/askr": "^0.5.1",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitest/coverage-v8": "5.1.1",
     "jsdom": "^31.0.1",
-    "lucide": "1.80.0",
-    "publint": "^0.3.25",
-    "typescript": "7.0.2",
-    "vite-plus": "1.8.0"
+    "lucide": "1.80.0"
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.1 <0.6.0"
   },
   "engines": {
     "node": ">=24.0.0"
-  },
-  "packageManager": "npm@12.2.3"
+  }
 }

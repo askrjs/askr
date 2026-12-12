@@ -31,7 +31,7 @@ test("packed Vite+ lint checks installed typed clients and selected route regist
   try {
     const packed = run([npm, "pack", "--ignore-scripts", "--pack-destination", root], repository);
     const filename = packed.trim().split(/\r?\n/).at(-1)!;
-    const producer = JSON.parse(readFileSync(join(repository, "package.json"), "utf8"));
+    const producer = JSON.parse(readFileSync(join(repository, "../../package.json"), "utf8"));
     put(
       "package.json",
       JSON.stringify({
@@ -43,7 +43,7 @@ test("packed Vite+ lint checks installed typed clients and selected route regist
           "@askrjs/fetch": "^0.5.0",
           "@askrjs/lint": `file:./${filename}`,
           "vite-plus": producer.devDependencies["vite-plus"],
-          typescript: "npm:@typescript/typescript6@^6.0.2",
+          typescript: "^7.0.2",
         },
         overrides: producer.overrides,
       }),
@@ -74,7 +74,7 @@ test("packed Vite+ lint checks installed typed clients and selected route regist
 
     mkdirSync(join(root, "src"));
     const binary = join(root, "node_modules", "vite-plus", "bin", "vp");
-    const compiler = join(root, "node_modules", "typescript", "bin", "tsc6");
+    const compiler = join(root, "node_modules", "typescript", "bin", "tsc");
     for (const valid of [false, true]) {
       const routeOptions = valid ? "{ auth: () => ({ allowed: true }) }" : "{}";
       put(

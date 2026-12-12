@@ -386,7 +386,7 @@ test("SSR accepts guarded and client-owned accesses while reporting an unguarded
       export const later = typeof window !== "undefined" && window.location.href;
       export const wrong = typeof window === "undefined" ? window.location.href : "";
     `,
-    "ssg-runtime.mjs": "await page.evaluate(() => window.location.href);",
+    "ssg-runtime.ts": "await page.evaluate(() => window.location.href);",
     "tests/entry-server.test.ts":
       'import {renderToString} from "@askrjs/askr/ssr"; document.title;',
   });

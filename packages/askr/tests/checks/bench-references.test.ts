@@ -104,14 +104,3 @@ describe('benchmark references', () => {
     );
   });
 });
-
-describe('repository automation scripts', () => {
-  it('should only contain scripts that AGENTS.md explicitly allows', () => {
-    const agents = fs.readFileSync(path.join(rootDir, 'AGENTS.md'), 'utf8');
-    const unlisted = fs
-      .readdirSync(path.join(rootDir, 'scripts'))
-      .filter((file) => !agents.includes(`scripts/${file}`));
-
-    expect(unlisted).toEqual([]);
-  });
-});

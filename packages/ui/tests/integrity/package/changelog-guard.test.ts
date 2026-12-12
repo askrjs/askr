@@ -3,13 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-// @ts-expect-error -- plain .mjs build script without declarations
-import { readPackRecord } from '../../../scripts/pack-record.mjs';
+import { readPackRecord } from '../../../../../tooling/pack.ts';
 
 const ROOT_DIR = process.cwd();
 const PACKAGE_JSON = join(ROOT_DIR, 'package.json');
 
-const GUARD = join(ROOT_DIR, 'scripts', 'check-changelog.mjs');
+const GUARD = join(ROOT_DIR, '../../tooling', 'check-changelog.ts');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const fixtures: string[] = [];
 
@@ -228,7 +227,7 @@ describe('changelog release guard', () => {
     };
 
     expect(pkg.scripts['changelog:check']).toBe(
-      'node scripts/check-changelog.mjs'
+      'node ../../tooling/check-changelog.ts'
     );
     expect(pkg.scripts.check).toMatch(/^npm run changelog:check && /);
     expect(pkg.scripts.prepublishOnly).toBe('npm run check');
