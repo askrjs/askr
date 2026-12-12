@@ -29,7 +29,10 @@ function collect(dir: string): string[] {
   });
 }
 
-const sources = collect(rootDir).map((file) => ({
+const sources = [
+  ...collect(rootDir),
+  ...collect(path.join(rootDir, '../../.github/workflows')),
+].map((file) => ({
   relative: path.relative(rootDir, file).replace(/\\/g, '/'),
   text: fs.readFileSync(file, 'utf8'),
 }));
@@ -81,7 +84,7 @@ describe('benchmark references', () => {
 
   it('should only offer bench workflow tiers that have a lane script', () => {
     const workflow = fs.readFileSync(
-      path.join(rootDir, '.github/workflows/bench.yml'),
+      path.join(rootDir, '../../.github/workflows/bench.yml'),
       'utf8'
     );
     const tierInput = workflow.match(/\n {6}tier:\n[\s\S]*?options: \[(.*)\]/);

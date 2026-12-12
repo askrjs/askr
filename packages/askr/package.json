@@ -9,7 +9,7 @@
     "ssr",
     "ui"
   ],
-  "homepage": "https://github.com/askrjs/askr#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/askr#readme",
   "bugs": {
     "url": "https://github.com/askrjs/askr/issues"
   },
@@ -20,7 +20,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/askr"
   },
   "files": [
     "capabilities.json",
@@ -182,9 +183,6 @@
       "optional": true
     }
   },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
-  },
   "tsd": {
     "compilerOptions": {
       "composite": false,
@@ -195,9 +193,5 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "packageManager": "npm@12.0.1",
-  "allowScripts": {
-    "fsevents@2.3.3": true,
-    "fsevents@2.3.2": true
-  }
+  "packageManager": "npm@12.0.1"
 }

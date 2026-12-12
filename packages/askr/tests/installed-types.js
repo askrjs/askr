@@ -170,7 +170,7 @@ try {
   const compilers = [
     'node_modules/typescript/bin/tsc6',
     'node_modules/@typescript/native/bin/tsc',
-  ].map((entry) => resolve(repositoryRoot, entry));
+  ].map((entry) => resolve(repositoryRoot, '../..', entry));
   writeFileSync(
     join(consumerRoot, 'tsconfig-accessible-node-next.json'),
     JSON.stringify({

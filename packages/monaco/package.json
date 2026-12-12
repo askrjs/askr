@@ -9,9 +9,9 @@
     "ui",
     "wrapper"
   ],
-  "homepage": "https://github.com/askrjs/askr-monaco#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/monaco#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-monaco/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -20,7 +20,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-monaco.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/monaco"
   },
   "files": [
     "dist"
@@ -78,9 +79,6 @@
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.0 <0.6.0",
     "monaco-editor": "^0.56.0"
-  },
-  "overrides": {
-    "dompurify": "3.4.16"
   },
   "engines": {
     "node": ">=24.0.0"

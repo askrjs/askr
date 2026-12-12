@@ -11,7 +11,7 @@ const npmCli = process.env.npm_execpath;
 if (!npmCli) throw new Error("npm_execpath is unavailable; run this check through npm");
 const root = process.cwd();
 const ts7 = JSON.parse(
-  await readFile(join(root, "node_modules/@typescript/native/package.json"), "utf8"),
+  await readFile(join(root, "../../node_modules/@typescript/native/package.json"), "utf8"),
 );
 const npm = (args, options) => execFileSync(process.execPath, [npmCli, ...args], options);
 const manifest = JSON.parse(await readFile("package.json", "utf8"));
@@ -44,7 +44,7 @@ if (authTarball !== undefined) {
     const contents = execFileSync("tar", ["-xOzf", authTarball, path]);
     authFiles.set(relative, contents);
     assert.deepEqual(
-      await readFile(join(root, "node_modules/@askrjs/auth", relative)),
+      await readFile(join(root, "../../node_modules/@askrjs/auth", relative)),
       contents,
       `Root Auth differs from archive: ${relative}`,
     );
@@ -144,7 +144,7 @@ try {
   );
   execFileSync(
     process.execPath,
-    [join(root, "node_modules/@typescript/native/bin/tsc"), "-p", "tsconfig.json"],
+    [join(root, "../../node_modules/@typescript/native/bin/tsc"), "-p", "tsconfig.json"],
     {
       cwd: directory,
       stdio: "inherit",

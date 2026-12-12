@@ -1,21 +1,29 @@
-# Platform Versioning
+# Platform versioning
 
-Askr uses each package repository's `package.json` version as the release source
-of truth. Package releases are coordinated by policy, not by a shared platform
-version file.
+The public package manifests under `packages/` are the source of truth for
+npm names, versions, exports and dependency ranges. The workspace root, example
+harness and applications are private. Consolidation preserves the existing
+package versions, which currently differ.
 
-## Update workflow
+## Preparing a synchronized release
 
-1. Bump the `package.json` version for each package that is part of the release.
-2. Run the relevant quality gates in each affected package repository:
+Choose one explicit version higher than every published version in the group.
+Choose the increment based on the most significant public change. Applying a
+relative patch increment to different starting versions preserves their differences.
 
-```bash
-npm run build
-npm test
-npm run lint
+From the workspace root, after choosing the release version, npm can update
+the public manifests together.
+
+```sh
+npm version "$VERSION" --workspace packages --no-git-tag-version --no-workspaces-update
 ```
 
-## Why
+Review internal dependency and peer ranges, including those in examples.
+Raise a minimum when a consumer starts using a new API. Preserve compatible
+ranges for consumers that still work with earlier patches. Record a dated
+changelog entry in each versioned package and distinguish version-only releases
+from behavior changes.
 
-Keeping version state in package manifests avoids a second contract that can drift
-from npm publish metadata.
+Run `npm install --package-lock-only` after updating the ranges. Review the
+root lockfile for nested registry copies of workspace packages. Follow the
+[coordinated release checks](./coordinated-release.md) before publishing.

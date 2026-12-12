@@ -10,9 +10,12 @@ const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
 try {
   const sourcePackage = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8"));
-  const sourceLock = JSON.parse(readFileSync(join(repositoryRoot, "package-lock.json"), "utf8"));
+  const sourceLock = JSON.parse(
+    readFileSync(join(repositoryRoot, "../../package-lock.json"), "utf8"),
+  );
   const lockedVersion = (packageName) => {
-    const version = sourceLock.packages?.[`node_modules/${packageName}`]?.version;
+    const link = sourceLock.packages[`node_modules/${packageName}`];
+    const version = sourceLock.packages[link.resolved]?.version;
     if (typeof version !== "string") {
       throw new Error(`Missing installed version for ${packageName} in package-lock.json.`);
     }
@@ -175,7 +178,7 @@ try {
     readFileSync(join(repositoryRoot, "tests/types/public-surface.fixture.tsx")),
   );
   const compilers = ["typescript", "@typescript/native"].map((alias) => {
-    const compilerRoot = resolve(repositoryRoot, "node_modules", alias);
+    const compilerRoot = resolve(repositoryRoot, "../../node_modules", alias);
     const manifest = JSON.parse(readFileSync(join(compilerRoot, "package.json"), "utf8"));
     return { alias, cli: resolve(compilerRoot, Object.values(manifest.bin)[0]) };
   });

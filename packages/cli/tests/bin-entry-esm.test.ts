@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 const execFileAsync = promisify(execFile);
 const repository = fileURLToPath(new URL("../", import.meta.url));
-const vpBin = path.join(repository, "node_modules", "vite-plus", "bin", "vp");
+const vpBin = path.join(repository, "../../node_modules", "vite-plus", "bin", "vp");
 
 let outDir = "";
 let server: http.Server | undefined;
@@ -116,7 +116,7 @@ function manifestDependencies(value: string): Record<string, string> {
 beforeAll(async () => {
   // Build inside node_modules so the bundle resolves the repository's real
   // installed dependencies exactly as a consumer's node_modules would.
-  const cacheRoot = path.join(repository, "node_modules", ".cache");
+  const cacheRoot = path.join(repository, "../../node_modules", ".cache");
   await fs.mkdir(cacheRoot, { recursive: true });
   outDir = await fs.mkdtemp(path.join(cacheRoot, "askr-bin-esm-"));
   await execFileAsync(process.execPath, [vpBin, "pack", "--out-dir", outDir], {

@@ -63,7 +63,7 @@ async function compileGenerated(files: ReturnType<typeof generateFiles>, consume
   try {
     await writeGenerated(output, files, false);
     await writeFile(join(output, "consumer.ts"), consumer);
-    await symlink(join(process.cwd(), "node_modules"), join(root, "node_modules"), "dir");
+    await symlink(join(process.cwd(), "../../node_modules"), join(root, "node_modules"), "dir");
     const program = ts.createProgram({
       rootNames: [...Object.keys(files).filter((file) => file.endsWith(".ts")), "consumer.ts"].map(
         (file) => join(output, file),

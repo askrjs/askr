@@ -8,15 +8,16 @@
     "request",
     "testing"
   ],
-  "homepage": "https://github.com/askrjs/askr-testing#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/testing#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-testing/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": "askrjs (https://github.com/askrjs)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-testing.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/testing"
   },
   "directories": {
     "test": "tests"

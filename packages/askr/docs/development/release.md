@@ -1,6 +1,7 @@
 # Development: Release
 
-Release process for Askr packages.
+See [coordinated releases](./coordinated-release.md) for the current workspace.
+The workflow details below describe the previous single-package repository.
 
 ## Versioning
 

@@ -9,9 +9,9 @@
     "telemetry",
     "tracing"
   ],
-  "homepage": "https://github.com/askrjs/askr-otel#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/otel#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-otel/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -20,7 +20,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-otel.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/otel"
   },
   "files": [
     "dist/**/*.js",
@@ -65,10 +66,6 @@
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.10.0"
-  },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1"
   },
   "engines": {
     "node": ">=24.0.0"

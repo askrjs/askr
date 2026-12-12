@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { access, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -379,7 +380,9 @@ try {
   await writeFile(join(consumer, "tsconfig.denied.json"), JSON.stringify(deniedConfig));
   const compilers = [];
   for (const compiler of ["typescript", "@typescript/typescript6"]) {
-    const executable = join(root, "node_modules", compiler, "bin/tsc");
+    const executable = fileURLToPath(
+      new URL("bin/tsc", import.meta.resolve(`${compiler}/package.json`)),
+    );
     compilers.push(
       execFileSync(process.execPath, [executable, "--version"], { encoding: "utf8" })
         .trim()

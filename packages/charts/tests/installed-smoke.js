@@ -16,8 +16,8 @@ import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const typescriptClis = [
-  resolve(repositoryRoot, "node_modules/typescript/bin/tsc6"),
-  resolve(repositoryRoot, "node_modules/@typescript/native/bin/tsc"),
+  resolve(repositoryRoot, "../../node_modules/typescript/bin/tsc6"),
+  resolve(repositoryRoot, "../../node_modules/@typescript/native/bin/tsc"),
 ];
 const temporaryRoot = mkdtempSync(join(tmpdir(), "askr-charts-installed-"));
 const { version: expectedVersion } = JSON.parse(

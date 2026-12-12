@@ -22,7 +22,9 @@ test("plain vp lint reports workspace and source findings in the owning file", a
   const root = mkdtempSync(join(tmpdir(), "askr-lint-vite-plus-"));
   try {
     const put = (name: string, contents: string) => writeFileSync(join(root, name), contents);
-    const binary = fileURLToPath(new URL("../node_modules/vite-plus/bin/vp", import.meta.url));
+    const binary = fileURLToPath(
+      new URL("../../../node_modules/vite-plus/bin/vp", import.meta.url),
+    );
     const specifier = fileURLToPath(new URL("../dist/index.js", import.meta.url));
     put("package.json", '{"name":"fixture","type":"module"}\n');
     mkdirSync(join(root, "node_modules", "dependency"), { recursive: true });

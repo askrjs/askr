@@ -8,9 +8,9 @@
     "design-tokens",
     "themes"
   ],
-  "homepage": "https://github.com/askrjs/askr-themes#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/themes#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-themes/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -19,7 +19,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-themes.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/themes"
   },
   "files": [
     "capabilities.json",
@@ -876,9 +877,6 @@
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.0 <0.6.0",
     "@askrjs/ui": ">=0.5.0 <0.6.0"
-  },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
   },
   "engines": {
     "node": ">=24.0.0"

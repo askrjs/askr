@@ -121,8 +121,8 @@ const forbiddenPatterns = [
     pattern: /\[Data API Reference\]\(\.\/data\.md\)/,
   },
   {
-    label: 'source-relative import',
-    pattern: /\.\.\/src\//,
+    label: 'private workspace source import',
+    pattern: /packages\/[^/]+\/src\//,
   },
   {
     // Foundations are published by this package; @askrjs/ui has no such subpath.
@@ -141,10 +141,22 @@ function collectFiles(dirPath: string): string[] {
   for (const entry of entries) {
     const fullPath = path.join(dirPath, entry.name);
     if (entry.isDirectory()) {
+      if (
+        [
+          'dist',
+          'node_modules',
+          'coverage',
+          'test-results',
+          'playwright-report',
+          '.git',
+        ].includes(entry.name)
+      )
+        continue;
       files.push(...collectFiles(fullPath));
       continue;
     }
-    files.push(fullPath);
+    if (/\.(?:[cm]?[jt]sx?|md|html|json)$/.test(entry.name))
+      files.push(fullPath);
   }
 
   return files;
@@ -198,7 +210,7 @@ function probeDistExports(): unknown {
 
     try {
       fs.cpSync(distDir, snapshotDir, { recursive: true, force: true });
-      const authPackage = path.join(rootDir, 'node_modules', '@askrjs', 'auth');
+      const authPackage = path.join(monorepoRootDir, 'packages', 'auth');
       const authSnapshot = path.join(
         snapshotDir,
         'node_modules',
@@ -667,6 +679,10 @@ describe('public docs and examples', () => {
     for (const file of files) {
       const contents = fs.readFileSync(file, 'utf8');
 
+      // An example's tests may import the application's own src directory.
+      if (!file.startsWith(path.join(monorepoRootDir, 'examples') + path.sep)) {
+        expect(contents, file).not.toMatch(/\.\.\/src\//);
+      }
       for (const { label, pattern } of forbiddenPatterns) {
         expect(
           contents,

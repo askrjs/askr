@@ -127,7 +127,7 @@ export function receiptInputs() {
     },
     compilerSha256: hash(fs.readFileSync(implementation)),
     packageLockSha256: hash(
-      fs.readFileSync(path.join(root, 'package-lock.json'))
+      fs.readFileSync(path.join(root, '../../package-lock.json'))
     ),
     inventorySha256: hash(fs.readFileSync(inventoryPath)),
     dispositionsSha256: hash(fs.readFileSync(dispositionsPath)),

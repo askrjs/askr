@@ -139,11 +139,16 @@ describe("progressive example journey contract", () => {
 
 describe("provider session application journey", () => {
   it("declares a separately installable stage whose root build and strict gates include it", async () => {
-    const root = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    const root = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
     const stage = JSON.parse(
       await readFile(new URL("../provider-auth/package.json", import.meta.url), "utf8"),
     );
-    expect(root.workspaces).toContain("provider-auth");
+    const workspace = JSON.parse(
+      await readFile(new URL("../../package.json", import.meta.url), "utf8"),
+    );
+    expect(workspace.workspaces).toContain("examples/provider-auth");
+    expect(stage.name).toBe("@askrjs/example-provider-auth");
+    expect(root.scripts.build).toContain("@askrjs/example-*");
     expect(stage.private).toBe(true);
     for (const name of [
       "@askrjs/askr",

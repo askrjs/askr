@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { build as viteBuild } from "vite";
@@ -13,6 +13,7 @@ import { askr } from "../src/index.ts";
 import { traceSourcePosition } from "../src/source-map-rewrites.ts";
 import { nextWatchBuild, startImageWatcher } from "./fixtures/image-watch.js";
 
+const jsxRuntime = fileURLToPath(import.meta.resolve("@askrjs/askr/jsx-runtime"));
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const temporaryDirectories = [];
 
@@ -72,10 +73,7 @@ async function buildFixture(root, build = vitePlusBuild, options = true) {
     logLevel: "silent",
     resolve: {
       alias: {
-        "@askrjs/askr/jsx-runtime": path.join(
-          repositoryRoot,
-          "node_modules/@askrjs/askr/dist/jsx-runtime.js",
-        ),
+        "@askrjs/askr/jsx-runtime": jsxRuntime,
         "@askrjs/vite/image": path.join(repositoryRoot, "src/image.ts"),
       },
     },
@@ -786,10 +784,7 @@ it("should preserve checked client metadata during an SSR build that imports ima
     logLevel: "silent",
     resolve: {
       alias: {
-        "@askrjs/askr/jsx-runtime": path.join(
-          repositoryRoot,
-          "node_modules/@askrjs/askr/dist/jsx-runtime.js",
-        ),
+        "@askrjs/askr/jsx-runtime": jsxRuntime,
         "@askrjs/vite/image": path.join(repositoryRoot, "src/image.ts"),
       },
     },
@@ -817,10 +812,7 @@ it("should clear stale checked metadata after a client rebuild removes all image
     logLevel: "silent",
     resolve: {
       alias: {
-        "@askrjs/askr/jsx-runtime": path.join(
-          repositoryRoot,
-          "node_modules/@askrjs/askr/dist/jsx-runtime.js",
-        ),
+        "@askrjs/askr/jsx-runtime": jsxRuntime,
       },
     },
     plugins: [askr({ images: true })],

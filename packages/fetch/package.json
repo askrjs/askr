@@ -8,9 +8,9 @@
     "http",
     "typescript"
   ],
-  "homepage": "https://github.com/askrjs/askr-fetch#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/fetch#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-fetch/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -19,7 +19,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-fetch.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/fetch"
   },
   "files": [
     "capabilities.json",
@@ -72,10 +73,6 @@
     "publint": "^0.3.25",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite-plus": "1.8.0",
-    "vitest": "5.1.1"
-  },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
     "vitest": "5.1.1"
   },
   "engines": {

@@ -16,15 +16,18 @@ The application UI leans on `@askrjs/themes` for layout, navigation, cards, stat
 | SSR        | All SPA application modules and styles byte-for-byte                                | server app, Vite server entry, production entry, hydrate-or-create boot                                                           |
 | Full stack | SSR public data, layout, pages, and styles unchanged; public routes remain in place | protected workspace pages, schemas, actions, repositories, query registry, APIs, auth, metadata, i18n, telemetry, server prefetch |
 
-Install and run all repository gates from this directory:
+Run `npm ci` and `npm run build` at the repository root. Then run these checks from `examples/tests/`.
 
 ```sh
-npm install
 npm run check
 npm run build
 npm run test:runtime
 npm run test:browser
 ```
+
+## Full application
+
+[Destroyer](destroyer/) exercises the full stack against local workspace builds. Run `npm run check -w destroyer` from the repository root.
 
 ## Supplemental references
 
@@ -33,18 +36,18 @@ npm run test:browser
 - [`mcp-server/`](mcp-server/) runs compiled MCP servers over stdio or HTTP, with an optional stateful session and progress stream.
 - [`provider-auth/`](provider-auth/) extends the authenticated journey with one server-owned Auth0, Microsoft, Google or Apple session, explicit SSR/SPA boot, server-only API permissions and local logout.
 
-Every workspace can also be copied, installed, tested, and run from its own directory. Dependencies use ordinary registry ranges. API/SSR owns its DOMPurify override so copying the stage preserves the same patched dependency as the root workspace.
+Each progressive stage can also be copied, installed, tested, and run from its own directory. Dependencies use ordinary registry ranges. API/SSR owns its DOMPurify override so copying the stage preserves the same patched dependency as the root workspace.
 
 ## Platform boundary
 
-The examples intentionally exclude developer tools, databases and ORMs,
+The progressive stages intentionally exclude developer tools, databases and ORMs,
 vendor deployment adapters, WebSockets, and
 proprietary telemetry backends. Those remain application or adapter choices,
 not hidden framework defaults.
 
 ## Consumer qualification
 
-`npm run acceptance` runs the existing workspace contracts, production builds, compiled API and MCP transport checks, built SSG browser hydration and incremental generation, and the SPA/SSR/API-SSR browser journeys. The runtime gate starts fresh processes and records evidence in a printed temporary directory. It requires the Playwright Chromium binary (`npx playwright install chromium`). SSG marks `#app` ready only after `hydrateSPA` completes; its browser check preserves actual server-created nodes and observes one acknowledgment toggle.
+`npm run acceptance -w askr-examples` runs the existing workspace contracts, production builds, compiled API and MCP transport checks, built SSG browser hydration and incremental generation, and the SPA/SSR/API-SSR browser journeys. The runtime gate starts fresh processes and records evidence in a printed temporary directory. It requires the Playwright Chromium binary (`npx playwright install chromium`). SSG marks `#app` ready only after `hydrateSPA` completes; its browser check preserves actual server-created nodes and observes one acknowledgment toggle.
 
 See [`scripts/qualification/README.md`](scripts/qualification/README.md) for standalone stage installs and the separate final release-candidate mode. Published 0.4 baseline results do not qualify the unpublished 0.5 graph.
 

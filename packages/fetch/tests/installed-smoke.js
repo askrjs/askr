@@ -217,7 +217,7 @@ try {
   execFileSync(
     process.execPath,
     [
-      join(repositoryRoot, "node_modules", "@typescript", "native", "bin", "tsc"),
+      join(repositoryRoot, "../../node_modules", "@typescript", "native", "bin", "tsc"),
       "--project",
       "tsconfig.json",
     ],

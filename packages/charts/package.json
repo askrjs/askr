@@ -10,9 +10,9 @@
     "visualization",
     "vite-plus"
   ],
-  "homepage": "https://github.com/askrjs/askr-charts#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/charts#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-charts/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -21,7 +21,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-charts.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/charts"
   },
   "files": [
     "dist",
@@ -98,13 +99,6 @@
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.0 <0.6.0"
-  },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": {
-      "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
-    },
-    "vitest": "5.1.1"
   },
   "engines": {
     "node": ">=24.0.0"

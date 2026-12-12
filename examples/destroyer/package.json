@@ -20,7 +20,7 @@
     "test:findings": "node scripts/run-findings.mjs",
     "test:visual": "playwright test --config playwright.visual.config.ts",
     "test:visual:update": "node scripts/visual-update.mjs",
-    "test:visual:canonical": "docker build -f Dockerfile.visual -t destroyer-visual . && docker run --rm destroyer-visual",
+    "test:visual:canonical": "docker build -f Dockerfile.visual -t destroyer-visual ../.. && docker run --rm destroyer-visual",
     "test:journey": "playwright test tests/browser/operations-workspace.spec.ts --grep responsive",
     "test:heap": "playwright test tests/browser/operations-workspace.spec.ts --grep 'heap plateau'",
     "acceptance": "npm run check && npm run test:production && npm run test:browser && npm run test:development",
@@ -50,11 +50,5 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "packageManager": "npm@12.2.3",
-  "allowScripts": {
-    "argon2@0.45.2": true,
-    "better-sqlite3@13.2.0": true,
-    "fsevents@2.3.2": true,
-    "fsevents@2.3.3": true
-  }
+  "packageManager": "npm@12.2.3"
 }

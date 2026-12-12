@@ -18,7 +18,7 @@
     "build:fixture": "vp build --ssr tests/browser/app-host.ts --outDir dist/fixture --configLoader native",
     "pretest:browser": "npm run build:fixture",
     "acceptance": "npm run check && npm run test:types6 && npm run test:types7 && npm run build && npm run test:browser",
-    "test:installed": "node scripts/installed-surface.mjs"
+    "test:installed": "node scripts/test-installed.mjs"
   },
   "dependencies": {
     "@askrjs/askr": ">=0.5.1 <0.6.0",

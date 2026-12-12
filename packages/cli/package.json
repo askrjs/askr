@@ -2,9 +2,9 @@
   "name": "@askrjs/cli",
   "version": "0.6.0",
   "description": "Unified CLI for the Askr platform",
-  "homepage": "https://github.com/askrjs/askr-cli#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/cli#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-cli/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -13,7 +13,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-cli.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/cli"
   },
   "bin": {
     "askr": "./dist/cli.js"
@@ -95,16 +96,8 @@
       "optional": true
     }
   },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1"
-  },
   "engines": {
     "node": ">=24.0.0"
   },
-  "packageManager": "npm@12.2.3",
-  "allowScripts": {
-    "esbuild@0.28.2": true,
-    "fsevents@2.3.3": true
-  }
+  "packageManager": "npm@12.2.3"
 }

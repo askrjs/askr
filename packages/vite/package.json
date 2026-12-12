@@ -2,9 +2,9 @@
   "name": "@askrjs/vite",
   "version": "0.5.1",
   "description": "Vite plugin for Askr JSX and template transforms",
-  "homepage": "https://github.com/askrjs/askr-vite#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/vite#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-vite/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -13,7 +13,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-vite.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/vite"
   },
   "files": [
     "dist",
@@ -90,16 +91,8 @@
       "optional": true
     }
   },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1"
-  },
   "engines": {
     "node": ">=24.0.0"
   },
-  "packageManager": "npm@12.2.3",
-  "allowScripts": {
-    "fsevents@2.3.3": true,
-    "fsevents@2.3.2": true
-  }
+  "packageManager": "npm@12.2.3"
 }

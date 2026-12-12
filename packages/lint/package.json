@@ -9,9 +9,9 @@
     "typescript",
     "vite-plus"
   ],
-  "homepage": "https://github.com/askrjs/askr-lint#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/lint#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-lint/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -20,7 +20,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-lint.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/lint"
   },
   "files": [
     "dist",
@@ -78,10 +79,6 @@
     "vite-plus": {
       "optional": true
     }
-  },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1"
   },
   "engines": {
     "node": ">=24.0.0"

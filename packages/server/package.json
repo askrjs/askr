@@ -8,9 +8,9 @@
     "openapi",
     "server"
   ],
-  "homepage": "https://github.com/askrjs/askr-server#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/server#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-server/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -19,7 +19,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-server.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/server"
   },
   "files": [
     "dist/**/*.js",
@@ -120,10 +121,6 @@
     "@askrjs/askr": {
       "optional": true
     }
-  },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1"
   },
   "engines": {
     "node": ">=24.0.0"

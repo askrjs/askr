@@ -20,7 +20,7 @@ import {
 
 const DEFAULT_INDEX = DEFAULT_THEME_INDEX_FILE;
 const TEMPLATE_INDEX = TEMPLATE_THEME_INDEX_FILE;
-const PACKAGE_LOCK = join(ROOT_DIR, "package-lock.json");
+const PACKAGE_LOCK = join(ROOT_DIR, "../../package-lock.json");
 const COMPONENT_EXPORT_TARGET = {
   types: "./dist/components.d.ts",
   import: "./dist/components.js",
@@ -169,9 +169,9 @@ describe("package surface", () => {
     expect(pkg.devDependencies?.["@askrjs/vite"]).toBe(">=0.5.0 <0.6.0");
 
     // Guard against ranges moving to 0.5 while the lock still pins 0.4.
-    expect(lock.packages?.["node_modules/@askrjs/askr"]?.version).toMatch(/^0\.5\./);
-    expect(lock.packages?.["node_modules/@askrjs/ui"]?.version).toMatch(/^0\.5\./);
-    expect(lock.packages?.["node_modules/@askrjs/vite"]?.version).toMatch(/^0\.5\./);
+    expect(lock.packages?.["packages/askr"]?.version).toMatch(/^0\.5\./);
+    expect(lock.packages?.["packages/ui"]?.version).toMatch(/^0\.5\./);
+    expect(lock.packages?.["packages/vite"]?.version).toMatch(/^0\.5\./);
   });
 
   it("should expose the styled component catalog from the aggregate entrypoint", () => {

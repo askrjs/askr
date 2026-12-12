@@ -7,10 +7,9 @@
  * a wave cannot start until the previous one is fully on npm.
  *
  * Usage:
- *   node scripts/publish-order.mjs [sibling-checkout-root]
+ *   node scripts/publish-order.mjs [packages-directory]
  *
- * Defaults to the parent directory of this repository, which is where the
- * sibling @askrjs checkouts normally live.
+ * Defaults to the packages directory at the workspace root.
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

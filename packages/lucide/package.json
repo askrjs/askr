@@ -10,9 +10,9 @@
     "lucide",
     "svg"
   ],
-  "homepage": "https://github.com/askrjs/askr-lucide#readme",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/lucide#readme",
   "bugs": {
-    "url": "https://github.com/askrjs/askr-lucide/issues"
+    "url": "https://github.com/askrjs/askr/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -21,7 +21,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/askrjs/askr-lucide.git"
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/lucide"
   },
   "files": [
     "dist",
@@ -78,10 +79,6 @@
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.1 <0.6.0"
-  },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1"
   },
   "engines": {
     "node": ">=24.0.0"

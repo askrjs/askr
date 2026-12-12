@@ -62,7 +62,7 @@ try {
   );
   execFileSync(
     process.execPath,
-    [join(root, "node_modules/@typescript/native/bin/tsc"), "-p", "tsconfig.json"],
+    [join(root, "../../node_modules/@typescript/native/bin/tsc"), "-p", "tsconfig.json"],
     { cwd: directory, stdio: "pipe" },
   );
   const program = ts.createProgram([fixture], {

@@ -62,7 +62,7 @@ try {
   );
   execFileSync(
     process.execPath,
-    [join(root, "node_modules/@typescript/native/bin/tsc"), "-p", "tsconfig.json"],
+    [join(root, "../../node_modules/@typescript/native/bin/tsc"), "-p", "tsconfig.json"],
     { cwd: directory, stdio: "pipe" },
   );
   const program = ts.createProgram([fixture], {
@@ -120,7 +120,7 @@ try {
     manifest.version,
   );
   const native = JSON.parse(
-    await readFile(join(root, "node_modules/@typescript/native/package.json"), "utf8"),
+    await readFile(join(root, "../../node_modules/@typescript/native/package.json"), "utf8"),
   );
   console.log(
     JSON.stringify({

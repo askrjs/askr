@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!packages/
+!packages/**
+!examples/
+!examples/**
+**/.env*
+**/node_modules
+**/.data
+**/.cache
+**/dist
+**/artifacts
+**/test-results
+**/coverage
+**/*.tsbuildinfo

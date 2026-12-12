@@ -33,7 +33,7 @@
     "monaco-editor": "^0.58.0"
   },
   "devDependencies": {
-    "@askrjs/cli": ">=0.5.1 <0.6.0",
+    "@askrjs/cli": "^0.6.0",
     "@askrjs/vite": ">=0.5.0 <0.6.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
