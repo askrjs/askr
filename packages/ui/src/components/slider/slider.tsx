@@ -189,10 +189,10 @@ function beginSliderDrag(
 
 function endSliderDrag(identity: object) {
   const entry = sliderEntries.get(identity);
-  if (!entry) {
+  if (!entry?.dragWindow) {
     return;
   }
-  const ownerWindow = entry.dragWindow ?? window;
+  const ownerWindow = entry.dragWindow;
   if (entry.dragMove) {
     ownerWindow.removeEventListener('pointermove', entry.dragMove);
   }

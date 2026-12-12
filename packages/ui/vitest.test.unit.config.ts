@@ -7,6 +7,7 @@ export default defineConfig({
     ...sharedVitestConfig.test,
     environment: 'node',
     include: [
+      'tests/unit/slider-ssr.test.tsx',
       'tests/unit/composite-id.test.tsx',
       'tests/unit/select-label-linking.test.tsx',
       'tests/unit/overlay-id-linking.test.tsx',
