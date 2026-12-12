@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/themes",
-  "version": "0.5.2",
+  "version": "0.7.0",
   "description": "Default theme tokens, styles, and component presets for Askr apps.",
   "keywords": [
     "askr",
@@ -859,15 +859,15 @@
     "verify": "npm run changelog:check && npm run lint && npm run typecheck && npm test && npm run test:installed && npm run test:publint && npm run pack:check && npm run test:bundle"
   },
   "devDependencies": {
-    "@askrjs/askr": ">=0.5.0 <0.6.0",
-    "@askrjs/ui": ">=0.5.0 <0.6.0",
-    "@askrjs/vite": ">=0.5.0 <0.6.0",
+    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/ui": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/vite": ">=0.5.0 <0.6.0 || ^0.7.0",
     "axe-core": "^4.14.1",
     "jsdom": "^31.2.0"
   },
   "peerDependencies": {
-    "@askrjs/askr": ">=0.5.0 <0.6.0",
-    "@askrjs/ui": ">=0.5.0 <0.6.0"
+    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/ui": ">=0.5.0 <0.6.0 || ^0.7.0"
   },
   "engines": {
     "node": ">=24.0.0"

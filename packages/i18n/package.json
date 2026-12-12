@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/i18n",
-  "version": "0.5.1",
+  "version": "0.7.0",
   "description": "Application-owned, typed internationalization scopes for Askr.",
   "keywords": [
     "askr",
@@ -59,10 +59,10 @@
     "verify": "npm run lint && npm run typecheck && npm test && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
-    "@askrjs/askr": "^0.5.1"
+    "@askrjs/askr": "^0.5.1 || ^0.7.0"
   },
   "peerDependencies": {
-    "@askrjs/askr": ">=0.5.0 <0.6.0"
+    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0"
   },
   "engines": {
     "node": ">=24.0.0"

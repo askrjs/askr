@@ -26,7 +26,8 @@ test.describe('Menubar - Behavior', () => {
   }) => {
     await render('asChildChildRefs');
     await button(page, 'File').click();
-    await button(page, 'Share').click();
+    // Pointer entry opens the submenu. A subsequent press can close it again.
+    await button(page, 'Share').hover();
     await expect(
       page.getByRole('menuitem', { name: 'Copy link' })
     ).toBeVisible();

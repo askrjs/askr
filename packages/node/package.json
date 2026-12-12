@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/node",
-  "version": "0.5.1",
+  "version": "0.7.0",
   "description": "Node http adapter for @askrjs/server",
   "keywords": [
     "askr",
@@ -63,13 +63,13 @@
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:publint && npm run pack:check && npm run test:packed"
   },
   "dependencies": {
-    "@askrjs/auth": "^0.5.1",
-    "@askrjs/server": ">=0.5.0 <0.6.0",
+    "@askrjs/auth": "^0.5.1 || ^0.7.0",
+    "@askrjs/server": ">=0.5.0 <0.6.0 || ^0.7.0",
     "@types/ws": "^8.18.2",
     "ws": "^8.23.2"
   },
   "devDependencies": {
-    "@askrjs/schema": ">=0.5.0 <0.6.0"
+    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0"
   },
   "engines": {
     "node": ">=24.0.0"
