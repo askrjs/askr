@@ -58,9 +58,9 @@
     "test": "npm run test:unit && npm run test:integration && npm run test:jsdom && npm run test:browser && npm run test:exports",
     "test:browser": "playwright test",
     "test:integration": "vp test run tests/integration",
-    "test:jsdom": "vp test run --config vitest.test.jsdom.config.ts",
+    "test:jsdom": "vp test run -c ../../tooling/components.config.ts --project jsdom",
     "test:types": "tsc -p tsconfig.type-tests.json --noEmit",
-    "test:unit": "vp test run --config vitest.test.unit.config.ts",
+    "test:unit": "vp test run -c ../../tooling/components.config.ts --project unit",
     "test:exports": "node tests/package-surface.ts",
     "verify": "npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check"
   },

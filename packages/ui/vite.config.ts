@@ -27,9 +27,6 @@ function createPackageEntries() {
 const packageEntries = createPackageEntries();
 
 export default defineConfig({
-  test: {
-    projects: ['./vitest.test.unit.config.ts', './vitest.test.jsdom.config.ts'],
-  },
   fmt: {
     semi: true,
     singleQuote: true,

@@ -142,13 +142,11 @@ export function webMcpBrowser(page: WebMcpTestPage): WebMcpBrowserTest {
       const parameterNames = new Set(parameters);
       const fields: WebMcpFormInspection['fields'][number][] = [];
       for (const field of Array.from(form.elements)) {
-        if (
-          !(
-            field instanceof HTMLInputElement ||
-            field instanceof HTMLSelectElement ||
-            field instanceof HTMLTextAreaElement
-          )
-        )
+        if (!(
+          field instanceof HTMLInputElement ||
+          field instanceof HTMLSelectElement ||
+          field instanceof HTMLTextAreaElement
+        ))
           continue;
         if (
           field instanceof HTMLInputElement &&

@@ -1,12 +1,7 @@
 import {
   createNodeEnvDefine,
   createPackageAliases,
-  benchExcludes,
-  tier1BenchIncludes,
-  tier2BenchIncludes,
 } from './tooling/askr-tooling';
-
-export { benchExcludes, tier1BenchIncludes, tier2BenchIncludes };
 
 export const benchDefine = createNodeEnvDefine('production');
 
@@ -24,7 +19,7 @@ export const benchResolve = {
 export function createBenchTestConfig(options: {
   name: string;
   environment: 'jsdom' | 'node';
-  tier: 'tier1' | 'tier2';
+
   include: readonly string[];
   exclude?: readonly string[];
   setupFiles?: readonly string[];
