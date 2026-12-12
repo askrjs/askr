@@ -22,25 +22,53 @@ tarballs. It covers core, core with UI, and the provider example. Run the
 affected packages' installed-consumer checks as well. Test the standalone
 website against packed candidates before release and the registry after release.
 
-## Prepare a release
+## Bump and stage
 
-Use the [versioning guide](./platform-versioning.md) and include migration
-notes for breaking changes. Record the candidate commit and tarball digests.
-Review the order from the repository root.
+1. Prepare a [version bump PR](./platform-versioning.md). Merge it through
+   CI and wait for the push checks on the release commit.
+2. Run **Publish packages** manually on `main`. It takes the shared version
+   from the manifests and selects `latest` for stable versions or `next` for
+   prereleases. It packs the public workspaces once and checks for conflicts.
+3. Each package stages independently. Wait for the entire matrix to succeed
+   before approving packages. Review the version, distribution tag, commit,
+   and tarball for each stage.
+
+## Approve and tag
+
+Run `npm run publish:order` to see dependency groups. Approve in that order,
+confirming each group is public before approving its dependents. Approval
+publishes a package and requires maintainer 2FA.
 
 ```sh
-npm run publish:order
+npm stage list "$PACKAGE"
+npm stage view "$STAGE_ID"
+npm stage download "$STAGE_ID"
+npm stage approve "$STAGE_ID"
 ```
 
-The command groups public packages by runtime and peer dependencies, including
-optional peers. Development dependencies affect build order only. Packages in
-one group can publish in parallel. Confirm that every required version is
-available before starting a dependent group. If publication stops partway,
-verify versions and digests already on npm before resuming.
+The tag job waits up to 30 minutes. Every public package must match both
+the workflow commit and the SHA-512 integrity of its prepared tarball
+before the workflow pushes one `vX.Y.Z` tag.
 
-Publishing spans multiple npm operations. The repository's existing workflows
-still target the previous layout. Keep publication paused until the workspace
-release workflow and package-specific publisher settings have been verified.
+## Recover a partial release
 
-The historical [0.5.0 readiness review](./0.5.0-readiness.md) records the
-earlier release process and its outstanding acceptance criteria.
+- Use **Re-run failed jobs** on the original run. Successful stages stay
+  intact and retries reuse the prepared tarballs. An already published
+  version is skipped only when both its digest and commit match.
+- If a request timed out after npm accepted it, inspect the pending stage
+  with the CLI. Workflow credentials cannot list pending stages. Verify it
+  before approval or reject it with `npm stage reject "$STAGE_ID"` and retry.
+- If approval ran past the deadline, finish approval and rerun the tag job.
+- A different public tarball or commit is a collision. Stop, investigate,
+  and prepare a new coordinated version. Never move an existing tag.
+
+## Trusted publishing
+
+Each npm package trusts `askrjs/askr` and `publish.yml` for staging only.
+The staging job uses the `npm` GitHub environment restricted to `main`.
+For a new package without an existing trust relationship, run
+
+```sh
+npm trust github "$PACKAGE" --repo askrjs/askr --file publish.yml --environment npm --allow-stage-publish
+npm trust list "$PACKAGE"
+```

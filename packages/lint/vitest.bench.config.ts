@@ -1,5 +1,5 @@
 import { defineConfig } from "vite-plus";
-import { AnalyzeBudgetReporter } from "./benchmarks/analyze-budget-reporter";
+import { AnalyzeBudgetReporter } from "./benches/analyze-budget-reporter";
 
 export default defineConfig({
   test: {
@@ -12,10 +12,10 @@ export default defineConfig({
     fileParallelism: false,
     maxWorkers: 1,
     pool: "forks",
-    globalSetup: ["./benchmarks/analyze-global-setup.ts"],
+    globalSetup: ["./benches/analyze-global-setup.ts"],
     reporters: ["default", new AnalyzeBudgetReporter()],
     benchmark: {
-      include: ["benchmarks/**/*.bench.ts"],
+      include: ["benches/**/*.bench.ts"],
     },
   },
 });

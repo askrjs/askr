@@ -1,14 +1,6 @@
 {
+  "extends": "../../tsconfig.library.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "strict": true,
-    "declaration": true,
-    "outDir": "dist",
-    "rootDir": "src",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "skipLibCheck": true
-  },
-  "include": ["src/**/*.ts"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  }
 }

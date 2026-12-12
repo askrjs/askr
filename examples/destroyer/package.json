@@ -36,16 +36,16 @@
     "@askrjs/server": ">=0.5.0 <0.6.0",
     "@askrjs/themes": "^0.5.1",
     "@askrjs/ui": ">=0.5.0 <0.6.0",
-    "argon2": "^0.45.2",
+    "argon2": "^0.45.3",
     "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
     "@askrjs/vite": ">=0.5.0 <0.6.0",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@types/better-sqlite3": "^9.6.0",
-    "@types/node": "~26.6.10",
+    "@types/node": "~26.6.12",
     "typescript": "^7.0.2",
-    "vite-plus": "^1.8.0"
+    "vite-plus": "^1.10.0"
   },
   "engines": {
     "node": ">=24.0.0"

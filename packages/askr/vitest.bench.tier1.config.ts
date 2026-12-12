@@ -4,7 +4,6 @@ import {
   benchOxc,
   benchResolve,
   createBenchTestConfig,
-  tier1BenchIncludes,
 } from './vitest.bench.shared';
 
 export default defineConfig({
@@ -17,7 +16,7 @@ export default defineConfig({
         test: createBenchTestConfig({
           name: 'tier1-node',
           environment: 'node',
-          tier: 'tier1',
+
           include: [
             'benches/tier1/tier1-hotpath-graph-*.ts',
             'benches/tier1/tier1-hotpath-router-*.ts',
@@ -31,7 +30,7 @@ export default defineConfig({
         test: createBenchTestConfig({
           name: 'tier1-jsdom',
           environment: 'jsdom',
-          tier: 'tier1',
+
           include: ['benches/tier1/tier1-hotpath-*.tsx'],
           exclude: ['benches/tier1/tier1-hotpath-ssr-*.tsx'],
           setupFiles: ['tests/setup-bench-env.ts'],

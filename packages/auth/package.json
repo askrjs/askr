@@ -96,7 +96,7 @@
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit && npm run test:browser",
-    "test:unit": "vp test run -c vitest.config.ts",
+    "test:unit": "vp test run",
     "test:browser": "playwright test",
     "test:publint": "publint",
     "pack:check": "node tests/package-artifacts.ts",
@@ -104,7 +104,7 @@
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
     "test:packed": "node tests/packed-contract.ts",
-    "test:coverage": "vp test run -c vitest.config.ts --coverage",
+    "test:coverage": "vp test run --coverage",
     "fmt": "vp fmt .",
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:browser && npm run test:publint && npm run pack:check && npm run test:packed"
   },

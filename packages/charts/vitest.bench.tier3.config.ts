@@ -1,5 +1,5 @@
 import { defineConfig } from "vite-plus";
-import { benchmarkThresholdReporter } from "./benches/_shared/threshold-reporter";
+import { benchmarkThresholdReporter } from "./benches/shared/threshold-reporter";
 import { sharedVitestConfig } from "./vitest.test.shared";
 
 const tier3Include = ["benches/tier3/**/*.bench.ts", "benches/tier3/**/*.bench.tsx"];

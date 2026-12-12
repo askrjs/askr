@@ -362,7 +362,7 @@ async function inspectInstalledToolchain(root, toolchain, stage) {
     expect(requiredProblems).toEqual([]);
     expect(invalid).toEqual([]);
   } else {
-    if (toolchain.dependencies["vite-plus"] === "1.8.0") {
+    if (toolchain.dependencies["vite-plus"] === "1.10.0") {
       expect(exit).toBe(0);
       expect(requiredProblems).toEqual([]);
       expect(invalid).toEqual([]);
@@ -638,12 +638,12 @@ for (const toolchain of matrix) {
           devDependencies: {
             "@askrjs/vite": tarball,
             ...ASKR_050_FLOOR.devDependencies,
-            sharp: "0.35.5",
+            sharp: "0.35.6",
             ...toolchain.dependencies,
           },
           allowScripts: {
             [`msw@${toolchain.dependencies.msw}`]: true,
-            "sharp@0.35.5": true,
+            "sharp@0.35.6": true,
             "fsevents@2.3.3": true,
             "fsevents@2.3.2": true,
           },
@@ -856,10 +856,10 @@ test("Vite+ starter uses one installed toolchain for dev, checks, tests and buil
       timeout: NPM_INSTALL_TIMEOUT,
     });
     const toolchain = {
-      name: "Vite+ 1.8.0",
+      name: "Vite+ 1.10.0",
       dependencies: {
-        vite: "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-        "vite-plus": "1.8.0",
+        vite: "npm:@voidzero-dev/vite-plus-core@8.4.2000",
+        "vite-plus": "1.10.0",
       },
       package: "vite-plus",
       cli: "bin/vp",

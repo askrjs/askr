@@ -3,14 +3,14 @@ import { afterAll, afterEach, beforeEach, test, describe, expect } from "vite-pl
 
 import { group, route, navigate } from "@askrjs/askr/router";
 
-import { mountScenario, settle, stubViewport, type MountedScenario } from "../_shared/dom";
+import { mountScenario, settle, stubViewport, type MountedScenario } from "../shared/dom";
 import {
   NavbarStaticLayout,
   SidebarBenchLayout,
   ThemeBenchLayout,
   buildRouteTransitionPage,
-} from "../_shared/fixtures";
-import { consume } from "../_shared/sink";
+} from "../shared/fixtures";
+import { consume } from "../shared/sink";
 import { Block, Container, Header, Main, Sidebar } from "../../src/core";
 
 describe("tier3 stateful composition benches", () => {

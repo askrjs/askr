@@ -6,12 +6,6 @@
     "noEmit": true,
     "rootDir": "../.."
   },
-  "include": [
-    "benches/**/*.ts",
-    "src/**/*.ts",
-    "tests/**/*.ts",
-    "vite.config.ts",
-    "vitest.config.ts"
-  ],
+  "include": ["benches/**/*.ts", "src/**/*.ts", "tests/**/*.ts", "vite.config.ts"],
   "exclude": ["tests/types"]
 }

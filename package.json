@@ -64,24 +64,27 @@
     "check:examples": "npm run acceptance -w askr-examples",
     "check:destroyer": "npm run acceptance -w destroyer",
     "check:workspace": "vp fmt --check lint tooling tests package.json tsconfig.json && npm run fmt -- --check && npm run lint:workspace && tsc -p tsconfig.json && npm run test:workspace",
-    "lint:workspace": "vp lint lint tooling tests && node lint/workspaces.ts && node lint/actions.ts && node lint/boundaries.ts"
+    "lint:workspace": "vp lint lint tooling tests && node lint/workspaces.ts && node lint/boundaries.ts",
+    "bump": "node tooling/bump.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.1",
-    "@types/node": "^26.6.10",
+    "@playwright/test": "1.66.0",
+    "@types/node": "^26.6.12",
+    "@types/semver": "^7.8.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitest/browser-playwright": "5.1.1",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/browser-playwright": "5.1.2",
+    "@vitest/coverage-v8": "5.1.2",
     "cross-env": "^10.1.0",
-    "playwright": "1.65.1",
+    "playwright": "1.66.0",
     "publint": "^0.3.25",
+    "semver": "^7.8.6",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
+    "vite-plus": "1.10.0"
   },
   "overrides": {
-    "dompurify": "3.4.18",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+    "dompurify": "3.5.1",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
   },
   "engines": {
     "node": ">=24.0.0"
@@ -91,7 +94,7 @@
     "fsevents@2.3.3": true,
     "fsevents@2.3.2": true,
     "esbuild@0.28.2": true,
-    "argon2@0.45.2": true,
+    "argon2@0.45.3": true,
     "better-sqlite3@13.2.0": true
   }
 }

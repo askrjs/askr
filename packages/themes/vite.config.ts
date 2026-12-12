@@ -9,6 +9,9 @@ const componentEntries = Object.fromEntries(
 );
 
 export default defineConfig({
+  test: {
+    projects: ["./vitest.test.unit.config.ts", "./vitest.test.jsdom.config.ts"],
+  },
   esbuild: {
     jsx: "automatic",
     jsxImportSource: "@askrjs/askr",

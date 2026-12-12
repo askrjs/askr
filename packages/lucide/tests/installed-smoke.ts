@@ -1,3 +1,4 @@
+import { packWorkspace } from "../../../tooling/pack.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -32,13 +33,7 @@ assert.ok(npmCli, "Run installed contracts through npm");
 const runNpm = (args, options) => execFileSync(process.execPath, [npmCli, ...args], options);
 const sandbox = mkdtempSync(join(tmpdir(), "askr-lucide-installed-"));
 try {
-  const packed = JSON.parse(
-    runNpm(["pack", "--ignore-scripts", "--json", "--pack-destination", sandbox], {
-      cwd: root,
-      encoding: "utf8",
-    }),
-  );
-  const { filename } = Array.isArray(packed) ? packed[0] : Object.values(packed)[0];
+  const { filename } = packWorkspace(root, sandbox);
   const consumer = join(sandbox, "consumer");
   mkdirSync(consumer);
   const floor = /^>=([^ ]+)/.exec(manifest.peerDependencies["@askrjs/askr"])?.[1];

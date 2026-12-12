@@ -8,8 +8,8 @@ import {
   movingWindowValues,
   stackValues,
 } from "../../src/transforms";
-import { liveBatchRows, liveWindowRows, sourceRows10k, sourceRows100k } from "../_shared/fixtures";
-import { consume } from "../_shared/sink";
+import { liveBatchRows, liveWindowRows, sourceRows10k, sourceRows100k } from "../shared/fixtures";
+import { consume } from "../shared/sink";
 
 const shortOptions = { time: 500, iterations: 20, warmupTime: 100, warmupIterations: 5 };
 const values10k = Object.freeze(sourceRows10k.map((row) => row.value));

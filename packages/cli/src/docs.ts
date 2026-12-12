@@ -107,14 +107,12 @@ function memberDocs(symbol: ts.Symbol, checker: ts.TypeChecker): DocsMember[] {
       ];
     });
   }
-  if (
-    !(
-      ts.isInterfaceDeclaration(declaration) ||
-      ts.isClassDeclaration(declaration) ||
-      ts.isEnumDeclaration(declaration) ||
-      ts.isTypeLiteralNode(declaration)
-    )
-  )
+  if (!(
+    ts.isInterfaceDeclaration(declaration) ||
+    ts.isClassDeclaration(declaration) ||
+    ts.isEnumDeclaration(declaration) ||
+    ts.isTypeLiteralNode(declaration)
+  ))
     return [];
   const members = ts.isEnumDeclaration(declaration)
     ? declaration.members

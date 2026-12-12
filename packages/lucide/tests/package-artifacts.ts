@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { packWorkspace } from "../../../tooling/pack.ts";
 import { normalize } from "node:path";
 
-const npmCli = process.env.npm_execpath;
-assert.ok(npmCli, "Run package artifact checks through npm");
-const packedResult = JSON.parse(
-  execFileSync(process.execPath, [npmCli, "pack", "--ignore-scripts", "--dry-run", "--json"], {
-    encoding: "utf8",
-  }),
-);
-const packed = Array.isArray(packedResult) ? packedResult[0] : Object.values(packedResult)[0];
+const packed = packWorkspace(process.cwd());
 const files = new Set(packed.files.map(({ path }) => normalize(path)));
 
 for (const path of files) {

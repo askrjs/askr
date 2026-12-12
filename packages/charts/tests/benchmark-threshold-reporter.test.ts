@@ -1,6 +1,6 @@
 import type { Reporter } from "vite-plus/test/node";
 import { describe, expect, it } from "vite-plus/test";
-import { BenchmarkThresholdReporter } from "../benches/_shared/threshold-reporter";
+import { BenchmarkThresholdReporter } from "../benches/shared/threshold-reporter";
 
 type ReportedTestCase = Parameters<NonNullable<Reporter["onTestCaseResult"]>>[0];
 

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { validRange } from "semver";
 import { expect, test } from "vite-plus/test";
 
 import { runOwnedCommand } from "../helpers/owned-command";
@@ -126,7 +127,7 @@ test("should ensure packed CLI passes checks for every shipped template", async 
         devDependencies?: Record<string, string>;
         scripts?: Record<string, string>;
       };
-      expect(manifest.devDependencies?.["@askrjs/lint"]).toMatch(/^\^\d+\.\d+\.\d+$/);
+      expect(validRange(manifest.devDependencies?.["@askrjs/lint"] ?? "invalid")).toBeTruthy();
       expect(manifest.scripts?.analyze).toBeUndefined();
       manifest.devDependencies = {
         ...manifest.devDependencies,

@@ -23,15 +23,13 @@ function decode(value: string): string {
   if (paddingLength > 2 || value.length % 4 === 1) malformed("Malformed base64");
   for (let index = 0; index < end; index += 1) {
     const code = value.charCodeAt(index);
-    if (
-      !(
-        (code >= 65 && code <= 90) ||
-        (code >= 97 && code <= 122) ||
-        (code >= 48 && code <= 57) ||
-        code === 43 ||
-        code === 47
-      )
-    ) {
+    if (!(
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) ||
+      code === 43 ||
+      code === 47
+    )) {
       malformed("Malformed base64");
     }
   }

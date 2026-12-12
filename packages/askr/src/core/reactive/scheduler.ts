@@ -107,12 +107,10 @@ class RenderQueue {
     seqs.push(seq);
     while (index > 0) {
       const parent = (index - 1) >> 1;
-      if (
-        !(
-          depth < depths[parent]! ||
-          (depth === depths[parent] && seq < seqs[parent]!)
-        )
-      ) {
+      if (!(
+        depth < depths[parent]! ||
+        (depth === depths[parent] && seq < seqs[parent]!)
+      )) {
         break;
       }
       jobs[index] = jobs[parent]!;
@@ -145,12 +143,10 @@ class RenderQueue {
             (depths[right] === depths[left] && seqs[right]! < seqs[left]!))
             ? right
             : left;
-        if (
-          !(
-            depths[child]! < lastDepth ||
-            (depths[child] === lastDepth && seqs[child]! < lastSeq)
-          )
-        ) {
+        if (!(
+          depths[child]! < lastDepth ||
+          (depths[child] === lastDepth && seqs[child]! < lastSeq)
+        )) {
           break;
         }
         jobs[index] = jobs[child]!;

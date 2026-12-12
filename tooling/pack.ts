@@ -1,3 +1,19 @@
+import { execFileSync } from "node:child_process";
+
+export function packWorkspace(cwd: string, destination?: string) {
+  const npm = process.env.npm_execpath;
+  if (!npm) throw new Error("Run package checks through npm");
+  const output = destination ? ["--pack-destination", destination] : ["--dry-run"];
+  return readPackRecord(
+    execFileSync(process.execPath, [npm, "pack", "--ignore-scripts", "--json", ...output], {
+      cwd,
+      encoding: "utf8",
+      // The Lucide file listing alone exceeds Node's 1 MiB default.
+      maxBuffer: 16 * 1024 * 1024,
+    }),
+  );
+}
+
 type PackRecord = { name?: string; filename: string; files: Array<{ path: string }> };
 
 /** Normalize the array and name-keyed object shapes used by npm pack --json. */

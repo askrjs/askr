@@ -95,7 +95,7 @@ try {
       "pg@8.23.1",
       "pg-query-stream@4.17.1",
       "@types/pg@8.23.1",
-      "@types/node@26.6.10",
+      "@types/node@26.6.12",
     ],
     consumer,
   );

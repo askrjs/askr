@@ -14,7 +14,7 @@ import {
 
 import "../../src/themes/default/index.css";
 
-import { mountScenario, settle, stubViewport, type MountedScenario } from "../_shared/dom";
+import { mountScenario, settle, stubViewport, type MountedScenario } from "../shared/dom";
 import {
   NavbarBenchLayout,
   SidebarBenchLayout,
@@ -22,7 +22,7 @@ import {
   buildPublicFamilyPage,
   buildRouteTransitionPage,
   buildTablePage,
-} from "../_shared/fixtures";
+} from "../shared/fixtures";
 import { ThemePicker, ThemeScope, ThemeToggle } from "../../src/theme";
 
 const LIVE_LOG_LIMIT = 32;

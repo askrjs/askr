@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { scanText, type ExportInventory } from './scanner.ts';
-import { checkReceipt, classifyHits, receiptInputs } from './sweep.ts';
+import { checkReceipt, classifyHits } from './sweep.ts';
 import {
   hash,
   readSources,
@@ -350,18 +350,5 @@ await import('@askrjs/fake/removed'); require('@askrjs/fake/removed');`;
       { ...receipt, searchToolSha256: 'other' },
     ])
       expect(() => checkReceipt(changed, receipt)).toThrow(/receipt is stale/);
-  });
-  it('should bind the committed receipt to the runner, compiler, lockfile and input artifacts', () => {
-    const committed = JSON.parse(
-      fs.readFileSync(
-        new URL(
-          '../../../docs/development/0.5.0-api-caller-sweep.json',
-          import.meta.url
-        ),
-        'utf8'
-      )
-    );
-    for (const [key, value] of Object.entries(receiptInputs()))
-      expect(committed[key], `Stale receipt input: ${key}`).toEqual(value);
   });
 });

@@ -2,8 +2,8 @@ import { describe, test } from "vite-plus/test";
 import "../../src/styles.css";
 import { createPlot } from "../../src";
 import { renderPlotScene, defaultPlotTheme } from "../../src/render";
-import { mountPlot, unmountPlot } from "../_shared/browser";
-import { compileLineScene, sourceRows100k, type BenchmarkRow } from "../_shared/fixtures";
+import { mountPlot, unmountPlot } from "../shared/browser";
+import { compileLineScene, sourceRows100k, type BenchmarkRow } from "../shared/fixtures";
 
 const runtimeGlobal = globalThis as unknown as {
   process?: { env?: Record<string, string | undefined> };

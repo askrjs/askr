@@ -2,7 +2,7 @@ import type { JSX } from "@askrjs/askr/jsx-runtime";
 import { jsx, jsxs } from "@askrjs/askr/jsx-runtime";
 import { test, describe } from "vite-plus/test";
 
-import { consume } from "../_shared/sink";
+import { consume } from "../shared/sink";
 import { collectJsxElements, serializeForId } from "../../src/components/_internal/jsx";
 import { mergeProps } from "../../src/components/_internal/merge-props";
 import { mergeLayoutStyles } from "../../src/components/_internal/block-layout";

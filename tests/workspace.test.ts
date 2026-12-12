@@ -28,10 +28,7 @@ function consumer(t: test.TestContext, names: string[]) {
     assert.equal(artifact.name, "@askrjs/" + name);
     return join(cwd, artifact.filename);
   });
-  npm(
-    ["install", "--ignore-scripts", "--prefer-offline", "--no-audit", "--no-fund", ...archives],
-    cwd,
-  );
+  npm(["install", "--ignore-scripts", "--no-audit", "--no-fund", ...archives], cwd);
   const installed = JSON.parse(readFileSync(join(cwd, "package-lock.json"), "utf8")).packages;
   const askr = Object.keys(installed).filter((key) => key.includes("node_modules/@askrjs/"));
   assert.deepEqual(askr.sort(), names.map((name) => "node_modules/@askrjs/" + name).sort());
