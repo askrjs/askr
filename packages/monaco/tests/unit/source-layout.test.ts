@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
 
@@ -20,17 +20,5 @@ describe('Source layout', () => {
         join(process.cwd(), 'src', 'components', 'monaco-editor', 'index.ts')
       )
     ).toBe(true);
-  });
-
-  it('should pin controlled lifecycle coverage to the supported Askr floor', () => {
-    const workflow = readFileSync(
-      join(process.cwd(), '.github', 'workflows', 'ci.yml'),
-      'utf8'
-    );
-
-    expect(workflow).toContain("askr-version: ['0.5.0', latest]");
-    expect(workflow).toContain(
-      'tests/browser/components/monaco-editor/integration.spec.ts'
-    );
   });
 });

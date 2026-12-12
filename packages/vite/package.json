@@ -52,15 +52,16 @@
     "dev": "vp pack --watch",
     "test": "npm run test:unit && npm run test:browser",
     "test:unit": "vp test run -c vitest.config.ts",
-    "test:browser": "npm run build && playwright test",
+    "test:browser": "playwright test",
     "test:publint": "publint",
     "fmt": "vp fmt .",
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pack:check": "node tests/package-artifacts.ts && node tests/installed-surface.ts",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:publint && npm run pack:check",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check"
   },
   "dependencies": {
     "@askrjs/node": ">=0.5.0 <0.6.0",

@@ -50,13 +50,14 @@
     "test:templates": "vp test run -c vitest.integration.config.ts tests/integration/packed-templates.test.ts",
     "bench": "npm run build --silent && node --import tsx benchmarks/cli.ts --gate",
     "bench:json": "npm run build --silent && node --import tsx benchmarks/cli.ts --gate --json",
-    "docs:check": "npm run build && node ./dist/cli.js docs check",
+    "docs:check": "node ./dist/cli.js docs check",
     "docs:snapshot": "npm run build && node ./dist/cli.js docs snapshot",
-    "check": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:changelog && npm run build && npm run docs:check && npm run test:publint && npm run pack:check && npm run test:types",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
     "test:peer-floor": "vp test run -c vitest.integration.config.ts tests/integration/peer-floor.test.ts",
-    "prepublishOnly": "npm run check && npm run test:templates && npm run test:peer-floor",
-    "test:types": "npm run build && node tests/package-consumers.ts"
+    "prepublishOnly": "npm run check && npm run test:peer-floor",
+    "test:types": "node tests/package-consumers.ts",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run docs:check && npm run test:publint && npm run pack:check && npm run test:types && npm run test:templates"
   },
   "dependencies": {
     "@npmcli/config": "^11.2.1",

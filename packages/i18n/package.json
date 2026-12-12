@@ -52,10 +52,11 @@
     "test:browser": "playwright test",
     "test:publint": "publint",
     "pack:check": "npm pack --ignore-scripts --dry-run --json",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:installed && npm run test:publint && npm run pack:check",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
-    "test:installed": "npm run build && node tests/installed-smoke.ts"
+    "test:installed": "node tests/installed-smoke.ts",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
     "@askrjs/askr": "^0.5.1"

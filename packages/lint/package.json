@@ -54,10 +54,11 @@
     "test": "vp test run",
     "test:publint": "node tests/lint-package.ts",
     "pack:check": "npm pack --ignore-scripts --dry-run --json",
-    "check": "npm run fmt -- --check && npm run lint && npm run typecheck && npm run build && npm test && npm run test:publint && npm run pack:check",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
-    "bench": "vp test bench --run -c vitest.bench.config.ts"
+    "bench": "vp test bench --run -c vitest.bench.config.ts",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check"
   },
   "dependencies": {
     "ignore": "^7.0.17",

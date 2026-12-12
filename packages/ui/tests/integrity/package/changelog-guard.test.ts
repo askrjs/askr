@@ -229,7 +229,8 @@ describe('changelog release guard', () => {
     expect(pkg.scripts['changelog:check']).toBe(
       'node ../../tooling/check-changelog.ts'
     );
-    expect(pkg.scripts.check).toMatch(/^npm run changelog:check && /);
+    expect(pkg.scripts.verify).toContain('npm run verify:node');
+    expect(pkg.scripts['verify:node']).toMatch(/^npm run changelog:check && /);
     expect(pkg.scripts.prepublishOnly).toBe('npm run check');
   });
 

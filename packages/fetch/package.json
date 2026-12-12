@@ -60,9 +60,10 @@
     "test:installed": "node tests/installed-smoke.ts",
     "test:publint": "publint",
     "pack:check": "npm pack --ignore-scripts --dry-run --json",
-    "check": "npm run fmt -- --check && npm run lint && npm run typecheck && npm test && npm run test:coverage && npm run build && npm run test:installed && npm run test:publint && npm run pack:check",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
     "@askrjs/schema": ">=0.5.0 <0.6.0"

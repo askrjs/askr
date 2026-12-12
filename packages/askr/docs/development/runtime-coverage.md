@@ -22,10 +22,10 @@ report does not measure a separately compiled production bundle.
 
 Reports are written to `coverage/runtime/`: `coverage-final.json` has individual
 statement/function/branch counters, `coverage-summary.json` has per-file totals,
-and `index.html` links to the annotated source. CI and the three-OS main matrix
-retain this directory as an artifact even after a failed coverage gate.
-`release:verify` also runs the coverage command. The existing unit, repository,
-jsdom, browser, public type and packed consumer checks still run separately.
+and `index.html` links to the annotated source. The runtime job uploads
+`packages/askr/coverage/runtime/` even when coverage falls below a threshold.
+The package's `verify` script runs unit, jsdom and Chromium tests together
+under coverage. Repository checks, public types and packed consumers run separately.
 
 The browser coverage project uses Chromium, the default `ASKR_BROWSER` value.
 Do not select Firefox or WebKit for this command: they do not expose the V8

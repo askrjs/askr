@@ -55,11 +55,12 @@
     "test": "vp test run",
     "test:publint": "publint",
     "pack:check": "node tests/package-artifacts.ts",
-    "check": "npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run test:publint && npm run pack:check && npm run test:packed",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
     "test:coverage": "vp test run --coverage",
-    "test:packed": "node tests/package-consumers.ts"
+    "test:packed": "node tests/package-consumers.ts",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:publint && npm run pack:check && npm run test:packed"
   },
   "dependencies": {
     "@askrjs/auth": "^0.5.1",

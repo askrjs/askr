@@ -49,13 +49,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vp test run",
     "test:coverage": "vp test run --coverage",
-    "test:types": "npm run build && tsc -p tests/types/tsconfig.json",
+    "test:types": "tsc -p tests/types/tsconfig.json",
     "test:packed": "node tests/packed-scalar-contract.ts",
     "test:publint": "publint",
     "pack:check": "npm pack --ignore-scripts --dry-run --json",
-    "check": "npm run fmt -- --check && npm run lint && npm run typecheck && npm test && npm run test:coverage && npm run test:types && npm run build && npm run test:packed && npm run test:publint && npm run pack:check",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:packed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
     "ajv": "^8.20.0"

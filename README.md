@@ -1,5 +1,7 @@
 # Askr
 
+[![CI](https://github.com/askrjs/askr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/askrjs/askr/actions/workflows/ci.yml)
+
 Askr is a TypeScript UI framework with getter-based state, fine-grained updates,
 and one route graph for client rendering, server rendering and static generation.
 
@@ -51,6 +53,18 @@ checkout to catch missing or unexpected dependencies.
 Use `npm run check -w @askrjs/ui` to check one package. Use `npm run check`
 for all package and application checks. Browser tests require Playwright.
 Run `npm run acceptance` for the example and Destroyer acceptance suites.
+
+## Continuous integration
+
+CI builds all packages once and runs the checks in parallel. To repeat a job,
+run `npm ci`, `npm run build`, then the matching root command, for example
+`npm run check:runtime` or `npm run check:examples`. See the [workflow](.github/workflows/ci.yml)
+for the browsers each job needs.
+
+Each package's `verify` script checks existing build output. Its `check` script
+builds the package first. When adding a package, include it in one root
+`check:*` group. The workspace test checks that each package appears exactly once. The UI browser tests run
+separately by engine, for example `npm run check:ui-firefox`.
 
 ## Shared tooling
 

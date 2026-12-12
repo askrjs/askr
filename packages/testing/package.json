@@ -50,13 +50,14 @@
     "test": "npm run test:unit",
     "test:unit": "vp test run -c vitest.config.ts",
     "test:coverage": "vp test run -c vitest.config.ts --coverage",
-    "test:types": "npm run build && tsc -p tests/types/tsconfig.json",
+    "test:types": "tsc -p tests/types/tsconfig.json",
     "test:publint": "publint",
     "pack:check": "node tests/package-artifacts.ts",
     "test:packed": "node tests/package-consumers.ts",
-    "check": "npm run fmt -- --check && npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed"
   },
   "dependencies": {
     "tough-cookie": "^6.1.0"

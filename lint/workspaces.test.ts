@@ -72,3 +72,17 @@ test("the workspace tsc executable selects TypeScript 7", () => {
   });
   assert.match(version, /^Version 7\./);
 });
+
+test("each published workspace has one CI suite", () => {
+  const scripts: Record<string, string> = read("package.json").scripts;
+  const assigned = Object.entries(scripts)
+    .filter(([key, command]) => key.startsWith("check:") && command.startsWith("npm run verify"))
+    .flatMap(([, command]) => command.split(" -w ").slice(1))
+    .filter((name) => name.startsWith("@askrjs/"));
+  const expected = packages.map((dir) => {
+    const manifest = read(dir + "/package.json");
+    assert.ok(manifest.scripts.verify, dir);
+    return manifest.name;
+  });
+  assert.deepEqual(assigned.sort(), expected.sort());
+});

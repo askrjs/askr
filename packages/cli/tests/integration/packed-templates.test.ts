@@ -92,7 +92,6 @@ test("should ensure packed CLI passes checks for every shipped template", async 
   };
   console.info(`Packed template command evidence: ${context.evidence}`);
   try {
-    await run("npm", ["run", "build"], repository, context);
     const packed = await run(
       "npm",
       ["pack", "--ignore-scripts", "--pack-destination", root],

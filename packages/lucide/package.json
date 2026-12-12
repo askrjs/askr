@@ -59,13 +59,14 @@
     "test:installed": "node tests/installed-smoke.ts",
     "test:publint": "publint",
     "pack:check": "node tests/package-artifacts.ts",
-    "check": "npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run test:installed && npm run test:publint && npm run pack:check",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
     "test": "npm run test:unit",
     "test:coverage": "vp test run -c vitest.config.ts --coverage",
-    "test:types": "npm run generate && tsc -p tsconfig.build.json --noEmit",
-    "test:unit": "vp test run -c vitest.config.ts"
+    "test:types": "tsc -p tsconfig.build.json --noEmit",
+    "test:unit": "vp test run -c vitest.config.ts",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
     "@askrjs/askr": "^0.5.1",

@@ -91,13 +91,14 @@
     "test:unit": "vp test run -c vitest.test.unit.config.ts",
     "test:coverage": "npm run test:unit -- --coverage",
     "test:checks": "npm run typecheck && npm run test:types",
-    "test:types": "npm run build && tsc -p tests/types/tsconfig.json",
+    "test:types": "tsc -p tests/types/tsconfig.json",
     "test:publint": "publint",
     "pack:check": "node tests/package-artifacts.ts",
     "test:packed": "node tests/package-consumers.ts",
-    "check": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed"
   },
   "dependencies": {
     "@askrjs/auth": ">=0.5.0 <0.6.0",

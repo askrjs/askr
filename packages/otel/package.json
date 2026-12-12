@@ -49,12 +49,13 @@
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vp test run",
-    "test:installed": "npm run build && node tests/installed-smoke.ts",
+    "test:installed": "node tests/installed-smoke.ts",
     "test:publint": "publint",
     "pack:check": "npm pack --ignore-scripts --dry-run --json",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:installed && npm run test:publint && npm run pack:check",
+    "check": "npm run build && npm run verify",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.10.0"
