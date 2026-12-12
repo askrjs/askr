@@ -19,14 +19,9 @@ Packages are published to npm under the `@askrjs` scope.
 
 The release flow is split across dedicated workflows:
 
-- `.github/workflows/ci.yml`: Ubuntu checks on `main`, including
-  lint, build, public type contracts, unit/jsdom tests, a packed clean-consumer
-  smoke test, and Chromium integration coverage.
-- `.github/workflows/matrix.yml`: the same checks on Ubuntu, Windows, and macOS
-  for pull requests to `main` and pushes to `main`.
-- `.github/workflows/quality.yml`: PR and scheduled replayable lifecycle sequences
-  plus Chromium and Firefox on Linux and WebKit on macOS. Failed runs retain
-  browser reports and seed-trace artifacts.
+- `.github/workflows/ci.yml` builds the workspace once and checks packages
+  in parallel. Runtime coverage includes seeded lifecycle sequences, Chromium
+  and Firefox on Linux, WebKit on macOS, and unit tests on Windows.
 - `.github/workflows/publish.yml`: manual release workflow. It requires a
   successful push CI run for the selected `main` commit. It builds and validates
   the npm archive, verifies any existing tag against that commit, and publishes

@@ -34,7 +34,7 @@ jobs:
 
   check:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -42,6 +42,9 @@ jobs:
         include:
           - { suite: workspace }
           - { suite: runtime, browsers: chromium }
+          - { suite: runtime-firefox, browsers: firefox }
+          - { suite: runtime-webkit, browsers: webkit, os: macos-latest }
+          - { suite: runtime-windows, os: windows-latest }
           - { suite: server, browsers: chromium firefox webkit }
           - { suite: libraries, browsers: chromium }
           - { suite: tooling, browsers: chromium }
@@ -60,10 +63,24 @@ jobs:
         with:
           name: build
       - run: tar -xf build.tar && npm rebuild @askrjs/cli
+        shell: bash
       - name: Install Playwright browsers
         if: matrix.browsers
         run: npx playwright install --with-deps ${{ matrix.browsers }}
       - run: npm run check:${{ matrix.suite }}
+        env:
+          ASKR_QUALITY_SEEDS: '0..99'
+          ASKR_BROWSER: ${{ startsWith(matrix.suite, 'runtime-') && matrix.browsers || 'chromium' }}
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure() && startsWith(matrix.suite, 'runtime')
+        with:
+          name: diagnostics-${{ matrix.suite }}
+          if-no-files-found: ignore
+          include-hidden-files: true
+          path: |
+            packages/askr/.askr-quality-traces/
+            packages/askr/test-results/
+            packages/askr/playwright-report/
       - uses: actions/upload-artifact@v7.0.2
         if: always() && matrix.suite == 'runtime'
         with:
