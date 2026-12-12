@@ -9,8 +9,7 @@ exports, class/slot structure, CSS tokens, responsive layout, and composed
 | Surface                     | Coverage expectation                                                                                             |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Package exports and aliases | Unit package-surface, alias, moved-component, and components-entrypoint tests.                                   |
-| Component families          | Unit coverage matrix maps every public family to direct tests and benches.                                       |
-| CSS and tokens              | Token, selector, contrast, no-important, visual-quality, and template-parity tests.                              |
+| CSS and tokens              | Token resolution, preset colors, contrast, and focus indicators.                                                 |
 | jsdom composition           | Core structure, theme scope, nav, route persistence, and slot-contract tests.                                    |
 | Browser visual behavior     | Navbar, sidebar, route persistence, overlay recipe, table theme, public family, and visual-polish browser tests. |
 | Bench coverage              | Tier 2 public families, Tier 3 composition, and Tier 4 browser flows after correctness is protected.             |
@@ -47,7 +46,6 @@ Release validation for this matrix is:
 ```bash
 npm run lint
 npm run build
-npm run test:checks
 npm run test:unit
 npm run test:jsdom
 npm run test:browser

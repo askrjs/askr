@@ -29,13 +29,9 @@ directory floors and retains annotated source reports. See
 environment limits and executed transition probes. Counts complement observable
 assertions; they do not replace the existing test families below.
 
-- `tests/checks/architecture.test.ts` and
-  `tests/checks/core-architecture.test.ts` protect dependency direction, core
-  layering, and server/browser separation. The dependency matrix follows value
-  imports, type-only imports, re-exports, and literal dynamic imports. Every
-  value-import cycle touching `src/core` fails the check. Type-only
-  dependencies remain distinguishable from executable dependencies. Module
-  length and source-string matching are not architecture contracts.
+- The workspace lint rule in `lint/boundaries.ts` checks core layering,
+  server/browser separation, and cycles in runtime imports. It ignores
+  type-only dependencies.
 - `tests/checks/public-api-snapshot.test.ts` compares the emitted declaration
   exports for every package subpath with `public-api.snapshot.json` and follows
   their normalized declarations into `public-declarations.snapshot.json`.

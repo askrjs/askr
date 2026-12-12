@@ -60,7 +60,6 @@ Release validation for this matrix is:
 ```bash
 npm run lint
 npm run build
-npm run test:checks
 npm run test:unit
 npm run test:jsdom
 npm run test:browser

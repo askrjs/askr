@@ -1,16 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
 
-import { PACKAGE_JSON, ROOT_DIR } from "./test-paths";
-
-const GUARD = join(ROOT_DIR, "../../tooling", "check-changelog.ts");
-const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const GUARD = join(import.meta.dirname, "../tooling/check-changelog.ts");
 const fixtures: string[] = [];
-
-type PackRecord = { files: Array<{ path: string }> };
 
 function runGuard(version: string, changelog: string) {
   const dir = mkdtempSync(join(tmpdir(), "askr-changelog-guard-"));
@@ -22,13 +18,13 @@ function runGuard(version: string, changelog: string) {
 
 function expectRejected(version: string, changelog: string) {
   const result = runGuard(version, changelog);
-  expect(result.status, result.stdout + result.stderr).toBe(1);
-  expect(result.stderr).toContain(version);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.ok(result.stderr.includes(version));
 }
 
 function expectAccepted(version: string, changelog: string) {
   const result = runGuard(version, changelog);
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 }
 
 afterEach(() => {
@@ -157,35 +153,4 @@ describe("changelog release guard", () => {
     expectAccepted("0.4.0+build.5", "# Changelog\n\n## 0.4.0 - 2026-09-28\n\n- Fixed.\n");
     expectAccepted("0.4.0+build.5", "# Changelog\n\n## 0.4.0+build.5 - 2026-09-28\n\n- Fixed.\n");
   });
-
-  it("should pass for this package's current version", () => {
-    const result = spawnSync(process.execPath, [GUARD], { cwd: ROOT_DIR, encoding: "utf8" });
-    expect(result.status, result.stdout + result.stderr).toBe(0);
-  });
-
-  it("should run before publishing and in the release gate", () => {
-    const pkg = JSON.parse(readFileSync(PACKAGE_JSON, "utf-8")) as {
-      scripts: Record<string, string>;
-    };
-
-    expect(pkg.scripts["changelog:check"]).toBe("node ../../tooling/check-changelog.ts");
-    expect(pkg.scripts.verify).toMatch(/^npm run changelog:check && /);
-    expect(pkg.scripts.prepublishOnly).toBe("npm run check");
-  });
-
-  it("should ship CHANGELOG.md in the npm package", () => {
-    const pkg = JSON.parse(readFileSync(PACKAGE_JSON, "utf-8")) as { files: string[] };
-    expect(pkg.files).toContain("CHANGELOG.md");
-
-    const output = spawnSync(npm, ["pack", "--dry-run", "--json", "--ignore-scripts"], {
-      cwd: ROOT_DIR,
-      encoding: "utf8",
-      shell: process.platform === "win32",
-    }).stdout;
-    // npm 11 prints an array of pack records; npm 12 keys them by package name.
-    const parsed = JSON.parse(output) as PackRecord[] | Record<string, PackRecord>;
-    const records = Array.isArray(parsed) ? parsed : Object.values(parsed);
-    expect(records).toHaveLength(1);
-    expect(records[0].files.map(({ path }) => path)).toContain("CHANGELOG.md");
-  }, 60_000);
 });

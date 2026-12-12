@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import { execFile } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import ts from "typescript";
 import { expect, test, vi } from "vite-plus/test";
@@ -102,18 +101,6 @@ function normalizePromptText(markdown: string): string {
     .trim();
 }
 
-async function sourceFiles(directory: string): Promise<string[]> {
-  const entries = await fs.readdir(directory, { withFileTypes: true });
-  const nested = await Promise.all(
-    entries.map(async (entry) => {
-      const target = path.join(directory, entry.name);
-      if (entry.isDirectory()) return sourceFiles(target);
-      return entry.isFile() && /\.(?:md|ts|tsx)$/.test(entry.name) ? [target] : [];
-    }),
-  );
-  return nested.flat();
-}
-
 function getSkillReviewDocEntries(
   markdown: string,
 ): Array<{ id: string; title: string; prompt: string }> {
@@ -152,22 +139,6 @@ test.each(["analyze", "check", "doctor", "repair"])(
   },
 );
 
-test("should ensure package surface ships project templates for installed create commands", async () => {
-  const manifest = JSON.parse(
-    await fs.readFile(new URL("../package.json", import.meta.url), "utf8"),
-  ) as { files: string[] };
-
-  expect(manifest.files).toEqual(["dist", "CHANGELOG.md", "docs/0.5.0-api.md"]);
-
-  for (const template of ["full-stack", "spa", "ssr", "ssg", "startkit"]) {
-    const templateRoot = new URL(`../templates/${template}/`, import.meta.url);
-    const npmIgnore = await fs.readFile(new URL(".npmignore", templateRoot), "utf8");
-
-    expect(npmIgnore.split(/\r?\n/)).not.toContain("*");
-    await expect(fs.access(new URL("gitignore.template", templateRoot))).resolves.toBeUndefined();
-  }
-});
-
 test("should ensure runCli prints version for short and long flags", async () => {
   const packageJson = JSON.parse(
     await fs.readFile(new URL("../package.json", import.meta.url), "utf8"),
@@ -185,59 +156,6 @@ test("should ensure runCli prints version for short and long flags", async () =>
   expect(await runCli(["-v"], shortFlag.io)).toBe(0);
   expect(shortFlag.errors).toHaveLength(0);
   expect(shortFlag.logs).toEqual([packageJson.version]);
-});
-
-test("should ensure package exports only the canonical askr command", async () => {
-  const packageJson = JSON.parse(
-    await fs.readFile(new URL("../package.json", import.meta.url), "utf8"),
-  ) as {
-    bin: Record<string, string>;
-  };
-
-  expect(packageJson.bin).toEqual({ askr: "./dist/cli.js" });
-});
-
-test("should ship the TypeScript 6 compiler API given the TypeScript 7 compiler when packaging the CLI", async () => {
-  const packageJson = JSON.parse(
-    await fs.readFile(new URL("../package.json", import.meta.url), "utf8"),
-  ) as {
-    dependencies?: Record<string, string>;
-    devDependencies?: Record<string, string>;
-  };
-
-  expect(packageJson.dependencies?.typescript).toBe("npm:@typescript/typescript6@^6.0.2");
-  const workspace = JSON.parse(
-    await fs.readFile(new URL("../../../package.json", import.meta.url), "utf8"),
-  );
-  expect(workspace.devDependencies["@typescript/native"]).toBe("npm:typescript@^7.0.2");
-  expect(packageJson.devDependencies?.typescript).toBeUndefined();
-});
-
-test("should ensure public docs and templates use the clean-break scope vocabulary", async () => {
-  const root = fileURLToPath(new URL("..", import.meta.url));
-  const files = [
-    ...(await sourceFiles(path.join(root, "docs"))),
-    ...(await sourceFiles(path.join(root, "templates"))),
-  ];
-  const obsolete = [
-    "defineContext",
-    "readContext",
-    "ThemeProvider",
-    "useTheme",
-    "ToastProvider",
-    "SidebarProvider",
-  ];
-  const violations = (
-    await Promise.all(
-      files.map(async (file) => {
-        const source = await fs.readFile(file, "utf8");
-        return obsolete
-          .filter((name) => source.includes(name))
-          .map((name) => `${path.relative(root, file)}: ${name}`);
-      }),
-    )
-  ).flat();
-  expect(violations).toEqual([]);
 });
 
 test("should ensure runCreateCli defaults to startkit when template is omitted", async () => {

@@ -30,19 +30,6 @@ import {
   stripComments,
 } from '../../../test-utils/render/test-renderer';
 
-let observeDeferredDepth: ((remaining: number) => void) | undefined;
-
-function DeferredDepthChain(props: { remaining: number }): JSXElement {
-  observeDeferredDepth?.(props.remaining);
-  return props.remaining === 0 ? (
-    <span>ready</span>
-  ) : (
-    <div>
-      <DeferredDepthChain remaining={props.remaining - 1} />
-    </div>
-  );
-}
-
 describe('hydration (SSR)', () => {
   describe('hydration mismatch', () => {
     let { container, cleanup } = createTestContainer();
@@ -1104,20 +1091,23 @@ describe('hydration (SSR)', () => {
     });
 
     it('should report an overflow when a deferred boundary is activated', async () => {
-      let depth: ReturnType<typeof state<number>> | undefined;
-      const App = () => {
-        depth = state(100);
-        return (
-          <main>
-            <div class="below-fold">
-              <DeferredDepthChain remaining={depth()} />
-            </div>
-          </main>
-        );
-      };
+      // The renderer suite exercises real stack exhaustion. Here the same
+      // failure must be retryable and reported only once per boundary.
+      const overflow = new RangeError('Maximum call stack size exceeded');
+      let failing = false;
+      const Child = vi.fn(() => {
+        if (failing) throw overflow;
+        return <span>ready</span>;
+      });
+      const App = () => (
+        <main>
+          <div class="below-fold">
+            <Child />
+          </div>
+        </main>
+      );
       const routes = [{ path: '/', handler: App }];
       container.innerHTML = renderToStringSync(() => <App />);
-      depth = undefined;
 
       let top = 1000;
       const originalRect = Element.prototype.getBoundingClientRect;
@@ -1139,43 +1129,33 @@ describe('hydration (SSR)', () => {
         const boundary = container.querySelector('.below-fold')!;
         expect(boundary.hasAttribute('data-skip-hydrate')).toBe(true);
 
-        depth!.set(50_000);
-        flushScheduler();
-        expect(reportError).not.toHaveBeenCalled();
-        expect(boundary.hasAttribute('data-skip-hydrate')).toBe(true);
+        Child.mockClear();
+        failing = true;
         top = 0;
-        let maxDepth = 0;
-        observeDeferredDepth = (remaining) => {
-          maxDepth = Math.max(maxDepth, remaining);
-        };
         window.dispatchEvent(new Event('scroll'));
         expect(boundary.hasAttribute('data-skip-hydrate')).toBe(true);
-        expect(maxDepth).toBe(50_000);
+        expect(Child).toHaveBeenCalledTimes(1);
         await Promise.resolve();
 
         expect(reportError).toHaveBeenCalledTimes(1);
         const error = reportError.mock.calls[0]![0];
         expect(error).toBeInstanceOf(RenderDepthError);
-        expect((error as RenderDepthError).cause).toBeInstanceOf(RangeError);
+        expect((error as RenderDepthError).cause).toBe(overflow);
         expect(boundary.hasAttribute('data-skip-hydrate')).toBe(true);
 
-        maxDepth = 0;
         window.dispatchEvent(new Event('scroll'));
-        expect(maxDepth).toBe(50_000);
+        expect(Child).toHaveBeenCalledTimes(2);
         await Promise.resolve();
         expect(reportError).toHaveBeenCalledTimes(1);
         expect(boundary.hasAttribute('data-skip-hydrate')).toBe(true);
 
-        depth!.set(100);
-        flushScheduler();
-        maxDepth = 0;
+        failing = false;
         window.dispatchEvent(new Event('scroll'));
-        expect(maxDepth).toBe(100);
+        expect(Child).toHaveBeenCalledTimes(3);
         await Promise.resolve();
         expect(reportError).toHaveBeenCalledTimes(1);
         expect(boundary.hasAttribute('data-skip-hydrate')).toBe(false);
       } finally {
-        observeDeferredDepth = undefined;
         Element.prototype.getBoundingClientRect = originalRect;
       }
     });

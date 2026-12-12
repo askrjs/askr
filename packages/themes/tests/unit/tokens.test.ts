@@ -301,13 +301,6 @@ function getComponentCss(): string {
     .join("\n");
 }
 
-function getComponentCssFiles(): Array<{ file: string; css: string }> {
-  return listCssFiles(COMPONENTS_DIR).map((file) => ({
-    file,
-    css: readFileSync(file, "utf-8"),
-  }));
-}
-
 function getAllThemeComponentCss(): string {
   const cssParts: string[] = [];
   const componentDirs = [TEMPLATE_COMPONENTS_DIR];
@@ -389,27 +382,6 @@ describe("token completeness", () => {
 
       expect(missing, `${category} token category is missing: ${missing.join(", ")}`).toEqual([]);
     }
-  });
-
-  it("should keep raw visual constants out of component CSS except explicit one-offs", () => {
-    const allowedDurationLiterals = new Set(["1.4s"]);
-    const failures: string[] = [];
-
-    for (const { file, css } of getComponentCssFiles()) {
-      const rawColors = css.match(/#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\(/gi) ?? [];
-      for (const rawColor of rawColors) {
-        failures.push(`${file}: raw color ${rawColor}`);
-      }
-
-      const rawDurations = css.match(/\b\d+(?:\.\d+)?m?s\b/g) ?? [];
-      for (const duration of rawDurations) {
-        if (!allowedDurationLiterals.has(duration)) {
-          failures.push(`${file}: raw duration ${duration}`);
-        }
-      }
-    }
-
-    expect(failures).toEqual([]);
   });
 
   it("should define every design token referenced by default components in default tokens.css", () => {

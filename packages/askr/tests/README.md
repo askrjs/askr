@@ -74,6 +74,5 @@ npm run bench:tier1 -- --outputJson bench-results/tier1.json && npm run bench:ti
 
 ## Enforcement
 
-`tests/unit/dev_checks` validates suite conventions, layer boundaries, browser
-runtime env access, JSX syntax, and benchmark category rules. If a new test
-needs a higher layer, move the test rather than weakening the rule.
+Test runtime behavior and public contracts. Keep static repository and dependency
+checks in the workspace [lint directory](../../../lint/).

@@ -72,7 +72,7 @@ Seven rules. Every internal module has to fit one of them.
 ## Modules and ownership
 
 `src/core` is layered; each layer imports only from the layers listed for it,
-and `tests/checks/core-architecture.test.ts` enforces this and the absence of
+and `lint/boundaries.ts` enforces this and the absence of
 import cycles. The core imports nothing outside `src/common`.
 
 | Layer       | Owns                                                                                                                 | May import                      |
@@ -159,7 +159,7 @@ retired implementation detail in place of a public contract test.
 
 The core migration is complete: public entry points use `src/core`, the old
 `src/runtime` and `src/renderer` implementation has been retired, and
-`tests/checks/core-architecture.test.ts` enforces the internal layer
+`lint/boundaries.ts` enforces the internal layer
 boundaries. The full CI workflow runs formatting, lint and typecheck, build,
 unit/check/jsdom/browser suites, public type tests, and packed-consumer
 validation. Run performance benchmarks when a change affects a measured hot

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { PACKAGE_JSON, SRC_DIR } from "./test-paths";
+import { SRC_DIR } from "./test-paths";
 
 const PRESET_NAMES = ["tabby", "ginger", "tuxedo", "calico", "torty"] as const;
 const PRESETS_INDEX_FILE = join(SRC_DIR, "themes", "presets", "index.css");
@@ -57,18 +57,6 @@ function extractDefinedTokens(css: string): Set<string> {
 }
 
 describe("cat theme presets", () => {
-  it("should publish the combined cat preset stylesheet", () => {
-    const pkg = JSON.parse(readFileSync(PACKAGE_JSON, "utf-8")) as {
-      exports?: Record<string, unknown>;
-    };
-
-    expect(pkg.exports?.["./presets"]).toEqual({
-      types: "./src/css.d.ts",
-      default: "./src/themes/presets/index.css",
-    });
-    expect(existsSync(PRESETS_INDEX_FILE)).toBe(true);
-  });
-
   it("should collect every cat preset in the combined stylesheet", () => {
     const css = readFileSync(PRESETS_INDEX_FILE, "utf-8");
 

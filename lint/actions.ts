@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import test from "node:test";
 
-const actionsRoot = new URL("../../.github/actions/", import.meta.url);
+const actionsRoot = new URL("../.github/actions/", import.meta.url);
 
 async function actionManifests() {
   const entries = await readdir(actionsRoot, { withFileTypes: true });
@@ -33,15 +32,13 @@ function executableRunBlocks(yaml: string) {
   return blocks;
 }
 
-test("should ensure caller inputs never become executable action source", async () => {
-  const violations = [];
-  for (const manifest of await actionManifests()) {
-    const yaml = await readFile(manifest, "utf8");
-    for (const block of executableRunBlocks(yaml)) {
-      if (/\$\{\{\s*inputs\./.test(block)) {
-        violations.push(join(manifest.pathname, " run block interpolates an input"));
-      }
+const violations = [];
+for (const manifest of await actionManifests()) {
+  const yaml = await readFile(manifest, "utf8");
+  for (const block of executableRunBlocks(yaml)) {
+    if (/\$\{\{\s*inputs\./.test(block)) {
+      violations.push(join(manifest.pathname, " run block interpolates an input"));
     }
   }
-  assert.deepEqual(violations, []);
-});
+}
+assert.deepEqual(violations, []);

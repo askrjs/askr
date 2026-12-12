@@ -46,8 +46,8 @@ npm run check -w destroyer
 
 The private root owns the lockfile. Each package owns its exports, dependencies,
 tests, version and changelog. npm builds packages in workspace order, then
-relinks the CLI so the examples use the freshly built executable. The workspace
-test checks that order, verifies local links and installs tarballs outside the
+relinks the CLI so the examples use the freshly built executable. Workspace lint
+checks build order and local links. Consumer tests install tarballs outside the
 checkout to catch missing or unexpected dependencies.
 
 Use `npm run check -w @askrjs/ui` to check one package. Use `npm run check`
@@ -63,7 +63,7 @@ for the browsers each job needs.
 
 Each package's `verify` script checks existing build output. Its `check` script
 builds the package first. When adding a package, include it in one root
-`check:*` group. The workspace test checks that each package appears exactly once. The UI browser tests run
+`check:*` group. Workspace lint checks that each package appears exactly once. The UI browser tests run
 separately by engine, for example `npm run check:ui-firefox`.
 
 ## Shared tooling

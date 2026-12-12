@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { schema } from "@askrjs/schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -525,13 +524,7 @@ describe("fetch contracts", () => {
     expect(JSON.stringify(logs)).not.toContain("secret");
     expect(spans).toEqual(["start", "end"]);
   });
-  it("should refresh auth and observe each attempt given the README middleware order", async () => {
-    const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
-    const documented = readme.match(/middleware:\s*\[([\s\S]*?)\]/)?.[1] ?? "";
-    expect(documented.indexOf("retry(")).toBeLessThan(documented.indexOf("bearerAuth("));
-    expect(documented.indexOf("bearerAuth(")).toBeLessThan(documented.indexOf("logging("));
-    expect(documented.indexOf("logging(")).toBeLessThan(documented.indexOf("telemetry("));
-
+  it("should refresh auth and observe each attempt when retry wraps authentication and telemetry", async () => {
     const authorizations: (string | null)[] = [];
     const logs: Record<string, unknown>[] = [];
     const spans: string[] = [];

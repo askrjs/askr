@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { createDirectionalBenchCycle } from '../../../benches/shared/_shared';
+import { createDirectionalBenchCycle } from '../../benches/shared/_shared';
 
 describe('directional benchmark cycle', () => {
   it('should reset after the timed mutation and before the next sample', async () => {

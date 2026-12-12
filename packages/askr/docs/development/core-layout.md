@@ -2,7 +2,7 @@
 
 `src/core` holds the runtime and the DOM renderer. It is split into layers. Each
 layer imports only from the layers listed for it, and the core imports nothing
-outside `src/common`. `tests/checks/core-architecture.test.ts` enforces the
+outside `src/common`. `lint/boundaries.ts` enforces the
 layering and the absence of import cycles.
 
 | Layer       | Owns                                                                                                                 | May import                      |
@@ -36,7 +36,7 @@ scheduler, so no layer depends on a concrete layer above it.
 Subsystems outside the core (`boot`, `router`, `ssr`, `ssg`, `data`,
 `resources`, `foundations`) mostly import `src/core/api`. Boot renders through
 `src/core/dom/root`, and some integrations reach the scheduler or owner tree
-directly. `tests/checks/architecture.test.ts` keeps those subsystems
+directly. `lint/boundaries.ts` keeps those subsystems
 free of value-import cycles, keeps the core independent of `boot`, `router`,
 `ssr`, and `ssg`, and keeps server rendering off `src/core/dom`.
 

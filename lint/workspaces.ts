@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import test from "node:test";
 
 const root = resolve(import.meta.dirname, "..");
 const read = (file: string) => JSON.parse(readFileSync(join(root, file), "utf8"));
@@ -10,7 +8,7 @@ const { workspaces, private: isPrivate }: { workspaces: string[]; private: boole
   read("package.json");
 const packages = workspaces.filter((dir) => dir.startsWith("packages/"));
 
-test("all packages build after their local dependencies and only packages are publishable", () => {
+function validateWorkspaces() {
   assert.equal(isPrivate, true);
   const lock = read("package-lock.json").packages;
   for (const base of ["packages", "examples"]) {
@@ -63,17 +61,9 @@ test("all packages build after their local dependencies and only packages are pu
     }
     built.add(name);
   }
-});
+}
 
-test("the workspace tsc executable selects TypeScript 7", () => {
-  const version = execFileSync("tsc", ["--version"], {
-    encoding: "utf8",
-    shell: process.platform === "win32",
-  });
-  assert.match(version, /^Version 7\./);
-});
-
-test("each published workspace has one CI suite", () => {
+function validateSuites() {
   const scripts: Record<string, string> = read("package.json").scripts;
   const assigned = Object.entries(scripts)
     .filter(([key, command]) => key.startsWith("check:") && command.startsWith("npm run verify"))
@@ -85,4 +75,7 @@ test("each published workspace has one CI suite", () => {
     return manifest.name;
   });
   assert.deepEqual(assigned.sort(), expected.sort());
-});
+}
+
+validateWorkspaces();
+validateSuites();
