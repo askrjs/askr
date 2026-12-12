@@ -40,7 +40,7 @@ verify versions and digests already on npm before resuming.
 
 ## Stage and approve
 
-Run **Stage npm release** manually on `main` after the push CI run for that
+Run **Publish packages** manually on `main` after the push CI run for that
 commit succeeds. Enter the exact coordinated version and choose `latest` for
 stable releases or `next` for previews. The workflow builds once, runs a dry
 run for every public package, then stages them in npm. It skips package
@@ -70,6 +70,14 @@ npm stage approve "$STAGE_ID"
 If a run stops partway, check existing stages before retrying. npm reserves
 each staged version. Reject an incorrect or incomplete candidate with
 `npm stage reject "$STAGE_ID"` before restaging that version.
+
+## Tag the release
+
+The second job waits up to 30 minutes for every public package at the
+requested version. It checks each npm `gitHead` against the workflow commit
+before pushing one `vX.Y.Z` tag. If approval takes longer, finish approving
+on npm and rerun only the failed tag job. A mismatched commit requires
+investigation. Never move an existing release tag.
 
 The historical [0.5.0 readiness review](./0.5.0-readiness.md) records the
 earlier release process and its outstanding acceptance criteria.

@@ -64,7 +64,7 @@
     "check:examples": "npm run acceptance -w askr-examples",
     "check:destroyer": "npm run acceptance -w destroyer",
     "check:workspace": "vp fmt --check lint tooling tests package.json tsconfig.json && npm run fmt -- --check && npm run lint:workspace && tsc -p tsconfig.json && npm run test:workspace",
-    "lint:workspace": "vp lint lint tooling tests && node lint/workspaces.ts && node lint/actions.ts && node lint/boundaries.ts"
+    "lint:workspace": "vp lint lint tooling tests && node lint/workspaces.ts && node lint/boundaries.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

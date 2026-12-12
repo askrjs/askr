@@ -1,4 +1,4 @@
-name: Stage npm release
+name: Publish packages
 
 on:
   workflow_dispatch:
@@ -17,13 +17,14 @@ concurrency:
   group: publish-package
   cancel-in-progress: false
 
-permissions:
-  actions: read
-  contents: read
-  id-token: write
+permissions: {}
 
 jobs:
   stage:
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
     environment: npm
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -40,8 +41,37 @@ jobs:
         run: |
           jq -e --arg version "$VERSION" -s 'all(.[]; .version == $version and .private != true)' packages/*/package.json
       - run: npm run build
-      - run: npm run publish:order
-      - name: Check the entire release before staging
-        run: npm stage publish --workspace packages --ignore-scripts --access public --tag "${{ inputs.tag }}" --dry-run
       - name: Stage packages for maintainer approval
-        run: npm stage publish --workspace packages --ignore-scripts --access public --tag "${{ inputs.tag }}"
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          npm stage publish --workspace packages --ignore-scripts --access public --tag "$TAG" --dry-run
+          npm stage publish --workspace packages --ignore-scripts --access public --tag "$TAG"
+
+  tag:
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Wait for public versions and verify the release commit
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          for manifest in packages/*/package.json; do
+            package="$(jq -er .name "$manifest")@$VERSION"
+            echo "Waiting for $package to be approved on npm"
+            until sha=$(npm view "$package" gitHead --silent --prefer-online --fetch-retries=1 --registry=https://registry.npmjs.org/); do
+              sleep 30
+            done
+            if [[ "$sha" != "$GITHUB_SHA" ]]; then
+              echo "::error::$package does not match $GITHUB_SHA"
+              exit 1
+            fi
+          done
+      - name: Tag the published commit
+        env:
+          VERSION: ${{ inputs.version }}
+        run: git push origin "$GITHUB_SHA:refs/tags/v$VERSION"

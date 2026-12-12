@@ -122,10 +122,8 @@ Include:
 
 Askr packages follow semver. Breaking changes require clear migration notes.
 
-See:
-
-- `docs/development/release.md`
-- `docs/development/platform-versioning.md`
+See the [release guide](packages/askr/docs/development/release.md) and
+[platform versioning](packages/askr/docs/development/platform-versioning.md).
 
 ## Need Help
 
