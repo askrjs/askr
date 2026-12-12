@@ -1,4 +1,4 @@
-import { parseSync, Visitor, type ObjectProperty } from "oxc-parser";
+import { parseSync, Visitor, type ObjectMethodProperty, type ObjectProperty } from "oxc-parser";
 import type { TextEdit } from "./source-map-rewrites";
 
 const OPTIMIZED_PROPS = new Set(["class", "className", "style"]);
@@ -39,7 +39,7 @@ function collectRuntimeFactories(program: ReturnType<typeof parseSync>["program"
 }
 
 function collectCandidate(
-  property: ObjectProperty,
+  property: ObjectProperty | ObjectMethodProperty,
   code: string,
   candidates: Map<string, Candidate[]>,
 ) {
