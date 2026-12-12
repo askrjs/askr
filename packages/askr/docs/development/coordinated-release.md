@@ -38,9 +38,38 @@ one group can publish in parallel. Confirm that every required version is
 available before starting a dependent group. If publication stops partway,
 verify versions and digests already on npm before resuming.
 
-Publishing spans multiple npm operations. The repository's existing workflows
-still target the previous layout. Keep publication paused until the workspace
-release workflow and package-specific publisher settings have been verified.
+## Stage and approve
+
+Run **Stage npm release** manually on `main` after the push CI run for that
+commit succeeds. Enter the exact coordinated version and choose `latest` for
+stable releases or `next` for previews. The workflow builds once, runs a dry
+run for every public package, then stages them in npm. It skips package
+lifecycle scripts to reuse that build. Private examples stay out of the release.
+
+Configure each npm package to trust the GitHub repository `askrjs/askr`,
+workflow `publish.yml`, with only the staged publishing permission. The job
+uses the `npm` GitHub environment restricted to `main`. For a new package
+without an existing trust relationship, use the npm CLI.
+
+```sh
+npm trust github "$PACKAGE" --repo askrjs/askr --file publish.yml --environment npm --allow-stage-publish
+npm trust list "$PACKAGE"
+```
+
+Staging and approval are separate per package. Review the staged version,
+distribution tag, and tarball for each package. Approve in dependency order
+with maintainer 2FA. Approval publishes the version publicly.
+
+```sh
+npm stage list "$PACKAGE"
+npm stage view "$STAGE_ID"
+npm stage download "$STAGE_ID"
+npm stage approve "$STAGE_ID"
+```
+
+If a run stops partway, check existing stages before retrying. npm reserves
+each staged version. Reject an incorrect or incomplete candidate with
+`npm stage reject "$STAGE_ID"` before restaging that version.
 
 The historical [0.5.0 readiness review](./0.5.0-readiness.md) records the
 earlier release process and its outstanding acceptance criteria.

@@ -1,18 +1,47 @@
-name: Publish Package
+name: Stage npm release
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Exact version shared by all public packages
+        required: true
+        type: string
+      tag:
+        description: npm distribution tag
+        type: choice
+        options: [latest, next]
+        default: latest
 
 concurrency:
   group: publish-package
   cancel-in-progress: false
 
-permissions: {}
+permissions:
+  actions: read
+  contents: read
+  id-token: write
 
 jobs:
-  publish:
-    uses: askrjs/actions/.github/workflows/publish-verified-package.yml@main
-    permissions:
-      actions: read
-      contents: write
-      id-token: write
+  stage:
+    environment: npm
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/require-main-ci
+        with:
+          token: ${{ github.token }}
+      - uses: ./.github/actions/setup
+      - name: Verify coordinated version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          jq -e --arg version "$VERSION" -s 'all(.[]; .version == $version and .private != true)' packages/*/package.json
+      - run: npm run build
+      - run: npm run publish:order
+      - name: Check the entire release before staging
+        run: npm stage publish --workspace packages --ignore-scripts --access public --tag "${{ inputs.tag }}" --dry-run
+      - name: Stage packages for maintainer approval
+        run: npm stage publish --workspace packages --ignore-scripts --access public --tag "${{ inputs.tag }}"
