@@ -18,7 +18,7 @@ function printHelp(io: CliIo = console): void {
   io.log("  docs       Check or snapshot consumer-visible API documentation");
   io.log("  generate   Generate an @askrjs/fetch client from OpenAPI");
   io.log("  openapi    Generate or check an OpenAPI YAML artifact");
-  io.log("  skills     Install or sync Askr agent skills");
+  io.log("  skills     Review generated Askr projects");
   io.log("  ssg        Run static-site generation");
   io.log("  outdated   List available dependency updates");
   io.log("  update     Apply safe dependency updates");
@@ -34,7 +34,6 @@ function printHelp(io: CliIo = console): void {
   io.log("  askr add page audit-log");
   io.log("  askr add action approve-request --route /requests/{id}");
   io.log("  askr database validate");
-  io.log("  askr skills install");
   io.log("  askr openapi --check");
   io.log("  askr skills review foundation --cwd ./candidate-app");
   io.log("  askr ssg --config ./ssg.config.ts --output ./dist/static");

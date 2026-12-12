@@ -10,7 +10,7 @@ The CLI exists to:
 - Enforce conventions - generated code follows platform standards
 - Standardize structure - every generated project starts from the same foundation
 - Accelerate feature creation - generators produce the right files in the right places
-- Install agent skills - project-local `skills/` guidance teaches AI agents the same conventions
+- Recommend agent skills for the generated project
 - Turn prompts into build-ready repos - prompt-aware scaffolding emits deterministic app blueprints for builders
 
 Generated code has no runtime dependency on the CLI. Once scaffolded, the CLI is a dev-time
@@ -45,9 +45,8 @@ vp env doctor node             # Diagnose the Node toolchain
 vp run check                   # Run lint, types, tests, and build
 askr database validate           # Replay and byte-check generated database artifacts
 askr database migration plan     # Inspect target migration history
-askr skills install             # Install bundled Askr agent skills
-askr skills status              # Inspect bundled skill drift
-askr skills sync                # Update bundled Askr agent skills
+askr skills review list         # Show available local reviews
+
 askr ssg --config <path> --output <dir> # Run static site generation
 askr outdated                   # Report available dependency updates
 askr update                     # Apply safe dependency manifest updates
@@ -73,8 +72,7 @@ askr create --prompt "Agent workflow console with approvals and analytics"
 ```
 
 When you use `--prompt`, the CLI deterministically selects the best template,
-writes `.askr/blueprint.json` and `.askr/builder-brief.md`, and installs the
-bundled Askr skills into `skills/` unless you opt out with `--no-skills`.
+writes `.askr/blueprint.json` and `.askr/builder-brief.md`, and recommends optional [agent skills](./skills.md).
 
 ### Generators
 
@@ -108,23 +106,12 @@ Generated code follows the [conventions](https://github.com/askrjs/askr/tree/mai
 
 ### Agent skills
 
-```bash
-askr skills list
-askr skills install
-askr skills sync
-```
-
-Skills are copied into `skills/` as project-local dev-time guidance. `install`
-is conservative for new projects; `sync` updates bundled `askr-*` skills while
-preserving unrelated custom skills.
-
-`askr create` now performs the equivalent of a bundled skill install for new
-projects by default so agentic builders can work immediately against the local
-Askr guidance.
+Use `gh skill install askrjs/askr` to choose skills for your agent.
+Run `askr skills review list` to see local review prompts.
 
 ## See also
 
 - [create](./create.md) - full `create` command reference
-- [skills](./skills.md) - install and sync bundled agent skills
+- [skills](./skills.md) - install and update agent skills
 - [add](./add.md) - generator command reference
 - [workflows](./workflows.md) - common CLI workflows end to end

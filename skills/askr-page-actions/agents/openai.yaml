@@ -1,0 +1,4 @@
+interface:
+  display_name: "Askr Page Actions"
+  short_description: "Wire Askr forms to route-bound server actions"
+  default_prompt: "Use $askr-page-actions to implement a validated form with a native POST fallback."

@@ -23,6 +23,24 @@ See the [runtime guide](packages/askr/README.md), [documentation](packages/askr/
 and [progressive examples](examples/README.md). [Destroyer](examples/destroyer/)
 is a full-stack application built against the local packages.
 
+## Agent skills
+
+Choose a skill interactively with `gh skill install askrjs/askr`, or install
+one [Askr skill](https://github.com/askrjs/askr/tree/main/skills) for Codex
+from your application repository.
+
+```sh
+gh skill install askrjs/askr askr-routing-layouts --agent codex --scope project
+gh skill list
+gh skill update askr-routing-layouts --dry-run
+gh skill update askr-routing-layouts
+```
+
+Use `--scope user` to make a skill available across projects or `--all`
+in place of a skill name to install the full catalog. GitHub CLI prefers
+the latest release. For unreleased skills, add `--pin <commit-sha>` or
+install from an Askr checkout with `gh skill install ./skills --from-local --all --agent codex`.
+
 ## Packages
 
 | Area | Packages |

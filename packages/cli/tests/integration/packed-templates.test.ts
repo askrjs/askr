@@ -116,7 +116,6 @@ test("should ensure packed CLI passes checks for every shipped template", async 
           "--dir",
           project,
           "--no-install",
-          "--no-skills",
         ],
         fixtureRoot,
         context,

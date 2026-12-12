@@ -1,0 +1,4 @@
+interface:
+  display_name: "Askr WebMCP"
+  short_description: "Expose Askr page tools and forms to browser agents"
+  default_prompt: "Use $askr-webmcp to expose this page's search operation to browser agents."

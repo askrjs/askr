@@ -37,7 +37,7 @@ export default defineConfig({
       js: ".js",
     }),
     sourcemap: false,
-    copy: ["templates", "skills"],
+    copy: ["templates"],
     deps: {
       resolveDepSubpath: true,
       neverBundle: [/^@askrjs\/askr(?:\/.*)?$/, "tsx/esm/api"],

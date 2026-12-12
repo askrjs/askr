@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.0] - 2026-12-12
 
-- Align the package version with the coordinated Askr release.
+### Breaking changes
+
+- Install agent skills with `gh skill install askrjs/askr`. The CLI no longer
+  bundles skills or supports `skills install`, `list`, `status`, or `sync`.
+  Remove `--no-skills` from create scripts. Scaffolds still recommend skills
+  and `askr skills review` remains available offline.
 
 ## [0.6.0] - 2026-12-07
 
