@@ -171,20 +171,19 @@ test("S22 should preserve zero, one, and complete-history filter cardinalities a
   await filter.fill("no-event-can-match-this-value");
   await expect(page.getByRole("heading", { name: "No matching events" })).toBeVisible();
   await page.getByRole("button", { name: "Clear filter" }).click();
-  for (let pageNumber = 0; pageNumber < 5; pageNumber += 1) {
-    const load = page.getByRole("button", { name: "Load older events" });
-    if ((await load.count()) === 0) break;
-    await load.click();
-    await expect
-      .poll(async () => {
-        return (await load.count()) > 0 || (await page.getByRole("status").count()) > 0;
-      })
-      .toBe(true);
-  }
   const eventCount = page
     .getByText("Events", { exact: true })
     .locator('xpath=ancestor::*[@data-slot="card"]')
     .locator('[data-slot="stat-value"]');
+  const complete = page.getByText("All matching history loaded.", { exact: true });
+  const load = page.getByRole("button", { name: "Load older events" });
+  for (let pageNumber = 0; pageNumber < 5; pageNumber += 1) {
+    if (await complete.isVisible()) break;
+    const before = Number(await eventCount.textContent());
+    await load.click();
+    // Other status regions may already be visible while this page is pending.
+    await expect.poll(async () => Number(await eventCount.textContent())).toBeGreaterThan(before);
+  }
   await expect.poll(async () => Number(await eventCount.textContent())).toBeGreaterThanOrEqual(420);
-  await expect(page.getByText("All matching history loaded.", { exact: true })).toBeVisible();
+  await expect(complete).toBeVisible();
 });
