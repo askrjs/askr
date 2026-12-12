@@ -1,12 +1,21 @@
 import { defineConfig } from "vite-plus";
+import { unitTests, coverage } from "../../tooling/vite.js";
 
 export default defineConfig({
   test: {
-    // Vitest v4 compatibility: preserve mock call history.
-    // Remove after tests no longer rely on calls from setup or earlier tests.
-    // https://viteplus.dev/guide/vitest-v5#remove-unneeded-compatibility-settings
-    // https://vitest.dev/guide/migration/#clearmocks-is-enabled-by-default
-    clearMocks: false,
+    ...unitTests,
+    exclude: ["tests/integration/**"],
+    coverage: {
+      ...coverage,
+      reporter: ["text", "json-summary"],
+      exclude: ["src/bin/is-direct-execution.ts"],
+      thresholds: {
+        statements: 78,
+        branches: 69,
+        functions: 88,
+        lines: 80,
+      },
+    },
   },
   pack: {
     entry: {
@@ -30,9 +39,6 @@ export default defineConfig({
     sourcemap: false,
     copy: ["templates", "skills"],
     deps: {
-      // tsdown <0.23 compatibility: resolve external dependency subpaths.
-      // Remove to preserve subpath imports as written (the new default).
-      // https://tsdown.dev/options/dependencies#deps-resolvedepsubpath
       resolveDepSubpath: true,
       neverBundle: [/^@askrjs\/askr(?:\/.*)?$/, "tsx/esm/api"],
     },

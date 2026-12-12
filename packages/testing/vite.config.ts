@@ -1,19 +1,26 @@
 import { defineConfig } from "vite-plus";
+import { unitTests, coverage, library } from "../../tooling/vite.js";
 
 export default defineConfig({
   test: {
-    // Vitest v4 compatibility: preserve mock call history.
-    // Remove after tests no longer rely on calls from setup or earlier tests.
-    // https://viteplus.dev/guide/vitest-v5#remove-unneeded-compatibility-settings
-    // https://vitest.dev/guide/migration/#clearmocks-is-enabled-by-default
-    clearMocks: false,
+    ...unitTests,
+    coverage: {
+      ...coverage,
+      reporter: ["text", "json-summary"],
+      thresholds: {
+        statements: 99,
+        branches: 88,
+        functions: 100,
+        lines: 100,
+        "src/cookies.ts": {
+          branches: 53,
+        },
+      },
+    },
   },
   pack: {
+    ...library,
     entry: { index: "src/index.ts" },
-    format: ["esm"],
-    outDir: "dist",
-    platform: "neutral",
-    dts: true,
     sourcemap: "hidden",
   },
 });

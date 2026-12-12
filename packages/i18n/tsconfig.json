@@ -1,15 +1,11 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "strict": true,
     "declaration": true,
     "rootDir": ".",
     "lib": ["ES2022", "DOM"],
     "jsx": "react-jsx",
-    "jsxImportSource": "@askrjs/askr",
-    "skipLibCheck": true
+    "jsxImportSource": "@askrjs/askr"
   },
   "include": ["src/**/*.ts", "tests/**/*.ts", "tests/**/*.tsx", "vite.config.ts"]
 }

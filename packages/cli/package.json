@@ -38,8 +38,8 @@
   "scripts": {
     "build": "vp pack",
     "dev": "vp pack --watch",
-    "test": "vp test run -c vitest.config.ts",
-    "test:coverage": "vp test run -c vitest.config.ts --coverage",
+    "test": "vp test run",
+    "test:coverage": "vp test run --coverage",
     "fmt": "vp fmt .",
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",

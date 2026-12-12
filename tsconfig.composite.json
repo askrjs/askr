@@ -1,14 +1,11 @@
 {
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "module": "ESNext",
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "strict": true,
     "esModuleInterop": true,
-    "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "composite": true,
-    "moduleResolution": "bundler"
+    "composite": true
   }
 }

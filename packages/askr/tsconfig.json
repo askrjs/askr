@@ -1,6 +1,7 @@
 {
-  "extends": "./tsconfig.base.json",
+  "extends": "../../tsconfig.composite.json",
   "compilerOptions": {
+    "types": ["node"],
     "target": "ES2021",
     "lib": ["ES2021", "DOM"],
     "jsx": "preserve",
