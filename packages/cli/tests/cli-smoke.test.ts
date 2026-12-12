@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import ts from "typescript";
+import { satisfies } from "semver";
 import { expect, test, vi } from "vite-plus/test";
 import { runAddCli } from "../src/bin/add";
 import { runCli } from "../src/bin/cli";
@@ -331,7 +332,7 @@ test("should ensure runCreateCli scaffolds SPA with the route-first themed app s
     expect(appLayoutFile).toMatch(/Sidebar/);
     expect(appLayoutFile).toMatch(/ThemeToggle/);
     expect(appLayoutFile).toMatch(/appNavItems/);
-    expect(packageJson).toMatch(/"@askrjs\/charts": ">=0\.5\.0 <0\.6\.0"/);
+    expect(satisfies("0.5.1", JSON.parse(packageJson).dependencies["@askrjs/charts"])).toBe(true);
     expect(routesFile).toMatch(/registerPublicRoutes/);
     expect(routesFile).toMatch(/registerAuthRoutes/);
     expect(routesFile).toMatch(/registerAppRoutes/);
@@ -402,7 +403,7 @@ test("should ensure runCreateCli scaffolds SSG with shared route registration an
     expect(packageJson).toMatch(
       /"generate": "askr ssg --config \.\/ssg\.config\.ts --output \.\/dist"/,
     );
-    expect(packageJson).toMatch(/"@askrjs\/cli": "\^0\.5\.1"/);
+    expect(satisfies("0.5.1", JSON.parse(packageJson).devDependencies["@askrjs/cli"])).toBe(true);
     expect(packageJson).toMatch(/"test": "vp test run -c \.\/vitest\.config\.ts"/);
     expect(packageJson).toMatch(/"fmt": "vp fmt \."/);
     expect(mainFile).toMatch(/registry:\s*pageRegistry/);
@@ -565,10 +566,10 @@ test("should ensure runCreateCli scaffolds a function-first full-stack project",
     expect(packageJson).toMatch(/"@askrjs\/schema"/);
     expect(packageJson).toMatch(/"@askrjs\/i18n"/);
     expect(packageJson).toMatch(/"@askrjs\/otel"/);
-    expect(packageManifest.dependencies["@askrjs/askr"]).toBe("^0.5.1");
-    expect(packageManifest.dependencies["@askrjs/themes"]).toBe("^0.5.1");
-    expect(packageManifest.dependencies["@askrjs/ui"]).toBe(">=0.5.0 <0.6.0");
-    expect(packageManifest.devDependencies["@askrjs/vite"]).toBe(">=0.5.0 <0.6.0");
+    expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/askr"])).toBe(true);
+    expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/themes"])).toBe(true);
+    expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/ui"])).toBe(true);
+    expect(satisfies("0.5.1", packageManifest.devDependencies["@askrjs/vite"])).toBe(true);
     expect(indexHtml.match(/<!--askr-app-->/g)).toHaveLength(1);
     expect(indexHtml.match(/<!--askr-head-->/g)).toHaveLength(1);
     expect(gitignore).toContain("node_modules");
@@ -601,15 +602,15 @@ test("should ensure templates require the 0.5 platform floor", async () => {
       await fs.readFile(new URL(`../templates/${template}/package.json`, import.meta.url), "utf8"),
     ) as { dependencies: Record<string, string> };
 
-    expect(manifest.dependencies["@askrjs/askr"], template).toBe("^0.5.1");
+    expect(satisfies("0.5.1", manifest.dependencies["@askrjs/askr"]), template).toBe(true);
     if (manifest.dependencies["@askrjs/themes"]) {
-      expect(manifest.dependencies["@askrjs/themes"], template).toBe("^0.5.1");
+      expect(satisfies("0.5.1", manifest.dependencies["@askrjs/themes"]), template).toBe(true);
     }
     if (manifest.dependencies["@askrjs/ui"]) {
-      expect(manifest.dependencies["@askrjs/ui"], template).toBe(">=0.5.0 <0.6.0");
+      expect(satisfies("0.5.1", manifest.dependencies["@askrjs/ui"]), template).toBe(true);
     }
     if (manifest.dependencies["@askrjs/auth"]) {
-      expect(manifest.dependencies["@askrjs/auth"], template).toBe("^0.5.1");
+      expect(satisfies("0.5.1", manifest.dependencies["@askrjs/auth"]), template).toBe(true);
     }
   }
 });

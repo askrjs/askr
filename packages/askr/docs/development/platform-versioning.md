@@ -11,19 +11,21 @@ Choose one explicit version higher than every published version in the group.
 Choose the increment based on the most significant public change. Applying a
 relative patch increment to different starting versions preserves their differences.
 
-From the workspace root, after choosing the release version, npm can update
-the public manifests together.
+Open a separate bump PR from current `main`. Run the following at the
+workspace root with the exact release version, without a leading `v`.
 
 ```sh
-npm version "$VERSION" --workspace packages --no-git-tag-version --no-workspaces-update
+npm ci
+npm run bump -- "$VERSION"
+git diff
 ```
 
-Review internal dependency and peer ranges, including those in examples.
-Raise a minimum when a consumer starts using a new API. Preserve compatible
-ranges for consumers that still work with earlier patches. Record a dated
-changelog entry in each versioned package and distinguish version-only releases
-from behavior changes.
+The command updates the public manifests, records dated changelog entries,
+and refreshes the lockfile. It extends internal ranges in packages, examples,
+and CLI templates when the existing ranges exclude the new release. Private
+workspace versions stay unchanged.
 
-Run `npm install --package-lock-only` after updating the ranges. Review the
-root lockfile for nested registry copies of workspace packages. Follow the
-[coordinated release checks](./coordinated-release.md) before publishing.
+Review each changelog and adjust any compatibility floors affected by API
+changes. Rerun `npm install --package-lock-only` if you edit dependencies.
+Commit the changes and merge the bump PR through CI. The [release workflow](./coordinated-release.md)
+reads the merged version. The bump command never stages a package or tags a commit.
