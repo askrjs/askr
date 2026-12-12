@@ -60,7 +60,7 @@
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed"
   },
   "dependencies": {
-    "tough-cookie": "^6.1.0"
+    "tough-cookie": "^6.1.1"
   },
   "devDependencies": {
     "@askrjs/server": "^0.5.0"

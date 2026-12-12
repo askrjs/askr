@@ -419,7 +419,7 @@
     "@askrjs/askr": "^0.5.1",
     "@askrjs/vite": ">=0.5.0 <0.6.0",
     "axe-core": "^4.14.1",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.2.0",
     "tinybench": "^6.2.5"
   },
   "peerDependencies": {
