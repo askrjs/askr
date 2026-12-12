@@ -1,6 +1,6 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { schema, type Schema } from "./index";
+import { schema, type Schema } from "../src/index";
 
 describe("construction and resource boundaries", () => {
   it.each([

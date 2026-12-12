@@ -8,6 +8,6 @@
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "benchmarks/**/*.ts", "vite.config.ts"],
+  "include": ["src/**/*.ts", "tests/**/*.ts", "benches/**/*.ts", "vite.config.ts"],
   "exclude": ["dist", "node_modules", "tests/types"]
 }

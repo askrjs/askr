@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { sqlite } from "./sqlite";
-import { createMigrationsApi, type MigrationManifest } from "./migrations";
+import { sqlite } from "../src/sqlite";
+import { createMigrationsApi, type MigrationManifest } from "../src/migrations";
 
 describe("SQLite migration scripts and lock recovery", () => {
   it("should roll back every statement and ledger write after a middle statement fails, then recover", async () => {

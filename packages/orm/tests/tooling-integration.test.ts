@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
 import { describe, expect, it } from "vite-plus/test";
-import { postgres } from "./postgres";
-import { runDatabaseCli, type SchemaSnapshot } from "./tooling-impl";
+import { postgres } from "../src/postgres";
+import { runDatabaseCli, type SchemaSnapshot } from "../src/tooling-impl";
 
 const targetUrl = process.env.ASKR_ORM_TEST_DATABASE_URL;
 const shadowUrl = process.env.ASKR_ORM_TEST_SHADOW_URL;

@@ -1,7 +1,7 @@
 import { expect } from "vite-plus/test";
-import { eq, sql, table, text } from "./index";
-import { createDatabaseClient } from "./client";
-import type { DatabaseAdapter } from "./adapter";
+import { eq, sql, table, text } from "../../src/index";
+import { createDatabaseClient } from "../../src/client";
+import type { DatabaseAdapter } from "../../src/adapter";
 
 export async function assertCodecConformance(adapter: DatabaseAdapter) {
   const items = table("orm_codec_probe", {

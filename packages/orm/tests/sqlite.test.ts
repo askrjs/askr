@@ -1,14 +1,14 @@
-import { createDatabaseClient } from "./client";
-import { assertCodecConformance } from "./codec-conformance.fixture";
+import { createDatabaseClient } from "../src/client";
+import { assertCodecConformance } from "./fixtures/codec-conformance.fixture";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { defineDatabase, defineQuery, escapeLikePattern, like, table, text } from "./index";
-import { jsonb } from "./postgres";
-import { sqlite } from "./sqlite";
-import { createMigrationsApi } from "./migrations";
+import { defineDatabase, defineQuery, escapeLikePattern, like, table, text } from "../src/index";
+import { jsonb } from "../src/postgres";
+import { sqlite } from "../src/sqlite";
+import { createMigrationsApi } from "../src/migrations";
 
 describe("SQLite dialect", () => {
   it.each(["commit", "rollback", "savepoint", "session"] as const)(

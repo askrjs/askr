@@ -5,8 +5,8 @@ import {
   mixedDescriptors,
   sourceRows10k,
   sourceRows100k,
-} from "../_shared/fixtures";
-import { consume } from "../_shared/sink";
+} from "../shared/fixtures";
+import { consume } from "../shared/sink";
 
 const largeOptions = { time: 0, iterations: 3, warmupTime: 0, warmupIterations: 1 };
 const regularOptions = { time: 500, iterations: 10, warmupTime: 100, warmupIterations: 3 };

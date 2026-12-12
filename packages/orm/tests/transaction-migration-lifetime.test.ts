@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
-import { defineDatabase, type MigrationsApi } from "./index";
-import { sqlite } from "./sqlite";
+import { defineDatabase, type MigrationsApi } from "../src/index";
+import { sqlite } from "../src/sqlite";
 
 it.each(["plan", "apply", "resolve"] as const)(
   "should reject escaped transaction migration %s before any SQL and leave the root usable",

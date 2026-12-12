@@ -12,9 +12,9 @@ import {
   numeric,
   table,
   text,
-} from "./index";
-import { sqlite } from "./sqlite";
-import { diffSnapshots, runDatabaseCli, type SchemaSnapshot } from "./tooling-impl";
+} from "../src/index";
+import { sqlite } from "../src/sqlite";
+import { diffSnapshots, runDatabaseCli, type SchemaSnapshot } from "../src/tooling-impl";
 
 const temporaryDirectories: string[] = [];
 

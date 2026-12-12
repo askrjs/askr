@@ -63,7 +63,7 @@ vi.mock("pg-query-stream", () => ({
   },
 }));
 
-import { postgres } from "./postgres";
+import { postgres } from "../src/postgres";
 
 describe("PostgreSQL adapter", () => {
   beforeEach(() => {

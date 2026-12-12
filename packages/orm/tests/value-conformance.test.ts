@@ -1,6 +1,6 @@
 import { it } from "vite-plus/test";
-import { sqlite } from "./sqlite";
-import { assertValueConformance } from "./value-conformance.fixture";
+import { sqlite } from "../src/sqlite";
+import { assertValueConformance } from "./fixtures/value-conformance.fixture";
 
 it("should preserve null, empty, binary and large values through SQLite binding and recover from constraints", async () => {
   const adapter = await sqlite({ filename: ":memory:" }).open();

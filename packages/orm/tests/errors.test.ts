@@ -1,6 +1,6 @@
-import { normalizeDatabaseError } from "./errors";
+import { normalizeDatabaseError } from "../src/errors";
 import { describe, expect, it } from "vite-plus/test";
-import { DatabaseError } from "./index";
+import { DatabaseError } from "../src/index";
 
 describe("database errors", () => {
   it.each([

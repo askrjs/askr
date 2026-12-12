@@ -1,16 +1,16 @@
-import { assertCodecConformance } from "./codec-conformance.fixture";
-import { assertValueConformance } from "./value-conformance.fixture";
-import { createDatabaseClient } from "./client";
+import { assertCodecConformance } from "./fixtures/codec-conformance.fixture";
+import { assertValueConformance } from "./fixtures/value-conformance.fixture";
+import { createDatabaseClient } from "../src/client";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import type { DatabaseAdapter } from "./adapter";
-import { eq, table, text, uuid, type DatabaseClient } from "./index";
-import { postgres, timestampTz } from "./postgres";
-import { createMigrationsApi, type MigrationManifest } from "./migrations";
+import type { DatabaseAdapter } from "../src/adapter";
+import { eq, table, text, uuid, type DatabaseClient } from "../src/index";
+import { postgres, timestampTz } from "../src/postgres";
+import { createMigrationsApi, type MigrationManifest } from "../src/migrations";
 
 const databaseUrl = process.env.ASKR_ORM_TEST_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;

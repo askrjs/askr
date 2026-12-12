@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { sqlite } from "./sqlite";
+import { sqlite } from "../src/sqlite";
 
 describe("SQLite cleanup failure and persisted recovery", () => {
   it.each(["root", "nested", "root-close"] as const)(

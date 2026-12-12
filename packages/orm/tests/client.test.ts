@@ -1,8 +1,13 @@
-import { createDatabaseClient } from "./client";
+import { createDatabaseClient } from "../src/client";
 import { describe, expect, it } from "vite-plus/test";
-import type { DatabaseAdapter, ExecutionResult, QueryOptions, TransactionOptions } from "./adapter";
-import { columnRef, eq, table, text, uuid } from "./index";
-import type { SqlQuery } from "./sql";
+import type {
+  DatabaseAdapter,
+  ExecutionResult,
+  QueryOptions,
+  TransactionOptions,
+} from "../src/adapter";
+import { columnRef, eq, table, text, uuid } from "../src/index";
+import type { SqlQuery } from "../src/sql";
 
 class RecordingAdapter implements DatabaseAdapter {
   readonly queries: SqlQuery[] = [];

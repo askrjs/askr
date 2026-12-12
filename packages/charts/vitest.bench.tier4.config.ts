@@ -1,6 +1,6 @@
 import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig } from "vite-plus";
-import { benchmarkThresholdReporter } from "./benches/_shared/threshold-reporter";
+import { benchmarkThresholdReporter } from "./benches/shared/threshold-reporter";
 import { sharedVitestConfig } from "./vitest.test.shared";
 
 const tier4Include = ["benches/tier4/**/*.bench.ts", "benches/tier4/**/*.bench.tsx"];

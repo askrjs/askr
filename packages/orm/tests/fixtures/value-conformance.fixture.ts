@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { DatabaseAdapter, DialectName } from "./adapter";
+import type { DatabaseAdapter, DialectName } from "../../src/adapter";
 import {
   bytes,
   compileSql,
@@ -9,7 +9,7 @@ import {
   sql,
   table,
   text,
-} from "./index";
+} from "../../src/index";
 
 export async function assertValueConformance(
   adapter: DatabaseAdapter,

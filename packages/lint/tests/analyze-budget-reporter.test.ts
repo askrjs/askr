@@ -1,6 +1,6 @@
 import type { Reporter } from "vite-plus/test/node";
 import { describe, expect, it } from "vite-plus/test";
-import { AnalyzeBudgetReporter } from "../benchmarks/analyze-budget-reporter";
+import { AnalyzeBudgetReporter } from "../benches/analyze-budget-reporter";
 
 type BudgetProfile = "local" | "hosted-linux";
 type ReportedTestCase = Parameters<NonNullable<Reporter["onTestCaseResult"]>>[0];

@@ -11,4 +11,5 @@ run `npm run build` before testing consumers. Run the package's checks in its di
 - Pair version changes with a dated entry in the package's CHANGELOG.md.
 - Keep repository tooling at the root. Use `tooling/` for shared scripts and `lint/` for repository rules.
 - Test observable behavior and public contracts. Use lint for static boundaries. Avoid assertions about source text, wording, or directory layout.
+- Keep package tests in `tests/` and benchmarks in `benches/`. Start flat and group distinct environments or workloads as needed. Use `tests/fixtures/` for test data and `benches/shared/` for shared benchmark helpers.
 - Keep changes focused and cover behavior changes with regression tests.

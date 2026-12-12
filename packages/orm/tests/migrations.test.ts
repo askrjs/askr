@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { DatabaseAdapter, ExecutionResult, QueryOptions, TransactionOptions } from "./adapter";
-import { createMigrationsApi, type AppliedMigration, type MigrationManifest } from "./migrations";
-import type { SqlQuery } from "./sql";
+import type {
+  DatabaseAdapter,
+  ExecutionResult,
+  QueryOptions,
+  TransactionOptions,
+} from "../src/adapter";
+import {
+  createMigrationsApi,
+  type AppliedMigration,
+  type MigrationManifest,
+} from "../src/migrations";
+import type { SqlQuery } from "../src/sql";
 
 class MigrationAdapter implements DatabaseAdapter {
   readonly identity = "target";

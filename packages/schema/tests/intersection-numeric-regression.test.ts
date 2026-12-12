@@ -1,6 +1,6 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vite-plus/test";
-import { schema } from "./index";
+import { schema } from "../src/index";
 
 describe("allOf parsed output", () => {
   it.each([[], [1, 2]].map((input) => ({ input })))(

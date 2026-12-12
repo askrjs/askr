@@ -6,7 +6,6 @@ export default defineConfig({
     clearMocks: false,
     coverage: {
       ...coverage,
-      exclude: ["src/**/*.test.ts"],
       reporter: ["text", "json", "json-summary", "html"],
       reportOnFailure: true,
     },

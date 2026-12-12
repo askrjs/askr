@@ -1,7 +1,16 @@
-import { compileKeyedSql, keyedSql } from "./sql";
+import { compileKeyedSql, keyedSql } from "../src/sql";
 import { describe, expect, it } from "vite-plus/test";
-import { and, columnRef, compileSql, eq, escapeLikePattern, inArray, like, sql } from "./index";
-import { rewritePlaceholders, sqlStructure } from "./placeholders";
+import {
+  and,
+  columnRef,
+  compileSql,
+  eq,
+  escapeLikePattern,
+  inArray,
+  like,
+  sql,
+} from "../src/index";
+import { rewritePlaceholders, sqlStructure } from "../src/placeholders";
 
 describe("SQL boundaries", () => {
   it("should rewrite only structural placeholders", () => {

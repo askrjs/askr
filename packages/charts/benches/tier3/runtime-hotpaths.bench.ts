@@ -4,15 +4,15 @@ import { resolvePlotViewTransform } from "../../src/controller";
 import { createHitIndex } from "../../src/hit-index";
 import { renderPlotScene, defaultPlotTheme } from "../../src/render";
 import { appendPlotRows, trimPlotRows } from "../../src/rows";
-import { createNoopCanvasContext, installPath2DStub } from "../_shared/canvas";
+import { createNoopCanvasContext, installPath2DStub } from "../shared/canvas";
 import {
   compileLineScene,
   lineDescriptors,
   liveBatchRows,
   liveWindowRows,
   sourceRows100k,
-} from "../_shared/fixtures";
-import { consume } from "../_shared/sink";
+} from "../shared/fixtures";
+import { consume } from "../shared/sink";
 
 installPath2DStub();
 

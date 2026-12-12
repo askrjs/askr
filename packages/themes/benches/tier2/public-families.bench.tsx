@@ -7,8 +7,8 @@ import {
   buildNavsFixture,
   buildStatusSurfaceFixture,
   buildSurfacesFixture,
-} from "../_shared/fixtures";
-import { consume } from "../_shared/sink";
+} from "../shared/fixtures";
+import { consume } from "../shared/sink";
 import { Block, Center, Cluster, Stack } from "../../src/core";
 
 const BATCH = 64;

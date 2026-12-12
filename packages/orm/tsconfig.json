@@ -3,6 +3,8 @@
   "compilerOptions": {
     "types": ["node"],
     "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true
-  }
+    "exactOptionalPropertyTypes": true,
+    "rootDir": "."
+  },
+  "include": ["src/**/*.ts", "tests/*.test.ts"]
 }

@@ -1,4 +1,4 @@
-import { toSnakeCase } from "./naming";
+import { toSnakeCase } from "../src/naming";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import {
   table,
@@ -9,8 +9,8 @@ import {
   type InferKey,
   type InferPatch,
   type InferRow,
-} from "./index";
-import { postgresEnum, timestampTz } from "./postgres";
+} from "../src/index";
+import { postgresEnum, timestampTz } from "../src/postgres";
 
 const lowerCaseEmail: Codec<string, string> = {
   name: "lowercase-email",

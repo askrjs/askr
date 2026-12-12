@@ -1,6 +1,6 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vite-plus/test";
-import { schema, type InferSchema, type Schema } from "./index";
+import { schema, type InferSchema, type Schema } from "../src/index";
 
 describe("schema", () => {
   it("should reject empty enum definitions before emitting invalid JSON Schema", () => {
