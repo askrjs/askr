@@ -1,0 +1,12 @@
+name: Set up Askr
+description: Install the workspace toolchain and locked dependencies
+runs:
+  using: composite
+  steps:
+    - uses: voidzero-dev/setup-vp@v1.22.0
+      with:
+        node-version: '26'
+        cache: true
+        run-install: false
+    - run: npm ci
+      shell: bash

@@ -1,0 +1,76 @@
+:where(.textarea, [data-slot="textarea"]) {
+  --_textarea-min-height: 5rem;
+  --_textarea-padding-block: var(--ak-space-sm);
+  --_textarea-padding-inline: 0.75rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--_textarea-min-height);
+  padding-block: var(--_textarea-padding-block);
+  padding-inline: var(--_textarea-padding-inline);
+  border: 1px solid var(--ak-color-input);
+  border-radius: var(--ak-radius-md);
+  background: transparent;
+  color: var(--ak-color-text);
+  font-size: var(--ak-font-size-sm);
+  line-height: var(--ak-line-height-normal);
+  resize: vertical;
+  box-shadow: none;
+  transition:
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where(.textarea, [data-slot="textarea"])::placeholder {
+  color: var(--ak-color-text-subtle);
+}
+
+:where(.textarea:hover, [data-slot="textarea"]:hover) {
+  border-color: var(--ak-color-input);
+  box-shadow: none;
+}
+
+:where(.textarea:focus-visible, [data-slot="textarea"]:focus-visible) {
+  border-color: var(--ak-color-ring);
+}
+
+:where(.textarea[aria-invalid="true"], [data-slot="textarea"][aria-invalid="true"]) {
+  border-color: var(--ak-color-danger);
+  background: transparent;
+  box-shadow: 0 0 0 var(--ak-focus-ring-width)
+    color-mix(in srgb, var(--ak-color-danger-soft) 82%, transparent);
+}
+
+:where(
+  .textarea[data-disabled],
+  .textarea:disabled,
+  [data-slot="textarea"][data-disabled],
+  [data-slot="textarea"]:disabled
+) {
+  background: var(--ak-color-disabled-bg);
+  border-color: var(--ak-color-disabled-border);
+  color: var(--ak-color-disabled-text);
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 1;
+  resize: none;
+}
+
+/* Natively disabled textareas stay scrollable and selectable; the browser already blocks edits.
+   data-disabled without the native attribute cannot block edits, so it blocks pointer input. */
+:where(.textarea[data-disabled], [data-slot="textarea"][data-disabled]):where(:not(:disabled)) {
+  pointer-events: none;
+}
+
+:where(.textarea-sm, [data-slot="textarea"][data-size="sm"]) {
+  --_textarea-min-height: 5.75rem;
+  --_textarea-padding-block: var(--ak-space-xs);
+  --_textarea-padding-inline: var(--ak-space-sm);
+  font-size: var(--ak-font-size-xs);
+}
+
+:where(.textarea-lg, [data-slot="textarea"][data-size="lg"]) {
+  --_textarea-min-height: 8.75rem;
+  --_textarea-padding-block: var(--ak-space-md);
+  --_textarea-padding-inline: var(--ak-space-lg);
+  font-size: var(--ak-font-size-sm);
+}

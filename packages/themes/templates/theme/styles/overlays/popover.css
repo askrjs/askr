@@ -1,0 +1,152 @@
+@keyframes ak-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ak-slide-up-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+:where([data-slot="popover-content"]) {
+  --_popover-surface: var(--ak-color-popover);
+  --_popover-border: var(--ak-color-border);
+
+  box-sizing: border-box;
+  min-inline-size: min(14rem, 100%);
+  max-inline-size: min(100%, calc(100vw - 1rem));
+  display: grid;
+  gap: var(--ak-space-sm);
+  padding: calc(var(--ak-space-md) + 0.125rem);
+  border: 1px solid var(--_popover-border);
+  border-radius: var(--ak-radius-md);
+  background: var(--_popover-surface);
+  color: var(--ak-color-text);
+  box-shadow: var(--ak-shadow-md);
+  z-index: var(--ak-z-popover);
+  transform-origin: top center;
+  animation: ak-slide-up var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="popover-content"][data-width="sm"]) {
+  inline-size: min(18rem, calc(100vw - 1rem));
+}
+
+:where([data-slot="popover-content"][data-width="md"]) {
+  inline-size: min(22rem, calc(100vw - 1rem));
+}
+
+:where([data-slot="popover-content"][data-width="lg"]) {
+  inline-size: min(28rem, calc(100vw - 1rem));
+}
+
+:where([data-slot="popover-content"][data-state="closed"]) {
+  animation: ak-slide-up-out var(--ak-duration-fast) var(--ak-ease-standard);
+  pointer-events: none;
+}
+
+:where([data-slot="popover-trigger"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ak-space-xs);
+  min-height: var(--ak-density-control-height-sm);
+  padding-inline: var(--ak-density-control-padding-x-sm);
+  border: 1px solid transparent;
+  border-radius: var(--ak-radius-md);
+  background: transparent;
+  color: var(--ak-color-text-muted);
+  font: inherit;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    color var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="popover-trigger"][data-variant="ghost"]:hover) {
+  background: var(--ak-color-hover);
+  color: var(--ak-color-text);
+}
+
+:where([data-slot="popover-trigger"][data-size="icon"]) {
+  inline-size: var(--ak-density-control-height-md);
+  min-inline-size: var(--ak-density-control-height-md);
+  min-height: var(--ak-density-control-height-md);
+  padding-inline: 0;
+}
+
+:where([data-slot="popover-trigger"][data-size="icon-sm"]) {
+  inline-size: var(--ak-density-control-height-sm);
+  min-inline-size: var(--ak-density-control-height-sm);
+  min-height: var(--ak-density-control-height-sm);
+  padding-inline: 0;
+}
+
+:where([data-slot="popover-trigger"][data-size="icon-xs"]) {
+  inline-size: var(--ak-density-control-height-xs);
+  min-inline-size: var(--ak-density-control-height-xs);
+  min-height: var(--ak-density-control-height-xs);
+  padding-inline: 0;
+}
+
+:where([data-slot="popover-trigger"][data-state="open"]) {
+  border-color: var(--ak-color-ring);
+  background: var(--ak-color-hover);
+  color: var(--ak-color-text);
+}
+
+:where([data-slot="popover-close"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ak-density-control-height-md);
+  padding: 0 var(--ak-density-control-padding-x-md);
+  border: 1px solid var(--ak-color-input);
+  border-radius: var(--ak-radius-md);
+  background: var(--ak-color-surface);
+  color: var(--ak-color-text);
+  box-shadow: var(--ak-shadow-xs);
+  font-size: var(--ak-font-size-sm);
+  font-weight: var(--ak-font-weight-semibold);
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="popover-close"]:hover) {
+  background: var(--ak-color-hover);
+  border-color: var(--ak-color-input);
+  box-shadow: var(--ak-shadow-xs);
+}
+
+:where([data-slot="popover-close"][data-disabled]) {
+  opacity: 0.5;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where([data-slot="popover-content"]) {
+    animation: none;
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "name": "@askrjs/cli",
+  "version": "0.6.0",
+  "description": "Unified CLI for the Askr platform",
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "askr": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "docs/0.5.0-api.md"
+  ],
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    "./ssg": {
+      "types": "./dist/ssg-config.d.ts",
+      "import": "./dist/ssg-config.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test run -c vitest.config.ts",
+    "test:coverage": "vp test run -c vitest.config.ts --coverage",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:registry-database": "vp test run -c vitest.integration.config.ts tests/integration/registry-database.test.ts",
+    "test:publint": "publint",
+    "pack:check": "npm pack --ignore-scripts --dry-run --json",
+    "test:templates": "vp test run -c vitest.integration.config.ts tests/integration/packed-templates.test.ts",
+    "bench": "npm run build --silent && node --import tsx benchmarks/cli.ts --gate",
+    "bench:json": "npm run build --silent && node --import tsx benchmarks/cli.ts --gate --json",
+    "docs:check": "node ./dist/cli.js docs check",
+    "docs:snapshot": "npm run build && node ./dist/cli.js docs snapshot",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "test:peer-floor": "vp test run -c vitest.integration.config.ts tests/integration/peer-floor.test.ts",
+    "prepublishOnly": "npm run check && npm run test:peer-floor",
+    "test:types": "node tests/package-consumers.ts",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run docs:check && npm run test:publint && npm run pack:check && npm run test:types && npm run test:templates"
+  },
+  "dependencies": {
+    "@npmcli/config": "^11.2.1",
+    "js-yaml": "^5.5.0",
+    "minimatch": "^11.0.10",
+    "npm-registry-fetch": "^20.0.2",
+    "parse5": "^8.1.1",
+    "semver": "^7.8.6",
+    "tsx": "^4.23.15",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  },
+  "devDependencies": {
+    "@askrjs/askr": "^0.5.1",
+    "@askrjs/fetch": "^0.5.0",
+    "@askrjs/schema": "^0.5.0",
+    "@types/js-yaml": "^4.0.9",
+    "@types/semver": "^7.8.0"
+  },
+  "peerDependencies": {
+    "@askrjs/askr": ">=0.5.0 <0.6.0"
+  },
+  "peerDependenciesMeta": {
+    "@askrjs/askr": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

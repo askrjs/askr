@@ -1,0 +1,48 @@
+:where([data-slot="brand"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ak-space-sm);
+  min-block-size: var(--ak-density-control-height-md);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  color: inherit;
+  font-weight: var(--ak-font-weight-semibold);
+  line-height: var(--ak-line-height-tight);
+  text-decoration: none;
+}
+
+:where([data-slot="brand"]:hover) {
+  color: inherit;
+  text-decoration: none;
+}
+
+:where([data-slot="brand-mark"]) {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--ak-radius-md);
+  background: var(--ak-color-primary);
+  color: var(--ak-color-text-inverse);
+  box-shadow: var(--ak-shadow-xs);
+}
+
+:where([data-slot="brand-label"]) {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  :where(
+    [data-slot="nav-brand"]
+      [data-slot="brand"]:has(> [data-slot="brand-mark"])
+      > [data-slot="brand-label"]
+  ) {
+    display: none;
+  }
+}

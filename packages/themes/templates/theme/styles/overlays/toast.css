@@ -1,0 +1,224 @@
+:where([data-slot="toast-host"]) {
+  display: contents;
+}
+
+:where([data-slot="toast-viewport"]) {
+  position: fixed;
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  display: grid;
+  gap: var(--ak-space-sm);
+  width: min(22.5rem, calc(100vw - 2rem));
+  z-index: var(--ak-z-toast);
+}
+
+@keyframes ak-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes ak-toast-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+:where([data-slot="toast"]) {
+  --_toast-surface: var(--ak-color-popover);
+  --_toast-border: var(--ak-color-border);
+  --_toast-accent: var(--ak-color-border-strong);
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.125rem 0.75rem;
+  position: relative;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--_toast-border);
+  border-radius: var(--ak-radius-xl);
+  background: var(--_toast-surface);
+  color: var(--ak-color-text);
+  box-shadow: var(--ak-shadow-md);
+  transform-origin: bottom right;
+  animation: ak-toast-in var(--ak-duration-normal) var(--ak-ease-standard);
+}
+
+:where([data-slot="toast"]:has([data-slot="toast-icon"])) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+:where([data-slot="toast"][data-state="closed"]) {
+  animation: ak-toast-out var(--ak-duration-fast) var(--ak-ease-standard);
+  pointer-events: none;
+}
+
+:where([data-slot="toast-title"]) {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: var(--ak-font-size-sm);
+  font-weight: var(--ak-font-weight-semibold);
+  line-height: 1.3;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+:where([data-slot="toast-description"]) {
+  grid-column: 1;
+  grid-row: 2;
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+:where([data-slot="toast"]:has([data-slot="toast-icon"]) [data-slot="toast-title"]),
+:where([data-slot="toast"]:has([data-slot="toast-icon"]) [data-slot="toast-description"]) {
+  grid-column: 2;
+}
+
+:where([data-slot="toast-icon"]) {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: var(--ak-radius-round);
+  background: color-mix(in srgb, var(--_toast-accent) 12%, var(--_toast-surface));
+  color: var(--_toast-accent);
+}
+
+:where([data-slot="toast-icon"] > :where([data-slot="icon"], svg)) {
+  inline-size: var(--ak-icon-size-sm);
+  block-size: var(--ak-icon-size-sm);
+}
+
+:where([data-slot="toast-action"]),
+:where([data-slot="toast-close"]) {
+  --_button-height: var(--ak-density-control-height-sm);
+  --_button-padding-x: var(--ak-density-control-padding-x-sm);
+  --_button-border: var(--ak-color-input);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ak-space-sm);
+  min-height: var(--_button-height);
+  padding-block: 0;
+  padding-inline: var(--_button-padding-x);
+  border: 1px solid var(--_button-border);
+  border-radius: var(--ak-radius-md);
+  background: var(--ak-color-primary);
+  color: var(--ak-color-text-inverse);
+  box-shadow: none;
+  font-size: var(--ak-font-size-xs);
+  font-weight: var(--ak-font-weight-medium);
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="toast-action"]) {
+  grid-column: 1;
+  grid-row: 3;
+  justify-self: start;
+  margin-block-start: var(--ak-space-xs);
+}
+
+:where([data-slot="toast"]:has([data-slot="toast-icon"]) [data-slot="toast-action"]) {
+  grid-column: 2;
+}
+
+:where([data-slot="toast-action"]:hover),
+:where([data-slot="toast-close"]:hover) {
+  background: var(--ak-color-primary-hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:where([data-slot="toast-close"]) {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: start;
+  justify-self: end;
+  margin-block-start: -0.3125rem;
+  margin-inline-end: -0.3125rem;
+  gap: 0;
+  inline-size: var(--_button-height);
+  padding-inline: 0;
+  border-color: transparent;
+  border-radius: var(--ak-radius-round);
+  background: transparent;
+  color: var(--ak-color-text-subtle);
+}
+
+:where([data-slot="toast"]:has([data-slot="toast-icon"]) [data-slot="toast-close"]) {
+  grid-column: 3;
+}
+
+:where([data-slot="toast-close"] > :where([data-slot="icon"], svg)) {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+}
+
+:where([data-slot="toast-close"]:hover) {
+  background: var(--ak-color-hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:where([data-slot="toast-action"][data-disabled]),
+:where([data-slot="toast-close"][data-disabled]) {
+  opacity: 0.5;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+/* toast variants */
+:where([data-slot="toast"][data-variant="success"]) {
+  --_toast-accent: var(--ak-color-success);
+  border-color: color-mix(in srgb, var(--ak-color-success) 18%, var(--_toast-border));
+}
+
+:where([data-slot="toast"][data-variant="warning"]) {
+  --_toast-accent: var(--ak-color-warning);
+  border-color: color-mix(in srgb, var(--ak-color-warning) 28%, var(--_toast-border));
+}
+
+:where([data-slot="toast"][data-variant="danger"]) {
+  --_toast-accent: var(--ak-color-danger);
+  border-color: color-mix(in srgb, var(--ak-color-danger) 28%, var(--_toast-border));
+}
+
+:where([data-slot="toast"][data-variant="info"]) {
+  --_toast-accent: var(--ak-color-info);
+  border-color: color-mix(in srgb, var(--ak-color-info) 28%, var(--_toast-border));
+}
+
+@media (max-width: 40rem) {
+  :where([data-slot="toast-viewport"]) {
+    inset-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where([data-slot="toast"]) {
+    animation: none;
+  }
+}

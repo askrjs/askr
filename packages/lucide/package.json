@@ -1,0 +1,82 @@
+{
+  "name": "@askrjs/lucide",
+  "version": "0.5.2",
+  "description": "Thin Askr wrappers for the Lucide SVG icon set",
+  "keywords": [
+    "askr",
+    "askrjs",
+    "components",
+    "icons",
+    "lucide",
+    "svg"
+  ],
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/lucide#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/lucide"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "capabilities.json",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./icons/*": {
+      "types": "./dist/icons/*.d.ts",
+      "import": "./dist/icons/*.js"
+    },
+    "./package.json": "./package.json",
+    "./capabilities.json": "./capabilities.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "npm run generate && vp pack",
+    "dev": "npm run generate && vp pack --watch",
+    "fmt": "vp fmt .",
+    "generate": "node scripts/generate.ts",
+    "lint": "vp lint .",
+    "typecheck": "npm run test:types",
+    "test:installed": "node tests/installed-smoke.ts",
+    "test:publint": "publint",
+    "pack:check": "node tests/package-artifacts.ts",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "test": "npm run test:unit",
+    "test:coverage": "vp test run -c vitest.config.ts --coverage",
+    "test:types": "tsc -p tsconfig.build.json --noEmit",
+    "test:unit": "vp test run -c vitest.config.ts",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:installed && npm run test:publint && npm run pack:check"
+  },
+  "devDependencies": {
+    "@askrjs/askr": "^0.5.1",
+    "jsdom": "^31.0.1",
+    "lucide": "1.80.0"
+  },
+  "peerDependencies": {
+    "@askrjs/askr": ">=0.5.1 <0.6.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

@@ -1,0 +1,1208 @@
+import { mkdir, lstat, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { lookup } from "node:dns/promises";
+import { request as httpsRequest } from "node:https";
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
+import { BlockList, isIP } from "node:net";
+import {
+  createSiblingStage,
+  swapStagedDirectoryLocked,
+  withDirectoryTargetLock,
+} from "../directory-swap";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { load } from "js-yaml";
+
+type Json = Record<string, any>;
+const OWNED = [
+  ".askr-generated.json",
+  "schemas.ts",
+  "operations.ts",
+  "api.ts",
+  "index.ts",
+] as const;
+const METHODS = ["get", "post", "put", "patch", "delete", "head", "options"] as const;
+const identifier = /^[A-Za-z_$][\w$]*$/;
+const pointer = (...parts: (string | number)[]) =>
+  `#/${parts.map((p) => String(p).replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}`;
+export class GenerationError extends Error {}
+const fail = (message: string, at: string, operationId?: string): never => {
+  throw new GenerationError(`${operationId ? `${operationId}: ` : ""}${message} at ${at}`);
+};
+type SchemaReferenceCollector = {
+  requestNames?: ReadonlyMap<string, string>;
+  add(name: string): void;
+};
+const pascal = (name: string) => {
+  const result = name
+    .replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_, _s, c) => c.toUpperCase())
+    .replace(/[^A-Za-z0-9_$]/g, "");
+  return /^\d/.test(result) ? `_${result}` : result;
+};
+
+function schemaType(
+  schema: Json,
+  at: string,
+  direction: "request" | "response" = "response",
+  references?: SchemaReferenceCollector,
+): string {
+  if (schema.nullable === true) {
+    const { nullable, ...rest } = schema;
+    return `(${schemaType(rest, at, direction, references)}) | null`;
+  }
+  if (schema.$ref) {
+    const name = pointerPart(String(schema.$ref).split("/").at(-1)!);
+    const base = pascal(name);
+    const typeName = direction === "request" ? (references?.requestNames?.get(base) ?? base) : base;
+    references?.add(typeName);
+    return typeName;
+  }
+  if (Array.isArray(schema.type)) {
+    const includesNull = schema.type.includes("null");
+    const variants = [...new Set(schema.type.filter((value: unknown) => value !== "null"))];
+    const rendered = variants.map((variant) =>
+      schemaType({ ...schema, type: variant, nullable: false }, at, direction, references),
+    );
+    if (includesNull) rendered.push("null");
+    if (rendered.length === 0) fail("Schema type array must not be empty", at);
+    return [...new Set(rendered)].join(" | ");
+  }
+  if (schema.const !== undefined) return JSON.stringify(schema.const);
+  if (schema.enum)
+    return schema.enum.map((value: unknown) => JSON.stringify(value)).join(" | ") || "never";
+  if (schema.oneOf || schema.anyOf)
+    return (schema.oneOf ?? schema.anyOf)
+      .map((item: Json, i: number) =>
+        schemaType(item, `${at}/${schema.oneOf ? "oneOf" : "anyOf"}/${i}`, direction, references),
+      )
+      .join(" | ");
+  if (schema.allOf)
+    return schema.allOf
+      .map((item: Json, i: number) => schemaType(item, `${at}/allOf/${i}`, direction, references))
+      .join(" & ");
+  let type = "never";
+  if (schema.type === "string") type = "string";
+  else if (schema.type === "number" || schema.type === "integer") type = "number";
+  else if (schema.type === "boolean") type = "boolean";
+  else if (schema.type === "null") type = "null";
+  else if (schema.type === "array" || schema.items)
+    type = `Array<${schemaType(schema.items ?? {}, `${at}/items`, direction, references)}>`;
+  else if (
+    schema.type === "object" ||
+    schema.properties ||
+    schema.additionalProperties !== undefined
+  ) {
+    const required = new Set(schema.required ?? []);
+    const properties = Object.entries(schema.properties ?? {})
+      .filter(([, value]: any) => !(direction === "request" ? value.readOnly : value.writeOnly))
+      .map(
+        ([key, value]: [string, any]) =>
+          `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${schemaType(value, `${at}/properties/${key}`, direction, references)};`,
+      );
+    if (schema.additionalProperties && typeof schema.additionalProperties === "object")
+      properties.push(
+        `  [key: string]: ${schemaType(schema.additionalProperties, `${at}/additionalProperties`, direction, references)};`,
+      );
+    type = `{\n${properties.join("\n")}\n}`;
+  } else if (!schema.type) fail("Unsupported schema without a type", at);
+  else fail(`Unsupported schema type ${schema.type}`, at);
+  return type;
+}
+function responseSchema(operation: Json, at: string, success: boolean) {
+  const entries = Object.entries<Json>(operation.responses ?? {})
+    .filter(([status]) => (status === "default" ? !success : success === /^2\d\d$/.test(status)))
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+  return entries;
+}
+type Direction = "request" | "response";
+type ValidatorEmitter = (value: Json, at: string, direction: Direction) => string;
+
+function validatorExpression(
+  value: Json,
+  at: string,
+  direction: Direction,
+  reference: (ref: string, at: string, direction: Direction) => string,
+): string {
+  const render = (child: Json, path: string) =>
+    validatorExpression(child, path, direction, reference);
+  const annotations = [
+    "title",
+    "description",
+    "example",
+    "examples",
+    "default",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+  ];
+  const check = (...keys: string[]) => {
+    for (const key of Object.keys(value)) {
+      if (!annotations.includes(key) && !keys.includes(key) && !key.startsWith("x-"))
+        fail(`Unsupported JSON validation keyword ${key}`, at + pointer(key).slice(1));
+    }
+  };
+  if (value.$ref) {
+    check("$ref");
+    return reference(value.$ref, at, direction);
+  }
+  if (value.nullable === true) {
+    const { nullable, ...rest } = value;
+    return `s.nullable(${render(rest, at)})`;
+  }
+  if (Array.isArray(value.type))
+    return `s.anyOf(${value.type.map((type: string) => render({ ...value, type }, at)).join(", ")})`;
+  for (const key of ["oneOf", "anyOf", "allOf"]) {
+    if (!value[key]) continue;
+    check(key, "nullable");
+    return `s.${key}(${value[key].map((child: Json, i: number) => render(child, at + "/" + key + "/" + i)).join(", ")})`;
+  }
+  if ("const" in value || value.enum) {
+    check("type", "enum", "const", "nullable");
+    const values = value.enum ?? [value.const];
+    if (
+      values.some((v: unknown) => v !== null && !["string", "boolean", "number"].includes(typeof v))
+    )
+      fail("Unsupported non-scalar literal", at);
+    const choices = values.filter(
+      (v: unknown) =>
+        (!("const" in value) || v === value.const) &&
+        (!value.type ||
+          (value.type === "integer"
+            ? Number.isInteger(v)
+            : (v === null ? "null" : typeof v) === value.type)),
+    );
+    if (!choices.length) fail("Empty literal schema", at);
+    const literals = choices.map((v: unknown) => `s.literal(${JSON.stringify(v)})`);
+    return literals.length === 1 ? literals[0] : `s.anyOf(${literals.join(", ")})`;
+  }
+  const type = value.type ?? (value.items ? "array" : "object");
+  const keys: Record<string, string[]> = {
+    string: ["minLength", "maxLength", "pattern", "format"],
+    number: ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"],
+    array: ["minItems", "maxItems", "uniqueItems"],
+    object: ["minProperties", "maxProperties"],
+    boolean: [],
+    null: [],
+  };
+  const options = keys[type === "integer" ? "number" : type] ?? [];
+  const structural =
+    type === "array"
+      ? ["items"]
+      : type === "object"
+        ? ["properties", "additionalProperties", "required"]
+        : [];
+  check("type", "nullable", ...options, ...structural);
+  const args = Object.fromEntries(options.filter((k) => k in value).map((k) => [k, value[k]]));
+  if (
+    value.format &&
+    !["uuid", "email", "uri", "date", "date-time", "byte", "binary"].includes(value.format)
+  )
+    fail("Unsupported string format", at + "/format");
+  if (type === "string" && "pattern" in value) {
+    try {
+      new RegExp(value.pattern, "u");
+    } catch {
+      fail("Invalid regular expression", at + "/pattern");
+    }
+  }
+  for (const key of options) {
+    if (!(key in args)) continue;
+    if (["pattern", "format"].includes(key)) {
+      if (typeof args[key] !== "string") fail("Expected a string", at + "/" + key);
+    } else if (key === "uniqueItems") {
+      if (typeof args[key] !== "boolean") fail("Expected a boolean", at + "/" + key);
+    } else if (
+      !Number.isFinite(args[key]) ||
+      (key === "multipleOf" && args[key] <= 0) ||
+      (/Length$|Items$|Properties$/.test(key) && (!Number.isInteger(args[key]) || args[key] < 0))
+    ) {
+      fail("Unsupported numeric constraint", at + "/" + key);
+    }
+  }
+  if (type === "array")
+    return `s.array(${render(value.items, at + "/items")}, ${JSON.stringify(args)})`;
+  if (type === "object") {
+    const required = new Set<string>(value.required ?? []);
+    for (const name of required) {
+      if (!Object.hasOwn(value.properties ?? {}, name))
+        fail("Required property needs a declared schema", at + "/required");
+    }
+    const fields = Object.entries<Json>(value.properties ?? {}).flatMap(([name, child]) => {
+      if (direction === "request" ? child.readOnly : child.writeOnly) return [];
+      const parsed = render(child, at + pointer("properties", name).slice(1));
+      return [
+        `[${JSON.stringify(name)}]: ${required.has(name) ? parsed : `s.optional(${parsed})`}`,
+      ];
+    });
+    const additional = value.additionalProperties ?? true;
+    return `s.object({ ${fields.join(", ")} }, { ...${JSON.stringify(args)}, additionalProperties: ${typeof additional === "boolean" ? additional : render(additional, at + "/additionalProperties")} })`;
+  }
+  return `s.${type}(${JSON.stringify(args)})`;
+}
+
+function pickContent(
+  content: Json | undefined,
+  at: string,
+  direction: "request" | "response",
+  references: SchemaReferenceCollector,
+  validator: ValidatorEmitter,
+  imports: Set<string>,
+) {
+  const entries = Object.entries<Json>(content ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  if (!entries.length) {
+    imports.add("empty");
+    return { type: "undefined", codec: "empty()", media: [] as string[] };
+  }
+  if (entries.length > 1) imports.add("content");
+  const types = entries.map(([mediaType, value]) => {
+    const location = at + pointer("content", mediaType, "schema").slice(1);
+    const type = schemaType(value.schema ?? {}, location, direction, references);
+    const name = codecFor(mediaType);
+    imports.add(name);
+    const codec =
+      name === "json"
+        ? `json(${validator(value.schema, location, direction)} as import("@askrjs/schema").Schema<${type}>)`
+        : name + "()";
+    return { mediaType, type, codec };
+  });
+  const union = [...new Set(types.map((v) => v.type))].join(" | ");
+  const codec =
+    types.length === 1
+      ? types[0]!.codec
+      : `content({ ${types.map((v) => `${JSON.stringify(v.mediaType)}: ${v.codec}`).join(", ")} })`;
+  return { type: union, codec, media: types.map((v) => v.mediaType) };
+}
+function codecFor(mediaType: string): string {
+  if (mediaType === "application/json" || mediaType.endsWith("+json")) return "json";
+  if (mediaType.startsWith("text/")) return "text";
+  if (mediaType === "application/x-www-form-urlencoded") return "urlEncoded";
+  if (mediaType === "multipart/form-data") return "multipart";
+  if (mediaType === "application/octet-stream") return "arrayBuffer";
+  return fail(`Unsupported media type ${mediaType}`, "#/content");
+}
+
+type SourceDocument = { uri: string; document: Json };
+export interface OpenApiLoadOptions {
+  /** Additional HTTPS origins allowed for references from a remote root. */
+  readonly allowedReferenceOrigins?: readonly string[];
+  readonly maxBytes?: number;
+  readonly maxDepth?: number;
+  readonly maxRedirects?: number;
+  readonly timeoutMs?: number;
+  /** Intended only for controlled tests and private development networks. */
+  readonly allowPrivateHosts?: boolean;
+}
+type ResolvedLoadOptions = Required<Omit<OpenApiLoadOptions, "allowedReferenceOrigins">> & {
+  allowedReferenceOrigins: ReadonlySet<string>;
+  localRootDirectory?: string;
+  remoteRootOrigin?: string;
+};
+
+const pointerPart = (value: string): string =>
+  decodeURIComponent(value).replace(/~1/g, "/").replace(/~0/g, "~");
+const pointerValue = (document: Json, fragment: string): unknown => {
+  let value: unknown = document;
+  for (const part of fragment
+    .replace(/^#?\/?/, "")
+    .split("/")
+    .filter(Boolean)) {
+    if (!value || typeof value !== "object")
+      throw new GenerationError(`Reference target is missing at #/${part}`);
+    value = (value as Record<string, unknown>)[pointerPart(part)];
+  }
+  if (value === undefined)
+    throw new GenerationError(`Reference target is missing at ${fragment || "#"}`);
+  return value;
+};
+
+function parseOpenApiDocument(contents: string, source: string): Json {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents);
+  } catch {
+    try {
+      parsed = load(contents);
+    } catch (error) {
+      throw new GenerationError(
+        `Unable to parse OpenAPI document ${source}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new GenerationError(`OpenAPI document must be an object: ${source}`);
+  return parsed as Json;
+}
+
+const blockedAddresses = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+] as const)
+  blockedAddresses.addSubnet(network, prefix, "ipv4");
+for (const [network, prefix] of [
+  ["::", 128],
+  ["::1", 128],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["ff00::", 8],
+  ["2001:db8::", 32],
+  ["2001:2::", 48],
+] as const)
+  blockedAddresses.addSubnet(network, prefix, "ipv6");
+
+function privateAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return blockedAddresses.check(address, "ipv4");
+  if (family !== 6) return true;
+  const mappedSuffix = /^::ffff:(.+)$/i.exec(address)?.[1];
+  const mapped = mappedSuffix?.includes(".")
+    ? mappedSuffix
+    : mappedSuffix && /^[0-9a-f]{1,4}:[0-9a-f]{1,4}$/i.test(mappedSuffix)
+      ? mappedSuffix
+          .split(":")
+          .flatMap((part) => {
+            const value = Number.parseInt(part, 16);
+            return [value >> 8, value & 0xff];
+          })
+          .join(".")
+      : undefined;
+  return mapped ? privateAddress(mapped) : blockedAddresses.check(address, "ipv6");
+}
+
+type VettedAddress = { address: string; family: 4 | 6 };
+type HttpsResponse = {
+  status: number;
+  statusText: string;
+  headers: IncomingHttpHeaders;
+  message: IncomingMessage;
+};
+
+function remaining(deadline: number, uri: string): number {
+  const value = deadline - Date.now();
+  if (value <= 0) throw new GenerationError(`Timed out fetching OpenAPI reference ${uri}`);
+  return value;
+}
+
+async function withDeadline<T>(promise: Promise<T>, deadline: number, uri: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new GenerationError(`Timed out fetching OpenAPI reference ${uri}`)),
+          remaining(deadline, uri),
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function vettedAddresses(
+  url: URL,
+  options: ResolvedLoadOptions,
+  deadline: number,
+): Promise<VettedAddress[]> {
+  const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  const answers = isIP(hostname)
+    ? [{ address: hostname, family: isIP(hostname) as 4 | 6 }]
+    : await withDeadline(lookup(hostname, { all: true, verbatim: true }), deadline, url.href);
+  if (
+    answers.length === 0 ||
+    (!options.allowPrivateHosts && answers.some(({ address }) => privateAddress(address)))
+  ) {
+    throw new GenerationError(
+      `OpenAPI reference resolves to a private, reserved, or link-local address: ${url.origin}`,
+    );
+  }
+  return answers.map(({ address, family }) => ({ address, family: family as 4 | 6 }));
+}
+
+function retryableConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as NodeJS.ErrnoException).code ?? "";
+  return (
+    !/^ERR_TLS_|^CERT_|SELF_SIGNED|CERTIFICATE/.test(code) &&
+    ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT", "EPIPE"].includes(
+      code,
+    )
+  );
+}
+
+function requestAddress(url: URL, vetted: VettedAddress, deadline: number): Promise<HttpsResponse> {
+  return new Promise((resolve, reject) => {
+    let receivedHeaders = false;
+    const request = httpsRequest(
+      url,
+      {
+        method: "GET",
+        headers: {
+          accept: "application/json, application/yaml, text/yaml, */*",
+          "accept-encoding": "identity",
+        },
+        servername: url.hostname,
+        lookup: (_hostname, _options, callback) => callback(null, vetted.address, vetted.family),
+      },
+      (message) => {
+        receivedHeaders = true;
+        resolve({
+          status: message.statusCode ?? 0,
+          statusText: message.statusMessage ?? "",
+          headers: message.headers,
+          message,
+        });
+      },
+    );
+    request.setTimeout(remaining(deadline, url.href), () => {
+      request.destroy(Object.assign(new Error("connection timed out"), { code: "ETIMEDOUT" }));
+    });
+    request.on("error", (error) => reject(Object.assign(error, { receivedHeaders })));
+    request.end();
+  });
+}
+
+async function requestVetted(
+  url: URL,
+  addresses: VettedAddress[],
+  deadline: number,
+): Promise<HttpsResponse> {
+  let lastError: unknown;
+  for (const address of addresses) {
+    try {
+      return await withDeadline(requestAddress(url, address, deadline), deadline, url.href);
+    } catch (error) {
+      lastError = error;
+      if (!retryableConnectionError(error)) throw error;
+    }
+  }
+  throw lastError;
+}
+
+async function responseText(
+  response: HttpsResponse,
+  uri: string,
+  maxBytes: number,
+  deadline: number,
+): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    const declared = Number(response.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > maxBytes)
+      throw new GenerationError(`OpenAPI reference exceeds ${maxBytes} bytes: ${uri}`);
+    const encoding = response.headers["content-encoding"];
+    if (encoding && encoding !== "identity")
+      throw new GenerationError(
+        `OpenAPI reference returned unsupported content encoding: ${encoding}`,
+      );
+    await withDeadline(
+      new Promise<void>((resolve, reject) => {
+        response.message.on("data", (value: Buffer) => {
+          size += value.byteLength;
+          if (size > maxBytes) {
+            response.message.destroy();
+            reject(new GenerationError(`OpenAPI reference exceeds ${maxBytes} bytes: ${uri}`));
+            return;
+          }
+          chunks.push(value);
+        });
+        response.message.on("end", resolve);
+        response.message.on("error", reject);
+        response.message.on("aborted", () =>
+          reject(new GenerationError(`OpenAPI response body was aborted: ${uri}`)),
+        );
+      }),
+      deadline,
+      uri,
+    );
+  } catch (error) {
+    response.message.destroy();
+    throw error;
+  }
+  if (size > maxBytes) {
+    throw new GenerationError(`OpenAPI reference exceeds ${maxBytes} bytes: ${uri}`);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function fetchSource(uri: string, options: ResolvedLoadOptions): Promise<SourceDocument> {
+  let current = new URL(uri);
+  const deadline = Date.now() + options.timeoutMs;
+  for (let redirects = 0; ; redirects += 1) {
+    if (current.protocol !== "https:")
+      throw new GenerationError(`Remote OpenAPI references must use HTTPS: ${current.href}`);
+    if (current.username || current.password)
+      throw new GenerationError(
+        `Remote OpenAPI references must not include credentials: ${current.origin}`,
+      );
+    if (
+      current.origin !== options.remoteRootOrigin &&
+      !options.allowedReferenceOrigins.has(current.origin)
+    )
+      throw new GenerationError(`Cross-origin OpenAPI reference is not allowed: ${current.origin}`);
+    const addresses = await vettedAddresses(current, options, deadline);
+    const response = await requestVetted(current, addresses, deadline);
+    if (response.status >= 300 && response.status < 400) {
+      response.message.destroy();
+      if (redirects >= options.maxRedirects)
+        throw new GenerationError(`Too many redirects while fetching OpenAPI reference ${uri}`);
+      const location = response.headers.location;
+      if (!location)
+        throw new GenerationError(`OpenAPI redirect is missing Location: ${current.href}`);
+      current = new URL(location, current);
+      continue;
+    }
+    if (response.status < 200 || response.status >= 300) {
+      response.message.destroy();
+      throw new GenerationError(
+        `Unable to fetch OpenAPI reference ${current.href}: ${response.status} ${response.statusText}`,
+      );
+    }
+    return {
+      uri: current.href,
+      document: parseOpenApiDocument(
+        await responseText(response, current.href, options.maxBytes, deadline),
+        current.href,
+      ),
+    };
+  }
+}
+
+async function readSource(uri: string, options: ResolvedLoadOptions): Promise<SourceDocument> {
+  if (uri.startsWith("http://") || uri.startsWith("https://")) return fetchSource(uri, options);
+  let path: string;
+  try {
+    path = fileURLToPath(uri);
+  } catch {
+    throw new GenerationError(
+      `Local OpenAPI reference escapes the specification directory: ${uri}`,
+    );
+  }
+  const canonical = await realpath(path);
+  if (!options.localRootDirectory) {
+    throw new GenerationError(
+      `Local OpenAPI reference escapes the specification directory: ${path}`,
+    );
+  }
+  const relativePath = relative(options.localRootDirectory, canonical);
+  if (relativePath.startsWith("..") || isAbsolute(relativePath))
+    throw new GenerationError(
+      `Local OpenAPI reference escapes the specification directory: ${path}`,
+    );
+  const contents = await readFile(canonical);
+  if (contents.byteLength > options.maxBytes)
+    throw new GenerationError(`OpenAPI reference exceeds ${options.maxBytes} bytes: ${path}`);
+  return {
+    uri: pathToFileURL(canonical).href,
+    document: parseOpenApiDocument(contents.toString("utf8"), canonical),
+  };
+}
+
+class OpenApiBundler {
+  private readonly sources = new Map<string, Promise<SourceDocument>>();
+  private readonly aliases = new Map<string, string>();
+  private readonly names = new Map<string, string>();
+
+  constructor(
+    private readonly root: Json,
+    private readonly rootUri: string,
+    private readonly options: ResolvedLoadOptions,
+  ) {}
+
+  async bundle(): Promise<Json> {
+    if (!this.root.components) this.root.components = {};
+    if (!this.root.components.schemas) this.root.components.schemas = {};
+    await this.expandObject(this.root, this.rootUri, this.root, new Set());
+    return this.root;
+  }
+
+  private async source(uri: string): Promise<SourceDocument> {
+    let pending = this.sources.get(uri);
+    if (!pending) {
+      pending = readSource(uri, this.options);
+      this.sources.set(uri, pending);
+    }
+    return pending;
+  }
+
+  private componentName(uri: string, fragment: string): string {
+    const canonical = `${uri}#${fragment}`;
+    const existing = this.aliases.get(canonical);
+    if (existing) return existing;
+    const raw =
+      fragment.split("/").filter(Boolean).at(-1) ??
+      basename(new URL(uri).pathname).replace(/\.[^.]+$/, "");
+    const base = pascal(pointerPart(raw)) || "ExternalSchema";
+    let name = base;
+    let suffix = 2;
+    while (this.names.has(name) && this.names.get(name) !== canonical) name = `${base}${suffix++}`;
+    this.aliases.set(canonical, name);
+    this.names.set(name, canonical);
+    return name;
+  }
+
+  private async expandObject(
+    value: Json,
+    uri: string,
+    document: Json,
+    stack: Set<string>,
+  ): Promise<void> {
+    for (const [key, child] of Object.entries(value))
+      value[key] = await this.expand(child, uri, document, stack);
+  }
+
+  private async expand(
+    value: unknown,
+    uri: string,
+    document: Json,
+    stack: Set<string>,
+  ): Promise<unknown> {
+    if (stack.size > this.options.maxDepth)
+      throw new GenerationError(`OpenAPI reference depth exceeds ${this.options.maxDepth}`);
+    if (Array.isArray(value))
+      return Promise.all(value.map((item) => this.expand(item, uri, document, stack)));
+    if (!value || typeof value !== "object") return value;
+    const object = value as Json;
+    // Operation extensions are data. A reference-shaped group value must still
+    // reach the generator's scalar validation at the operation pointer.
+    const expandField = (key: string, child: unknown, operationId = object.operationId) =>
+      key === "x-adapter-group" && typeof operationId === "string"
+        ? child
+        : this.expand(child, uri, document, stack);
+    if (typeof object.$ref === "string") {
+      const resolved = await this.resolveRef(object.$ref, uri, document, stack);
+      const siblingEntries = Object.entries(object).filter(([key]) => key !== "$ref");
+      if (!siblingEntries.length) return resolved;
+      const result =
+        resolved && typeof resolved === "object" && !Array.isArray(resolved)
+          ? { ...(resolved as Json) }
+          : {};
+      for (const [key, child] of siblingEntries)
+        result[key] = await expandField(key, child, object.operationId ?? result.operationId);
+      return result;
+    }
+    const result: Json = {};
+    for (const [key, child] of Object.entries(object)) result[key] = await expandField(key, child);
+    return result;
+  }
+
+  private async resolveRef(
+    ref: string,
+    baseUri: string,
+    document: Json,
+    stack: Set<string>,
+  ): Promise<unknown> {
+    const hash = ref.indexOf("#");
+    const targetUri =
+      hash === -1
+        ? new URL(ref, baseUri).href
+        : new URL(ref.slice(0, hash) || baseUri, baseUri).href;
+    const fragment = hash === -1 ? "" : ref.slice(hash + 1);
+    const canonical = `${targetUri}#${fragment}`;
+    const targetSource =
+      targetUri === this.rootUri ? { uri: targetUri, document } : await this.source(targetUri);
+    const target = pointerValue(targetSource.document, fragment);
+    const isRootSchema = targetUri === this.rootUri && fragment.startsWith("/components/schemas/");
+    if (isRootSchema) return { $ref: `#${fragment}` };
+    if (fragment.startsWith("/components/schemas/")) {
+      const name = this.componentName(targetUri, fragment);
+      if (stack.has(canonical)) return { $ref: `#/components/schemas/${name}` };
+      if (!(name in this.root.components.schemas)) {
+        this.root.components.schemas[name] = {};
+        const next = new Set(stack).add(canonical);
+        this.root.components.schemas[name] = (await this.expand(
+          target,
+          targetSource.uri,
+          targetSource.document,
+          next,
+        )) as Json;
+      }
+      return { $ref: `#/components/schemas/${name}` };
+    }
+    if (stack.has(canonical)) throw new GenerationError(`Circular non-schema reference at ${ref}`);
+    return this.expand(
+      target,
+      targetSource.uri,
+      targetSource.document,
+      new Set(stack).add(canonical),
+    );
+  }
+}
+
+export async function loadOpenApi(input: string, options: OpenApiLoadOptions = {}): Promise<Json> {
+  const remote = /^https?:\/\//.test(input);
+  const localPath = remote ? undefined : await realpath(resolve(input));
+  const uri = remote ? new URL(input).href : pathToFileURL(localPath!).href;
+  const rootUrl = new URL(uri);
+  if (remote && rootUrl.protocol !== "https:")
+    throw new GenerationError("Remote OpenAPI roots must use HTTPS.");
+  const positiveOption = (name: string, value: number): number => {
+    if (!Number.isSafeInteger(value) || value <= 0)
+      throw new GenerationError(`${name} must be a positive safe integer.`);
+    return value;
+  };
+  const allowedReferenceOrigins = new Set(
+    (options.allowedReferenceOrigins ?? []).map((origin) => {
+      let parsed: URL;
+      try {
+        parsed = new URL(origin);
+      } catch {
+        throw new GenerationError(`Allowed reference origin must be an HTTPS origin: ${origin}`);
+      }
+      if (
+        parsed.protocol !== "https:" ||
+        parsed.username ||
+        parsed.password ||
+        parsed.pathname !== "/" ||
+        parsed.search ||
+        parsed.hash ||
+        parsed.href !== parsed.origin + "/"
+      ) {
+        throw new GenerationError(`Allowed reference origin must be an HTTPS origin: ${origin}`);
+      }
+      return parsed.origin;
+    }),
+  );
+  const resolved: ResolvedLoadOptions = {
+    allowedReferenceOrigins,
+    allowPrivateHosts: options.allowPrivateHosts ?? false,
+    maxBytes: positiveOption("maxBytes", options.maxBytes ?? 5 * 1024 * 1024),
+    maxDepth: positiveOption("maxDepth", options.maxDepth ?? 32),
+    maxRedirects: positiveOption("maxRedirects", options.maxRedirects ?? 5),
+    timeoutMs: positiveOption("timeoutMs", options.timeoutMs ?? 10_000),
+    ...(remote
+      ? { remoteRootOrigin: rootUrl.origin }
+      : { localRootDirectory: await realpath(dirname(localPath!)) }),
+  };
+  const source = await readSource(uri, resolved);
+  return new OpenApiBundler(source.document, source.uri, resolved).bundle();
+}
+function endpointModule() {
+  return {
+    schemaReferences: new Set<string>(),
+    operationReferences: new Set<string>(),
+    validators: new Map<string, string>(),
+    imports: new Set<string>(),
+    usesValidators: false,
+    endpoints: [] as { id: string; expression: string }[],
+  };
+}
+
+type EndpointModule = ReturnType<typeof endpointModule>;
+
+function renderEndpointDefinitions(module: EndpointModule, parent: string) {
+  const typeImports = [
+    ["schemas", module.schemaReferences],
+    ["operations", module.operationReferences],
+  ] as const;
+  const imports = typeImports
+    .filter(([, names]) => names.size)
+    .map(
+      ([file, names]) =>
+        `import type { ${[...names].sort().join(", ")} } from "${parent}/${file}";\n`,
+    );
+  const validators = [...module.validators].map(
+    ([name, expression]) =>
+      `const validate${name}: import("@askrjs/schema").Schema<${name}> = ${expression} as import("@askrjs/schema").Schema<${name}>;`,
+  );
+  const schemaImport = module.usesValidators
+    ? 'import { schema as s } from "@askrjs/schema";\n'
+    : "";
+  return `${imports.join("")}\n${schemaImport}${validators.join("\n")}\n`;
+}
+
+export function generateFiles(
+  document: Json,
+): Record<(typeof OWNED)[number] | `groups/${string}.ts`, string> {
+  const version = String(document.openapi ?? "");
+  if (!/^3\.(0|1)\.\d+$/.test(version))
+    fail(`Unsupported OpenAPI version ${version || "missing"}`, "#/openapi");
+  if (document.webhooks) fail("Webhooks are unsupported", "#/webhooks");
+  const schemas = document.components?.schemas ?? {};
+  const names = new Map<string, string>();
+  for (const name of Object.keys(schemas).sort()) {
+    const safe = pascal(name);
+    if (!safe || names.has(safe))
+      fail(`Component name collision for ${name}`, pointer("components", "schemas", name));
+    names.set(safe, name);
+  }
+  const schemaLines = [...names].map(
+    ([safe, original]) =>
+      `export type ${safe} = ${schemaType(schemas[original], pointer("components", "schemas", original))};`,
+  );
+  const requestNames = new Map<string, string>();
+  const requestRefs = { requestNames, add() {} };
+  // A directional child can change its parents, including members of a cycle.
+  let previousSize;
+  do {
+    previousSize = requestNames.size;
+    for (const [safe, original] of names) {
+      if (requestNames.has(safe)) continue;
+      const at = pointer("components", "schemas", original);
+      const schema = schemas[original];
+      if (schemaType(schema, at, "request", requestRefs) === schemaType(schema, at)) continue;
+      let requestName = safe + "Request";
+      while (names.has(requestName) || [...requestNames.values()].includes(requestName))
+        requestName += "Request";
+      requestNames.set(safe, requestName);
+    }
+  } while (requestNames.size !== previousSize);
+  for (const [safe, name] of requestNames) {
+    const original = names.get(safe)!;
+    schemaLines.push(
+      `export type ${name} = ${schemaType(schemas[original], pointer("components", "schemas", original), "request", requestRefs)};`,
+    );
+  }
+  const operationSchemaReferences = new Set<string>();
+  const ungrouped = endpointModule();
+  const groups = new Map<string, EndpointModule>();
+  const orderedEndpoints: { id: string; group?: string; expression: string }[] = [];
+  const operationTypes: string[] = [];
+  const seen = new Set<string>();
+  for (const path of Object.keys(document.paths ?? {}).sort())
+    for (const method of METHODS) {
+      const operation = document.paths[path]?.[method];
+      if (!operation) continue;
+      const at = pointer("paths", path, method);
+      const id = operation.operationId;
+      if (!id || !identifier.test(id))
+        fail("A unique JavaScript-identifier operationId is required", `${at}/operationId`, id);
+      if (seen.has(id)) fail("Duplicate operationId", `${at}/operationId`, id);
+      seen.add(id);
+      const group: unknown = operation["x-adapter-group"];
+      let module = ungrouped;
+      if (group !== undefined) {
+        if (
+          typeof group !== "string" ||
+          group.length > 252 ||
+          !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\s\S])/.test(group) ||
+          /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(group)
+        ) {
+          throw new GenerationError(
+            `${id}: x-adapter-group must be a lowercase kebab-case name of at most 252 characters and cannot be a Windows device name at ${at}/x-adapter-group`,
+          );
+        }
+        module = groups.get(group) ?? endpointModule();
+        groups.set(group, module);
+      }
+      const { imports, validators, schemaReferences, operationReferences } = module;
+      imports.add(method === "delete" ? "del" : method);
+      const contentSchemaReferences: SchemaReferenceCollector = {
+        requestNames,
+        add(name) {
+          operationSchemaReferences.add(name);
+          schemaReferences.add(name);
+        },
+      };
+      const emitValidator: ValidatorEmitter = (value, at, direction) => {
+        module.usesValidators = true;
+        return validatorExpression(value, at, direction, (ref, location, usage) => {
+          const original = pointerPart(ref.split("/").at(-1)!);
+          const base = pascal(original);
+          const name = usage === "request" ? (requestNames.get(base) ?? base) : base;
+          if (!Object.hasOwn(schemas, original)) fail("Unknown component reference", location);
+          schemaReferences.add(name);
+          if (!validators.has(name)) {
+            validators.set(name, "");
+            validators.set(
+              name,
+              emitValidator(schemas[original], pointer("components", "schemas", original), usage),
+            );
+          }
+          return `s.raw<${name}>({}, value => validate${name}.safeParse(value))`;
+        });
+      };
+      if (operation.callbacks) fail("Callbacks are unsupported", `${at}/callbacks`, id);
+      const parametersByIdentity = new Map<string, Json>();
+      for (const parameter of [
+        ...(document.paths[path].parameters ?? []),
+        ...(operation.parameters ?? []),
+      ]) {
+        if (parameter.$ref) fail("Parameter references must be bundled", `${at}/parameters`, id);
+        if (typeof parameter.name !== "string" || typeof parameter.in !== "string") {
+          fail("Parameters require string name and in fields", `${at}/parameters`, id);
+        }
+        parametersByIdentity.set(`${parameter.in}\0${parameter.name}`, parameter);
+      }
+      const parameters = [...parametersByIdentity.values()];
+      const byLocation: Record<string, Json[]> = { path: [], query: [], header: [] };
+      for (const parameter of parameters) {
+        if (parameter.in === "cookie")
+          fail("Cookie parameters are unsupported", `${at}/parameters`, id);
+        if (!byLocation[parameter.in])
+          fail(`Unsupported parameter location ${parameter.in}`, `${at}/parameters`, id);
+        byLocation[parameter.in]!.push(parameter);
+      }
+      const templateParameters = new Set(
+        [...path.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]),
+      );
+      const declaredPathParameters = new Set(byLocation.path.map((parameter) => parameter.name));
+      for (const name of templateParameters) {
+        const parameter = byLocation.path.find((candidate) => candidate.name === name);
+        if (!parameter)
+          fail(`Path template parameter ${name} is not declared`, `${at}/parameters`, id);
+        if (!parameter || parameter.required !== true)
+          fail(`Path parameter ${name} must be required`, `${at}/parameters`, id);
+      }
+      for (const name of declaredPathParameters) {
+        if (!templateParameters.has(name))
+          fail(
+            `Path parameter ${name} is not present in the path template`,
+            `${at}/parameters`,
+            id,
+          );
+      }
+      const prefix = pascal(id);
+      const renderParameters = (location: string) => {
+        const list = byLocation[location]!.sort((a, b) => a.name.localeCompare(b.name));
+        if (!list.length) return undefined;
+        const name = `${prefix}${pascal(location)}`;
+        operationReferences.add(name);
+        operationTypes.push(
+          `export type ${name} = {\n${list.map((p) => `  ${JSON.stringify(p.name)}${p.required || location === "path" ? "" : "?"}: ${schemaType(p.schema ?? {}, `${at}/parameters`, "request", { requestNames, add: (name) => operationSchemaReferences.add(name) })};`).join("\n")}\n};`,
+        );
+        const defaultStyle = location === "query" ? "form" : "simple";
+        const spec = `{ ${list
+          .map((p) => {
+            const style = p.style ?? defaultStyle;
+            const explode = p.explode ?? style === "form";
+            return `${JSON.stringify(p.name)}: { style: ${JSON.stringify(style)}, explode: ${explode} }`;
+          })
+          .join(", ")} }`;
+        return { name, spec };
+      };
+      const params = renderParameters("path"),
+        query = renderParameters("query"),
+        headers = renderParameters("header");
+      const body = operation.requestBody
+        ? pickContent(
+            operation.requestBody.content,
+            `${at}/requestBody`,
+            "request",
+            contentSchemaReferences,
+            emitValidator,
+            imports,
+          )
+        : undefined;
+      if (body) operationTypes.push(`export type ${prefix}Body = ${body.type};`);
+      const successes = responseSchema(operation, at, true);
+      if (!successes.length) fail("At least one 2xx response is required", `${at}/responses`, id);
+      const errors = responseSchema(operation, at, false);
+      const chain: string[] = [`${method === "delete" ? "del" : method}(${JSON.stringify(path)})`];
+      if (params) chain.push(`params<${params.name}>(${params.spec})`);
+      if (query) chain.push(`query<${query.name}>(${query.spec})`);
+      if (headers) chain.push(`headers<${headers.name}>(${headers.spec})`);
+      if (body) chain.push(`body(${body.codec})`);
+      for (const [status, response] of successes) {
+        if (response.links)
+          fail("Response links are unsupported", `${at}/responses/${status}/links`, id);
+        const value = pickContent(
+          response.content,
+          `${at}/responses/${status}`,
+          "response",
+          contentSchemaReferences,
+          emitValidator,
+          imports,
+        );
+        const typeName = `${prefix}Response${status}`;
+        operationTypes.push(`export type ${typeName} = ${value.type};`);
+        chain.push(`returns(${status === "200" ? "" : `${status}, `}${value.codec})`);
+      }
+      if (errors.length) {
+        const rendered = errors.map(([status, response]) => {
+          if (response.links)
+            fail("Response links are unsupported", `${at}/responses/${status}/links`, id);
+          const value = pickContent(
+            response.content,
+            `${at}/responses/${status}`,
+            "response",
+            contentSchemaReferences,
+            emitValidator,
+            imports,
+          );
+          const typeName = `${prefix}Error${pascal(status)}`;
+          operationTypes.push(`export type ${typeName} = ${value.type};`);
+          return `${JSON.stringify(status)}: ${value.codec}`;
+        });
+        chain.push(`errors({ ${rendered.join(", ")} })`);
+      }
+      if (operation.security ?? document.security)
+        chain.push(`security(${JSON.stringify(operation.security ?? document.security)})`);
+      const expression = chain.join("\n    .");
+      if (group !== undefined) module.endpoints.push({ id, expression });
+      orderedEndpoints.push({ id, group, expression });
+    }
+  const metadata = JSON.stringify(
+    {
+      servers: (document.servers ?? []).map((server: Json) => server.url),
+      securitySchemes: document.components?.securitySchemes ?? {},
+    },
+    null,
+    2,
+  );
+  const fetchImports = (module: EndpointModule) =>
+    `import { ${["defineApi", "createClient", ...[...module.imports].sort()].join(", ")} } from "@askrjs/fetch";\nimport type { ClientOptions } from "@askrjs/fetch";\n`;
+  const clientFactory =
+    "export const createApiClient = (options?: ClientOptions) => createClient(api, options);\n";
+  const groupAliases = new Map([...groups.keys()].map((name, index) => [name, `group${index}`]));
+  const groupImports = [...groupAliases]
+    .map(([name, alias]) => `import { builders as ${alias} } from "./groups/${name}";\n`)
+    .join("");
+  const descriptors = orderedEndpoints.map(({ id, group, expression }) =>
+    groups.size
+      ? `  [${JSON.stringify(id)}]: ${group === undefined ? expression : `${groupAliases.get(group)}.${id}()`},`
+      : `  ${id}: ${expression},`,
+  );
+  const files: ReturnType<typeof generateFiles> = {
+    "schemas.ts": `${schemaLines.join("\n\n")}\n`,
+    "operations.ts": `${operationSchemaReferences.size ? `import type { ${[...operationSchemaReferences].sort().join(", ")} } from "./schemas";\n\n` : ""}${operationTypes.join("\n\n")}\n`,
+    "api.ts": `${fetchImports(ungrouped)}${groupImports}${renderEndpointDefinitions(ungrouped, ".")}export const api = defineApi({\n${descriptors.join("\n")}\n}, ${metadata});\n\n${clientFactory}`,
+    "index.ts": `export * from "./schemas";\nexport * from "./operations";\nexport { api, createApiClient } from "./api";\n`,
+    ".askr-generated.json": "",
+  };
+  const groupFiles = [...groups.keys()].sort().map((name) => {
+    const module = groups.get(name)!;
+    const path = `groups/${name}.ts` as const;
+    const builders = module.endpoints.map(
+      ({ id, expression }) => `  [${JSON.stringify(id)}]: () => ${expression},`,
+    );
+    const endpoints = module.endpoints.map(
+      ({ id }) => `  [${JSON.stringify(id)}]: builders.${id}(),`,
+    );
+    files[path] =
+      `${fetchImports(module)}${renderEndpointDefinitions(module, "..")}export const builders = {\n${builders.join("\n")}\n};\n\nexport const createApiClient = (options?: ClientOptions) => createClient(defineApi({\n${endpoints.join("\n")}\n}, ${metadata}), options);\n`;
+    return path;
+  });
+  files[".askr-generated.json"] =
+    `${JSON.stringify({ version: 1, files: [...OWNED, ...groupFiles] }, null, 2)}\n`;
+  return files;
+}
+async function outputEntries(directory: string) {
+  try {
+    return await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function checkGenerated(
+  output: string,
+  files: Record<string, string>,
+  directories: ReadonlySet<string>,
+  prefix = "",
+): Promise<void> {
+  const entries = await outputEntries(join(output, prefix));
+  const found = new Set(entries.map((entry) => prefix + entry.name));
+  if (!prefix && !entries.length)
+    throw new GenerationError(`Generated directory is missing: ${output}`);
+  const mismatch = (path: string, reason: string): never => {
+    throw new GenerationError(`Generated file ownership differs in ${output}: ${reason} ${path}`);
+  };
+  for (const path of [...Object.keys(files), ...directories]) {
+    if (path.startsWith(prefix) && !path.slice(prefix.length).includes("/") && !found.has(path))
+      mismatch(path, "missing");
+  }
+  for (const entry of entries) {
+    const path = prefix + entry.name;
+    if (entry.isDirectory() && directories.has(path)) {
+      await checkGenerated(output, files, directories, path + "/");
+    } else {
+      if (!entry.isFile() || !Object.hasOwn(files, path)) mismatch(path, "unexpected");
+      if ((await readFile(join(output, path), "utf8")) !== files[path])
+        throw new GenerationError(`Generated file is stale: ${path}`);
+    }
+  }
+}
+export async function writeGenerated(
+  directory: string,
+  files: Record<string, string>,
+  check: boolean,
+): Promise<void> {
+  const output = resolve(directory);
+  if (check) return writeGeneratedUnlocked(output, files, true);
+  return withDirectoryTargetLock(output, () => writeGeneratedUnlocked(output, files, false));
+}
+
+async function writeGeneratedUnlocked(
+  directory: string,
+  files: Record<string, string>,
+  check: boolean,
+): Promise<void> {
+  const output = resolve(directory);
+  const outputStat = await lstat(output).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (outputStat && (!outputStat.isDirectory() || outputStat.isSymbolicLink())) {
+    throw new GenerationError(
+      `Generated output must be a directory without a symbolic link: ${JSON.stringify(output)}`,
+    );
+  }
+  const directories = new Set<string>();
+  for (const name of Object.keys(files)) {
+    const parts = name.split("/");
+    if (
+      name.includes("\\") ||
+      name.includes(":") ||
+      parts.some((part) => !part || part === "." || part === "..")
+    )
+      throw new GenerationError(`Invalid generated file path: ${JSON.stringify(name)}`);
+    for (let depth = 1; depth < parts.length; depth++)
+      directories.add(parts.slice(0, depth).join("/"));
+  }
+  if (check) return checkGenerated(output, files, directories);
+  const entries = await outputEntries(output);
+  if (entries.length && !entries.some((entry) => entry.name === ".askr-generated.json"))
+    throw new GenerationError(`Refusing to overwrite non-generated directory: ${output}`);
+  const stage = await createSiblingStage(output, "askr-generated");
+  try {
+    for (const directory of directories) await mkdir(join(stage, directory), { recursive: true });
+    for (const [name, content] of Object.entries(files))
+      await writeFile(join(stage, name), content);
+    await swapStagedDirectoryLocked(stage, output);
+  } catch (error) {
+    try {
+      await rm(stage, { recursive: true, force: true });
+    } catch (cleanupFailure) {
+      throw new AggregateError(
+        [error, cleanupFailure],
+        `Generation failed and its stage could not be removed: ${JSON.stringify(stage)}. Remove this retained stage after resolving the filesystem error, then retry.`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+export async function generate(
+  input: string,
+  output: string,
+  check = false,
+  loadOptions: OpenApiLoadOptions = {},
+) {
+  if (!/^https?:\/\//.test(input)) {
+    const resolvedInput = resolve(input);
+    const resolvedOutput = resolve(output);
+    const inputWithinOutput = relative(resolvedOutput, resolvedInput);
+    if (!inputWithinOutput.startsWith("..") && !isAbsolute(inputWithinOutput)) {
+      throw new GenerationError("Generated output must not contain its OpenAPI input document");
+    }
+  }
+  const document = await loadOpenApi(input, loadOptions);
+  const files = generateFiles(document);
+  if (!check) await mkdir(dirname(resolve(output)), { recursive: true });
+  await writeGenerated(output, files, check);
+}

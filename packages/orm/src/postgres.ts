@@ -1,0 +1,221 @@
+import type { Pool as PoolType, PoolConfig, QueryResult } from "pg";
+import type {
+  DatabaseAdapter,
+  DatabaseDriver,
+  ExecutionResult,
+  QueryOptions,
+  TransactionOptions,
+} from "./adapter";
+import type { SqlQuery } from "./sql";
+import { CheckedOutClient } from "./postgres-client";
+import { createPostgresTooling } from "./postgres-tooling";
+export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
+
+const MIGRATION_LOCK_KEY = "4707438161740729";
+
+/** Options accepted by {@link postgres}. */
+export interface PostgresOptions {
+  readonly url?: string | (() => string);
+  readonly shadowUrl?: string | (() => string);
+  readonly pool?: Omit<PoolConfig, "connectionString">;
+}
+
+function lazy(value: string | (() => string) | undefined, environment: string): string {
+  const result = typeof value === "function" ? value() : (value ?? process.env[environment]);
+  if (!result) throw new Error(`PostgreSQL requires ${environment} or an explicit lazy URL.`);
+  return result;
+}
+
+class PgAdapter implements DatabaseAdapter {
+  readonly identity: string;
+  private closed = false;
+  constructor(
+    private readonly executor: { query(config: unknown): Promise<QueryResult> },
+    identity: string,
+    private readonly pool?: PoolType,
+    private readonly client?: CheckedOutClient,
+    private readonly transactionDepth = 0,
+  ) {
+    this.identity = identity;
+  }
+
+  async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
+    if (options.signal?.aborted) throw options.signal.reason;
+    const result = await this.executor.query({
+      text: query.text,
+      values: query.values,
+      ...(options.preparedName ? { name: options.preparedName } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
+    });
+    return { rows: result.rows as Row[], rowCount: result.rowCount ?? result.rows.length };
+  }
+
+  async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
+    if (options.signal?.aborted) throw options.signal.reason;
+    await this.executor.query({
+      text: sql,
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
+    });
+  }
+
+  async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
+    if (options.signal?.aborted) throw options.signal.reason;
+    if (!this.client && !this.pool) throw new Error("PostgreSQL streaming requires a pool.");
+    const owned = this.client ? undefined : new CheckedOutClient(await this.pool!.connect());
+    const client = this.client ?? owned;
+    if (!client) throw new Error("PostgreSQL streaming requires a pinned client.");
+    try {
+      if (options.signal?.aborted) throw options.signal.reason;
+      const { default: QueryStream } = await import("pg-query-stream");
+      if (options.signal?.aborted) throw options.signal.reason;
+      const stream = client.startStream(new QueryStream(query.text, [...query.values]));
+      const abort = () => stream.destroy(options.signal?.reason);
+      options.signal?.addEventListener("abort", abort, { once: true });
+      if (options.signal?.aborted) abort();
+      try {
+        for await (const row of stream) yield row as Row;
+        client.assertHealthy();
+      } finally {
+        options.signal?.removeEventListener("abort", abort);
+        stream.destroy();
+      }
+    } finally {
+      owned?.release();
+    }
+  }
+
+  async transaction<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions = {},
+  ): Promise<T> {
+    if (this.client && this.transactionDepth > 0) {
+      const savepoint = `askr_${Math.random().toString(36).slice(2)}`;
+      await this.client.query(`SAVEPOINT ${savepoint}`);
+      try {
+        const value = await callback(
+          new PgAdapter(
+            this.client,
+            this.identity,
+            undefined,
+            this.client,
+            this.transactionDepth + 1,
+          ),
+        );
+        await this.client.query(`RELEASE SAVEPOINT ${savepoint}`);
+        return value;
+      } catch (error) {
+        await this.client.cleanup(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+        await this.client.cleanup(`RELEASE SAVEPOINT ${savepoint}`);
+        throw error;
+      }
+    }
+    if (!this.client && !this.pool) throw new Error("PostgreSQL transactions require a pool.");
+    const owned = this.client ? undefined : new CheckedOutClient(await this.pool!.connect());
+    const client = this.client ?? owned!;
+    try {
+      const clauses = [
+        options.isolation && `ISOLATION LEVEL ${options.isolation.toUpperCase()}`,
+        options.readOnly && "READ ONLY",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      await client.query(`BEGIN${clauses ? ` ${clauses}` : ""}`);
+      const value = await callback(new PgAdapter(client, this.identity, undefined, client, 1));
+      await client.query("COMMIT");
+      return value;
+    } catch (error) {
+      await client.cleanup("ROLLBACK");
+      throw error;
+    } finally {
+      owned?.release();
+    }
+  }
+
+  async session<T>(callback: (adapter: PgAdapter) => Promise<T>): Promise<T> {
+    if (this.client) return callback(this);
+    if (!this.pool) throw new Error("PostgreSQL sessions require a pool.");
+    const client = new CheckedOutClient(await this.pool.connect());
+    try {
+      const value = await callback(new PgAdapter(client, this.identity, undefined, client));
+      client.assertHealthy();
+      return value;
+    } finally {
+      client.release();
+    }
+  }
+
+  async migrationLock<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {
+    return this.session(async (session) => {
+      await session.execute({ text: `SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`, values: [] });
+      try {
+        return await callback(session);
+      } finally {
+        await session.client!.cleanup(`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
+      }
+    });
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    await this.pool?.end();
+  }
+}
+
+async function createPool(
+  url: string,
+  options?: Omit<PoolConfig, "connectionString">,
+): Promise<PoolType> {
+  let module: typeof import("pg");
+  try {
+    module = await import("pg");
+  } catch (error) {
+    throw new Error("PostgreSQL support requires optional peers `pg` and `pg-query-stream`.", {
+      cause: error,
+    });
+  }
+  try {
+    await import("pg-query-stream");
+  } catch (error) {
+    throw new Error("PostgreSQL support requires optional peer `pg-query-stream`.", {
+      cause: error,
+    });
+  }
+  return new module.Pool({ ...options, connectionString: url });
+}
+
+/**
+ * Creates a PostgreSQL {@link DatabaseDriver} backed by `pg`, connecting to `options.url`
+ * (defaulting to `DATABASE_URL`). Requires the optional peers `pg` and `pg-query-stream`; the
+ * shadow database (for migration tooling) uses `options.shadowUrl`/`DATABASE_SHADOW_URL` and
+ * must differ from the target.
+ */
+export function postgres(options: PostgresOptions = {}): DatabaseDriver {
+  return {
+    dialect: "postgres",
+    get targetIdentity() {
+      return lazy(options.url, "DATABASE_URL");
+    },
+    get shadowIdentity() {
+      return lazy(options.shadowUrl, "DATABASE_SHADOW_URL");
+    },
+    async open() {
+      const url = lazy(options.url, "DATABASE_URL");
+      const pool = await createPool(url, options.pool);
+      return new PgAdapter(pool as never, url, pool);
+    },
+    async shadow() {
+      const target = lazy(options.url, "DATABASE_URL");
+      const shadow = lazy(options.shadowUrl, "DATABASE_SHADOW_URL");
+      if (target === shadow)
+        throw new Error("PostgreSQL target and shadow database identities must differ.");
+      return createPostgresTooling(
+        shadow,
+        () => createPool(shadow, options.pool),
+        () => createPool(target, options.pool),
+      );
+    },
+  };
+}

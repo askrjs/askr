@@ -1,0 +1,121 @@
+{
+  "name": "@askrjs/server",
+  "version": "0.5.1",
+  "description": "Transport-neutral HTTP application core built on Web Request and Response",
+  "keywords": [
+    "askr",
+    "http",
+    "openapi",
+    "server"
+  ],
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/server#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/server"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "CHANGELOG.md",
+    "docs/**/*.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./router": {
+      "types": "./dist/router.d.ts",
+      "import": "./dist/router.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "import": "./dist/http.js"
+    },
+    "./middleware": {
+      "types": "./dist/middleware.d.ts",
+      "import": "./dist/middleware.js"
+    },
+    "./askr": {
+      "types": "./dist/askr.d.ts",
+      "import": "./dist/askr.js"
+    },
+    "./auth": {
+      "types": "./dist/auth.d.ts",
+      "import": "./dist/auth.js"
+    },
+    "./openapi": {
+      "types": "./dist/openapi.d.ts",
+      "import": "./dist/openapi.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.ts",
+      "import": "./dist/mcp.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "bench": "npm run bench:context && npm run bench:matcher && npm run bench:dispatch && npm run bench:binding && npm run bench:tier1 && npm run bench:tier2 && npm run bench:tier3 && npm run bench:tier4",
+    "bench:binding": "vp test bench --run --reporter=default benches/binding.bench.ts",
+    "bench:context": "vp test bench --run --reporter=default benches/context.bench.ts",
+    "bench:dispatch": "vp test bench --run --reporter=default benches/request-dispatch.bench.ts",
+    "bench:matcher": "vp test bench --run --reporter=default benches/router-matcher.bench.ts",
+    "bench:tier1": "vp test bench --run --reporter=default --config vitest.bench.tier1.config.ts",
+    "bench:tier2": "vp test bench --run --reporter=default --config vitest.bench.tier2.config.ts",
+    "bench:tier3": "vp test bench --run --reporter=default --config vitest.bench.tier3.config.ts",
+    "bench:tier4": "vp test bench --run --reporter=default --config vitest.bench.tier4.config.ts",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.benchmarks.json",
+    "test": "npm run test:unit && npm run test:checks",
+    "test:unit": "vp test run -c vitest.test.unit.config.ts",
+    "test:coverage": "npm run test:unit -- --coverage",
+    "test:checks": "npm run typecheck && npm run test:types",
+    "test:types": "tsc -p tests/types/tsconfig.json",
+    "test:publint": "publint",
+    "pack:check": "node tests/package-artifacts.ts",
+    "test:packed": "node tests/package-consumers.ts",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed"
+  },
+  "dependencies": {
+    "@askrjs/auth": ">=0.5.0 <0.6.0",
+    "@askrjs/schema": ">=0.5.0 <0.6.0"
+  },
+  "devDependencies": {
+    "@askrjs/askr": "^0.5.1"
+  },
+  "peerDependencies": {
+    "@askrjs/askr": ">=0.5.1 <0.6.0"
+  },
+  "peerDependenciesMeta": {
+    "@askrjs/askr": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

@@ -1,0 +1,15 @@
+:where([data-slot="separator"]) {
+  display: block;
+  flex: none;
+  background: color-mix(in srgb, var(--ak-color-border) 82%, transparent);
+}
+
+:where([data-slot="separator"][data-orientation="horizontal"]) {
+  inline-size: 100%;
+  block-size: 1px;
+}
+
+:where([data-slot="separator"][data-orientation="vertical"]) {
+  inline-size: 1px;
+  block-size: 100%;
+}

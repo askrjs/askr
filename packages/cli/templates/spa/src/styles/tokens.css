@@ -1,0 +1,16 @@
+@layer tokens {
+  :root {
+    --spa-shell-gutter: clamp(var(--ak-space-lg), 2vw, var(--ak-space-xl));
+    --spa-shell-max-width: min(
+      var(--ak-layout-content-max-width),
+      calc(100% - 2 * var(--spa-shell-gutter))
+    );
+    --spa-auth-card-width: min(100%, 28rem);
+    --spa-header-backdrop: color-mix(in srgb, var(--ak-color-bg) 92%, transparent);
+    --spa-surface-glow: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--ak-color-surface-muted) 58%, transparent),
+      transparent 22rem
+    );
+  }
+}

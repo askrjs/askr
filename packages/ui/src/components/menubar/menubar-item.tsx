@@ -1,0 +1,463 @@
+import type { JSX } from '@askrjs/askr/jsx-runtime';
+import {
+  nativeButtonProps,
+  withDefaultNativeButtonType,
+} from '../_internal/native-control';
+import { Slot } from '@askrjs/askr/foundations/structures';
+import { state } from '@askrjs/askr';
+import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
+import { mergeComponentProps } from '../_internal/component-props';
+import {
+  registerSsrPartId,
+  setSsrIdAssociation,
+  ssrAttributeRootProps,
+} from '../_internal/ssr-id-association';
+import { pressable } from '@askrjs/askr/foundations/interactions';
+import { rovingFocus } from '../_internal/roving-focus';
+import {
+  compositeItemFocusProps,
+  repairFocusForDisabledItem,
+} from '../_internal/focus';
+import { resolvePartId } from '../_internal/id';
+import { pathIsOpen } from '../_internal/hierarchical-menu';
+import { resolveMenuItemText } from '../_internal/menu';
+import { registerOverlayNode } from '../_internal/overlay';
+import { runCancelablePress } from '../_internal/press';
+import {
+  getCompositeCollection,
+  registerCompositeNode,
+} from '../_internal/composite';
+import {
+  MenubarSubContext,
+  readMenubarContentContext,
+  readMenubarContentRenderContext,
+  createMenubarIdAssociation,
+  readOptionalMenubarRootContext,
+  readMenubarSubContext,
+  resolveMenubarContentState,
+  omitMenubarStateAriaProps,
+  readMenubarChildRef,
+  type MenubarSubContextValue,
+} from './menubar.shared';
+import type {
+  MenubarItemAsChildProps,
+  MenubarItemProps,
+  MenubarSubProps,
+  MenubarSubTriggerAsChildProps,
+  MenubarSubTriggerProps,
+} from './menubar.types';
+import { resolveTextDirection } from '../_internal/direction';
+import {
+  readVirtualCompositePlacement,
+  resolveVirtualCompositePlacement,
+} from '../_internal/virtual-composite';
+
+function MenubarSubScopeView(props: { children?: unknown }) {
+  return <>{props.children}</>;
+}
+
+/**
+ * Renders a part of `menubar`.
+ *
+ * Supports polymorphic rendering via `asChild`.
+ */
+export function MenubarItem(props: MenubarItemProps): JSX.Element | null;
+export function MenubarItem(props: MenubarItemAsChildProps): JSX.Element | null;
+export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
+  const {
+    asChild,
+    children,
+    disabled = false,
+    onPress,
+    ref,
+    textValue,
+    type: typeProp,
+    ...rest
+  } = props;
+  const callerProps = omitMenubarStateAriaProps(rest, ['aria-disabled']);
+  const content = readMenubarContentContext();
+  const renderContext = readMenubarContentRenderContext();
+  const scopedVirtualPlacement = readVirtualCompositePlacement(
+    renderContext.virtualIdentity
+  );
+  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
+  if (!scopedVirtualPlacement && placement.index < 0) {
+    placement.index = renderContext.claimSurfaceIndex();
+  }
+  const surfaceIndex = scopedVirtualPlacement?.index ?? placement.index;
+
+  const root = readOptionalMenubarRootContext();
+
+  if (!root) {
+    return null;
+  }
+
+  const surfaceId = resolvePartId(content.contentId, `item-${surfaceIndex}`);
+  const itemText = resolveMenuItemText(children, textValue);
+  const { currentIndex, disabledItemIndexes, itemCount } =
+    resolveMenubarContentState(content);
+  const collection = getCompositeCollection(content.contentId);
+  const nav = rovingFocus({
+    currentIndex,
+    itemCount: Math.max(itemCount, 1),
+    orientation: 'vertical',
+    loop: true,
+    isDisabled: (index) => disabledItemIndexes.includes(index),
+    onNavigate: (index) => {
+      content.setCurrentIndex(index);
+      content.focusItem(index);
+    },
+  });
+  const interactionProps = pressable({
+    disabled,
+    onPress: (event) => {
+      runCancelablePress(event, onPress, () => {
+        root.setOpenPath([]);
+      });
+    },
+    isNativeButton: false,
+  });
+  const itemFocusProps = nav.item(surfaceIndex);
+  const focusRepairProps = compositeItemFocusProps();
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (!disabled && content.handleTypeaheadKeyDown(event)) {
+      return;
+    }
+
+    interactionProps.onKeyDown?.(event);
+  };
+  const handleKeyUp = (event: KeyboardEvent) => {
+    if (content.handleTypeaheadKeyUp(event)) {
+      return;
+    }
+
+    interactionProps.onKeyUp?.(event);
+  };
+  const registrationOwner = {};
+  const setNode = (node: HTMLElement | null) => {
+    const virtualPlacement =
+      scopedVirtualPlacement ??
+      (node ? resolveVirtualCompositePlacement(node) : null);
+    if (virtualPlacement && !scopedVirtualPlacement) {
+      placement.index = virtualPlacement.index;
+      placement.setSize = virtualPlacement.setSize;
+    }
+    const resolvedIndex = virtualPlacement?.index ?? surfaceIndex;
+    registerCompositeNode(
+      surfaceId,
+      collection,
+      node,
+      {
+        index: resolvedIndex,
+        setSize: virtualPlacement?.setSize ?? placement.setSize,
+        disabled,
+        text: itemText,
+      },
+      registrationOwner
+    );
+    content.restoreItemFocus(resolvedIndex, node);
+    repairFocusForDisabledItem({
+      collection,
+      disabled,
+      index: resolvedIndex,
+      loop: true,
+      node,
+      setCurrentIndex: content.setCurrentIndex,
+    });
+  };
+  const refHandler = composeRefs(
+    ref as Ref<HTMLElement> | undefined,
+    (asChild ? readMenubarChildRef(children) : undefined) as
+      | Ref<HTMLElement>
+      | undefined,
+    setNode
+  );
+  const finalProps = mergeComponentProps(callerProps, {
+    ...interactionProps,
+    onKeyDown: handleKeyDown,
+    onKeyUp: handleKeyUp,
+    ...itemFocusProps,
+    ref: refHandler,
+    id: surfaceId,
+    role: 'menuitem',
+    ...(disabled && !asChild ? { disabled: true } : {}),
+    'aria-disabled': disabled ? 'true' : undefined,
+    'data-slot': 'menubar-item',
+    'data-disabled': disabled ? 'true' : undefined,
+    tabIndex: disabled ? -1 : itemFocusProps.tabIndex,
+    ...focusRepairProps,
+    onFocus: (event: FocusEvent) => {
+      focusRepairProps.onFocus(event);
+      if (!disabled) {
+        content.setCurrentIndex(
+          scopedVirtualPlacement?.index ?? placement.index
+        );
+      }
+    },
+  });
+
+  if (asChild) {
+    return (
+      <Slot
+        asChild
+        {...withDefaultNativeButtonType(children, finalProps, typeProp)}
+        children={children}
+      />
+    );
+  }
+
+  return (
+    <button type={typeProp ?? 'button'} {...nativeButtonProps(finalProps)}>
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Renders a part of `menubar`.
+ */
+export function MenubarSub(props: MenubarSubProps) {
+  const content = readMenubarContentContext();
+  const renderContext = readMenubarContentRenderContext();
+  const scopedVirtualPlacement = readVirtualCompositePlacement(
+    renderContext.virtualIdentity
+  );
+  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
+  if (!scopedVirtualPlacement && placement.index < 0) {
+    placement.index = renderContext.claimSurfaceIndex();
+  }
+  const resolvedPlacement = scopedVirtualPlacement ?? placement;
+  const surfaceIndex = resolvedPlacement.index;
+  const subKey = props.value ?? `sub-${surfaceIndex}`;
+  const overlayIdentity = state<object>({})();
+  const triggerId = resolvePartId(
+    content.contentId,
+    `sub-trigger-${surfaceIndex}`
+  );
+  const contentId = resolvePartId(
+    content.contentId,
+    `sub-content-${surfaceIndex}`
+  );
+  const idAssociation = createMenubarIdAssociation(
+    overlayIdentity,
+    triggerId,
+    contentId
+  );
+  const subContext: MenubarSubContextValue = {
+    surfaceIndex,
+    placement: resolvedPlacement,
+    triggerId,
+    contentId,
+    path: [...content.path, subKey],
+    overlayIdentity,
+    idAssociation,
+  };
+
+  return (
+    <MenubarSubContext {...ssrAttributeRootProps} value={subContext}>
+      <MenubarSubScopeView>{props.children}</MenubarSubScopeView>
+    </MenubarSubContext>
+  );
+}
+
+/**
+ * Renders a part of `menubar`.
+ *
+ * Supports polymorphic rendering via `asChild`.
+ */
+export function MenubarSubTrigger(
+  props: MenubarSubTriggerProps
+): JSX.Element | null;
+export function MenubarSubTrigger(
+  props: MenubarSubTriggerAsChildProps
+): JSX.Element | null;
+export function MenubarSubTrigger(
+  props: MenubarSubTriggerProps | MenubarSubTriggerAsChildProps
+) {
+  const {
+    asChild,
+    children,
+    disabled = false,
+    onPress,
+    ref,
+    textValue,
+    type: typeProp,
+    ...rest
+  } = props;
+  const callerProps = omitMenubarStateAriaProps(rest, [
+    'aria-disabled',
+    'aria-expanded',
+    'aria-haspopup',
+  ]);
+  const content = readMenubarContentContext();
+  const sub = readMenubarSubContext();
+  const scopedTriggerPlacement = sub.placement;
+
+  const root = readOptionalMenubarRootContext();
+
+  if (!root) {
+    return null;
+  }
+
+  const { currentIndex, disabledItemIndexes, itemCount } =
+    resolveMenubarContentState(content);
+  const itemText = resolveMenuItemText(children, textValue);
+  const collection = getCompositeCollection(content.contentId);
+  const nav = rovingFocus({
+    currentIndex,
+    itemCount: Math.max(itemCount, 1),
+    orientation: 'vertical',
+    loop: true,
+    isDisabled: (index) => disabledItemIndexes.includes(index),
+    onNavigate: (index) => {
+      content.setCurrentIndex(index);
+      content.focusItem(index);
+    },
+  });
+  const isOpen = () => pathIsOpen(root.getOpenPath(), sub.path);
+  const interactionProps = pressable({
+    disabled,
+    onPress: (event) => {
+      runCancelablePress(event, onPress, () => {
+        content.setCurrentIndex(sub.surfaceIndex);
+        root.setOpenPath(isOpen() ? content.path : sub.path);
+      });
+    },
+    isNativeButton: false,
+  });
+  const focusRepairProps = compositeItemFocusProps();
+  const registrationOwner = {};
+  const setNode = (node: HTMLElement | null) => {
+    if (node)
+      sub.idAssociation.automatic.controls =
+        (rest as Record<string, unknown>)['aria-controls'] === undefined;
+    const virtualPlacement =
+      scopedTriggerPlacement ??
+      (node ? resolveVirtualCompositePlacement(node) : null);
+    if (virtualPlacement && !scopedTriggerPlacement) {
+      sub.placement.index = virtualPlacement.index;
+      sub.placement.setSize = virtualPlacement.setSize;
+    }
+    const resolvedIndex = virtualPlacement?.index ?? sub.surfaceIndex;
+    registerOverlayNode(
+      sub.overlayIdentity,
+      'trigger',
+      node,
+      registrationOwner
+    );
+    sub.idAssociation.sync();
+    registerCompositeNode(
+      sub.triggerId,
+      collection,
+      node,
+      {
+        index: resolvedIndex,
+        setSize: virtualPlacement?.setSize ?? sub.placement.setSize,
+        disabled,
+        text: itemText,
+      },
+      registrationOwner
+    );
+    content.restoreItemFocus(resolvedIndex, node);
+    repairFocusForDisabledItem({
+      collection,
+      disabled,
+      index: resolvedIndex,
+      loop: true,
+      node,
+      setCurrentIndex: content.setCurrentIndex,
+    });
+  };
+  const refHandler = composeRefs(
+    ref as Ref<HTMLElement> | undefined,
+    (asChild ? readMenubarChildRef(children) : undefined) as
+      | Ref<HTMLElement>
+      | undefined,
+    setNode
+  );
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (!disabled && content.handleTypeaheadKeyDown(event)) {
+      return;
+    }
+
+    interactionProps.onKeyDown?.(event);
+
+    const openKey =
+      resolveTextDirection(event) === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    if (!event.defaultPrevented && event.key === openKey) {
+      event.preventDefault();
+      content.setCurrentIndex(sub.surfaceIndex);
+      root.setOpenPath(sub.path);
+    }
+  };
+  const handleKeyUp = (event: KeyboardEvent) => {
+    if (content.handleTypeaheadKeyUp(event)) {
+      return;
+    }
+
+    interactionProps.onKeyUp?.(event);
+  };
+  const itemFocusProps = nav.item(sub.surfaceIndex);
+  const finalProps = mergeComponentProps(callerProps, {
+    ...interactionProps,
+    onKeyDown: handleKeyDown,
+    onKeyUp: handleKeyUp,
+    ...itemFocusProps,
+    ref: refHandler,
+    id: sub.triggerId,
+    role: 'menuitem',
+    ...(disabled && !asChild ? { disabled: true } : {}),
+    'aria-haspopup': 'menu',
+    'aria-expanded': isOpen() ? 'true' : 'false',
+    'aria-disabled': disabled ? 'true' : undefined,
+    'aria-controls': sub.contentId,
+    'data-slot': 'menubar-sub-trigger',
+    'data-state': isOpen() ? 'open' : 'closed',
+    'data-disabled': disabled ? 'true' : undefined,
+    tabIndex: disabled ? -1 : itemFocusProps.tabIndex,
+    ...focusRepairProps,
+    onFocus: (event: FocusEvent) => {
+      focusRepairProps.onFocus(event);
+      if (!disabled) {
+        content.setCurrentIndex(sub.surfaceIndex);
+      }
+    },
+    onPointerEnter: () => {
+      if (!disabled) {
+        content.setCurrentIndex(sub.surfaceIndex);
+        root.setOpenPath(sub.path);
+      }
+    },
+  });
+  registerSsrPartId(finalProps, sub.idAssociation.ssrTriggerId);
+  setSsrIdAssociation(
+    finalProps,
+    'aria-controls',
+    sub.idAssociation.ssrContentId,
+    (rest as Record<string, unknown>)['aria-controls'] === undefined
+  );
+  const nativeId = (finalProps as Record<string, unknown>).id;
+  if (typeof nativeId === 'function') {
+    (finalProps as Record<string, unknown>).id = () => {
+      const id = nativeId();
+      queueMicrotask(sub.idAssociation.sync);
+      return id;
+    };
+  }
+
+  if (asChild) {
+    return (
+      <Slot
+        asChild
+        {...withDefaultNativeButtonType(children, finalProps, typeProp)}
+        children={children}
+      />
+    );
+  }
+
+  return (
+    <button type={typeProp ?? 'button'} {...nativeButtonProps(finalProps)}>
+      {children}
+    </button>
+  );
+}

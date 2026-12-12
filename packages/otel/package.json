@@ -1,0 +1,69 @@
+{
+  "name": "@askrjs/otel",
+  "version": "0.5.1",
+  "description": "Redaction-safe OpenTelemetry instrumentation for the Askr platform.",
+  "keywords": [
+    "askr",
+    "observability",
+    "opentelemetry",
+    "telemetry",
+    "tracing"
+  ],
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/otel#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/otel"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vp test run",
+    "test:installed": "node tests/installed-smoke.ts",
+    "test:publint": "publint",
+    "pack:check": "npm pack --ignore-scripts --dry-run --json",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run test:installed && npm run test:publint && npm run pack:check"
+  },
+  "devDependencies": {
+    "@opentelemetry/api": "^1.10.0"
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": "^1.10.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

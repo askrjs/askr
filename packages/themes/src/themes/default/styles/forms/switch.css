@@ -1,0 +1,76 @@
+:where([data-slot="switch"]) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  inline-size: 2rem;
+  block-size: 1rem;
+  flex: none;
+  padding: 0.125rem;
+  border: 1px solid transparent;
+  border-radius: var(--ak-radius-round);
+  background: var(--ak-color-input);
+  box-shadow: none;
+  color: var(--ak-color-text);
+  cursor: pointer;
+  transition:
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard),
+    transform var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="switch"])::after {
+  content: "";
+  display: block;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: var(--ak-radius-round);
+  background: var(--ak-color-surface);
+  box-shadow: var(--ak-shadow-xs);
+  transition:
+    transform var(--ak-duration-fast) var(--ak-ease-standard),
+    background var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="switch"][data-state="checked"]) {
+  border-color: transparent;
+  background: var(--ak-color-primary);
+}
+
+:where([data-slot="switch"][data-state="checked"])::after {
+  transform: translateX(1rem);
+}
+
+:where([data-slot="switch"]:hover) {
+  /* Mix toward the text color so the hover shifts toward the foreground in either mode. */
+  background: color-mix(in oklch, var(--ak-color-input) 85%, var(--ak-color-text));
+}
+
+:where([data-slot="switch"]:where([data-disabled], :disabled)) {
+  background: var(--ak-color-input);
+  border-color: transparent;
+  box-shadow: none;
+  opacity: 0.5;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+:where([data-slot="switch"]:where([data-disabled], :disabled))::after {
+  /* Muted ink keeps the thumb position readable on the shared disabled fill in every theme. */
+  background: var(--ak-color-text-muted);
+  box-shadow: none;
+}
+
+/* Same 1.5x touch size as the checkbox, so selection controls stay a matched pair. */
+@media (pointer: coarse), (max-width: 30rem) {
+  :where([data-slot="switch"]) {
+    zoom: 1.5;
+  }
+
+  /* Zoom scales the ring too (and rounds it up), so divide it back to the shared 3px ring. */
+  :where([data-slot="switch"]):focus-visible {
+    outline-width: calc(var(--ak-focus-ring-width) / 1.5);
+    outline-offset: calc(var(--ak-focus-ring-offset) / 1.5);
+  }
+}

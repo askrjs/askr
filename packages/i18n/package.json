@@ -1,0 +1,70 @@
+{
+  "name": "@askrjs/i18n",
+  "version": "0.5.1",
+  "description": "Application-owned, typed internationalization scopes for Askr.",
+  "keywords": [
+    "askr",
+    "i18n",
+    "internationalization",
+    "typescript"
+  ],
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/i18n#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/i18n"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run test:unit && npm run test:browser",
+    "test:unit": "vp test run",
+    "test:browser": "playwright test",
+    "test:publint": "publint",
+    "pack:check": "npm pack --ignore-scripts --dry-run --json",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "test:installed": "node tests/installed-smoke.ts",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run test:installed && npm run test:publint && npm run pack:check"
+  },
+  "devDependencies": {
+    "@askrjs/askr": "^0.5.1"
+  },
+  "peerDependencies": {
+    "@askrjs/askr": ">=0.5.0 <0.6.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

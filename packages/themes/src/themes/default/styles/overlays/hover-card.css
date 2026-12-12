@@ -1,0 +1,88 @@
+@keyframes ak-hover-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ak-hover-card-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+:where([data-slot="hover-card-trigger"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ak-space-xs);
+  max-inline-size: 100%;
+  border: 0;
+  border-radius: var(--ak-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+:where([data-slot="hover-card-trigger"][data-variant="plain"]) {
+  padding: 0;
+}
+
+:where([data-slot="hover-card-trigger"]:not([data-variant="plain"])) {
+  min-height: var(--ak-density-control-height-sm);
+  padding-inline: var(--ak-space-xs);
+}
+
+:where([data-slot="hover-card-trigger"]:hover) {
+  color: var(--ak-color-text);
+}
+
+:where([data-slot="hover-card-trigger"][data-disabled]) {
+  opacity: 0.5;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+:where([data-slot="hover-card-content"]) {
+  --_hover-card-surface: var(--ak-color-popover);
+  --_hover-card-border: var(--ak-color-border);
+
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--ak-space-sm);
+  inline-size: min(18rem, calc(100vw - 1rem));
+  max-inline-size: calc(100vw - 1rem);
+  padding: var(--ak-space-md);
+  border: 1px solid var(--_hover-card-border);
+  border-radius: var(--ak-radius-md);
+  background: var(--_hover-card-surface);
+  color: var(--ak-color-text);
+  box-shadow: var(--ak-shadow-md);
+  z-index: var(--ak-z-popover);
+  transform-origin: top center;
+  animation: ak-hover-card-in var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="hover-card-content"][data-state="closed"]) {
+  animation: ak-hover-card-out var(--ak-duration-fast) var(--ak-ease-standard);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where([data-slot="hover-card-content"]) {
+    animation: none;
+  }
+}

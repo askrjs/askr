@@ -1,0 +1,297 @@
+:where(.btn, .btn-close, [data-slot="button"]) {
+  --_button-height: var(--ak-density-control-height-md);
+  --_button-padding-x: var(--ak-density-control-padding-x-md);
+  --_button-radius: var(--ak-radius-lg);
+  --_button-border: transparent;
+  /* Ring colour for the inset ring attached groups draw inside a member. A
+     filled button uses its own text colour, which already contrasts with the
+     fill; surface-filled variants unset it and fall back to the focus ring. */
+  --_button-inset-ring: currentColor;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ak-space-sm);
+  min-height: var(--_button-height);
+  padding-block: 0;
+  padding-inline: var(--_button-padding-x);
+  border: 1px solid var(--_button-border);
+  border-radius: var(--_button-radius);
+  background: var(--ak-color-primary);
+  color: var(--ak-color-text-inverse);
+  box-shadow: none;
+  font-size: var(--ak-font-size-sm);
+  font-weight: var(--ak-font-weight-medium);
+  line-height: 1;
+  letter-spacing: 0;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  vertical-align: middle;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard),
+    opacity var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="theme-toggle-content"]) {
+  --_ak-theme-toggle-icon-size: var(--ak-theme-toggle-icon-size, var(--ak-font-size-sm));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-inline-size: 0;
+}
+
+:where([data-slot="theme-toggle-icon"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+:where([data-slot="theme-toggle-icon"][hidden]) {
+  display: none;
+}
+
+:where([data-slot="theme-toggle-content"]) :where([data-slot="icon"], svg) {
+  flex: none;
+  inline-size: var(--_ak-theme-toggle-icon-size);
+  block-size: var(--_ak-theme-toggle-icon-size);
+  color: currentColor;
+}
+
+:where(.btn) > :where([data-slot="icon"], svg),
+:where([data-slot="button"]) > :where([data-slot="icon"], svg) {
+  flex: none;
+  inline-size: var(--ak-icon-size-sm);
+  block-size: var(--ak-icon-size-sm);
+  color: currentColor;
+  pointer-events: none;
+}
+
+:where([data-slot="button"][data-width="full"]) {
+  inline-size: 100%;
+}
+
+:where(.btn:hover, [data-slot="button"]:hover) {
+  background: var(--ak-color-primary-hover);
+}
+
+:where(.btn:active, [data-slot="button"]:active) {
+  background: var(--ak-color-primary-active);
+}
+
+:where(
+  .btn[data-disabled],
+  .btn:disabled,
+  [data-slot="button"][data-disabled],
+  [data-slot="button"]:disabled
+) {
+  pointer-events: none;
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+:where(.btn-primary, [data-slot="button"][data-variant="primary"]) {
+  background: var(--ak-color-primary);
+  border-color: transparent;
+  color: var(--ak-color-text-inverse);
+}
+
+:where(.btn-primary:hover, [data-slot="button"][data-variant="primary"]:hover) {
+  background: var(--ak-color-primary-hover);
+}
+
+:where(.btn-primary:active, [data-slot="button"][data-variant="primary"]:active) {
+  background: var(--ak-color-primary-active);
+}
+
+:where(.btn-secondary, [data-slot="button"][data-variant="secondary"]) {
+  --_button-inset-ring: initial;
+  background: var(--ak-color-surface-muted);
+  border-color: transparent;
+  color: var(--ak-color-text);
+}
+
+:where(.btn-secondary:hover, [data-slot="button"][data-variant="secondary"]:hover) {
+  background: var(--ak-color-hover);
+}
+
+:where(.btn-secondary:active, [data-slot="button"][data-variant="secondary"]:active) {
+  background: var(--ak-color-active);
+}
+
+:where(.btn-outline, [data-slot="button"][data-variant="outline"]) {
+  --_button-inset-ring: initial;
+  background: var(--ak-color-bg);
+  border-color: var(--ak-color-input);
+  color: var(--ak-color-text);
+  box-shadow: none;
+}
+
+:where(.btn-outline:hover, [data-slot="button"][data-variant="outline"]:hover) {
+  background: var(--ak-color-hover);
+  color: var(--ak-color-text);
+}
+
+:where(.btn-outline:active, [data-slot="button"][data-variant="outline"]:active) {
+  background: var(--ak-color-active);
+}
+
+:where(.btn-ghost, [data-slot="button"][data-variant="ghost"]) {
+  --_button-inset-ring: initial;
+  background: transparent;
+  border-color: transparent;
+  color: var(--ak-color-text);
+}
+
+:where(.btn-ghost:hover, [data-slot="button"][data-variant="ghost"]:hover) {
+  background: var(--ak-color-hover);
+  color: var(--ak-color-text);
+}
+
+:where(.btn-ghost:active, [data-slot="button"][data-variant="ghost"]:active) {
+  background: var(--ak-color-active);
+}
+
+:where(.btn-destructive, [data-slot="button"][data-variant="destructive"]) {
+  background: var(--ak-color-danger);
+  border-color: transparent;
+  color: var(--ak-color-text-inverse);
+}
+
+:where(.btn-destructive:hover, [data-slot="button"][data-variant="destructive"]:hover) {
+  background: color-mix(in oklch, var(--ak-color-danger) 90%, transparent);
+}
+
+:where(
+  .btn-destructive:focus-visible,
+  [data-slot="button"][data-variant="destructive"]:focus-visible
+) {
+  border-color: var(--ak-color-danger);
+}
+
+:where(.btn-link, [data-slot="button"][data-variant="link"]) {
+  --_button-inset-ring: initial;
+  min-height: auto;
+  padding-inline: 0;
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ak-color-link);
+  text-underline-offset: 4px;
+}
+
+/* A link-style button has no padding, so give it the 24px minimum target on touch and phones. */
+@media (pointer: coarse), (max-width: 30rem) {
+  :where(.btn-link, [data-slot="button"][data-variant="link"]) {
+    min-height: 1.5rem;
+  }
+}
+
+:where(.btn-link:hover, [data-slot="button"][data-variant="link"]:hover) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ak-color-link-hover);
+  text-decoration: underline;
+}
+
+:where(.btn-link:active, [data-slot="button"][data-variant="link"]:active) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ak-color-link-hover);
+}
+
+:where(.btn-close) {
+  justify-content: center;
+  gap: 0;
+  inline-size: var(--_button-height);
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ak-color-text-subtle);
+  opacity: 0.7;
+}
+
+:where(.btn-close:hover) {
+  background: var(--ak-color-hover);
+  border-color: transparent;
+  color: var(--ak-color-text);
+  opacity: 1;
+}
+
+:where(.btn-close:active) {
+  background: var(--ak-color-active);
+  border-color: transparent;
+}
+
+:where(.btn-close[data-disabled], .btn-close:disabled) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ak-color-disabled-text);
+  cursor: not-allowed;
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+:where(.btn-sm, [data-slot="button"][data-size="sm"]) {
+  --_button-height: var(--ak-density-control-height-sm);
+  --_button-padding-x: var(--ak-density-control-padding-x-sm);
+  gap: 0.375rem;
+}
+
+:where([data-slot="button"][data-size="xs"]) {
+  --_button-height: var(--ak-density-control-height-xs);
+  --_button-padding-x: var(--ak-density-control-padding-x-xs);
+  gap: 0.25rem;
+  font-size: var(--ak-font-size-xs);
+}
+
+:where(.btn-lg, [data-slot="button"][data-size="lg"]) {
+  --_button-height: var(--ak-density-control-height-lg);
+  --_button-padding-x: var(--ak-density-control-padding-x-lg);
+  font-size: var(--ak-font-size-sm);
+}
+
+:where(.btn-icon, [data-slot="button"][data-size="icon"]) {
+  flex: none;
+  inline-size: var(--_button-height);
+  min-inline-size: var(--_button-height);
+  padding-inline: 0;
+}
+
+:where([data-slot="button"][data-size="icon-xs"]) {
+  --_button-height: var(--ak-density-control-height-xs);
+  flex: none;
+  inline-size: var(--_button-height);
+  min-inline-size: var(--_button-height);
+  padding-inline: 0;
+}
+
+:where([data-slot="button"][data-size="icon-sm"]) {
+  --_button-height: var(--ak-density-control-height-sm);
+  flex: none;
+  inline-size: var(--_button-height);
+  min-inline-size: var(--_button-height);
+  padding-inline: 0;
+}
+
+:where([data-slot="button"][data-size="icon-lg"]) {
+  --_button-height: var(--ak-density-control-height-lg);
+  flex: none;
+  inline-size: var(--_button-height);
+  min-inline-size: var(--_button-height);
+  padding-inline: 0;
+}

@@ -1,0 +1,34 @@
+{
+  "name": "@askrjs/example-ssr-only",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --host 127.0.0.1 --port 3001",
+    "start": "node serve.ts",
+    "build": "vp build --configLoader native && vp build --ssr src/server/production.ts --outDir dist/server --configLoader native",
+    "preview": "vp preview --host 127.0.0.1 --port 4001",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit --pretty false",
+    "check": "npm run lint && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@askrjs/askr": ">=0.5.1 <0.6.0",
+    "@askrjs/lucide": ">=0.5.1 <0.6.0",
+    "@askrjs/node": ">=0.5.0 <0.6.0",
+    "@askrjs/server": ">=0.5.0 <0.6.0",
+    "@askrjs/themes": ">=0.5.1 <0.6.0",
+    "@askrjs/ui": ">=0.5.0 <0.6.0"
+  },
+  "devDependencies": {
+    "@askrjs/vite": ">=0.5.0 <0.6.0",
+    "typescript": "^7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite-plus": "1.8.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

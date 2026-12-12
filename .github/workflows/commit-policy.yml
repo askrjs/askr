@@ -29,7 +29,9 @@ jobs:
           message_file=$(mktemp)
           trap 'rm -f "$message_file"' EXIT
 
+          # Preserve the original commits from the one-time repository import.
+          imported=4a299ae0048ef61cb70a49adefbf0c0c5326f5ed
           while IFS= read -r commit; do
             git log -1 --format=%B "$commit" > "$message_file"
             .githooks/validate-commit-message "$message_file"
-          done < <(git rev-list "$BASE_SHA..$HEAD_SHA")
+          done < <(git rev-list "$BASE_SHA..$HEAD_SHA" "^$imported")

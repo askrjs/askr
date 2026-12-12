@@ -1,0 +1,33 @@
+{
+  "name": "askr-examples",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Integration checks for the Askr example applications",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "fmt": "vp run --concurrency-limit 1 -F \"@askrjs/example-*\" fmt",
+    "lint": "vp run --concurrency-limit 1 -F \"@askrjs/example-*\" lint",
+    "test": "vp run --concurrency-limit 1 -F \"@askrjs/example-*\" test",
+    "typecheck": "vp run --concurrency-limit 1 -F \"@askrjs/example-*\" typecheck",
+    "build": "vp run --concurrency-limit 1 -F \"@askrjs/example-*\" build",
+    "openapi": "vp run --concurrency-limit 1 -F \"@askrjs/example-*\" openapi",
+    "openapi:check": "vp run --concurrency-limit 1 -F \"@askrjs/example-*\" openapi:check",
+    "test:journey": "vp test run -c vitest.config.ts",
+    "test:browser": "playwright test --config ../playwright.config.ts",
+    "check": "npm run lint && npm run lint:qualification && npm run test:qualification && npm run typecheck && npm test && npm run test:journey && npm run openapi:check && npm run test:provider-installed",
+    "acceptance": "npm run check && npm run build && npm run test:runtime && npm run test:browser && npm run test:provider-browser",
+    "lint:qualification": "cd .. && vp lint scripts/qualification tests/qualification playwright.config.ts playwright",
+    "test:qualification": "node --test qualification/*.test.ts",
+    "test:runtime": "node ../scripts/qualification/workspace-runtime.ts",
+    "test:stages": "node ../scripts/qualification/independent-stages.ts --source ..",
+    "test:provider-browser": "npm run test:browser --workspace @askrjs/example-provider-auth",
+    "test:provider-installed": "npm run test:installed --workspace @askrjs/example-provider-auth"
+  },
+  "devDependencies": {
+    "@askrjs/askr": ">=0.5.1 <0.6.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

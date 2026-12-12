@@ -1,0 +1,799 @@
+:where([data-ak-layout="true"]) {
+  --ak-display-base: flex;
+  --ak-display-sm: var(--ak-display-base);
+  --ak-display-md: var(--ak-display-sm);
+  --ak-display-lg: var(--ak-display-md);
+  --ak-display-xl: var(--ak-display-lg);
+  --ak-flex-direction-base: row;
+  --ak-flex-direction-sm: var(--ak-flex-direction-base);
+  --ak-flex-direction-md: var(--ak-flex-direction-sm);
+  --ak-flex-direction-lg: var(--ak-flex-direction-md);
+  --ak-flex-direction-xl: var(--ak-flex-direction-lg);
+  --ak-flex-wrap-base: nowrap;
+  --ak-flex-wrap-sm: var(--ak-flex-wrap-base);
+  --ak-align-items-base: normal;
+  --ak-align-items-sm: var(--ak-align-items-base);
+  --ak-align-items-md: var(--ak-align-items-sm);
+  --ak-align-items-lg: var(--ak-align-items-md);
+  --ak-align-items-xl: var(--ak-align-items-lg);
+  --ak-justify-content-base: normal;
+  --ak-justify-content-sm: var(--ak-justify-content-base);
+  --ak-justify-content-md: var(--ak-justify-content-sm);
+  --ak-justify-content-lg: var(--ak-justify-content-md);
+  --ak-justify-content-xl: var(--ak-justify-content-lg);
+  --ak-gap-base: normal;
+  --ak-gap-sm: var(--ak-gap-base);
+  --ak-gap-md: var(--ak-gap-sm);
+  --ak-gap-lg: var(--ak-gap-md);
+  --ak-gap-xl: var(--ak-gap-lg);
+  --ak-flex-grow-base: 0;
+  --ak-flex-grow-sm: var(--ak-flex-grow-base);
+  --ak-flex-grow-md: var(--ak-flex-grow-sm);
+  --ak-flex-grow-lg: var(--ak-flex-grow-md);
+  --ak-flex-grow-xl: var(--ak-flex-grow-lg);
+  --ak-flex-shrink-base: 1;
+  --ak-flex-shrink-sm: var(--ak-flex-shrink-base);
+  --ak-flex-shrink-md: var(--ak-flex-shrink-sm);
+  --ak-flex-shrink-lg: var(--ak-flex-shrink-md);
+  --ak-flex-shrink-xl: var(--ak-flex-shrink-lg);
+  --ak-flex-basis-base: auto;
+  --ak-flex-basis-sm: var(--ak-flex-basis-base);
+  --ak-flex-basis-md: var(--ak-flex-basis-sm);
+  --ak-flex-basis-lg: var(--ak-flex-basis-md);
+  --ak-min-width-base: 0;
+  --ak-min-width-sm: var(--ak-min-width-base);
+  --ak-min-width-md: var(--ak-min-width-sm);
+  --ak-min-width-lg: var(--ak-min-width-md);
+  --ak-min-width-xl: var(--ak-min-width-lg);
+  --ak-max-width-base: none;
+  --ak-max-width-sm: var(--ak-max-width-base);
+  --ak-max-width-md: var(--ak-max-width-sm);
+  --ak-max-width-lg: var(--ak-max-width-md);
+  --ak-max-width-xl: var(--ak-max-width-lg);
+  --ak-width-base: auto;
+  --ak-width-sm: var(--ak-width-base);
+  --ak-width-md: var(--ak-width-sm);
+  --ak-width-lg: var(--ak-width-md);
+  --ak-width-xl: var(--ak-width-lg);
+  --ak-min-height-base: auto;
+  --ak-min-height-sm: var(--ak-min-height-base);
+  --ak-min-height-md: var(--ak-min-height-sm);
+  --ak-min-height-lg: var(--ak-min-height-md);
+  --ak-min-height-xl: var(--ak-min-height-lg);
+  --ak-max-height-base: none;
+  --ak-max-height-sm: var(--ak-max-height-base);
+  --ak-max-height-md: var(--ak-max-height-sm);
+  --ak-max-height-lg: var(--ak-max-height-md);
+  --ak-max-height-xl: var(--ak-max-height-lg);
+  --ak-height-base: auto;
+  --ak-height-sm: var(--ak-height-base);
+  --ak-height-md: var(--ak-height-sm);
+  --ak-height-lg: var(--ak-height-md);
+  --ak-height-xl: var(--ak-height-lg);
+  --ak-m-base: 0;
+  --ak-m-sm: var(--ak-m-base);
+  --ak-m-md: var(--ak-m-sm);
+  --ak-m-lg: var(--ak-m-md);
+  --ak-mx-base: var(--ak-m-base);
+  --ak-mx-sm: var(--ak-mx-base);
+  --ak-mx-md: var(--ak-mx-sm);
+  --ak-mx-lg: var(--ak-mx-md);
+  --ak-my-base: var(--ak-m-base);
+  --ak-my-sm: var(--ak-my-base);
+  --ak-my-md: var(--ak-my-sm);
+  --ak-my-lg: var(--ak-my-md);
+  --ak-p-base: 0;
+  --ak-p-sm: var(--ak-p-base);
+  --ak-p-md: var(--ak-p-sm);
+  --ak-p-lg: var(--ak-p-md);
+  --ak-px-base: var(--ak-p-base);
+  --ak-px-sm: var(--ak-px-base);
+  --ak-px-md: var(--ak-px-sm);
+  --ak-px-lg: var(--ak-px-md);
+  --ak-py-base: var(--ak-p-base);
+  --ak-py-sm: var(--ak-py-base);
+  --ak-py-md: var(--ak-py-sm);
+  --ak-py-lg: var(--ak-py-md);
+  --ak-position-base: static;
+  --ak-position-sm: var(--ak-position-base);
+  --ak-position-md: var(--ak-position-sm);
+  --ak-position-lg: var(--ak-position-md);
+  --ak-inset-base: auto;
+  --ak-inset-sm: var(--ak-inset-base);
+  --ak-top-base: auto;
+  --ak-top-sm: var(--ak-top-base);
+  --ak-top-md: var(--ak-top-sm);
+  --ak-top-lg: var(--ak-top-md);
+  --ak-right-base: auto;
+  --ak-right-sm: var(--ak-right-base);
+  --ak-bottom-base: auto;
+  --ak-bottom-sm: var(--ak-bottom-base);
+  --ak-left-base: auto;
+  --ak-left-sm: var(--ak-left-base);
+  --ak-z-index-base: auto;
+  --ak-z-index-sm: var(--ak-z-index-base);
+  --ak-z-index-md: var(--ak-z-index-sm);
+  --ak-z-index-lg: var(--ak-z-index-md);
+  --ak-overflow-base: visible;
+  --ak-overflow-sm: var(--ak-overflow-base);
+  --ak-overflow-x-base: var(--ak-overflow-base);
+  --ak-overflow-x-sm: var(--ak-overflow-x-base);
+  --ak-overflow-y-base: var(--ak-overflow-base);
+  --ak-overflow-y-sm: var(--ak-overflow-y-base);
+  --ak-border-base: medium none currentcolor;
+  --ak-border-sm: var(--ak-border-base);
+  --ak-border-md: var(--ak-border-sm);
+  --ak-border-lg: var(--ak-border-md);
+  --ak-border-xl: var(--ak-border-lg);
+  --ak-border-top-base: var(--ak-border-base);
+  --ak-border-top-sm: var(--ak-border-top-base);
+  --ak-border-top-md: var(--ak-border-top-sm);
+  --ak-border-top-lg: var(--ak-border-top-md);
+  --ak-border-top-xl: var(--ak-border-top-lg);
+  --ak-border-bottom-base: var(--ak-border-base);
+  --ak-border-bottom-sm: var(--ak-border-bottom-base);
+  --ak-border-bottom-md: var(--ak-border-bottom-sm);
+  --ak-border-bottom-lg: var(--ak-border-bottom-md);
+  --ak-border-right-base: var(--ak-border-base);
+  --ak-border-right-sm: var(--ak-border-right-base);
+  --ak-border-right-md: var(--ak-border-right-sm);
+  --ak-border-right-lg: var(--ak-border-right-md);
+  --ak-border-right-xl: var(--ak-border-right-lg);
+  --ak-border-radius-base: 0;
+  --ak-border-radius-sm: var(--ak-border-radius-base);
+  --ak-border-radius-md: var(--ak-border-radius-sm);
+  --ak-border-radius-lg: var(--ak-border-radius-md);
+  --ak-background-base: transparent;
+  --ak-background-sm: var(--ak-background-base);
+  --ak-background-md: var(--ak-background-sm);
+  --ak-background-lg: var(--ak-background-md);
+  --ak-background-xl: var(--ak-background-lg);
+  --ak-box-shadow-base: none;
+  --ak-box-shadow-sm: var(--ak-box-shadow-base);
+  --ak-box-shadow-md: var(--ak-box-shadow-sm);
+  --ak-box-shadow-lg: var(--ak-box-shadow-md);
+  --ak-box-shadow-xl: var(--ak-box-shadow-lg);
+
+  box-sizing: border-box;
+  display: var(--ak-display-base, flex);
+  flex-direction: var(--ak-flex-direction-base, row);
+  flex-wrap: var(--ak-flex-wrap-base, nowrap);
+  align-items: var(--ak-align-items-base, normal);
+  justify-content: var(--ak-justify-content-base, normal);
+  gap: var(--ak-gap-base, normal);
+  flex-grow: var(--ak-flex-grow-base, 0);
+  flex-shrink: var(--ak-flex-shrink-base, 1);
+  flex-basis: var(--ak-flex-basis-base, auto);
+  min-width: var(--ak-min-width-base, auto);
+  max-width: var(--ak-max-width-base, none);
+  width: var(--ak-width-base, auto);
+  min-height: var(--ak-min-height-base, auto);
+  max-height: var(--ak-max-height-base, none);
+  height: var(--ak-height-base, auto);
+  margin: var(--ak-m-base, 0);
+  margin-inline: var(--ak-mx-base, var(--ak-m-base, 0));
+  margin-block: var(--ak-my-base, var(--ak-m-base, 0));
+  padding: var(--ak-p-base, 0);
+  padding-inline: var(--ak-px-base, var(--ak-p-base, 0));
+  padding-block: var(--ak-py-base, var(--ak-p-base, 0));
+  position: var(--ak-position-base, static);
+  inset: var(--ak-inset-base, auto);
+  top: var(--ak-top-base, auto);
+  right: var(--ak-right-base, auto);
+  bottom: var(--ak-bottom-base, auto);
+  left: var(--ak-left-base, auto);
+  z-index: var(--ak-z-index-base, auto);
+  overflow: var(--ak-overflow-base, visible);
+  overflow-x: var(--ak-overflow-x-base, var(--ak-overflow-base, visible));
+  overflow-y: var(--ak-overflow-y-base, var(--ak-overflow-base, visible));
+  border: var(--ak-border-base, medium none currentcolor);
+  border-top: var(--ak-border-top-base, var(--ak-border-base, medium none currentcolor));
+  border-bottom: var(--ak-border-bottom-base, var(--ak-border-base, medium none currentcolor));
+  border-right: var(--ak-border-right-base, var(--ak-border-base, medium none currentcolor));
+  border-radius: var(--ak-border-radius-base, 0);
+  background: var(--ak-background-base, transparent);
+  box-shadow: var(--ak-box-shadow-base, none);
+}
+
+@media (min-width: 40rem) {
+  :where([data-ak-layout="true"]) {
+    display: var(--ak-display-sm, var(--ak-display-base, flex));
+    flex-direction: var(--ak-flex-direction-sm, var(--ak-flex-direction-base, row));
+    flex-wrap: var(--ak-flex-wrap-sm, var(--ak-flex-wrap-base, nowrap));
+    align-items: var(--ak-align-items-sm, var(--ak-align-items-base, normal));
+    justify-content: var(--ak-justify-content-sm, var(--ak-justify-content-base, normal));
+    gap: var(--ak-gap-sm, var(--ak-gap-base, normal));
+    flex-grow: var(--ak-flex-grow-sm, var(--ak-flex-grow-base, 0));
+    flex-shrink: var(--ak-flex-shrink-sm, var(--ak-flex-shrink-base, 1));
+    flex-basis: var(--ak-flex-basis-sm, var(--ak-flex-basis-base, auto));
+    min-width: var(--ak-min-width-sm, var(--ak-min-width-base, auto));
+    max-width: var(--ak-max-width-sm, var(--ak-max-width-base, none));
+    width: var(--ak-width-sm, var(--ak-width-base, auto));
+    min-height: var(--ak-min-height-sm, var(--ak-min-height-base, auto));
+    max-height: var(--ak-max-height-sm, var(--ak-max-height-base, none));
+    height: var(--ak-height-sm, var(--ak-height-base, auto));
+    margin: var(--ak-m-sm, var(--ak-m-base, 0));
+    margin-inline: var(--ak-mx-sm, var(--ak-mx-base, var(--ak-m-sm, var(--ak-m-base, 0))));
+    margin-block: var(--ak-my-sm, var(--ak-my-base, var(--ak-m-sm, var(--ak-m-base, 0))));
+    padding: var(--ak-p-sm, var(--ak-p-base, 0));
+    padding-inline: var(--ak-px-sm, var(--ak-px-base, var(--ak-p-sm, var(--ak-p-base, 0))));
+    padding-block: var(--ak-py-sm, var(--ak-py-base, var(--ak-p-sm, var(--ak-p-base, 0))));
+    position: var(--ak-position-sm, var(--ak-position-base, static));
+    inset: var(--ak-inset-sm, var(--ak-inset-base, auto));
+    top: var(--ak-top-sm, var(--ak-top-base, auto));
+    right: var(--ak-right-sm, var(--ak-right-base, auto));
+    bottom: var(--ak-bottom-sm, var(--ak-bottom-base, auto));
+    left: var(--ak-left-sm, var(--ak-left-base, auto));
+    z-index: var(--ak-z-index-sm, var(--ak-z-index-base, auto));
+    overflow: var(--ak-overflow-sm, var(--ak-overflow-base, visible));
+    overflow-x: var(
+      --ak-overflow-x-sm,
+      var(--ak-overflow-x-base, var(--ak-overflow-sm, var(--ak-overflow-base, visible)))
+    );
+    overflow-y: var(
+      --ak-overflow-y-sm,
+      var(--ak-overflow-y-base, var(--ak-overflow-sm, var(--ak-overflow-base, visible)))
+    );
+    border: var(--ak-border-sm, var(--ak-border-base, medium none currentcolor));
+    border-top: var(
+      --ak-border-top-sm,
+      var(
+        --ak-border-top-base,
+        var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+      )
+    );
+    border-bottom: var(
+      --ak-border-bottom-sm,
+      var(
+        --ak-border-bottom-base,
+        var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+      )
+    );
+    border-right: var(
+      --ak-border-right-sm,
+      var(
+        --ak-border-right-base,
+        var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+      )
+    );
+    border-radius: var(--ak-border-radius-sm, var(--ak-border-radius-base, 0));
+    background: var(--ak-background-sm, var(--ak-background-base, transparent));
+    box-shadow: var(--ak-box-shadow-sm, var(--ak-box-shadow-base, none));
+  }
+}
+
+@media (min-width: 48rem) {
+  :where([data-ak-layout="true"]) {
+    display: var(--ak-display-md, var(--ak-display-sm, var(--ak-display-base, flex)));
+    flex-direction: var(
+      --ak-flex-direction-md,
+      var(--ak-flex-direction-sm, var(--ak-flex-direction-base, row))
+    );
+    align-items: var(
+      --ak-align-items-md,
+      var(--ak-align-items-sm, var(--ak-align-items-base, normal))
+    );
+    justify-content: var(
+      --ak-justify-content-md,
+      var(--ak-justify-content-sm, var(--ak-justify-content-base, normal))
+    );
+    gap: var(--ak-gap-md, var(--ak-gap-sm, var(--ak-gap-base, normal)));
+    flex-grow: var(--ak-flex-grow-md, var(--ak-flex-grow-sm, var(--ak-flex-grow-base, 0)));
+    flex-shrink: var(--ak-flex-shrink-md, var(--ak-flex-shrink-sm, var(--ak-flex-shrink-base, 1)));
+    min-width: var(--ak-min-width-md, var(--ak-min-width-sm, var(--ak-min-width-base, auto)));
+    max-width: var(--ak-max-width-md, var(--ak-max-width-sm, var(--ak-max-width-base, none)));
+    width: var(--ak-width-md, var(--ak-width-sm, var(--ak-width-base, auto)));
+    min-height: var(--ak-min-height-md, var(--ak-min-height-sm, var(--ak-min-height-base, auto)));
+    max-height: var(--ak-max-height-md, var(--ak-max-height-sm, var(--ak-max-height-base, none)));
+    height: var(--ak-height-md, var(--ak-height-sm, var(--ak-height-base, auto)));
+    margin: var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0)));
+    margin-inline: var(
+      --ak-mx-md,
+      var(--ak-mx-sm, var(--ak-mx-base, var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0)))))
+    );
+    margin-block: var(
+      --ak-my-md,
+      var(--ak-my-sm, var(--ak-my-base, var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0)))))
+    );
+    padding: var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0)));
+    padding-inline: var(
+      --ak-px-md,
+      var(--ak-px-sm, var(--ak-px-base, var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0)))))
+    );
+    padding-block: var(
+      --ak-py-md,
+      var(--ak-py-sm, var(--ak-py-base, var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0)))))
+    );
+    position: var(--ak-position-md, var(--ak-position-sm, var(--ak-position-base, static)));
+    top: var(--ak-top-md, var(--ak-top-sm, var(--ak-top-base, auto)));
+    z-index: var(--ak-z-index-md, var(--ak-z-index-sm, var(--ak-z-index-base, auto)));
+    border: var(
+      --ak-border-md,
+      var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+    );
+    border-top: var(
+      --ak-border-top-md,
+      var(
+        --ak-border-top-sm,
+        var(
+          --ak-border-top-base,
+          var(--ak-border-md, var(--ak-border-sm, var(--ak-border-base, medium none currentcolor)))
+        )
+      )
+    );
+    border-bottom: var(
+      --ak-border-bottom-md,
+      var(
+        --ak-border-bottom-sm,
+        var(
+          --ak-border-bottom-base,
+          var(--ak-border-md, var(--ak-border-sm, var(--ak-border-base, medium none currentcolor)))
+        )
+      )
+    );
+    border-right: var(
+      --ak-border-right-md,
+      var(
+        --ak-border-right-sm,
+        var(
+          --ak-border-right-base,
+          var(--ak-border-md, var(--ak-border-sm, var(--ak-border-base, medium none currentcolor)))
+        )
+      )
+    );
+    border-radius: var(
+      --ak-border-radius-md,
+      var(--ak-border-radius-sm, var(--ak-border-radius-base, 0))
+    );
+    background: var(
+      --ak-background-md,
+      var(--ak-background-sm, var(--ak-background-base, transparent))
+    );
+    box-shadow: var(--ak-box-shadow-md, var(--ak-box-shadow-sm, var(--ak-box-shadow-base, none)));
+  }
+}
+
+@media (min-width: 64rem) {
+  :where([data-ak-layout="true"]) {
+    display: var(
+      --ak-display-lg,
+      var(--ak-display-md, var(--ak-display-sm, var(--ak-display-base, flex)))
+    );
+    flex-direction: var(
+      --ak-flex-direction-lg,
+      var(--ak-flex-direction-md, var(--ak-flex-direction-sm, var(--ak-flex-direction-base, row)))
+    );
+    align-items: var(
+      --ak-align-items-lg,
+      var(--ak-align-items-md, var(--ak-align-items-sm, var(--ak-align-items-base, normal)))
+    );
+    justify-content: var(
+      --ak-justify-content-lg,
+      var(
+        --ak-justify-content-md,
+        var(--ak-justify-content-sm, var(--ak-justify-content-base, normal))
+      )
+    );
+    gap: var(--ak-gap-lg, var(--ak-gap-md, var(--ak-gap-sm, var(--ak-gap-base, normal))));
+    flex-grow: var(
+      --ak-flex-grow-lg,
+      var(--ak-flex-grow-md, var(--ak-flex-grow-sm, var(--ak-flex-grow-base, 0)))
+    );
+    flex-shrink: var(
+      --ak-flex-shrink-lg,
+      var(--ak-flex-shrink-md, var(--ak-flex-shrink-sm, var(--ak-flex-shrink-base, 1)))
+    );
+    min-width: var(
+      --ak-min-width-lg,
+      var(--ak-min-width-md, var(--ak-min-width-sm, var(--ak-min-width-base, auto)))
+    );
+    max-width: var(
+      --ak-max-width-lg,
+      var(--ak-max-width-md, var(--ak-max-width-sm, var(--ak-max-width-base, none)))
+    );
+    width: var(--ak-width-lg, var(--ak-width-md, var(--ak-width-sm, var(--ak-width-base, auto))));
+    min-height: var(
+      --ak-min-height-lg,
+      var(--ak-min-height-md, var(--ak-min-height-sm, var(--ak-min-height-base, auto)))
+    );
+    height: var(
+      --ak-height-lg,
+      var(--ak-height-md, var(--ak-height-sm, var(--ak-height-base, auto)))
+    );
+    margin: var(--ak-m-lg, var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0))));
+    margin-inline: var(
+      --ak-mx-lg,
+      var(
+        --ak-mx-md,
+        var(
+          --ak-mx-sm,
+          var(--ak-mx-base, var(--ak-m-lg, var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0)))))
+        )
+      )
+    );
+    margin-block: var(
+      --ak-my-lg,
+      var(
+        --ak-my-md,
+        var(
+          --ak-my-sm,
+          var(--ak-my-base, var(--ak-m-lg, var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0)))))
+        )
+      )
+    );
+    padding: var(--ak-p-lg, var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0))));
+    padding-inline: var(
+      --ak-px-lg,
+      var(
+        --ak-px-md,
+        var(
+          --ak-px-sm,
+          var(--ak-px-base, var(--ak-p-lg, var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0)))))
+        )
+      )
+    );
+    padding-block: var(
+      --ak-py-lg,
+      var(
+        --ak-py-md,
+        var(
+          --ak-py-sm,
+          var(--ak-py-base, var(--ak-p-lg, var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0)))))
+        )
+      )
+    );
+    position: var(
+      --ak-position-lg,
+      var(--ak-position-md, var(--ak-position-sm, var(--ak-position-base, static)))
+    );
+    top: var(--ak-top-lg, var(--ak-top-md, var(--ak-top-sm, var(--ak-top-base, auto))));
+    z-index: var(
+      --ak-z-index-lg,
+      var(--ak-z-index-md, var(--ak-z-index-sm, var(--ak-z-index-base, auto)))
+    );
+    border: var(
+      --ak-border-lg,
+      var(--ak-border-md, var(--ak-border-sm, var(--ak-border-base, medium none currentcolor)))
+    );
+    border-top: var(
+      --ak-border-top-lg,
+      var(
+        --ak-border-top-md,
+        var(
+          --ak-border-top-sm,
+          var(
+            --ak-border-top-base,
+            var(
+              --ak-border-lg,
+              var(
+                --ak-border-md,
+                var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+              )
+            )
+          )
+        )
+      )
+    );
+    border-bottom: var(
+      --ak-border-bottom-lg,
+      var(
+        --ak-border-bottom-md,
+        var(
+          --ak-border-bottom-sm,
+          var(
+            --ak-border-bottom-base,
+            var(
+              --ak-border-lg,
+              var(
+                --ak-border-md,
+                var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+              )
+            )
+          )
+        )
+      )
+    );
+    border-right: var(
+      --ak-border-right-lg,
+      var(
+        --ak-border-right-md,
+        var(
+          --ak-border-right-sm,
+          var(
+            --ak-border-right-base,
+            var(
+              --ak-border-lg,
+              var(
+                --ak-border-md,
+                var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+              )
+            )
+          )
+        )
+      )
+    );
+    border-radius: var(
+      --ak-border-radius-lg,
+      var(--ak-border-radius-md, var(--ak-border-radius-sm, var(--ak-border-radius-base, 0)))
+    );
+    background: var(
+      --ak-background-lg,
+      var(--ak-background-md, var(--ak-background-sm, var(--ak-background-base, transparent)))
+    );
+    box-shadow: var(
+      --ak-box-shadow-lg,
+      var(--ak-box-shadow-md, var(--ak-box-shadow-sm, var(--ak-box-shadow-base, none)))
+    );
+  }
+}
+
+@media (min-width: 80rem) {
+  :where([data-ak-layout="true"]) {
+    display: var(
+      --ak-display-xl,
+      var(--ak-display-lg, var(--ak-display-md, var(--ak-display-sm, var(--ak-display-base, flex))))
+    );
+    flex-direction: var(
+      --ak-flex-direction-xl,
+      var(
+        --ak-flex-direction-lg,
+        var(--ak-flex-direction-md, var(--ak-flex-direction-sm, var(--ak-flex-direction-base, row)))
+      )
+    );
+    align-items: var(
+      --ak-align-items-xl,
+      var(
+        --ak-align-items-lg,
+        var(--ak-align-items-md, var(--ak-align-items-sm, var(--ak-align-items-base, normal)))
+      )
+    );
+    justify-content: var(
+      --ak-justify-content-xl,
+      var(
+        --ak-justify-content-lg,
+        var(
+          --ak-justify-content-md,
+          var(--ak-justify-content-sm, var(--ak-justify-content-base, normal))
+        )
+      )
+    );
+    gap: var(
+      --ak-gap-xl,
+      var(--ak-gap-lg, var(--ak-gap-md, var(--ak-gap-sm, var(--ak-gap-base, normal))))
+    );
+    flex-grow: var(
+      --ak-flex-grow-xl,
+      var(
+        --ak-flex-grow-lg,
+        var(--ak-flex-grow-md, var(--ak-flex-grow-sm, var(--ak-flex-grow-base, 0)))
+      )
+    );
+    flex-shrink: var(
+      --ak-flex-shrink-xl,
+      var(
+        --ak-flex-shrink-lg,
+        var(--ak-flex-shrink-md, var(--ak-flex-shrink-sm, var(--ak-flex-shrink-base, 1)))
+      )
+    );
+    min-width: var(
+      --ak-min-width-xl,
+      var(
+        --ak-min-width-lg,
+        var(--ak-min-width-md, var(--ak-min-width-sm, var(--ak-min-width-base, auto)))
+      )
+    );
+    width: var(
+      --ak-width-xl,
+      var(--ak-width-lg, var(--ak-width-md, var(--ak-width-sm, var(--ak-width-base, auto))))
+    );
+    max-width: var(
+      --ak-max-width-xl,
+      var(
+        --ak-max-width-lg,
+        var(--ak-max-width-md, var(--ak-max-width-sm, var(--ak-max-width-base, none)))
+      )
+    );
+    min-height: var(
+      --ak-min-height-xl,
+      var(
+        --ak-min-height-lg,
+        var(--ak-min-height-md, var(--ak-min-height-sm, var(--ak-min-height-base, auto)))
+      )
+    );
+    max-height: var(
+      --ak-max-height-xl,
+      var(
+        --ak-max-height-lg,
+        var(--ak-max-height-md, var(--ak-max-height-sm, var(--ak-max-height-base, none)))
+      )
+    );
+    height: var(
+      --ak-height-xl,
+      var(--ak-height-lg, var(--ak-height-md, var(--ak-height-sm, var(--ak-height-base, auto))))
+    );
+    margin: var(--ak-m-xl, var(--ak-m-lg, var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0)))));
+    margin-inline: var(
+      --ak-mx-xl,
+      var(
+        --ak-mx-lg,
+        var(
+          --ak-mx-md,
+          var(
+            --ak-mx-sm,
+            var(
+              --ak-mx-base,
+              var(--ak-m-xl, var(--ak-m-lg, var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0)))))
+            )
+          )
+        )
+      )
+    );
+    margin-block: var(
+      --ak-my-xl,
+      var(
+        --ak-my-lg,
+        var(
+          --ak-my-md,
+          var(
+            --ak-my-sm,
+            var(
+              --ak-my-base,
+              var(--ak-m-xl, var(--ak-m-lg, var(--ak-m-md, var(--ak-m-sm, var(--ak-m-base, 0)))))
+            )
+          )
+        )
+      )
+    );
+    padding: var(--ak-p-xl, var(--ak-p-lg, var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0)))));
+    padding-inline: var(
+      --ak-px-xl,
+      var(
+        --ak-px-lg,
+        var(
+          --ak-px-md,
+          var(
+            --ak-px-sm,
+            var(
+              --ak-px-base,
+              var(--ak-p-xl, var(--ak-p-lg, var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0)))))
+            )
+          )
+        )
+      )
+    );
+    padding-block: var(
+      --ak-py-xl,
+      var(
+        --ak-py-lg,
+        var(
+          --ak-py-md,
+          var(
+            --ak-py-sm,
+            var(
+              --ak-py-base,
+              var(--ak-p-xl, var(--ak-p-lg, var(--ak-p-md, var(--ak-p-sm, var(--ak-p-base, 0)))))
+            )
+          )
+        )
+      )
+    );
+    position: var(
+      --ak-position-xl,
+      var(
+        --ak-position-lg,
+        var(--ak-position-md, var(--ak-position-sm, var(--ak-position-base, static)))
+      )
+    );
+    top: var(
+      --ak-top-xl,
+      var(--ak-top-lg, var(--ak-top-md, var(--ak-top-sm, var(--ak-top-base, auto))))
+    );
+    z-index: var(
+      --ak-z-index-xl,
+      var(--ak-z-index-lg, var(--ak-z-index-md, var(--ak-z-index-sm, var(--ak-z-index-base, auto))))
+    );
+    border: var(
+      --ak-border-xl,
+      var(
+        --ak-border-lg,
+        var(--ak-border-md, var(--ak-border-sm, var(--ak-border-base, medium none currentcolor)))
+      )
+    );
+    border-top: var(
+      --ak-border-top-xl,
+      var(
+        --ak-border-top-lg,
+        var(
+          --ak-border-top-md,
+          var(
+            --ak-border-top-sm,
+            var(
+              --ak-border-top-base,
+              var(
+                --ak-border-xl,
+                var(
+                  --ak-border-lg,
+                  var(
+                    --ak-border-md,
+                    var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+    border-bottom: var(
+      --ak-border-bottom-xl,
+      var(
+        --ak-border-bottom-lg,
+        var(
+          --ak-border-bottom-md,
+          var(
+            --ak-border-bottom-sm,
+            var(
+              --ak-border-bottom-base,
+              var(
+                --ak-border-xl,
+                var(
+                  --ak-border-lg,
+                  var(
+                    --ak-border-md,
+                    var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+    border-right: var(
+      --ak-border-right-xl,
+      var(
+        --ak-border-right-lg,
+        var(
+          --ak-border-right-md,
+          var(
+            --ak-border-right-sm,
+            var(
+              --ak-border-right-base,
+              var(
+                --ak-border-xl,
+                var(
+                  --ak-border-lg,
+                  var(
+                    --ak-border-md,
+                    var(--ak-border-sm, var(--ak-border-base, medium none currentcolor))
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    );
+    border-radius: var(
+      --ak-border-radius-xl,
+      var(
+        --ak-border-radius-lg,
+        var(--ak-border-radius-md, var(--ak-border-radius-sm, var(--ak-border-radius-base, 0)))
+      )
+    );
+    background: var(
+      --ak-background-xl,
+      var(
+        --ak-background-lg,
+        var(--ak-background-md, var(--ak-background-sm, var(--ak-background-base, transparent)))
+      )
+    );
+    box-shadow: var(
+      --ak-box-shadow-xl,
+      var(
+        --ak-box-shadow-lg,
+        var(--ak-box-shadow-md, var(--ak-box-shadow-sm, var(--ak-box-shadow-base, none)))
+      )
+    );
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "package": "@askrjs/themes",
+  "capabilities": [
+    {
+      "intent": "default design tokens and CSS theme",
+      "package": "@askrjs/themes",
+      "import": "@askrjs/themes/default",
+      "exports": [],
+      "constraints": [
+        "theme tokens are CSS custom properties",
+        "CSS imports are side-effectful",
+        "Only the enumerated CSS subpaths in package.json are public."
+      ],
+      "stability": "stable",
+      "docs": "https://github.com/askrjs/askr-themes/blob/main/THEMING.md",
+      "docsPath": "THEMING.md"
+    },
+    {
+      "intent": "component presets and layout helpers",
+      "package": "@askrjs/themes",
+      "import": "@askrjs/themes/components",
+      "exports": ["EmptyState", "Spinner", "Badge", "Stack", "Button", "CommandPalette"],
+      "constraints": ["presets compose headless @askrjs/ui primitives"],
+      "stability": "stable",
+      "docs": "https://github.com/askrjs/askr-themes/blob/main/THEMING.md",
+      "docsPath": "THEMING.md"
+    },
+    {
+      "intent": "theme selection runtime",
+      "package": "@askrjs/themes",
+      "import": "@askrjs/themes/theme",
+      "exports": ["ThemeScope", "ThemePicker", "ThemeToggle", "theme"],
+      "constraints": ["theme selection must be deterministic during SSR"],
+      "stability": "stable",
+      "docs": "https://github.com/askrjs/askr-themes/blob/main/THEMING.md",
+      "docsPath": "THEMING.md"
+    },
+    {
+      "intent": "request-local generated theme styles for SSR and SSG",
+      "package": "@askrjs/themes",
+      "import": "@askrjs/themes/ssr",
+      "exports": ["withThemeStyles"],
+      "constraints": [
+        "Renderer arguments retain their caller-specific shape.",
+        "Generated classes require request-local registrations."
+      ],
+      "stability": "stable",
+      "docs": "https://github.com/askrjs/askr-themes/blob/main/THEMING.md",
+      "docsPath": "THEMING.md"
+    }
+  ]
+}

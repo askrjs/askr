@@ -1,0 +1,60 @@
+:where(.badge, [data-slot="badge"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 1.25rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--ak-radius-md);
+  background: var(--ak-color-primary);
+  color: var(--ak-color-text-inverse);
+  box-shadow: none;
+  font-size: var(--ak-font-size-xs);
+  font-weight: var(--ak-font-weight-medium);
+  line-height: 1;
+  letter-spacing: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+:where(.badge, [data-slot="badge"]) > :where([data-slot="icon"]) {
+  inline-size: var(--ak-icon-size-sm);
+  block-size: var(--ak-icon-size-sm);
+}
+
+:where(.badge-secondary, [data-slot="badge"][data-variant="secondary"]) {
+  background: var(--ak-color-surface-muted);
+  color: var(--ak-color-text);
+}
+
+:where(.badge-outline, [data-slot="badge"][data-variant="outline"]) {
+  background: transparent;
+  border-color: var(--ak-color-border);
+  color: var(--ak-color-text);
+}
+
+:where(.badge-success, [data-slot="badge"][data-variant="success"]) {
+  background: color-mix(in srgb, var(--ak-color-success-soft) 58%, var(--ak-color-surface));
+  border-color: color-mix(in srgb, var(--ak-color-success) 12%, var(--ak-color-border-subtle));
+  color: var(--ak-color-success-ink);
+}
+
+:where(.badge-warning, [data-slot="badge"][data-variant="warning"]) {
+  background: color-mix(in srgb, var(--ak-color-warning-soft) 58%, var(--ak-color-surface));
+  border-color: color-mix(in srgb, var(--ak-color-warning) 12%, var(--ak-color-border-subtle));
+  color: var(--ak-color-warning-ink);
+}
+
+:where(.badge-danger, [data-slot="badge"][data-variant="danger"]) {
+  background: color-mix(in srgb, var(--ak-color-danger-soft) 58%, var(--ak-color-surface));
+  border-color: color-mix(in srgb, var(--ak-color-danger) 12%, var(--ak-color-border-subtle));
+  color: var(--ak-color-danger-ink);
+}
+
+:where(.badge-info, [data-slot="badge"][data-variant="info"]) {
+  background: color-mix(in srgb, var(--ak-color-info-soft) 58%, var(--ak-color-surface));
+  border-color: color-mix(in srgb, var(--ak-color-info) 12%, var(--ak-color-border-subtle));
+  color: var(--ak-color-info-ink);
+}

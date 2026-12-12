@@ -30,7 +30,7 @@ on:
         required: false
         type: string
       file:
-        description: Optional repository-relative benchmark filename for recaptures
+        description: Optional packages/askr-relative benchmark filename for recaptures
         required: false
         type: string
 
@@ -53,20 +53,13 @@ jobs:
       CONTROL: ${{ inputs.control }}
       BENCH_PATTERN: ${{ inputs.pattern || '.*' }}
       BENCH_FILE: ${{ inputs.file || '.' }}
-      BENCH_HARNESS_PATHS: benches vitest.bench.shared.ts vitest.bench.tier1.config.ts vitest.bench.tier2.config.ts tooling/askr-tooling.ts tests/setup-bench-env.ts
+      BENCH_HARNESS_PATHS: packages/askr/benches packages/askr/vitest.bench.shared.ts packages/askr/vitest.bench.tier1.config.ts packages/askr/vitest.bench.tier2.config.ts packages/askr/tooling/askr-tooling.ts packages/askr/tests/setup-bench-env.ts
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1.22.0
-        with:
-          node-version: 'lts/*'
-          cache: true
-
-      - name: Install dependencies
-        run: npm ci
+      - uses: ./.github/actions/setup
 
       - name: Record provenance
         run: |
@@ -131,7 +124,7 @@ jobs:
       - name: Capture tier${{ matrix.tier }}
         run: |
           capture() {
-            (cd "$1" && npm run "bench:tier$TIER" -- "./$BENCH_FILE" --testNamePattern "$BENCH_PATTERN" --reporter=json --outputFile.json="$GITHUB_WORKSPACE/bench-results/$2-run$run.json")
+            (cd "$1" && if [ -d packages/askr ]; then cd packages/askr; fi && npm run "bench:tier$TIER" -- "./$BENCH_FILE" --testNamePattern "$BENCH_PATTERN" --reporter=json --outputFile.json="$GITHUB_WORKSPACE/bench-results/$2-run$run.json")
           }
           for run in 1 2 3; do
             if [ -n "$BASELINE" ]; then

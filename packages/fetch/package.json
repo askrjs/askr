@@ -1,0 +1,74 @@
+{
+  "name": "@askrjs/fetch",
+  "version": "0.5.1",
+  "description": "Function-first typed HTTP contracts and clients for Askr.",
+  "keywords": [
+    "askr",
+    "fetch",
+    "http",
+    "typescript"
+  ],
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/fetch#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/fetch"
+  },
+  "files": [
+    "capabilities.json",
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "docs/0.5.0-*.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./middleware": {
+      "types": "./dist/middleware.d.ts",
+      "import": "./dist/middleware.js"
+    },
+    "./package.json": "./package.json",
+    "./capabilities.json": "./capabilities.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vp test run",
+    "test:coverage": "vp test run --coverage",
+    "test:installed": "node tests/installed-smoke.ts",
+    "test:publint": "publint",
+    "pack:check": "npm pack --ignore-scripts --dry-run --json",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:installed && npm run test:publint && npm run pack:check"
+  },
+  "devDependencies": {
+    "@askrjs/schema": ">=0.5.0 <0.6.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

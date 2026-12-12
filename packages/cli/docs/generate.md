@@ -1,0 +1,78 @@
+# OpenAPI client generation
+
+```bash
+askr generate ./openapi.yml --output ./src/generated/api
+askr generate ./openapi.yml --output ./src/generated/api --check
+askr generate ./openapi.yml --output ./src/generated/api --json
+```
+
+Generation accepts OpenAPI 3.0.x and 3.1.x JSON or YAML, bundles local and HTTPS
+references, and publishes complete trees only to missing/empty directories or
+directories carrying the CLI ownership manifest. `--check` performs no writes and fails for missing, extra, or stale
+generated files.
+`--json` emits a single machine-readable success or error object.
+
+Normal generation recovers an interrupted publication before checking output
+ownership. The shared sibling record restores the original directory if it is
+missing, or finishes cleanup after a completed publication; cleanup failure
+never rolls back to a partly deleted backup. A failed stage write removes its
+partial stage. If stage cleanup also fails, the error names the retained stage
+and preserves both failures. A check-only invocation reports the observed state
+without performing recovery. Symbolic-link outputs and filesystem errors other
+than a missing path are rejected. See the [publication recovery boundary](ssg.md)
+for process-termination checkpoints and limits.
+
+Remote references use a DNS-pinned HTTPS connection for every root and redirect
+hop. Cross-origin references require `--allow-ref-origin <https-origin>`.
+`--ref-timeout-ms`, `--ref-max-bytes`, `--ref-max-depth`, and
+`--ref-max-redirects` accept positive safe integers and bound remote reference
+loading. Private, local, reserved, and mixed public/private DNS answers are
+rejected.
+
+Supported schemas include references, constants, enums, objects, arrays,
+`oneOf`, `anyOf`, `allOf`, nullable 3.0 schemas, and 3.1 type arrays such as
+`type: [string, 'null']`. Path-level parameters are inherited and operation-level
+parameters override matching `(name, in)` pairs. Path template declarations are
+validated before code is written.
+
+Generated JSON clients require `@askrjs/fetch` and `@askrjs/schema` at runtime. The client validates JSON request bodies before transport and validates JSON success and error responses when decoding. Generation reports unsupported validation keywords at their schema pointers. Read-only and write-only properties follow the direction of use, including through component references.
+
+Supported parameter locations are path, query, and header. Supported bodies and
+responses are JSON, `+json`, text, URL-encoded forms, multipart forms, and binary
+array buffers. Callbacks, webhooks, cookie parameters, response links, and
+patterned `2XX` response keys are intentionally rejected with JSON-pointer
+diagnostics because the current `@askrjs/fetch` descriptor contract has no
+equivalent representation.
+
+## Adapter groups
+
+Set `x-adapter-group` on an operation to include it in a generated group
+module. Group names use lowercase kebab case, start with a letter, and can
+include digits, up to 252 characters total. Windows device names such as `con` and `com1` are reserved.
+Use OpenAPI `tags` independently for documentation.
+
+```yaml
+paths:
+  /stats/kv:
+    get:
+      operationId: getKvStats
+      tags: [Stats, KV]
+      x-adapter-group: stats
+      responses:
+        "204":
+          description: No content
+```
+
+Import a group directly to bundle its endpoints and the runtime validators
+they use.
+
+```ts
+import { createApiClient as createStatsClient } from "./generated/api/groups/stats";
+
+const stats = createStatsClient({ baseUrl: "https://api.example.com" });
+await stats.getKvStats();
+```
+
+The main generated entry still exports `api` and `createApiClient` with every
+operation. Regenerate after renaming or removing groups to update the owned
+output tree.

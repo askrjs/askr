@@ -1,0 +1,71 @@
+{
+  "name": "@askrjs/testing",
+  "version": "0.5.1",
+  "description": "Transport-neutral request injection and HTTP testing utilities for Askr applications.",
+  "keywords": [
+    "askr",
+    "http",
+    "request",
+    "testing"
+  ],
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/testing#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "askrjs (https://github.com/askrjs)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/testing"
+  },
+  "directories": {
+    "test": "tests"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "docs/**/*.md",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run test:unit",
+    "test:unit": "vp test run -c vitest.config.ts",
+    "test:coverage": "vp test run -c vitest.config.ts --coverage",
+    "test:types": "tsc -p tests/types/tsconfig.json",
+    "test:publint": "publint",
+    "pack:check": "node tests/package-artifacts.ts",
+    "test:packed": "node tests/package-consumers.ts",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed"
+  },
+  "dependencies": {
+    "tough-cookie": "^6.1.0"
+  },
+  "devDependencies": {
+    "@askrjs/server": "^0.5.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

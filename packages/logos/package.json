@@ -1,0 +1,72 @@
+{
+  "name": "@askrjs/logos",
+  "version": "0.5.1",
+  "description": "Thin Askr wrappers for the Askr logo SVG set",
+  "keywords": [
+    "askr",
+    "askrjs",
+    "components",
+    "logos",
+    "svg"
+  ],
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/logos#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/logos"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "rebuild": "npm run clean && npm ci && npm run build",
+    "dev": "vp pack --watch",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "npm run test:types",
+    "test:publint": "publint",
+    "pack:check": "node tests/package-artifacts.ts",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "test": "npm run test:unit && npm run test:exports",
+    "test:exports": "node tests/package-surface.ts",
+    "test:types": "tsc -p tsconfig.pack.json --noEmit",
+    "test:unit": "vp test run -c vitest.config.ts",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check"
+  },
+  "devDependencies": {
+    "@askrjs/askr": "^0.5.1",
+    "jsdom": "^31.0.1"
+  },
+  "peerDependencies": {
+    "@askrjs/askr": ">=0.5.0 <0.6.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

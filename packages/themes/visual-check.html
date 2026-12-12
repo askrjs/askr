@@ -1,0 +1,1947 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>askr-themes component audit</title>
+    <link rel="stylesheet" href="./src/themes/default/index.css" />
+    <style>
+      :root {
+        color-scheme: light;
+      }
+
+      body {
+        margin: 0;
+        font-family: var(--ak-font-family-body);
+        color: var(--ak-color-text);
+        background: var(--ak-color-bg);
+      }
+
+      h1,
+      h2,
+      h3,
+      h4,
+      p {
+        margin: 0;
+      }
+
+      .audit-page {
+        display: grid;
+        gap: clamp(1.25rem, 1rem + 1vw, 2rem);
+        max-inline-size: 96rem;
+        margin-inline: auto;
+        padding: clamp(1rem, 0.8rem + 1.4vw, 2rem);
+      }
+
+      .hero {
+        display: grid;
+        gap: 1rem;
+        padding: clamp(1.25rem, 1rem + 1.4vw, 2rem);
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: var(--ak-radius-xl);
+        background: color-mix(in srgb, var(--ak-color-surface) 94%, transparent);
+        box-shadow: var(--ak-shadow-sm);
+      }
+
+      .hero-grid {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 0.9fr);
+        align-items: start;
+      }
+
+      .hero-copy {
+        display: grid;
+        gap: 0.75rem;
+      }
+
+      .hero h1 {
+        font-size: clamp(2.2rem, 1.55rem + 2.4vw, 3.75rem);
+        line-height: 1;
+        letter-spacing: 0;
+        text-wrap: balance;
+      }
+
+      .hero-lead {
+        max-inline-size: 64ch;
+        color: var(--ak-color-text-muted);
+        line-height: 1.65;
+      }
+
+      .audit-kicker {
+        color: var(--ak-color-text-muted);
+        font-size: var(--ak-font-size-xs);
+        font-weight: var(--ak-font-weight-bold);
+        letter-spacing: 0;
+        line-height: 1.2;
+        text-transform: uppercase;
+      }
+
+      .hero-asides {
+        display: grid;
+        gap: 0.75rem;
+      }
+
+      .hero-tile {
+        display: grid;
+        gap: 0.35rem;
+        padding: 0.9rem 1rem;
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: var(--ak-radius-lg);
+        background: var(--ak-color-surface-muted);
+      }
+
+      .hero-tile strong {
+        font-size: var(--ak-font-size-sm);
+      }
+
+      .hero-tile p {
+        color: var(--ak-color-text-muted);
+        font-size: var(--ak-font-size-sm);
+        line-height: 1.5;
+      }
+
+      .section-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .section-nav a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2rem;
+        padding: 0 0.8rem;
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: 999px;
+        background: var(--ak-color-surface);
+        color: var(--ak-color-text-muted);
+        font-size: var(--ak-font-size-sm);
+        text-decoration: none;
+        transition:
+          background var(--ak-duration-fast) var(--ak-ease-standard),
+          border-color var(--ak-duration-fast) var(--ak-ease-standard),
+          color var(--ak-duration-fast) var(--ak-ease-standard),
+          box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+      }
+
+      .section-nav a:hover {
+        background: var(--ak-color-surface-muted);
+        border-color: var(--ak-color-border);
+        color: var(--ak-color-text);
+      }
+
+      .section-nav a:focus-visible {
+        outline: none;
+        box-shadow:
+          0 0 0 1px var(--ak-color-surface),
+          0 0 0 calc(var(--ak-focus-ring-width) + 1px) var(--ak-color-focus-ring);
+      }
+
+      .section {
+        display: grid;
+        gap: 0.875rem;
+      }
+
+      .section-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding-block-end: 0.25rem;
+        border-block-end: 1px solid var(--ak-color-border-subtle);
+      }
+
+      .section-head h2 {
+        font-size: var(--ak-type-5-size);
+        line-height: var(--ak-type-5-line-height);
+      }
+
+      .section-head p {
+        max-inline-size: 68ch;
+        color: var(--ak-color-text-muted);
+        line-height: 1.55;
+      }
+
+      .component-grid {
+        display: grid;
+        align-items: start;
+        gap: 1rem;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+      }
+
+      .component-card {
+        display: grid;
+        align-content: start;
+        gap: 1rem;
+        padding: 1rem;
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: var(--ak-radius-lg);
+        background: color-mix(in srgb, var(--ak-color-surface) 96%, transparent);
+        box-shadow: var(--ak-shadow-sm);
+      }
+
+      .component-card[data-span="full"] {
+        grid-column: 1 / -1;
+      }
+
+      .component-card-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+
+      .component-card-head h3 {
+        font-size: var(--ak-font-size-lg);
+        line-height: 1.2;
+      }
+
+      .component-note {
+        max-inline-size: 58ch;
+        margin-top: 0.25rem;
+        color: var(--ak-color-text-muted);
+        line-height: 1.5;
+      }
+
+      .preview-grid {
+        display: grid;
+        gap: 0.875rem;
+      }
+
+      .preview-grid[data-layout="split"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      @media (max-width: 54rem) {
+        .preview-grid[data-layout="split"] {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .preview {
+        display: grid;
+        align-content: start;
+        gap: 0.75rem;
+        padding: 0.75rem;
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: var(--ak-radius-lg);
+        background: var(--ak-color-bg);
+        box-shadow: inset 0 0 0 1px
+          color-mix(in srgb, var(--ak-color-border-subtle) 48%, transparent);
+      }
+
+      .preview-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        color: var(--ak-color-text-muted);
+        font-size: var(--ak-font-size-xs);
+        font-weight: var(--ak-font-weight-semibold);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .preview-tag {
+        display: inline-flex;
+        align-items: center;
+        min-height: 1.7rem;
+        padding: 0 0.65rem;
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: 999px;
+        background: var(--ak-color-surface);
+        color: var(--ak-color-text-muted);
+        font-size: var(--ak-font-size-xs);
+        letter-spacing: 0.04em;
+        text-transform: none;
+      }
+
+      .preview-surface {
+        display: grid;
+        align-content: start;
+        gap: 0.9rem;
+        overflow: hidden;
+        padding: var(--ak-layout-panel-padding);
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: var(--ak-radius-lg);
+        background: var(--ak-color-surface);
+        color: var(--ak-color-text);
+        box-shadow: var(--ak-shadow-sm);
+        min-inline-size: 0;
+      }
+
+      .quality-list {
+        display: grid;
+        gap: 0.45rem;
+        padding: 0;
+        margin: 0;
+        list-style: none;
+      }
+
+      .quality-list li {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+        color: var(--ak-color-text-muted);
+        font-size: var(--ak-font-size-sm);
+      }
+
+      .quality-list li::before {
+        content: "";
+        flex: none;
+        inline-size: 0.4rem;
+        block-size: 0.4rem;
+        border-radius: var(--ak-radius-round);
+        background: var(--ak-color-primary);
+      }
+
+      .stack {
+        display: grid;
+        align-content: start;
+        gap: 0.75rem;
+        min-inline-size: 0;
+        max-inline-size: 100%;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+        min-inline-size: 0;
+      }
+
+      .row > * {
+        min-inline-size: 0;
+        max-inline-size: 100%;
+      }
+
+      .field {
+        display: grid;
+        gap: 0.45rem;
+        min-inline-size: 0;
+      }
+
+      .mini-grid {
+        display: grid;
+        gap: 0.75rem;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+        min-inline-size: 0;
+      }
+
+      .mini-grid > * {
+        min-inline-size: 0;
+      }
+
+      .layout-demo {
+        min-block-size: 12rem;
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: var(--ak-radius-lg);
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        background: var(--ak-color-surface);
+      }
+
+      .layout-demo * {
+        max-inline-size: 100%;
+      }
+
+      .layout-grid {
+        inline-size: 100%;
+        max-inline-size: 100%;
+        min-inline-size: 0;
+        display: block;
+      }
+
+      .layout-grid > * {
+        max-inline-size: 100%;
+        min-inline-size: 0;
+      }
+
+      @media (min-width: 32rem) {
+        .layout-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      .layout-sidebar {
+        display: grid;
+        gap: var(--ak-space-xs);
+        padding: var(--ak-space-md);
+        background: var(--ak-color-surface-muted);
+      }
+
+      .layout-main {
+        display: grid;
+        gap: var(--ak-space-sm);
+        inline-size: 100%;
+        max-inline-size: 100%;
+        min-inline-size: 0;
+        padding: var(--ak-space-md);
+      }
+
+      .long-label {
+        max-inline-size: 100%;
+        overflow-wrap: anywhere;
+      }
+
+      .mobile-frame {
+        inline-size: min(100%, 20rem);
+        min-inline-size: 0;
+        margin-inline: auto;
+      }
+
+      .mobile-frame-surface {
+        display: grid;
+        gap: var(--ak-space-md);
+        inline-size: 100%;
+        min-inline-size: 0;
+        padding: var(--ak-space-md);
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: var(--ak-radius-lg);
+        background: var(--ak-color-bg);
+        overflow: hidden;
+      }
+
+      .wide-table {
+        inline-size: 100%;
+      }
+
+      .mobile-drawer-demo {
+        position: relative;
+        min-block-size: 16rem;
+        border: 1px solid var(--ak-color-border-subtle);
+        border-radius: var(--ak-radius-lg);
+        overflow: hidden;
+        background: var(--ak-color-bg);
+      }
+
+      .mobile-drawer-demo [data-slot="sidebar"] {
+        position: static;
+        inline-size: 100%;
+        max-block-size: 14rem;
+      }
+
+      .audit-page :where(.btn, [data-slot="button"]) {
+        max-inline-size: 100%;
+      }
+
+      .audit-page :where([data-slot="toast"]) {
+        animation: none;
+        min-inline-size: 0;
+      }
+
+      .mini-label {
+        color: var(--ak-color-text-muted);
+        font-size: var(--ak-font-size-xs);
+        font-weight: var(--ak-font-weight-semibold);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .slider-demo {
+        display: grid;
+        gap: 0.35rem;
+      }
+
+      .compact-table-wrap {
+        overflow-x: auto;
+        overflow-y: hidden;
+        border-radius: var(--ak-radius-lg);
+      }
+
+      .virtual-table-audit-frame {
+        display: grid;
+        gap: 0.75rem;
+        min-inline-size: 0;
+      }
+
+      .virtual-table-audit-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+
+      .virtual-table-audit-summary {
+        display: grid;
+        gap: 0.2rem;
+        min-inline-size: 0;
+      }
+
+      .virtual-table-audit-summary span {
+        color: var(--ak-color-text-muted);
+        font-size: var(--ak-font-size-sm);
+      }
+
+      .virtual-table-audit {
+        block-size: 20rem;
+      }
+
+      .virtual-table-audit.compact-table-wrap {
+        overflow: auto;
+      }
+
+      .virtual-table-audit :where([data-slot="virtual-table-table"]) {
+        min-inline-size: 62rem;
+        table-layout: fixed;
+      }
+
+      .virtual-table-audit :where([data-slot="virtual-table-head"]) {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+      }
+
+      .virtual-table-audit :where([data-slot="virtual-table-header-row"]) {
+        block-size: 3rem;
+      }
+
+      .virtual-table-audit :where([data-slot="virtual-table-header-cell"]) {
+        block-size: 3rem;
+        max-block-size: 3rem;
+        box-sizing: border-box;
+      }
+
+      .virtual-table-audit :where([data-slot="virtual-table-row"]) {
+        block-size: 3rem;
+        overflow: hidden;
+      }
+
+      .virtual-table-audit :where([data-slot="virtual-table-cell"]) {
+        position: relative;
+        block-size: 3rem;
+        max-block-size: 3rem;
+        box-sizing: border-box;
+        overflow: hidden;
+      }
+
+      .virtual-table-audit :where([data-slot="virtual-table-cell-content"]) {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+      }
+
+      .virtual-table-audit :where([data-slot="virtual-table-spacer-row"] > td) {
+        block-size: 12rem;
+        padding: 0;
+        border: 0;
+      }
+
+      .virtual-table-audit :where([data-audit-column="select"]) {
+        inline-size: 3rem;
+      }
+
+      .virtual-table-audit :where([data-audit-column="time"]) {
+        inline-size: 9rem;
+      }
+
+      .virtual-table-audit :where([data-audit-column="deployment"]) {
+        inline-size: 18rem;
+      }
+
+      .virtual-table-audit :where([data-audit-column="environment"]) {
+        inline-size: 8rem;
+      }
+
+      .virtual-table-audit :where([data-audit-column="status"]) {
+        inline-size: 8rem;
+      }
+
+      .virtual-table-audit :where([data-audit-column="owner"]) {
+        inline-size: 9rem;
+      }
+
+      .virtual-table-audit :where([data-audit-column="actions"]) {
+        inline-size: 5rem;
+      }
+
+      .preview-surface :where([data-slot="navbar"]) {
+        display: flex;
+        align-items: center;
+        gap: var(--ak-space-md);
+        inline-size: 100%;
+      }
+
+      .menu-audit-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+        gap: var(--ak-space-lg);
+        align-items: start;
+      }
+
+      .menu-audit-case {
+        display: grid;
+        gap: var(--ak-space-xs);
+        min-inline-size: 0;
+      }
+
+      .menu-audit-case > small {
+        color: var(--ak-color-text-muted);
+      }
+
+      .menu-audit-dialog {
+        position: static;
+        translate: none;
+        inline-size: min(100%, 28rem);
+        max-inline-size: 100%;
+        margin-inline: auto;
+      }
+
+      @media (max-width: 64rem) {
+        .hero-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="audit-page" id="audit-root"></main>
+    <script type="module">
+      const renderRow = (items) => `<div class="row">${items.join("")}</div>`;
+      const renderButton = (className, label, attrs = "") =>
+        `<button class="${className}" data-slot="button" ${attrs}>${label}</button>`;
+      const renderBadge = (label, attrs = "") =>
+        `<span class="badge" data-slot="badge" ${attrs}>${label}</span>`;
+      const renderField = (label, control, meta = "") => `
+        <div class="field" data-slot="field">
+          <label class="label" data-slot="label">${label}</label>
+          ${control}
+          ${meta}
+        </div>`;
+      const renderToast = (variant, title, description, action) => `
+        <div data-slot="toast" data-variant="${variant}">
+          <strong data-slot="toast-title">${title}</strong>
+          <p data-slot="toast-description">${description}</p>
+          <button data-slot="toast-action">${action}</button>
+          <button data-slot="toast-close" aria-label="Dismiss">x</button>
+        </div>`;
+
+      const menuItems = (prefix) => `
+        <a data-slot="menu-item" href="#${prefix}-overview">
+          <span data-slot="menu-item-icon" aria-hidden="true">●</span>
+          <span data-slot="menu-item-label">Overview</span>
+          <span data-slot="menu-item-description">Current workspace status</span>
+        </a>
+        <a data-slot="menu-item" href="#${prefix}-deployments">
+          <span data-slot="menu-item-label">Deployments without an icon</span>
+          <span data-slot="menu-item-description">Production and preview environments</span>
+        </a>
+        <button data-slot="menu-item" type="button">
+          <span data-slot="menu-item-icon" aria-hidden="true">◆</span>
+          <span data-slot="menu-item-label">An exceptionally long menu label that must wrap</span>
+          <span data-slot="menu-item-description">
+            A long operational description with production-north-america-control-plane details.
+          </span>
+        </button>
+        <button data-slot="menu-item" data-disabled="true" aria-disabled="true" type="button">
+          <span data-slot="menu-item-label">Disabled action</span>
+        </button>`;
+
+      const menuAuditContent = `
+        <div class="menu-audit-grid">
+          <article class="menu-audit-case card" data-slot="card" data-audit-menu-case="standalone">
+            <div data-slot="card-header">
+              <small>Card navigation · mixed links and buttons</small>
+              <strong data-slot="card-title">Workspace</strong>
+              <span class="badge" data-slot="badge" data-variant="success">Healthy</span>
+            </div>
+            <nav data-slot="menu-content" aria-label="Standalone menu audit">
+              ${menuItems("standalone")}
+            </nav>
+            <div data-slot="card-footer">
+              <button class="btn" data-slot="button" type="button">Manage workspace</button>
+            </div>
+          </article>
+          <div class="menu-audit-case" data-audit-menu-case="constrained" style="max-inline-size: 15rem">
+            <small>Constrained · 15rem</small>
+            <nav data-slot="menu-content" aria-label="Constrained menu audit">
+              ${menuItems("constrained")}
+            </nav>
+          </div>
+          <section class="menu-audit-dialog" data-slot="dialog-content" data-audit-menu-case="modal">
+            <h4 data-slot="dialog-title">Choose a workspace view</h4>
+            <p data-slot="dialog-description">Structured menu content inside a modal surface.</p>
+            <div class="field" data-slot="field">
+              <label class="label" data-slot="label" for="menu-audit-filter">Filter views</label>
+              <input class="input" data-slot="input" id="menu-audit-filter" value="Production" />
+            </div>
+            <nav data-slot="menu-content" aria-label="Modal menu audit">
+              ${menuItems("modal")}
+            </nav>
+            <nav data-slot="menubar-content" aria-label="Menubar popup inside modal">
+              ${menuItems("menubar")}
+            </nav>
+            <footer data-slot="dialog-footer">
+              <button class="btn" data-slot="button" type="button">Cancel</button>
+              <button class="btn btn-primary" data-slot="button" type="button">Open view</button>
+            </footer>
+          </section>
+        </div>`;
+
+      const badgeVariantsMarkup = [
+        renderBadge("Default"),
+        renderBadge("Secondary", 'data-variant="secondary"'),
+        renderBadge("Success", 'data-variant="success"'),
+        renderBadge("Warning", 'data-variant="warning"'),
+        renderBadge("Danger", 'data-variant="danger"'),
+        renderBadge("Info", 'data-variant="info"'),
+      ].join("");
+
+      const resilienceContent = `
+        <div class="stack">
+          <div class="row">
+            <span class="badge" data-slot="badge" data-variant="info">
+              <svg data-slot="icon" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="5" fill="currentColor"></circle>
+              </svg>
+              Status with icon
+            </span>
+            <span class="badge" data-slot="badge" data-variant="secondary">
+              Long badge label that wraps without forcing overflow
+            </span>
+            <div data-slot="progress-circle" data-state="indeterminate"></div>
+          </div>
+          <div class="alert" data-slot="alert" data-variant="warning">
+            <div class="alert-icon" data-slot="alert-icon">!</div>
+            <div class="alert-content" data-slot="alert-content">
+              <h4 class="alert-title" data-slot="alert-title">
+                Exceptionally long alert title that still needs to wrap cleanly on mobile
+              </h4>
+              <p class="alert-description" data-slot="alert-description">
+                Alert copy can include a long deployment identifier like
+                production-north-america-control-plane-reconciliation-job without clipping.
+              </p>
+            </div>
+            <button class="btn btn-close alert-close" data-slot="alert-close" aria-label="Dismiss">x</button>
+          </div>
+          <section class="empty-state" data-slot="empty-state">
+            <div class="empty-state-icon" data-slot="empty-state-icon">0</div>
+            <h4 class="empty-state-title" data-slot="empty-state-title">
+              No matching records for the selected operational filters
+            </h4>
+            <p class="empty-state-description" data-slot="empty-state-description">
+              Try a shorter date range or remove one segment to see whether records reappear.
+            </p>
+            <div class="empty-state-actions" data-slot="empty-state-actions">
+              <button class="btn btn-primary" data-slot="button">Reset filters</button>
+              <button class="btn btn-outline" data-slot="button">Save view</button>
+            </div>
+          </section>
+          <div data-slot="aspect-ratio" style="aspect-ratio: 21 / 9;">
+            <div style="display:grid;place-items:center;inline-size:100%;block-size:100%;background:var(--ak-color-surface-muted);">
+              Responsive media wrapper
+            </div>
+          </div>
+        </div>`;
+
+      const buttonsContent = `
+        <div class="stack">
+          ${renderRow([
+            renderButton("btn btn-primary", "Primary", 'data-variant="primary"'),
+            renderButton("btn btn-secondary", "Secondary", 'data-variant="secondary"'),
+            renderButton("btn btn-outline", "Outline", 'data-variant="outline"'),
+            renderButton("btn btn-ghost", "Ghost", 'data-variant="ghost"'),
+            renderButton("btn btn-destructive", "Delete", 'data-variant="destructive"'),
+            renderButton("btn btn-link", "Link", 'data-variant="link"'),
+          ])}
+          ${renderRow([
+            renderButton("btn btn-sm", "Small", 'data-size="sm"'),
+            renderButton("btn", "Default"),
+            renderButton("btn btn-lg", "Large", 'data-size="lg"'),
+            '<button class="btn btn-icon" data-slot="button" data-size="icon" aria-label="Icon">i</button>',
+            '<button class="btn" data-slot="button" data-disabled disabled>Disabled</button>',
+          ])}
+          ${renderRow([
+            renderButton(
+              "btn btn-outline long-label",
+              "Long enterprise action label that should wrap without breaking alignment",
+              'data-variant="outline"',
+            ),
+          ])}
+        </div>`;
+
+      const actionGroupsContent = `
+        <div class="stack">
+          <div class="btn-group" data-slot="button-group" data-attached="true" data-responsive="true">
+            <button class="btn btn-outline" data-slot="button">Compact</button>
+            <button class="btn btn-outline" data-slot="button">Cozy</button>
+            <button class="btn btn-outline" data-slot="button" data-disabled>Locked</button>
+          </div>
+          ${renderRow([
+            '<button class="btn btn-secondary" data-slot="button">Secondary</button>',
+            '<button class="btn btn-ghost" data-slot="button">Ghost</button>',
+            '<button class="btn btn-link" data-slot="button">Link action</button>',
+          ])}
+        </div>`;
+
+      const shellContent = `
+        <div class="stack">
+          <nav data-slot="breadcrumb" aria-label="Path trail">
+            <ol data-slot="breadcrumb-list">
+              <li data-slot="breadcrumb-item"><a data-slot="breadcrumb-link" href="#">Home</a></li>
+              <li data-slot="breadcrumb-separator" aria-hidden="true">/</li>
+              <li data-slot="breadcrumb-item"><a data-slot="breadcrumb-link" href="#">Admin</a></li>
+              <li data-slot="breadcrumb-separator" aria-hidden="true">/</li>
+              <li data-slot="breadcrumb-item"><span data-slot="breadcrumb-page" aria-current="page">Components</span></li>
+            </ol>
+          </nav>
+          <header class="header" data-slot="header">
+            <nav class="navbar" data-slot="navbar" data-orientation="horizontal" data-collapse-at="md">
+              <div class="nav-brand" data-slot="nav-brand">
+                <a href="#">
+                  <span data-slot="icon" aria-hidden="true">A</span>
+                  <strong data-nav-brand-label>Askr Production Workspace</strong>
+                </a>
+              </div>
+              <details data-slot="navbar-collapse" open>
+                <summary aria-label="Menu" data-slot="navbar-toggle">
+                  <span data-slot="navbar-toggle-label">Menu</span>
+                </summary>
+                <div data-slot="navbar-content">
+                  <div class="nav-group" data-slot="nav-group">
+                    <div data-slot="nav-group-body">
+                      <a class="nav-item" data-slot="nav-item" href="#" aria-current="page">
+                        <span>Components</span>
+                      </a>
+                      <a class="nav-item" data-slot="nav-item" href="#">
+                        <span>Usage analytics</span>
+                      </a>
+                      <a class="nav-item" data-slot="nav-item" href="#">
+                        <span>Long documentation destination</span>
+                      </a>
+                    </div>
+                  </div>
+                  <div class="nav-group" data-slot="nav-group" data-visual-end-group="true">
+                    <div data-slot="nav-group-body">
+                      <button class="btn btn-ghost btn-icon" data-slot="button" data-size="icon" aria-label="Theme">
+                        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.25"/><path d="M8 2.75v10.5" /><path d="M8 2.75a5.25 5.25 0 0 1 0 10.5z" fill="currentColor"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </nav>
+          </header>
+          <nav class="tabs" data-slot="tabs" aria-label="Tabs">
+            <a class="tab" data-slot="tab" href="#" aria-current="page">Overview</a>
+            <a class="tab" data-slot="tab" href="#">Usage</a>
+            <a class="tab" data-slot="tab" href="#">API</a>
+          </nav>
+          <nav class="pills" data-slot="pills" aria-label="Pills">
+            <a class="pill" data-slot="pill" href="#" data-active="true">Open</a>
+            <a class="pill" data-slot="pill" href="#">Queued</a>
+            <a class="pill" data-slot="pill" href="#">Done</a>
+          </nav>
+        </div>`;
+
+      const tabsPillsContent = `
+        <div class="stack">
+          <nav class="tabs" data-slot="tabs" aria-label="Settings tabs">
+            <a class="tab" data-slot="tab" href="#" aria-current="page">Profile</a>
+            <a class="tab" data-slot="tab" href="#">Billing</a>
+            <a class="tab" data-slot="tab" href="#">Security policies</a>
+          </nav>
+          <nav class="pills" data-slot="pills" aria-label="Project views">
+            <a class="pill" data-slot="pill" href="#" data-active="true">Open</a>
+            <a class="pill" data-slot="pill" href="#">Queued review</a>
+            <a class="pill" data-slot="pill" href="#">Archived</a>
+          </nav>
+        </div>`;
+
+      const completeFamilyCompositionContent = `
+        <div class="stack" data-slot="page" data-audit-composition="all-theme-families">
+          <header data-slot="header">
+            <div data-slot="container">
+              <a data-slot="brand" href="#family-audit">
+                <span data-slot="brand-mark" aria-hidden="true">A</span>
+                <span data-slot="brand-label">Askr Operations</span>
+              </a>
+            </div>
+          </header>
+          <div data-slot="page-header">
+            <div data-slot="page-header-copy">
+              <h3 data-slot="page-header-title">Production readiness</h3>
+              <p data-slot="page-header-description">A combined application surface for family-level visual proof.</p>
+            </div>
+            <div data-slot="page-header-actions">
+              <span data-slot="copy-button-wrap">
+                <button class="btn btn-outline" data-slot="copy-button" type="button">
+                  <span data-slot="copy-button-icon" aria-hidden="true">□</span>
+                  Copy report
+                </button>
+                <span class="sr-only" data-slot="copy-button-status" aria-live="polite"></span>
+              </span>
+            </div>
+          </div>
+          <dl data-slot="meta-strip">
+            <div data-slot="meta-strip-item">
+              <dt data-slot="meta-strip-label">Region</dt>
+              <dd data-slot="meta-strip-value">us-east-1</dd>
+            </div>
+            <div data-slot="meta-strip-item">
+              <dt data-slot="meta-strip-label">Release</dt>
+              <dd data-slot="meta-strip-value">2026.08.23</dd>
+            </div>
+          </dl>
+          <div data-slot="toolbar">
+            <h3 data-slot="toolbar-title">Deployment controls</h3>
+            <div data-slot="toolbar-actions">
+              <div data-slot="input-group">
+                <span data-slot="input-group-text">Filter</span>
+                <input class="input" data-slot="input" aria-label="Filter deployments" placeholder="Region or service" />
+              </div>
+            </div>
+          </div>
+          <div data-slot="grid" style="display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ak-space-md);">
+            <main data-slot="main">
+              <section data-slot="section">
+                <div class="row">
+                  <article data-slot="stat">
+                    <span data-slot="stat-label">Healthy services</span>
+                    <strong data-slot="stat-value">18</strong>
+                    <span data-slot="stat-description">Across production regions</span>
+                  </article>
+                  <div data-slot="progress-circle" aria-label="Syncing"></div>
+                </div>
+              </section>
+            </main>
+            <aside data-slot="aside">
+              <strong>Audit notes</strong>
+              <p data-slot="text">Long operational copy wraps without forcing the application grid wider.</p>
+            </aside>
+          </div>
+          <section data-slot="dialog-content">
+            <button class="btn-close" data-slot="button" type="button" aria-label="Close command palette">&times;</button>
+            <h3 data-slot="dialog-title">Command palette composition</h3>
+            <input class="input" data-slot="command-input" aria-label="Search commands" placeholder="Search commands" />
+            <ul data-slot="command-list">
+              <li data-slot="command-item">Open production dashboard</li>
+              <li data-slot="command-item">Review deployment history</li>
+            </ul>
+          </section>
+          <footer data-slot="footer">
+            <div data-slot="footer-content">
+              <div data-slot="footer-section">
+                <strong data-slot="footer-title">Askr</strong>
+                <span data-slot="footer-description">Operational UI correctness audit.</span>
+              </div>
+            </div>
+          </footer>
+        </div>`;
+
+      const layoutContent = `
+        <div class="stack">
+          <div class="layout-demo" data-slot="stack">
+            <div data-slot="block" class="layout-grid">
+              <aside class="layout-sidebar sidebar" data-slot="sidebar" data-responsive-collapsed="false">
+                <div data-slot="nav-brand">
+                  <a href="#">
+                    <span data-slot="icon" aria-hidden="true">A</span>
+                    <strong data-nav-brand-label>Askr Production Workspace</strong>
+                  </a>
+                </div>
+                <div data-slot="nav-group">
+                  <span data-slot="nav-group-label">Operations and reporting</span>
+                  <div data-slot="nav-group-body">
+                    <a class="nav-item" data-slot="nav-item" href="#" aria-current="page">
+                      <span data-slot="icon" aria-hidden="true">D</span>
+                      <span>Dashboard</span>
+                    </a>
+                    <a class="nav-item long-label" data-slot="nav-item" href="#">
+                      <span data-slot="icon" aria-hidden="true">R</span>
+                      <span>A very long navigation destination name for production readiness</span>
+                    </a>
+                  </div>
+                </div>
+              </aside>
+              <main class="layout-main">
+                <div data-slot="container">
+                  <section data-slot="section">
+                    <div data-slot="block">
+                      <h4>Responsive layout rhythm</h4>
+                      <p>
+                        Containers, sections, blocks, and aspect-ratio wrappers
+                        should keep their rhythm with realistic copy.
+                      </p>
+                    </div>
+                  </section>
+                </div>
+              </main>
+            </div>
+          </div>
+          <div data-slot="aspect-ratio" style="aspect-ratio: 21 / 9;">
+            <div class="preview-surface">Aspect-ratio media frame</div>
+          </div>
+        </div>`;
+
+      const mobileStressContent = `
+        <div class="mobile-frame">
+          <div class="mobile-frame-surface">
+            <div data-slot="block">
+              <article class="card" data-slot="card">
+                <h4>Large block preset inside 320px</h4>
+                <p>
+                  This should not create horizontal scroll even with the xl grid preset.
+                </p>
+              </article>
+            </div>
+            <nav class="pills" data-slot="pills" aria-label="Mobile reports">
+              <a class="pill" data-slot="pill" data-active="true" href="#">Daily digest</a>
+              <a class="pill" data-slot="pill" href="#">Weekly operational review</a>
+              <a class="pill" data-slot="pill" href="#">Monthly executive summary</a>
+            </nav>
+            <nav class="tabs" data-slot="tabs" aria-label="Mobile sections">
+              <a class="tab" data-slot="tab" aria-current="page" href="#">Compact</a>
+              <a class="tab" data-slot="tab" href="#">Comfortable</a>
+              <a class="tab" data-slot="tab" href="#">Expanded</a>
+            </nav>
+            <section data-slot="dialog-content">
+              <h4 data-slot="dialog-title">Mobile dialog with a long title that wraps cleanly</h4>
+              <p data-slot="dialog-description">
+                Dialog content should fit the frame without requiring horizontal panning.
+              </p>
+              <button data-slot="dialog-close">Close</button>
+            </section>
+            <div class="mini-grid">
+              <div data-slot="select-content">
+                <button data-slot="select-item" data-state="checked">
+                  Production environment with a very long deployment target name
+                </button>
+                <button data-slot="select-item">Preview</button>
+              </div>
+              <div data-slot="dropdown-content">
+                <button data-slot="dropdown-item">Account settings with an intentionally long label</button>
+                <button data-slot="dropdown-item">Billing</button>
+              </div>
+            </div>
+            <div class="compact-table-wrap">
+              <table class="wide-table" data-slot="table">
+                <thead data-slot="table-head">
+                  <tr data-slot="table-row">
+                    <th data-slot="table-header-cell">Extremely long header label</th>
+                    <th data-slot="table-header-cell">State</th>
+                  </tr>
+                </thead>
+                <tbody data-slot="table-body">
+                  <tr data-slot="table-row">
+                    <td data-slot="table-cell">
+                      Long enterprise table cell content should wrap instead of blowing out the viewport.
+                    </td>
+                    <td data-slot="table-cell">Healthy</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="mobile-drawer-demo">
+              <aside data-slot="sidebar">
+                <div data-slot="nav-brand"><a href="#">Long workspace navigation</a></div>
+                <div data-slot="nav-group">
+                  <div data-slot="nav-group-body">
+                    <a class="nav-item long-label" data-slot="nav-item" href="#">
+                      <span>Deeply nested operational dashboard navigation item</span>
+                    </a>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>`;
+
+      const textFieldsContent = `
+        <form class="stack" data-slot="form" aria-label="Profile settings audit">
+          ${renderField(
+            "Email",
+            '<input class="input" data-slot="input" placeholder="name@company.com" />',
+            '<p class="field-hint" data-slot="field-hint">We only use this for account notices.</p>',
+          )}
+          ${renderField(
+            "Validation",
+            '<input class="input" data-slot="input" aria-invalid="true" value="invalid value" />',
+            '<p class="field-error" data-slot="field-error">This value is invalid.</p>',
+          )}
+          ${renderField(
+            "Notes",
+            '<textarea class="textarea" data-slot="textarea" placeholder="Write a short admin note"></textarea>',
+            '<p class="field-hint" data-slot="field-hint">Textareas should stay quiet until they need attention.</p>',
+          )}
+          ${renderField(
+            "Invalid note",
+            '<textarea class="textarea" data-slot="textarea" aria-invalid="true">Needs a clearer error state</textarea>',
+            '<p class="field-error" data-slot="field-error">This textarea needs attention.</p>',
+          )}
+          ${renderField(
+            "Disabled note",
+            '<textarea class="textarea" data-slot="textarea" data-disabled disabled>Disabled textarea</textarea>',
+            '<p class="field-hint" data-slot="field-hint">Disabled controls should sit back quietly.</p>',
+          )}
+        </form>`;
+
+      const selectionContent = `
+        <div class="stack">
+          ${renderField(
+            "Environment",
+            `
+              <button data-slot="select-trigger">
+                <span data-slot="select-value">Production</span>
+                <span aria-hidden="true">v</span>
+              </button>
+              <div data-slot="select-content">
+                <button data-slot="select-item" data-state="checked">Production</button>
+                <button data-slot="select-item">Staging</button>
+                <button data-slot="select-item">Preview</button>
+                <div data-slot="select-separator"></div>
+                <div data-slot="select-label">Disabled</div>
+                <button data-slot="select-item" data-disabled>Archived</button>
+              </div>
+            `,
+            '<p class="field-hint" data-slot="field-hint">The popup panel now uses the shared overlay surface.</p>',
+          )}
+          <div class="mini-grid">
+            <label class="row">
+              <input data-slot="checkbox" type="checkbox" data-state="checked" checked />
+              <span>Checked checkbox</span>
+            </label>
+            <label class="row">
+              <input data-slot="checkbox" type="checkbox" data-disabled disabled />
+              <span>Disabled checkbox</span>
+            </label>
+            <div class="row">
+              <button data-slot="switch" data-state="checked" aria-label="Enabled"></button>
+              <span>Enabled switch</span>
+            </div>
+            <div class="row">
+              <button data-slot="switch" data-disabled aria-label="Disabled"></button>
+              <span>Disabled switch</span>
+            </div>
+          </div>
+        </div>`;
+
+      const cardContent = `
+        <article class="card card-raised" data-slot="card" data-variant="raised">
+          <div class="stack">
+            <p class="audit-kicker">Overview</p>
+            <h4>Raised card</h4>
+            <p>Elevated but still restrained.</p>
+          </div>
+          <div>
+            <p>The body should stay calm while still reading as a discrete surface.</p>
+          </div>
+          <div class="inline-list">
+            <button class="btn btn-outline" data-slot="button">Review</button>
+            <span class="badge badge-success" data-slot="badge" data-variant="success">Healthy</span>
+          </div>
+        </article>`;
+
+      const emptyStateContent = `
+        <section class="empty-state" data-slot="empty-state">
+          <div class="empty-state-icon" data-slot="empty-state-icon">i</div>
+          <h4 class="empty-state-title" data-slot="empty-state-title">No results yet</h4>
+          <p class="empty-state-description" data-slot="empty-state-description">
+            Empty states should feel helpful without becoming decorative noise.
+          </p>
+          <div class="empty-state-actions" data-slot="empty-state-actions">
+            <button class="btn btn-primary" data-slot="button">Create item</button>
+            <button class="btn btn-outline" data-slot="button">Import</button>
+          </div>
+        </section>`;
+
+      const tableRowsMarkup = [
+        [
+          "Avery",
+          "Design systems",
+          '<span class="badge badge-success" data-slot="badge" data-variant="success">Active</span>',
+        ],
+        [
+          "Morgan",
+          "Platform",
+          '<span class="badge badge-warning" data-slot="badge" data-variant="warning">Review</span>',
+        ],
+        [
+          "Riley",
+          "Data",
+          '<span class="badge badge-secondary" data-slot="badge" data-variant="secondary">Queued</span>',
+        ],
+      ]
+        .map(
+          ([name, role, status]) => `
+            <tr data-slot="table-row">
+              <td data-slot="table-cell">${name}</td>
+              <td data-slot="table-cell">${role}</td>
+              <td data-slot="table-cell">${status}</td>
+            </tr>`,
+        )
+        .join("");
+
+      const tableContent = `
+        <div class="compact-table-wrap">
+          <table data-slot="table">
+            <caption data-slot="table-caption">Table caption with muted supporting context</caption>
+            <thead data-slot="table-head">
+              <tr data-slot="table-row">
+                <th data-slot="table-header-cell">Name</th>
+                <th data-slot="table-header-cell">Role</th>
+                <th data-slot="table-header-cell">Status</th>
+              </tr>
+            </thead>
+            <tbody data-slot="table-body">
+              ${tableRowsMarkup}
+            </tbody>
+          </table>
+        </div>`;
+
+      const virtualTableAuditRows = [
+        {
+          time: "Aug 22, 14:32:18",
+          deployment: "customer-hub-api / deploy #1842",
+          environment: "Production",
+          status: "Healthy",
+          statusVariant: "success",
+          owner: "Avery Chen",
+        },
+        {
+          time: "Aug 22, 14:28:04",
+          deployment: "billing-reconciler / canary promotion #992",
+          environment: "Production",
+          status: "Deploying",
+          statusVariant: "info",
+          owner: "Morgan Lee",
+        },
+        {
+          time: "Aug 22, 14:17:51",
+          deployment: "identity-api / rollback guard verification #6401",
+          environment: "Staging",
+          status: "Review",
+          statusVariant: "warning",
+          owner: "Riley Patel",
+        },
+        {
+          time: "Aug 22, 14:09:36",
+          deployment: "pdf-renderer / immutable-live-alias-rollout-20260822.3",
+          environment: "Production",
+          status: "Healthy",
+          statusVariant: "success",
+          owner: "Sam Rivera",
+          selected: true,
+        },
+        {
+          time: "Aug 22, 13:58:12",
+          deployment: "search-indexer / regional backfill #318",
+          environment: "Preview",
+          status: "Queued",
+          statusVariant: "secondary",
+          owner: "Taylor Kim",
+        },
+        {
+          time: "Aug 22, 13:42:29",
+          deployment: "websocket-gateway / connection-drain #2274",
+          environment: "Production",
+          status: "Failed",
+          statusVariant: "danger",
+          owner: "Jordan Bell",
+        },
+        {
+          time: "Aug 22, 13:31:07",
+          deployment: "messaging-topology / broker rebalance #810",
+          environment: "Staging",
+          status: "Healthy",
+          statusVariant: "success",
+          owner: "Casey Wong",
+        },
+        {
+          time: "Aug 22, 13:22:44",
+          deployment: "audit-log-archiver / retention sweep #1289",
+          environment: "Production",
+          status: "Healthy",
+          statusVariant: "success",
+          owner: "Alex Smith",
+        },
+        {
+          time: "Aug 22, 13:14:03",
+          deployment: "customer-data-export / eu-west checkpoint #556",
+          environment: "Development",
+          status: "Paused",
+          statusVariant: "secondary",
+          owner: "Jamie Park",
+        },
+        {
+          time: "Aug 22, 13:05:27",
+          deployment: "notification-worker / queue recovery #1097",
+          environment: "Production",
+          status: "Review",
+          statusVariant: "warning",
+          owner: "Drew Martin",
+        },
+      ];
+
+      const virtualTableAuditHeaders = [
+        ["select", "Select"],
+        ["time", "Started"],
+        ["deployment", "Deployment"],
+        ["environment", "Environment"],
+        ["status", "Status"],
+        ["owner", "Owner"],
+        ["actions", "Actions"],
+      ];
+
+      const virtualTableAuditRowsMarkup = virtualTableAuditRows
+        .map((row, index) => {
+          const selected = row.selected === true;
+          const rowNumber = index + 2;
+          const rowKey = `deployment-${index + 1}`;
+          const checkbox = `
+            <button
+              type="button"
+              data-slot="checkbox"
+              role="checkbox"
+              aria-checked="${selected}"
+              aria-label="Select ${row.deployment}"
+              ${selected ? 'data-state="checked"' : ""}
+            ></button>`;
+          const status = `
+            <span
+              class="badge badge-${row.statusVariant}"
+              data-slot="badge"
+              data-variant="${row.statusVariant}"
+            >${row.status}</span>`;
+          const action = `
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              data-slot="button"
+              data-variant="ghost"
+              data-size="sm"
+              aria-label="Open actions for ${row.deployment}"
+            >More</button>`;
+
+          const cells = [
+            checkbox,
+            `<span data-slot="text" data-numeric="tabular" data-truncate="true">${row.time}</span>`,
+            `<span data-slot="text" data-truncate="true" title="${row.deployment}">${row.deployment}</span>`,
+            row.environment,
+            status,
+            `<span data-slot="text" data-truncate="true">${row.owner}</span>`,
+            action,
+          ]
+            .map(
+              (content, columnIndex) => `
+                <td
+                  data-slot="virtual-table-cell"
+                  data-column-id="${virtualTableAuditHeaders[columnIndex][0]}"
+                  aria-colindex="${columnIndex + 1}"
+                >
+                  <div data-slot="virtual-table-cell-content">${content}</div>
+                </td>`,
+            )
+            .join("");
+
+          return `
+            <tr
+              data-slot="virtual-table-row"
+              data-row-index="${index}"
+              data-row-key="${rowKey}"
+              data-selected="${selected}"
+              aria-rowindex="${rowNumber}"
+              aria-selected="${selected}"
+            >${cells}</tr>`;
+        })
+        .join("");
+
+      const virtualTableContent = `
+        <div class="virtual-table-audit-frame">
+          <div class="virtual-table-audit-toolbar">
+            <div class="virtual-table-audit-summary">
+              <strong>Recent production deployments</strong>
+              <span>48 records across four environments</span>
+            </div>
+            <div class="row">
+              <span class="badge badge-success" data-slot="badge" data-variant="success">
+                Live
+              </span>
+              <button class="btn btn-outline btn-sm" data-slot="button" data-size="sm">
+                Filter deployments
+              </button>
+            </div>
+          </div>
+          <div
+            class="virtual-table-audit compact-table-wrap"
+            data-slot="virtual-table"
+            data-virtual-table="true"
+            data-viewport="lg"
+            data-table-width="compact"
+            data-at-top="true"
+            data-at-bottom="false"
+            data-empty="false"
+          >
+            <table
+              data-slot="virtual-table-table"
+              data-virtual-table-table="true"
+              role="grid"
+              aria-label="Recent production deployments"
+              aria-rowcount="49"
+              aria-colcount="7"
+              tabindex="0"
+            >
+              <colgroup>
+                ${virtualTableAuditHeaders
+                  .map(([column]) => `<col data-audit-column="${column}" />`)
+                  .join("")}
+              </colgroup>
+              <thead data-slot="virtual-table-head">
+                <tr data-slot="virtual-table-header-row" aria-rowindex="1">
+                  ${virtualTableAuditHeaders
+                    .map(
+                      ([column, label], columnIndex) => `
+                        <th
+                          data-slot="virtual-table-header-cell"
+                          data-column-id="${column}"
+                          scope="col"
+                          aria-colindex="${columnIndex + 1}"
+                        >
+                          ${
+                            column === "select"
+                              ? '<button type="button" data-slot="checkbox" role="checkbox" aria-checked="mixed" aria-label="Select all visible deployments"></button>'
+                              : label
+                          }
+                        </th>`,
+                    )
+                    .join("")}
+                </tr>
+              </thead>
+              <tbody data-slot="virtual-table-body">
+                ${virtualTableAuditRowsMarkup}
+                <tr
+                  data-slot="virtual-table-spacer-row"
+                  role="presentation"
+                  aria-hidden="true"
+                >
+                  <td colspan="7"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      const displayContent = `
+        <div class="stack">
+          <div data-slot="virtual-list" data-viewport="lg" aria-label="Virtual deployment history" style="block-size: 9rem;">
+            <div data-slot="virtual-list-spacer" data-position="before" style="block-size: 6rem;"></div>
+            <div data-slot="virtual-list-row" data-key="audit-row-17" data-visible="true">
+              <span style="padding:0.75rem;">Deployment 17 · production control plane</span>
+            </div>
+            <div data-slot="virtual-list-row" data-key="audit-row-18" data-visible="true">
+              <span style="padding:0.75rem;">Deployment 18 · a long operational label that must remain readable</span>
+            </div>
+            <div data-slot="virtual-list-spacer" data-position="after" style="block-size: 18rem;"></div>
+          </div>
+          <div class="stack" aria-label="Card list recipe">
+            <article class="card" data-slot="card">
+              <div>Default row with calm spacing</div>
+            </article>
+            <article class="card" data-slot="card">
+              <div>
+              Interactive row with a longer label that still aligns to the same baseline
+              </div>
+            </article>
+            <article class="card" data-slot="card" data-variant="raised">
+              <div>Selected row</div>
+            </article>
+          </div>
+          <div class="stack">
+            <div data-slot="progress" aria-label="Progress">
+              <div data-slot="progress-indicator" style="width: 68%;"></div>
+            </div>
+            <div data-slot="progress-circle" data-state="indeterminate"></div>
+            <div class="skeleton" data-slot="skeleton" style="height: 2.5rem;"></div>
+          </div>
+        </div>`;
+
+      const primitivesContent = `
+        <div class="stack">
+          <div class="row">
+            <span class="avatar" data-slot="avatar">
+              <span class="avatar-fallback" data-slot="avatar-fallback">AK</span>
+            </span>
+            <span class="avatar" data-slot="avatar">
+              <span class="avatar-fallback" data-slot="avatar-fallback">LONG</span>
+            </span>
+            <div data-slot="progress-circle" aria-label="Sync progress">
+              <div data-slot="progress-circle-indicator"></div>
+            </div>
+          </div>
+          <div data-slot="separator" data-orientation="horizontal"></div>
+          <div class="stack">
+            <div data-slot="progress" aria-label="Deployment progress" style="--ak-progress-percentage: 74%;">
+              <div data-slot="progress-indicator"></div>
+            </div>
+            <div class="skeleton" data-slot="skeleton" style="height: 0.875rem; width: 82%;"></div>
+            <div class="skeleton" data-slot="skeleton" style="height: 0.875rem; width: 54%;"></div>
+          </div>
+          <div class="btn-group" data-slot="button-group" data-attached="true" data-responsive="true">
+            <button class="btn btn-outline" data-slot="button">Overview</button>
+            <button class="btn btn-outline" data-slot="button">Detailed metrics</button>
+            <button class="btn btn-outline" data-slot="button">Export history</button>
+          </div>
+          <label class="label" data-slot="label" for="theme-stress">
+            Theme picker with a deliberately long label
+          </label>
+          <select id="theme-stress" data-slot="theme-picker">
+            <option>System appearance with long option text</option>
+          </select>
+        </div>`;
+
+      const dialogContent = `
+        <div class="stack">
+          <section data-slot="dialog-content">
+            <h4 data-slot="dialog-title">Confirm publish</h4>
+            <p data-slot="dialog-description">
+              Overlay surfaces should feel separated without heavy chrome.
+            </p>
+            <div class="row">
+              <button data-slot="dialog-close">Close</button>
+              <button class="btn btn-destructive" data-slot="button" data-variant="destructive">
+                Publish
+              </button>
+            </div>
+          </section>
+        </div>`;
+
+      const popoverContent = `
+        <div class="stack">
+          <button class="btn btn-outline" data-slot="popover-trigger" data-state="open">
+            Popover trigger
+          </button>
+          <section data-slot="popover-content">
+            <p class="mini-label">Popover</p>
+            <p>Compact contextual content with the shared overlay surface token.</p>
+            <button data-slot="popover-close">Dismiss</button>
+          </section>
+        </div>`;
+
+      const dropdownContent = `
+        <div class="stack">
+          <button data-slot="dropdown-trigger" data-state="open">Dropdown trigger</button>
+          <div data-slot="dropdown-content">
+            <div data-slot="dropdown-label">Navigation</div>
+            <button data-slot="dropdown-item">Profile</button>
+            <button data-slot="dropdown-item">Settings</button>
+            <button data-slot="dropdown-item" data-disabled>Disabled item</button>
+            <div data-slot="dropdown-separator"></div>
+            <button data-slot="dropdown-item">Help</button>
+          </div>
+        </div>`;
+
+      const tooltipContent = `
+        <div class="stack">
+          <div class="mini-grid">
+            <div class="stack">
+              <button class="btn btn-outline" data-slot="tooltip-trigger" data-state="open">
+                Tooltip top
+              </button>
+              <div data-slot="tooltip-content" data-side="top">
+                Tooltip content is now using the overlay surface token.
+              </div>
+            </div>
+            <div class="stack">
+              <button class="btn btn-outline" data-slot="tooltip-trigger" data-state="open">
+                Tooltip bottom
+              </button>
+              <div data-slot="tooltip-content" data-side="bottom">
+                Arrow and background stay in sync in dark mode too.
+              </div>
+            </div>
+            <div class="stack">
+              <button class="btn btn-outline" data-slot="tooltip-trigger" data-state="open">
+                Tooltip left
+              </button>
+              <div data-slot="tooltip-content" data-side="left">
+                Compact and legible on the same overlay surface.
+              </div>
+            </div>
+            <div class="stack">
+              <button class="btn btn-outline" data-slot="tooltip-trigger" data-state="open">
+                Tooltip right
+              </button>
+              <div data-slot="tooltip-content" data-side="right">
+                The arrow should still read as the same surface.
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+      const toastContent = `
+        <div class="mini-grid">
+          ${renderToast("success", "Saved", "Changes were saved successfully.", "Undo")}
+          ${renderToast(
+            "warning",
+            "Review needed",
+            "This item needs a second look before it goes live.",
+            "Review",
+          )}
+          ${renderToast(
+            "danger",
+            "Failed",
+            "Check the destructive state before retrying.",
+            "Retry",
+          )}
+          ${renderToast(
+            "info",
+            "Queued",
+            "The background job is still running in the queue.",
+            "Details",
+          )}
+        </div>`;
+
+      const motionContent = `
+        <div class="stack">
+          <section data-slot="dialog-content" data-state="closed">
+            <h4 data-slot="dialog-title">Closing modal state</h4>
+            <p data-slot="dialog-description">
+              Exit states should keep layout stable while they animate out.
+            </p>
+          </section>
+          <div class="mini-grid">
+            <section data-slot="popover-content" data-state="closed">Closing popover surface</section>
+            <div data-slot="dropdown-content" data-state="closed">
+              <button data-slot="dropdown-item">Closing dropdown row</button>
+            </div>
+            <div data-slot="select-content" data-state="closed">
+              <button data-slot="select-item">Closing select option</button>
+            </div>
+            <div data-slot="tooltip-content" data-state="closed" data-side="top">
+              Closing tooltip with a long label that wraps intentionally.
+            </div>
+            <div data-slot="toast" data-state="closed">
+              <strong data-slot="toast-title">Closing toast</strong>
+              <p data-slot="toast-description">Exit motion should not change width.</p>
+            </div>
+          </div>
+        </div>`;
+
+      const sections = [
+        {
+          id: "foundations",
+          title: "Foundations",
+          note: "Type, semantic colors, badges, and low-noise alert surfaces.",
+          cards: [
+            {
+              title: "All theme families",
+              note: "Every owned family rendered in one realistic application composition.",
+              span: "full",
+              content: completeFamilyCompositionContent,
+            },
+            {
+              title: "Quality checklist",
+              note: "The manual audit standard used for every family.",
+              layout: "split",
+              content: `
+                <ul class="quality-list">
+                  <li>No clipped text, awkward wrapping, accidental overflow, or collapsed gaps.</li>
+                  <li>Controls share height, padding, radius, type size, and focus treatment.</li>
+                  <li>Headings and body copy use deliberate hierarchy and readable line lengths.</li>
+                  <li>Dark mode has equal contrast, depth, and polish.</li>
+                  <li>Dense SaaS compositions scan cleanly without feeling cramped.</li>
+                </ul>`,
+            },
+            {
+              title: "Typography and status",
+              note: "Heading rhythm, badge variants, and a light alert sample.",
+              layout: "split",
+              content: `
+                <div class="stack">
+                  <div class="stack">
+                    <p class="audit-kicker">Typography</p>
+                    <h1 class="text" data-slot="text" data-heading-level="1" data-size="3xl" data-weight="bold">Admin clarity</h1>
+                    <h2>Section rhythm</h2>
+                    <p>
+                      Body copy should stay readable, muted copy should recede, and headings
+                      should not feel heavier than the surface needs.
+                    </p>
+                    <p><code>--ak-color-surface</code> and <kbd>Tab</kbd> should sit quietly.</p>
+                  </div>
+                  <div class="row">
+                    ${badgeVariantsMarkup}
+                  </div>
+                  <div class="alert" data-slot="alert" data-variant="info">
+                    <div class="alert-icon" data-slot="alert-icon">i</div>
+                    <div class="alert-content" data-slot="alert-content">
+                      <h4 class="alert-title" data-slot="alert-title">Surface balance</h4>
+                      <p class="alert-description" data-slot="alert-description">
+                        Muted surfaces should stay calmer than action surfaces.
+                      </p>
+                    </div>
+                  </div>
+                </div>`,
+            },
+            {
+              title: "Resilience states",
+              note: "Long status labels, alert close alignment, empty states, spinner, and media wrappers.",
+              content: resilienceContent,
+            },
+          ],
+        },
+        {
+          id: "layouts",
+          title: "Layouts",
+          note: "Containers, sections, blocks, and responsive media wrappers.",
+          cards: [
+            {
+              title: "Responsive composition",
+              note: "Layout primitives with realistic sidebar and content rhythm.",
+              layout: "split",
+              content: layoutContent,
+            },
+          ],
+        },
+        {
+          id: "mobile",
+          title: "Mobile stress",
+          note: "A constrained 320px-style frame for long labels, wide data, overlays, and drawers.",
+          cards: [
+            {
+              title: "320px frame",
+              note: "Responsive stress sample for the most failure-prone component combinations.",
+              layout: "split",
+              content: mobileStressContent,
+            },
+          ],
+        },
+        {
+          id: "chrome",
+          title: "Chrome and navigation",
+          note: "Header, navbar, tabs, and pills in one isolated chrome sample.",
+          cards: [
+            {
+              title: "Navbar and navs",
+              note: "Brand row plus tab and pill states under the same token set.",
+              layout: "split",
+              content: shellContent,
+            },
+            {
+              title: "Tabs and pills",
+              note: "Separate semantic names for section and compact route navigation.",
+              content: tabsPillsContent,
+            },
+          ],
+        },
+        {
+          id: "actions",
+          title: "Actions",
+          note: "Buttons and grouped actions with density, hover, and disabled treatment.",
+          cards: [
+            {
+              title: "Buttons",
+              note: "Variant, size, icon, and disabled coverage.",
+              layout: "split",
+              content: buttonsContent,
+            },
+            {
+              title: "Action groups",
+              note: "Grouped actions share the same control language.",
+              layout: "split",
+              content: actionGroupsContent,
+            },
+          ],
+        },
+        {
+          id: "forms",
+          title: "Forms",
+          note: "Inputs, textareas, and selection controls with shared focus language.",
+          cards: [
+            {
+              title: "Text entry",
+              note: "Normal, invalid, and disabled field states.",
+              content: textFieldsContent,
+            },
+            {
+              title: "Selection controls",
+              note: "Select, checkbox, and switch surfaces.",
+              content: selectionContent,
+            },
+          ],
+        },
+        {
+          id: "surfaces",
+          title: "Data surfaces",
+          note: "Cards, empty states, tables, lists, progress, and skeletons.",
+          cards: [
+            {
+              title: "Card",
+              note: "Raised card structure with footer actions.",
+              content: cardContent,
+            },
+            {
+              title: "Empty state",
+              note: "Helpful emptiness without decorative noise.",
+              content: emptyStateContent,
+            },
+            {
+              title: "Table",
+              note: "Header, body, and hover treatment.",
+              content: tableContent,
+            },
+            {
+              title: "Virtual table",
+              note: "Scrollable deployment data with sticky headers, selection, status, and row actions.",
+              span: "full",
+              content: virtualTableContent,
+            },
+            {
+              title: "Display states",
+              note: "List rows, progress, and skeleton in one dense surface.",
+              content: displayContent,
+            },
+            {
+              title: "Supporting primitives",
+              note: "Avatars, separators, skeleton lines, grouped buttons, and theme picker stress.",
+              content: primitivesContent,
+            },
+          ],
+        },
+        {
+          id: "overlays",
+          title: "Overlays",
+          note: "Dialogs, popovers, dropdowns, tooltips, and toasts.",
+          cards: [
+            {
+              title: "Dialog",
+              note: "Overlay surface and close action styling.",
+              span: "full",
+              content: dialogContent,
+            },
+            {
+              title: "Popover",
+              note: "Compact contextual surface with shared overlay treatment.",
+              content: popoverContent,
+            },
+            {
+              title: "Dropdown",
+              note: "Trigger, panel, and item focus states.",
+              content: dropdownContent,
+            },
+            {
+              title: "Structured menus",
+              note: "Icon, no-icon, long, disabled, constrained, and modal permutations.",
+              span: "full",
+              content: menuAuditContent,
+            },
+            {
+              title: "Tooltip",
+              note: "Overlay token and arrow stay aligned in both themes.",
+              content: tooltipContent,
+            },
+            {
+              title: "Toast",
+              note: "Overlay surface plus status-tinted variants.",
+              span: "full",
+              content: toastContent,
+            },
+            {
+              title: "Motion states",
+              note: "Closed modal, menu, tooltip, and toast states without layout drift.",
+              span: "full",
+              content: motionContent,
+            },
+          ],
+        },
+      ];
+
+      const renderCard = ({ title, note, content, layout = "stack", span = "auto" }) => `
+        <article class="component-card" data-span="${span}">
+          <header class="component-card-head">
+            <div>
+              <h3>${title}</h3>
+              <p class="component-note">${note}</p>
+            </div>
+          </header>
+          <div class="preview-grid" data-layout="${layout}">
+            <section class="preview" data-theme="light">
+              <div class="preview-head">
+                <span>Light mode</span>
+                <span class="preview-tag">light</span>
+              </div>
+              <div class="preview-surface">${content}</div>
+            </section>
+            <section class="preview" data-theme="dark">
+              <div class="preview-head">
+                <span>Dark mode</span>
+                <span class="preview-tag">dark</span>
+              </div>
+              <div class="preview-surface">${content}</div>
+            </section>
+          </div>
+        </article>`;
+
+      const renderSection = ({ id, title, note, cards }) => `
+        <section class="section" id="${id}">
+          <header class="section-head">
+            <div>
+              <h2>${title}</h2>
+              <p>${note}</p>
+            </div>
+          </header>
+          <div class="component-grid">
+            ${cards.map(renderCard).join("")}
+          </div>
+        </section>`;
+
+      const hero = `
+        <section class="hero">
+          <div class="hero-grid">
+            <div class="hero-copy">
+              <p class="audit-kicker">askr-themes</p>
+              <h1>Component audit, one family at a time.</h1>
+              <p class="hero-lead">
+                Each sample is isolated so light and dark can be compared quickly, while the
+                checklist keeps spacing, alignment, hierarchy, and interaction states held to the
+                same quiet SaaS standard.
+              </p>
+            </div>
+            <div class="hero-asides">
+              <div class="hero-tile">
+                <strong>Light + dark</strong>
+                <p>Every component family is rendered twice and labeled clearly.</p>
+              </div>
+              <div class="hero-tile">
+                <strong>Overlay surface</strong>
+                <p>Dialogs, popovers, tooltips, and toasts now share the same surface token.</p>
+              </div>
+              <div class="hero-tile">
+                <strong>Focus states</strong>
+                <p>Close actions and menu-like triggers have explicit keyboard rings.</p>
+              </div>
+            </div>
+          </div>
+          <nav class="section-nav" aria-label="Jump to section">
+            <a href="#foundations">Foundations</a>
+            <a href="#layouts">Layouts</a>
+            <a href="#mobile">Mobile</a>
+            <a href="#chrome">Chrome</a>
+            <a href="#actions">Actions</a>
+            <a href="#forms">Forms</a>
+            <a href="#surfaces">Surfaces</a>
+            <a href="#disclosure">Disclosure</a>
+            <a href="#overlays">Overlays</a>
+          </nav>
+        </section>`;
+
+      document.getElementById("audit-root").innerHTML = hero + sections.map(renderSection).join("");
+
+      document.querySelectorAll('[data-slot="virtual-table"]').forEach((table) => {
+        const syncScrollEdges = () => {
+          const maximumScrollTop = Math.max(0, table.scrollHeight - table.clientHeight);
+          table.dataset.atTop = String(table.scrollTop <= 0);
+          table.dataset.atBottom = String(table.scrollTop >= maximumScrollTop - 1);
+        };
+
+        table.addEventListener("scroll", syncScrollEdges, { passive: true });
+        syncScrollEdges();
+      });
+    </script>
+  </body>
+</html>

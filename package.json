@@ -1,203 +1,97 @@
 {
-  "name": "@askrjs/askr",
-  "version": "0.5.3",
-  "description": "A TypeScript UI runtime with getter-based state, fine-grained bindings, transactional commits with rollback, and one route graph for SPA, SSR, and SSG.",
-  "keywords": [
-    "askr",
-    "framework",
-    "jsx",
-    "ssr",
-    "ui"
-  ],
-  "homepage": "https://github.com/askrjs/askr#readme",
-  "bugs": {
-    "url": "https://github.com/askrjs/askr/issues"
-  },
+  "name": "askr-workspace",
+  "private": true,
   "license": "Apache-2.0",
-  "author": {
-    "name": "askrjs",
-    "url": "https://github.com/askrjs"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/askrjs/askr.git"
-  },
-  "files": [
-    "capabilities.json",
-    "CHANGELOG.md",
-    "dist/**/*.js",
-    "dist/**/*.d.ts"
+  "workspaces": [
+    "packages/auth",
+    "packages/schema",
+    "packages/askr",
+    "packages/server",
+    "packages/node",
+    "packages/vite",
+    "packages/ui",
+    "packages/themes",
+    "packages/charts",
+    "packages/fetch",
+    "packages/i18n",
+    "packages/lint",
+    "packages/logos",
+    "packages/lucide",
+    "packages/monaco",
+    "packages/orm",
+    "packages/otel",
+    "packages/testing",
+    "packages/cli",
+    "examples/tests",
+    "examples/spa",
+    "examples/ssr-only",
+    "examples/api-ssr",
+    "examples/api-only",
+    "examples/ssg",
+    "examples/mcp-server",
+    "examples/provider-auth",
+    "examples/destroyer"
   ],
   "type": "module",
-  "sideEffects": [
-    "./dist/index.js",
-    "./dist/boot/index.js"
-  ],
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    },
-    "./boot": {
-      "types": "./dist/boot/index.d.ts",
-      "import": "./dist/boot/index.js"
-    },
-    "./components": {
-      "types": "./dist/components/index.d.ts",
-      "import": "./dist/components/index.js"
-    },
-    "./control": {
-      "types": "./dist/control/index.d.ts",
-      "import": "./dist/control/index.js"
-    },
-    "./foundations": {
-      "types": "./dist/foundations/index.d.ts",
-      "import": "./dist/foundations/index.js"
-    },
-    "./foundations/utilities": {
-      "types": "./dist/foundations/utilities/index.d.ts",
-      "import": "./dist/foundations/utilities/index.js"
-    },
-    "./foundations/interactions": {
-      "types": "./dist/foundations/interactions/index.d.ts",
-      "import": "./dist/foundations/interactions/index.js"
-    },
-    "./foundations/state": {
-      "types": "./dist/foundations/state/index.d.ts",
-      "import": "./dist/foundations/state/index.js"
-    },
-    "./foundations/structures": {
-      "types": "./dist/foundations/structures/index.d.ts",
-      "import": "./dist/foundations/structures/index.js"
-    },
-    "./foundations/icon": {
-      "types": "./dist/foundations/icon/index.d.ts",
-      "import": "./dist/foundations/icon/index.js"
-    },
-    "./resources": {
-      "types": "./dist/resources/index.d.ts",
-      "import": "./dist/resources/index.js"
-    },
-    "./data": {
-      "types": "./dist/data/index.d.ts",
-      "import": "./dist/data/index.js"
-    },
-    "./testing": {
-      "types": "./dist/testing/index.d.ts",
-      "import": "./dist/testing/index.js"
-    },
-    "./fx": {
-      "types": "./dist/fx/index.d.ts",
-      "import": "./dist/fx/index.js"
-    },
-    "./router": {
-      "types": "./dist/router/index.d.ts",
-      "import": "./dist/router/index.js"
-    },
-    "./actions": {
-      "types": "./dist/actions/index.d.ts",
-      "import": "./dist/actions/index.js"
-    },
-    "./webmcp": {
-      "types": "./dist/webmcp/index.d.ts",
-      "import": "./dist/webmcp/index.js"
-    },
-    "./ssr": {
-      "types": "./dist/ssr/index.d.ts",
-      "import": "./dist/ssr/index.js"
-    },
-    "./ssg": {
-      "types": "./dist/ssg/index.d.ts",
-      "import": "./dist/ssg/index.js"
-    },
-    "./jsx-runtime": {
-      "types": "./dist/jsx-runtime.d.ts",
-      "import": "./dist/jsx-runtime.js"
-    },
-    "./jsx-dev-runtime": {
-      "types": "./dist/jsx-dev-runtime.d.ts",
-      "import": "./dist/jsx-dev-runtime.js"
-    },
-    "./package.json": "./package.json",
-    "./capabilities.json": "./capabilities.json"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
-    "clean": "npx rimraf node_modules dist",
-    "build": "vp pack",
-    "dev": "vp dev",
-    "fmt": "vp fmt .",
-    "lint": "vp lint src tests test-utils benches && npm run typecheck",
-    "typecheck": "tsc --noEmit --pretty false && tsc --noEmit --pretty false -p test-utils && tsc --noEmit --pretty false -p benches && tsc --noEmit --pretty false -p tests",
-    "test": "npm run test:unit && npm run test:checks && npm run test:jsdom && npm run test:browser",
-    "test:browser": "vp test run -c vitest.test.browser.config.ts tests/browser",
-    "test:checks": "vp test run -c vitest.test.checks.config.ts",
-    "test:jsdom": "vp test run -c vitest.test.jsdom.config.ts",
-    "test:types": "vp pack && tsd --files \"tests/types/**/*.test-d.ts\" --files \"tests/types/**/*.test-d.tsx\"",
-    "test:installed": "node tests/installed-types.js",
-    "test:publint": "publint",
-    "release:verify": "npm run lint && npm run build && npm run test:publint && npm run test:checks && npm run test:types && npm run test:installed && npm run test:unit && npm run test:jsdom && npm run test:browser && npm run test:coverage && npm run build",
-    "pack:check": "node tests/package-artifacts.js",
-    "check": "npm run release:verify && npm run pack:check",
-    "test:unit": "vp test run -c vitest.test.unit.config.ts",
-    "bench": "npm run bench:tier1 && npm run bench:tier2",
-    "bench:tier1": "cross-env NODE_ENV=production vp test bench --run --reporter=default --config vitest.bench.tier1.config.ts",
-    "bench:tier2": "cross-env NODE_ENV=production vp test bench --run --reporter=default --config vitest.bench.tier2.config.ts",
-    "prepack": "npm run build",
-    "prepublishOnly": "npm run check",
-    "test:coverage": "vp test run -c vitest.coverage.config.ts",
-    "check:api-acceptance": "node tests/checks/api-acceptance/sweep.ts"
+    "build": "npm run build --workspace packages && npm rebuild @askrjs/cli",
+    "build:examples": "npm run build -w askr-examples -w destroyer",
+    "test": "npm run test:workspace && npm test --workspace packages && npm test -w askr-examples -w destroyer",
+    "check": "npm run build && npm run check:workspace && npm run verify --workspace packages && npm run check -w askr-examples -w destroyer",
+    "acceptance": "npm run build && npm run acceptance -w askr-examples -w destroyer",
+    "publish:order": "node tooling/publish-order.ts",
+    "lint": "npm run lint:workspace && npm run lint --workspace packages",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspace packages",
+    "fmt": "npm run fmt --workspace packages --if-present --",
+    "pack:check": "npm run pack:check --workspace packages --if-present",
+    "test:types": "npm run test:types --workspace packages --if-present",
+    "test:installed": "npm run test:installed --workspace packages --if-present",
+    "test:coverage": "npm run test:coverage --workspace packages --if-present",
+    "test:workspace": "npm ls --depth=0 --parseable && node --test tests/*.test.ts tests/actions/*.test.ts",
+    "test:packed": "npm run test:packed --workspace packages --if-present",
+    "check:runtime": "npm run verify -w @askrjs/askr",
+    "check:runtime-firefox": "npm run test:browser -w @askrjs/askr",
+    "check:runtime-webkit": "npm run test:browser -w @askrjs/askr",
+    "check:runtime-windows": "npm run test:unit -w @askrjs/askr",
+    "check:server": "npm run verify -w @askrjs/auth -w @askrjs/schema -w @askrjs/server -w @askrjs/node -w @askrjs/orm -w @askrjs/testing",
+    "check:libraries": "npm run verify -w @askrjs/fetch -w @askrjs/i18n -w @askrjs/logos -w @askrjs/lucide -w @askrjs/otel -w @askrjs/lint",
+    "check:tooling": "npm run verify -w @askrjs/cli -w @askrjs/vite",
+    "check:ui": "npm run verify:node -w @askrjs/ui",
+    "check:ui-chromium": "npm run test:browser -w @askrjs/ui -- --project=chromium",
+    "check:ui-firefox": "npm run test:browser -w @askrjs/ui -- --project=firefox",
+    "check:ui-webkit": "npm run test:browser -w @askrjs/ui -- --project=webkit",
+    "check:components": "npm run verify -w @askrjs/themes -w @askrjs/charts -w @askrjs/monaco",
+    "check:examples": "npm run acceptance -w askr-examples",
+    "check:destroyer": "npm run acceptance -w destroyer",
+    "check:workspace": "vp fmt --check lint tooling tests package.json tsconfig.json && npm run fmt -- --check && npm run lint:workspace && tsc -p tsconfig.json && npm run test:workspace",
+    "lint:workspace": "vp lint lint tooling tests && node lint/workspaces.ts && node lint/actions.ts && node lint/boundaries.ts"
   },
   "devDependencies": {
-    "@askrjs/auth": ">=0.5.0 <0.6.0",
-    "@askrjs/schema": ">=0.5.0 <0.6.0",
-    "@testing-library/dom": "10.4.2",
-    "@testing-library/user-event": "14.6.13",
+    "@playwright/test": "1.65.1",
     "@types/node": "^26.6.10",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/browser-playwright": "5.1.1",
     "@vitest/coverage-v8": "5.1.1",
     "cross-env": "^10.1.0",
-    "jsdom": "^31.0.1",
-    "playwright": "^1.65.1",
+    "playwright": "1.65.1",
     "publint": "^0.3.25",
-    "tsd": "^0.33.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
     "vite-plus": "1.8.0"
   },
-  "peerDependencies": {
-    "@askrjs/auth": ">=0.5.0 <0.6.0",
-    "@askrjs/schema": ">=0.5.0 <0.6.0"
-  },
-  "peerDependenciesMeta": {
-    "@askrjs/auth": {
-      "optional": true
-    },
-    "@askrjs/schema": {
-      "optional": true
-    }
-  },
   "overrides": {
+    "dompurify": "3.4.18",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
-  },
-  "tsd": {
-    "compilerOptions": {
-      "composite": false,
-      "jsx": "react-jsx",
-      "jsxImportSource": "@askrjs/askr"
-    }
   },
   "engines": {
     "node": ">=24.0.0"
   },
-  "packageManager": "npm@12.0.1",
+  "packageManager": "npm@12.2.3",
   "allowScripts": {
     "fsevents@2.3.3": true,
-    "fsevents@2.3.2": true
+    "fsevents@2.3.2": true,
+    "esbuild@0.28.2": true,
+    "argon2@0.45.2": true,
+    "better-sqlite3@13.2.0": true
   }
 }

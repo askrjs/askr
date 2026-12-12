@@ -1,0 +1,94 @@
+:where([data-slot="table"]) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  border-collapse: collapse;
+  border-spacing: 0;
+  table-layout: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ak-color-text);
+  box-shadow: none;
+}
+
+:where([data-slot="data-table"]) {
+  border: 1px solid var(--ak-color-border);
+  border-radius: var(--ak-radius-lg);
+  background: var(--ak-color-surface);
+}
+
+:where([data-slot="table-caption"]) {
+  padding-block-start: var(--ak-space-md);
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-sm);
+  line-height: var(--ak-line-height-normal);
+  text-align: start;
+  caption-side: bottom;
+}
+
+:where([data-slot="table-head"]) {
+  background: transparent;
+}
+
+:where([data-slot="table-body"]) {
+  background: transparent;
+}
+
+:where([data-slot="table-foot"]) {
+  border-block-start: 1px solid var(--ak-color-border);
+  background: color-mix(in srgb, var(--ak-color-surface-muted) 50%, transparent);
+  font-weight: var(--ak-font-weight-medium);
+}
+
+:where([data-slot="table-row"]) {
+  background: inherit;
+  border-block-end: 1px solid var(--ak-color-border);
+  transition: background var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="table-row"]:hover, [data-slot="table-row"][aria-expanded="true"]) {
+  background: var(--ak-color-hover);
+}
+
+:where([data-slot="table-row"][data-state="selected"]) {
+  background: var(--ak-color-selected);
+}
+
+:where([data-slot="table-header-cell"]),
+:where([data-slot="table-cell"]) {
+  padding: var(--ak-space-sm) var(--ak-space-xs);
+  color: var(--ak-color-text);
+  font-size: var(--ak-font-size-sm);
+  line-height: var(--ak-line-height-normal);
+  text-align: start;
+  vertical-align: middle;
+  white-space: normal;
+}
+
+:where([data-slot="table-body"] [data-slot="table-row"]:last-child),
+:where([data-slot="table-foot"] [data-slot="table-row"]:last-child) {
+  border-block-end: 0;
+}
+
+:where([data-slot="table-header-cell"]) {
+  block-size: 2.5rem;
+  font-weight: var(--ak-font-weight-medium);
+}
+
+:where([data-slot="table-cell"]) {
+  font-weight: var(--ak-font-weight-regular);
+}
+
+:where(
+  [data-slot="table-header-cell"]:has([role="checkbox"]),
+  [data-slot="table-cell"]:has([role="checkbox"])
+) {
+  padding-inline-end: 0;
+}
+
+:where(
+  [data-slot="table-header-cell"] > [role="checkbox"],
+  [data-slot="table-cell"] > [role="checkbox"]
+) {
+  transform: translateY(2px);
+}

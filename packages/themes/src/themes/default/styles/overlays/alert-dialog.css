@@ -1,0 +1,9 @@
+/*
+  AlertDialog composes Dialog primitives in askr-ui.
+  Styling is intentionally shared through dialog slots.
+*/
+
+:where([data-slot="dialog-content"]) {
+  border-color: var(--ak-color-border);
+  border-width: 1px;
+}

@@ -1,0 +1,77 @@
+:where([data-slot="checkbox"]) {
+  --_checkbox-mark: var(--ak-color-text-inverse);
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+  margin: 0;
+  border: 1px solid var(--ak-color-input);
+  border-radius: calc(var(--ak-radius-sm) - 2px);
+  background: var(--ak-color-surface);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 0.85rem 0.85rem;
+  box-shadow: none;
+  cursor: pointer;
+  transition:
+    transform var(--ak-duration-fast) var(--ak-ease-standard),
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="checkbox"]:hover) {
+  border-color: var(--ak-color-primary);
+}
+
+:where([data-slot="checkbox"][data-state="checked"]),
+:where([data-slot="checkbox"][aria-checked="true"]) {
+  border-color: var(--ak-color-primary);
+  background-color: var(--ak-color-primary);
+  background-image:
+    linear-gradient(135deg, transparent 40%, var(--_checkbox-mark) 40% 60%, transparent 60%),
+    linear-gradient(45deg, transparent 43%, var(--_checkbox-mark) 43% 57%, transparent 57%);
+  background-position:
+    0.2rem 0.48rem,
+    0.4rem 0.18rem;
+  background-size:
+    0.35rem 0.35rem,
+    0.5rem 0.6rem;
+  box-shadow: none;
+}
+
+:where([data-slot="checkbox"][data-state="indeterminate"]),
+:where([data-slot="checkbox"][aria-checked="mixed"]) {
+  border-color: var(--ak-color-primary);
+  background-color: var(--ak-color-primary);
+  background-image: linear-gradient(var(--_checkbox-mark), var(--_checkbox-mark));
+  background-size: 0.5rem 0.125rem;
+  box-shadow: none;
+}
+
+:where([data-slot="checkbox"]:where([data-disabled], :disabled)) {
+  /* Disabled marks switch to muted ink, which stays readable on the disabled fill in every theme. */
+  --_checkbox-mark: var(--ak-color-text-muted);
+  background-color: var(--ak-color-disabled-bg);
+  border-color: var(--ak-color-input);
+  box-shadow: none;
+  opacity: 0.5;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+/* Touch and phone-width viewports need a 24px target (WCAG 2.5.8). Zoom scales the box, border and
+   mark together, so the control keeps its proportions and the layout makes room for it. */
+@media (pointer: coarse), (max-width: 30rem) {
+  :where([data-slot="checkbox"]) {
+    zoom: 1.5;
+  }
+
+  /* Zoom scales the ring too (and rounds it up), so divide it back to the shared 3px ring. */
+  :where([data-slot="checkbox"]):focus-visible {
+    outline-width: calc(var(--ak-focus-ring-width) / 1.5);
+    outline-offset: calc(var(--ak-focus-ring-offset) / 1.5);
+  }
+}

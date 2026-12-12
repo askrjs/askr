@@ -1,0 +1,232 @@
+:where(.btn-group, .btn-group-vertical, [data-slot="button-group"]) {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+:where(
+  :is(.btn-group, .btn-group-vertical)[data-attached="true"],
+  [data-slot="button-group"][data-attached="true"]
+) {
+  flex-wrap: nowrap;
+}
+
+:where(
+  :is(.btn-group, .btn-group-vertical)[data-attached="false"],
+  [data-slot="button-group"][data-attached="false"]
+) {
+  flex-wrap: wrap;
+}
+
+:where(.btn-group-vertical, [data-slot="button-group"][data-orientation="vertical"]) {
+  flex-direction: column;
+}
+
+:where(
+  :is(.btn-group, .btn-group-vertical)[data-attached="false"],
+  [data-slot="button-group"][data-attached="false"]
+) {
+  gap: var(--ak-space-xs);
+}
+
+:where(.btn-group, .btn-group-vertical, [data-slot="button-group"])
+  > :where(.btn, [data-slot="button"]) {
+  position: relative;
+  min-inline-size: 0;
+  box-shadow: none;
+}
+
+/* A horizontal attached group keeps every label whole and sizes each button to its content. When
+   the container is too narrow the group scrolls inside its own box instead of breaking a word. */
+:where(
+  :is(.btn-group, .btn-group-vertical)[data-attached="true"]:not(
+      .btn-group-vertical,
+      [data-orientation="vertical"]
+    ),
+  [data-slot="button-group"][data-attached="true"]:not(
+      .btn-group-vertical,
+      [data-orientation="vertical"]
+    )
+) {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+:where(
+    :is(.btn-group, .btn-group-vertical)[data-attached="true"]:not(
+        .btn-group-vertical,
+        [data-orientation="vertical"]
+      ),
+    [data-slot="button-group"][data-attached="true"]:not(
+        .btn-group-vertical,
+        [data-orientation="vertical"]
+      )
+  )
+  > :where(.btn, [data-slot="button"]) {
+  flex: none;
+  min-inline-size: auto;
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+/* Attached buttons overlap by 1px; lift the focused one so its neighbor cannot cover the ring.
+   Only focus lifts, so tooltips on hovered buttons keep the group's stacking order. */
+:where(
+    :is(.btn-group, .btn-group-vertical)[data-attached="true"],
+    [data-slot="button-group"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"]):focus-visible {
+  z-index: 1;
+}
+
+/* Attached buttons sit flush, so a ring drawn outside would land on the neighbour's fill (blue on
+   a primary button, as in a split button). Draw it inside with the same gap from the edge; filled
+   buttons use their text colour. Forced colours keep the gapped system ring. Matches input groups. */
+@media (forced-colors: none) {
+  :where(
+      :is(.btn-group, .btn-group-vertical)[data-attached="true"],
+      [data-slot="button-group"][data-attached="true"]
+    )
+    > :where(.btn, [data-slot="button"]):focus-visible {
+    outline-color: var(--_button-inset-ring, var(--ak-color-focus-ring));
+    outline-offset: calc(-1 * (var(--ak-focus-ring-width) + var(--ak-focus-ring-offset)));
+  }
+}
+
+:where(
+    :is(.btn-group, .btn-group-vertical)[data-attached="false"],
+    [data-slot="button-group"][data-attached="false"]
+  )
+  > :where(.btn, [data-slot="button"]) {
+  border-radius: var(--ak-radius-lg);
+  box-shadow: none;
+}
+
+:where(
+    :is(.btn-group, .btn-group-vertical)[data-attached="true"],
+    [data-slot="button-group"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"]) {
+  border-radius: 0;
+}
+
+:where(
+    :is(.btn-group, .btn-group-vertical)[data-attached="true"],
+    [data-slot="button-group"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"]):first-child {
+  border-start-start-radius: var(--ak-radius-lg);
+  border-end-start-radius: var(--ak-radius-lg);
+}
+
+:where(
+    :is(.btn-group, .btn-group-vertical)[data-attached="true"],
+    [data-slot="button-group"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"]):last-child {
+  border-start-end-radius: var(--ak-radius-lg);
+  border-end-end-radius: var(--ak-radius-lg);
+}
+
+:where(
+    :is(.btn-group, .btn-group-vertical)[data-attached="true"],
+    [data-slot="button-group"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"])
+  + :where(.btn, [data-slot="button"]) {
+  margin-inline-start: -1px;
+}
+
+:where(.btn-group-vertical, [data-slot="button-group"][data-orientation="vertical"])
+  > :where(.btn, [data-slot="button"]) {
+  inline-size: 100%;
+  justify-content: center;
+}
+
+/* Attached columns join buttons on the block axis. */
+:where(
+    .btn-group-vertical[data-attached="true"],
+    [data-slot="button-group"][data-orientation="vertical"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"]):first-child {
+  border-radius: var(--ak-radius-lg) var(--ak-radius-lg) 0 0;
+}
+
+:where(
+    .btn-group-vertical[data-attached="true"],
+    [data-slot="button-group"][data-orientation="vertical"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"]):last-child:not(:first-child) {
+  border-radius: 0 0 var(--ak-radius-lg) var(--ak-radius-lg);
+}
+
+:where(
+    .btn-group-vertical[data-attached="true"],
+    [data-slot="button-group"][data-orientation="vertical"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"]):only-child {
+  border-radius: var(--ak-radius-lg);
+}
+
+:where(
+    .btn-group-vertical[data-attached="true"],
+    [data-slot="button-group"][data-orientation="vertical"][data-attached="true"]
+  )
+  > :where(.btn, [data-slot="button"])
+  + :where(.btn, [data-slot="button"]) {
+  margin-inline-start: 0;
+  margin-block-start: -1px;
+}
+
+/* Responsive attached groups become attached columns at phone width; icon groups keep the row. */
+@media (max-width: 30rem) {
+  :where(.btn-group, [data-slot="button-group"]):where(
+    [data-responsive="true"][data-attached="true"]:not(:has(> .btn-icon, > [data-size^="icon"]))
+  ) {
+    flex-direction: column;
+    /* A column of full-width buttons has no row to scroll; labels wrap inside their button. */
+    overflow: visible;
+  }
+
+  :where(.btn-group, [data-slot="button-group"]):where(
+      [data-responsive="true"][data-attached="true"]:not(:has(> .btn-icon, > [data-size^="icon"]))
+    )
+    > :where(.btn, [data-slot="button"]) {
+    inline-size: 100%;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  :where(.btn-group, [data-slot="button-group"]):where(
+      [data-responsive="true"][data-attached="true"]:not(:has(> .btn-icon, > [data-size^="icon"]))
+    )
+    > :where(.btn, [data-slot="button"]):first-child {
+    border-radius: var(--ak-radius-lg) var(--ak-radius-lg) 0 0;
+  }
+
+  :where(.btn-group, [data-slot="button-group"]):where(
+      [data-responsive="true"][data-attached="true"]:not(:has(> .btn-icon, > [data-size^="icon"]))
+    )
+    > :where(.btn, [data-slot="button"]):last-child:not(:first-child) {
+    border-radius: 0 0 var(--ak-radius-lg) var(--ak-radius-lg);
+  }
+
+  :where(.btn-group, [data-slot="button-group"]):where(
+      [data-responsive="true"][data-attached="true"]:not(:has(> .btn-icon, > [data-size^="icon"]))
+    )
+    > :where(.btn, [data-slot="button"]):only-child {
+    border-radius: var(--ak-radius-lg);
+  }
+
+  :where(.btn-group, [data-slot="button-group"]):where(
+      [data-responsive="true"][data-attached="true"]:not(:has(> .btn-icon, > [data-size^="icon"]))
+    )
+    > :where(.btn, [data-slot="button"])
+    + :where(.btn, [data-slot="button"]) {
+    margin-inline-start: 0;
+    margin-block-start: -1px;
+  }
+}

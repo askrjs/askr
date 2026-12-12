@@ -1,0 +1,279 @@
+:where([data-slot="sidebar"]) {
+  --ak-background-base: var(--ak-color-bg);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--ak-space-sm);
+  border-color: var(--ak-color-border);
+  background: var(--ak-background-base);
+  color: var(--ak-color-text);
+}
+
+:where([data-slot="sidebar"][data-variant="floating"]) {
+  margin: var(--ak-space-sm);
+  border: 1px solid var(--ak-color-border);
+  border-radius: var(--ak-radius-lg);
+  box-shadow: var(--ak-shadow-sm);
+}
+
+:where([data-slot="sidebar"][data-variant="inset"]) {
+  margin: var(--ak-space-sm) 0 var(--ak-space-sm) var(--ak-space-sm);
+  border: 1px solid var(--ak-color-border);
+  border-radius: var(--ak-radius-lg);
+}
+
+:where([data-slot="sidebar"][data-side="right"]) {
+  order: 2;
+  border-right: 0;
+  border-left: 1px solid var(--ak-color-border);
+}
+
+:where([data-slot="sidebar-scope"]) {
+  display: flex;
+  min-block-size: 100svh;
+  inline-size: 100%;
+  background: var(--ak-color-bg);
+}
+
+:where([data-slot="sidebar-inset"]) {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  background: var(--ak-color-bg);
+}
+
+:where([data-slot="sidebar-header"], [data-slot="sidebar-footer"]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ak-space-xs);
+}
+
+:where([data-slot="sidebar-header"]) {
+  padding: var(--ak-space-sm);
+}
+
+:where([data-slot="sidebar-footer"] [data-slot="sidebar-menu"]),
+:where([data-slot="sidebar-footer"] [data-slot="sidebar-menu-item"]),
+:where([data-slot="sidebar-footer"] [data-slot="block"]) {
+  inline-size: 100%;
+}
+
+:where([data-slot="sidebar-footer"] [data-slot="sidebar-menu-button"]) {
+  min-inline-size: var(--ak-density-control-height-sm);
+}
+
+:where([data-slot="sidebar-content"]) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ak-space-sm);
+  min-block-size: 0;
+  overflow: auto;
+}
+
+:where([data-slot="sidebar-group"]) {
+  display: grid;
+  gap: var(--ak-space-xs);
+  min-inline-size: 0;
+}
+
+:where([data-slot="sidebar-group-label"]) {
+  min-block-size: var(--ak-density-control-height-xs);
+  padding-inline: var(--ak-space-sm);
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-xs);
+  font-weight: var(--ak-font-weight-medium);
+  line-height: var(--ak-density-control-height-xs);
+}
+
+:where([data-slot="sidebar-group-content"]) {
+  display: grid;
+  gap: var(--ak-space-xs);
+  min-inline-size: 0;
+}
+
+:where([data-slot="sidebar-menu"]) {
+  display: grid;
+  gap: var(--ak-space-xs);
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where([data-slot="sidebar-menu-item"]) {
+  position: relative;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+:where([data-slot="sidebar-menu-button"]) {
+  --_sidebar-menu-button-hover-bg: color-mix(in oklch, var(--ak-color-text) 5%, transparent);
+  --_sidebar-menu-button-active-bg: var(--ak-color-selected);
+
+  display: flex;
+  align-items: center;
+  gap: var(--ak-space-sm);
+  min-block-size: var(--ak-density-control-height-sm);
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline: var(--ak-space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--ak-radius-md);
+  background: transparent;
+  color: var(--ak-color-text);
+  font: inherit;
+  font-size: var(--ak-font-size-sm);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition:
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where(
+  [data-slot="sidebar-menu-button"] > [data-slot="icon"],
+  [data-slot="sidebar-menu-button"] > svg
+) {
+  flex: none;
+  inline-size: var(--ak-icon-size-sm);
+  block-size: var(--ak-icon-size-sm);
+}
+
+:where([data-slot="sidebar-menu-button"]:hover) {
+  background: var(--_sidebar-menu-button-hover-bg);
+  color: var(--ak-color-text);
+}
+
+:where([data-slot="sidebar-menu-button"][data-active="true"]) {
+  background: var(--_sidebar-menu-button-active-bg);
+  color: var(--ak-color-text);
+  font-weight: var(--ak-font-weight-medium);
+}
+
+:where([data-slot="sidebar-menu-button"][data-variant="outline"]) {
+  border-color: var(--ak-color-border);
+  background: var(--ak-color-bg);
+  box-shadow: none;
+}
+
+:where([data-slot="sidebar-menu-button"][data-size="sm"]) {
+  min-block-size: var(--ak-density-control-height-xs);
+  font-size: var(--ak-font-size-xs);
+}
+
+:where([data-slot="sidebar-menu-button"][data-size="lg"]) {
+  min-block-size: var(--ak-density-control-height-md);
+}
+
+/* Menu rows run edge to edge inside the scrolling `sidebar-content`, which would clip an outer
+   ring; draw it inside the row instead. The trigger keeps the shared outer ring. */
+:where(
+  [data-slot="sidebar-menu-button"]:focus-visible,
+  [data-slot="sidebar"] [data-slot="nav-item"]:focus-visible
+) {
+  outline-offset: calc(-1 * var(--ak-focus-ring-width));
+}
+
+:where([data-slot="sidebar-menu-action"]) {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--ak-space-xs);
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--ak-density-control-height-xs);
+  block-size: var(--ak-density-control-height-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ak-radius-sm);
+  background: transparent;
+  color: var(--ak-color-text-muted);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+:where([data-slot="sidebar-menu-action"]:hover) {
+  background: var(--ak-color-hover);
+  color: var(--ak-color-text);
+}
+
+:where([data-slot="sidebar-menu-badge"]) {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: var(--ak-space-sm);
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-xs);
+  transform: translateY(-50%);
+}
+
+:where([data-slot="sidebar-rail"]) {
+  flex: 0 0 var(--ak-layout-sidebar-rail-width);
+  border: 0;
+  border-inline-end: 1px solid var(--ak-color-border);
+  background: var(--ak-color-surface-muted);
+  cursor: ew-resize;
+}
+
+:where(
+  [data-slot="sidebar-scope"]:has(> [data-slot="sidebar"][data-side="right"])
+    > [data-slot="sidebar-rail"]
+) {
+  order: 1;
+  border-right: 0;
+  border-left: 1px solid var(--ak-color-border);
+}
+
+:where(
+  [data-slot="sidebar-scope"]:dir(rtl):has(> [data-slot="sidebar"][data-side="left"])
+    > [data-slot="sidebar"]
+) {
+  order: 2;
+}
+
+:where(
+  [data-slot="sidebar-scope"]:dir(rtl):has(> [data-slot="sidebar"][data-side="left"])
+    > [data-slot="sidebar-rail"]
+) {
+  order: 1;
+}
+
+:where(
+  [data-slot="sidebar-scope"]:dir(rtl):has(> [data-slot="sidebar"][data-side="right"])
+    > [data-slot="sidebar"]
+) {
+  order: 0;
+}
+
+:where(
+  [data-slot="sidebar-scope"]:dir(rtl):has(> [data-slot="sidebar"][data-side="right"])
+    > [data-slot="sidebar-inset"]
+) {
+  order: 2;
+}
+
+:where([data-slot="sidebar-trigger"]) {
+  flex: none;
+}
+
+[data-slot="sidebar"][data-collapsible="icon"] {
+  --ak-width-base: var(--ak-layout-sidebar-rail-width);
+}
+
+:where([data-slot="sidebar"][data-collapsible="icon"]) :where([data-slot="sidebar-group-label"]),
+:where([data-slot="sidebar"][data-collapsible="icon"])
+  :where([data-slot="sidebar-menu-button"] > :not(svg):not([data-slot="icon"])),
+:where([data-slot="sidebar"][data-collapsible="icon"]) :where([data-slot="sidebar-menu-badge"]) {
+  display: none;
+}
+
+:where([data-slot="sidebar"][data-collapsible="icon"]) :where([data-slot="sidebar-menu-button"]) {
+  justify-content: center;
+}
+
+:where([data-slot="sidebar"][data-collapsible="icon"]) :where([data-slot="sidebar-content"]) {
+  overflow: visible;
+}

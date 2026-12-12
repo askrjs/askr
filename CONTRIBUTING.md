@@ -2,10 +2,8 @@
 
 Thanks for contributing to Askr.
 
-This repository owns the `@askrjs/askr` runtime package and the platform-level
-documentation. Related packages such as `askr-ui`, `askr-themes`, `askr-cli`,
-`askr-vite`, `askr-lucide`, and `askr-charts` are maintained in sibling
-repositories.
+This workspace contains the runtime, first-party packages and examples.
+See [workspace setup](README.md) for the repository layout.
 
 ## Organization Contribution Requirements
 
@@ -32,7 +30,9 @@ pull request open at a time unless a maintainer agrees otherwise.
 ```bash
 git clone https://github.com/askrjs/askr.git
 cd askr
-npm install
+npm ci
+npm run build
+cd packages/askr  # for the runtime checks below
 ```
 
 ## Branches
@@ -88,7 +88,7 @@ boundaries.
 ## Documentation Expectations
 
 - Keep platform docs under `docs/`.
-- Keep package-specific reference docs in the package repository that owns the behavior.
+- Keep package-specific reference docs in the package directory that owns the behavior.
 - Update docs when user-facing behavior changes.
 - Published TS/TSX snippets that import `@askrjs/askr` are type-checked. To also
   execute one, tag its fence with `run=<id>` (for example ` ```tsx run=my-example`)
@@ -97,8 +97,8 @@ boundaries.
   snippet defines and asserts the documented behavior.
 
 The documentation entry point is `docs/README.md`. Writing conventions are in
-the [docs style guide](docs/contributing/docs-style-guide.md), and test
-patterns in the [testing guide](docs/contributing/testing.md).
+the [docs style guide](packages/askr/docs/contributing/docs-style-guide.md), and test
+patterns in the [testing guide](packages/askr/docs/contributing/testing.md).
 
 ## Testing Expectations
 

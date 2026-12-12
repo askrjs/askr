@@ -5,7 +5,6 @@
 *.ts text eol=lf
 *.tsx text eol=lf
 *.js text eol=lf
-*.mjs text eol=lf
 *.cjs text eol=lf
 *.jsx text eol=lf
 *.json text eol=lf
@@ -40,3 +39,14 @@
 .gitattributes text eol=lf
 .gitignore text eol=lf
 .gitkeep text eol=lf
+
+*.css text eol=lf
+*.cts text eol=lf
+*.mts text eol=lf
+*.svg text eol=lf
+*.eot binary
+*.ttf binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.pdf binary

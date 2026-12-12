@@ -1,0 +1,49 @@
+@layer components {
+  .brand-link,
+  .sidebar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ak-space-sm);
+  }
+
+  .brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--ak-radius-md);
+    background: var(--ak-color-primary);
+    color: var(--ak-color-primary-contrast);
+    font-weight: var(--ak-font-weight-bold);
+  }
+
+  .eyebrow {
+    color: var(--ak-color-text-muted);
+    font-size: var(--ak-font-size-xs);
+    font-weight: var(--ak-font-weight-bold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .lead {
+    color: var(--ak-color-text);
+    font-size: var(--ak-font-size-lg);
+  }
+
+  .status-dot {
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 999px;
+    background: var(--ak-color-success);
+  }
+
+  .card-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--ak-radius-md);
+    background: var(--ak-color-primary-soft);
+    color: var(--ak-color-primary);
+  }
+}

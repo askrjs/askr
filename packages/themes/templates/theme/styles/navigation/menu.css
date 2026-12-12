@@ -1,0 +1,65 @@
+:where([data-slot="menu-content"]) {
+  display: grid;
+  min-inline-size: min(12rem, 100%);
+  max-inline-size: 100%;
+  overflow: hidden;
+  border: 1px solid var(--ak-color-border);
+  border-radius: var(--ak-radius-lg);
+  background: var(--ak-color-surface);
+  box-shadow: var(--ak-shadow-sm);
+}
+
+:where([data-slot="menu-item"]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 var(--ak-space-sm);
+  align-items: center;
+  min-inline-size: 0;
+  padding: var(--ak-space-sm) var(--ak-space-md);
+  border: 0;
+  border-block-end: 1px solid var(--ak-color-border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ak-color-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+:where([data-slot="menu-item"]:last-child) {
+  border-block-end: 0;
+}
+
+:where([data-slot="menu-item"]:hover, [data-slot="menu-item"]:focus-visible) {
+  background: var(--ak-color-hover);
+}
+
+/* `menu-content` clips its rows, so the ring draws inside the focused row. */
+:where([data-slot="menu-item"]:focus-visible) {
+  outline-offset: calc(-1 * var(--ak-focus-ring-width));
+}
+
+:where([data-slot="menu-item"][data-disabled="true"]) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:where([data-slot="menu-item-icon"]) {
+  grid-row: 1 / span 2;
+  color: var(--ak-color-text-muted);
+}
+
+:where([data-slot="menu-item-label"]) {
+  grid-column: 2;
+  min-inline-size: 0;
+  font-weight: var(--ak-font-weight-medium);
+}
+
+:where([data-slot="menu-item-description"]) {
+  grid-column: 2;
+  min-inline-size: 0;
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-sm);
+  overflow-wrap: anywhere;
+}

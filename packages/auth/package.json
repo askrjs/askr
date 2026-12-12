@@ -1,0 +1,119 @@
+{
+  "name": "@askrjs/auth",
+  "version": "0.5.2",
+  "description": "Shared authentication contracts and request auth resolution for Askr",
+  "keywords": [
+    "askr",
+    "authentication",
+    "authorization",
+    "mfa",
+    "oidc",
+    "saml",
+    "totp",
+    "webauthn"
+  ],
+  "homepage": "https://github.com/askrjs/askr/tree/main/packages/auth#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr.git",
+    "directory": "packages/auth"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "CHANGELOG.md",
+    "docs/0.5.0-api.md",
+    "docs/0.5.0-hardening.md",
+    "docs/server-session-contract.md",
+    "docs/providers-auth0.md",
+    "docs/providers-microsoft.md",
+    "docs/providers-google.md",
+    "docs/providers-apple.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./jwt": {
+      "types": "./dist/jwt.d.ts",
+      "import": "./dist/jwt.js"
+    },
+    "./oidc": {
+      "types": "./dist/oidc.d.ts",
+      "import": "./dist/oidc.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./providers/auth0": {
+      "types": "./dist/providers/auth0.d.ts",
+      "import": "./dist/providers/auth0.js"
+    },
+    "./saml": {
+      "types": "./dist/saml.d.ts",
+      "import": "./dist/saml.js"
+    },
+    "./mfa": {
+      "types": "./dist/mfa.d.ts",
+      "import": "./dist/mfa.js"
+    },
+    "./webauthn-client": {
+      "types": "./dist/webauthn-client.d.ts",
+      "import": "./dist/webauthn-client.js"
+    },
+    "./package.json": "./package.json",
+    "./providers/microsoft": {
+      "types": "./dist/providers/microsoft.d.ts",
+      "import": "./dist/providers/microsoft.js"
+    },
+    "./providers/google": {
+      "types": "./dist/providers/google.d.ts",
+      "import": "./dist/providers/google.js"
+    },
+    "./providers/apple": {
+      "types": "./dist/providers/apple.d.ts",
+      "import": "./dist/providers/apple.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "lint": "vp lint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run test:unit && npm run test:browser",
+    "test:unit": "vp test run -c vitest.config.ts",
+    "test:browser": "playwright test",
+    "test:publint": "publint",
+    "pack:check": "node tests/package-artifacts.ts",
+    "check": "npm run build && npm run verify",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "test:packed": "node tests/packed-contract.ts",
+    "test:coverage": "vp test run -c vitest.config.ts --coverage",
+    "fmt": "vp fmt .",
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:browser && npm run test:publint && npm run pack:check && npm run test:packed"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "xml-crypto": "6.4.0",
+    "xml-encryption": "6.0.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

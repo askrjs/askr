@@ -1,0 +1,99 @@
+:where([data-slot="text"]) {
+  margin: 0;
+  color: var(--ak-color-text);
+  font-size: var(--ak-font-size-md);
+  line-height: var(--ak-line-height-normal);
+}
+
+:where([data-slot="text"][data-size="sm"]) {
+  font-size: var(--ak-font-size-sm);
+}
+
+:where([data-slot="text"][data-size="lg"]) {
+  font-size: var(--ak-font-size-lg);
+}
+
+:where([data-slot="text"][data-size="xl"]) {
+  font-size: var(--ak-font-size-xl);
+}
+
+:where([data-slot="text"][data-size="2xl"]) {
+  font-size: var(--ak-font-size-2xl);
+}
+
+:where([data-slot="text"][data-size="3xl"]) {
+  font-size: var(--ak-font-size-3xl);
+}
+
+:where([data-slot="text"][data-tone="muted"]) {
+  color: var(--ak-color-text-muted);
+}
+
+:where([data-slot="text"][data-tone="subtle"]) {
+  color: var(--ak-color-text-subtle);
+}
+
+:where([data-slot="text"][data-tone="inverse"]) {
+  color: var(--ak-color-text-inverse);
+}
+
+:where([data-slot="text"][data-tone="success"]) {
+  color: var(--ak-color-success-ink);
+}
+
+:where([data-slot="text"][data-tone="warning"]) {
+  color: var(--ak-color-warning-ink);
+}
+
+:where([data-slot="text"][data-tone="danger"]) {
+  color: var(--ak-color-danger-ink);
+}
+
+:where([data-slot="text"][data-tone="info"]) {
+  color: var(--ak-color-info-ink);
+}
+
+:where([data-slot="text"][data-weight="normal"]) {
+  font-weight: var(--ak-font-weight-normal);
+}
+
+:where([data-slot="text"][data-weight="medium"]) {
+  font-weight: var(--ak-font-weight-medium);
+}
+
+:where([data-slot="text"][data-weight="semibold"]) {
+  font-weight: var(--ak-font-weight-semibold);
+}
+
+:where([data-slot="text"][data-weight="bold"]) {
+  font-weight: var(--ak-font-weight-bold);
+}
+
+:where([data-slot="text"][data-font="mono"]) {
+  font-family: var(--ak-font-family-mono);
+}
+
+:where([data-slot="text"][data-numeric="tabular"]) {
+  font-variant-numeric: tabular-nums;
+}
+
+:where([data-slot="text"][data-wrap="normal"]) {
+  white-space: normal;
+}
+
+:where([data-slot="text"][data-wrap="nowrap"]) {
+  white-space: nowrap;
+}
+
+:where([data-slot="text"][data-wrap="anywhere"]) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+:where([data-slot="text"][data-truncate="true"]) {
+  min-inline-size: 0;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
