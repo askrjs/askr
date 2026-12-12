@@ -1,0 +1,442 @@
+{
+  "name": "@askrjs/ui",
+  "version": "0.5.1",
+  "description": "Headless Askr components",
+  "keywords": [
+    "accessible",
+    "askr",
+    "components",
+    "headless",
+    "ui"
+  ],
+  "homepage": "https://github.com/askrjs/askr-ui#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr-ui/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr-ui.git"
+  },
+  "files": [
+    "dist",
+    "capabilities.json",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./avatar": {
+      "import": {
+        "types": "./dist/components/avatar/index.d.ts",
+        "default": "./dist/components/avatar/index.js"
+      },
+      "require": {
+        "types": "./dist/components/avatar/index.d.ts",
+        "default": "./dist/components/avatar/index.js"
+      }
+    },
+    "./button": {
+      "import": {
+        "types": "./dist/components/button/index.d.ts",
+        "default": "./dist/components/button/index.js"
+      },
+      "require": {
+        "types": "./dist/components/button/index.d.ts",
+        "default": "./dist/components/button/index.js"
+      }
+    },
+    "./checkbox": {
+      "import": {
+        "types": "./dist/components/checkbox/index.d.ts",
+        "default": "./dist/components/checkbox/index.js"
+      },
+      "require": {
+        "types": "./dist/components/checkbox/index.d.ts",
+        "default": "./dist/components/checkbox/index.js"
+      }
+    },
+    "./input": {
+      "import": {
+        "types": "./dist/components/input/index.d.ts",
+        "default": "./dist/components/input/index.js"
+      },
+      "require": {
+        "types": "./dist/components/input/index.d.ts",
+        "default": "./dist/components/input/index.js"
+      }
+    },
+    "./form": {
+      "import": {
+        "types": "./dist/components/form/index.d.ts",
+        "default": "./dist/components/form/index.js"
+      },
+      "require": {
+        "types": "./dist/components/form/index.d.ts",
+        "default": "./dist/components/form/index.js"
+      }
+    },
+    "./label": {
+      "import": {
+        "types": "./dist/components/label/index.d.ts",
+        "default": "./dist/components/label/index.js"
+      },
+      "require": {
+        "types": "./dist/components/label/index.d.ts",
+        "default": "./dist/components/label/index.js"
+      }
+    },
+    "./progress": {
+      "import": {
+        "types": "./dist/components/progress/index.d.ts",
+        "default": "./dist/components/progress/index.js"
+      },
+      "require": {
+        "types": "./dist/components/progress/index.d.ts",
+        "default": "./dist/components/progress/index.js"
+      }
+    },
+    "./progress-circle": {
+      "import": {
+        "types": "./dist/components/progress-circle/index.d.ts",
+        "default": "./dist/components/progress-circle/index.js"
+      },
+      "require": {
+        "types": "./dist/components/progress-circle/index.d.ts",
+        "default": "./dist/components/progress-circle/index.js"
+      }
+    },
+    "./radio-group": {
+      "import": {
+        "types": "./dist/components/radio-group/index.d.ts",
+        "default": "./dist/components/radio-group/index.js"
+      },
+      "require": {
+        "types": "./dist/components/radio-group/index.d.ts",
+        "default": "./dist/components/radio-group/index.js"
+      }
+    },
+    "./select": {
+      "import": {
+        "types": "./dist/components/select/index.d.ts",
+        "default": "./dist/components/select/index.js"
+      },
+      "require": {
+        "types": "./dist/components/select/index.d.ts",
+        "default": "./dist/components/select/index.js"
+      }
+    },
+    "./slider": {
+      "import": {
+        "types": "./dist/components/slider/index.d.ts",
+        "default": "./dist/components/slider/index.js"
+      },
+      "require": {
+        "types": "./dist/components/slider/index.d.ts",
+        "default": "./dist/components/slider/index.js"
+      }
+    },
+    "./switch": {
+      "import": {
+        "types": "./dist/components/switch/index.d.ts",
+        "default": "./dist/components/switch/index.js"
+      },
+      "require": {
+        "types": "./dist/components/switch/index.d.ts",
+        "default": "./dist/components/switch/index.js"
+      }
+    },
+    "./table": {
+      "import": {
+        "types": "./dist/components/table/index.d.ts",
+        "default": "./dist/components/table/index.js"
+      },
+      "require": {
+        "types": "./dist/components/table/index.d.ts",
+        "default": "./dist/components/table/index.js"
+      }
+    },
+    "./virtual-list": {
+      "import": {
+        "types": "./dist/components/virtual-list/index.d.ts",
+        "default": "./dist/components/virtual-list/index.js"
+      },
+      "require": {
+        "types": "./dist/components/virtual-list/index.d.ts",
+        "default": "./dist/components/virtual-list/index.js"
+      }
+    },
+    "./virtual-table": {
+      "import": {
+        "types": "./dist/components/virtual-table/index.d.ts",
+        "default": "./dist/components/virtual-table/index.js"
+      },
+      "require": {
+        "types": "./dist/components/virtual-table/index.d.ts",
+        "default": "./dist/components/virtual-table/index.js"
+      }
+    },
+    "./textarea": {
+      "import": {
+        "types": "./dist/components/textarea/index.d.ts",
+        "default": "./dist/components/textarea/index.js"
+      },
+      "require": {
+        "types": "./dist/components/textarea/index.d.ts",
+        "default": "./dist/components/textarea/index.js"
+      }
+    },
+    "./toggle": {
+      "import": {
+        "types": "./dist/components/toggle/index.d.ts",
+        "default": "./dist/components/toggle/index.js"
+      },
+      "require": {
+        "types": "./dist/components/toggle/index.d.ts",
+        "default": "./dist/components/toggle/index.js"
+      }
+    },
+    "./toggle-group": {
+      "import": {
+        "types": "./dist/components/toggle-group/index.d.ts",
+        "default": "./dist/components/toggle-group/index.js"
+      },
+      "require": {
+        "types": "./dist/components/toggle-group/index.d.ts",
+        "default": "./dist/components/toggle-group/index.js"
+      }
+    },
+    "./visually-hidden": {
+      "import": {
+        "types": "./dist/components/visually-hidden/index.d.ts",
+        "default": "./dist/components/visually-hidden/index.js"
+      },
+      "require": {
+        "types": "./dist/components/visually-hidden/index.d.ts",
+        "default": "./dist/components/visually-hidden/index.js"
+      }
+    },
+    "./accordion": {
+      "import": {
+        "types": "./dist/components/accordion/index.d.ts",
+        "default": "./dist/components/accordion/index.js"
+      },
+      "require": {
+        "types": "./dist/components/accordion/index.d.ts",
+        "default": "./dist/components/accordion/index.js"
+      }
+    },
+    "./alert-dialog": {
+      "import": {
+        "types": "./dist/components/alert-dialog/index.d.ts",
+        "default": "./dist/components/alert-dialog/index.js"
+      },
+      "require": {
+        "types": "./dist/components/alert-dialog/index.d.ts",
+        "default": "./dist/components/alert-dialog/index.js"
+      }
+    },
+    "./collapsible": {
+      "import": {
+        "types": "./dist/components/collapsible/index.d.ts",
+        "default": "./dist/components/collapsible/index.js"
+      },
+      "require": {
+        "types": "./dist/components/collapsible/index.d.ts",
+        "default": "./dist/components/collapsible/index.js"
+      }
+    },
+    "./dialog": {
+      "import": {
+        "types": "./dist/components/dialog/index.d.ts",
+        "default": "./dist/components/dialog/index.js"
+      },
+      "require": {
+        "types": "./dist/components/dialog/index.d.ts",
+        "default": "./dist/components/dialog/index.js"
+      }
+    },
+    "./dismissable-layer": {
+      "import": {
+        "types": "./dist/components/dismissable-layer/index.d.ts",
+        "default": "./dist/components/dismissable-layer/index.js"
+      },
+      "require": {
+        "types": "./dist/components/dismissable-layer/index.d.ts",
+        "default": "./dist/components/dismissable-layer/index.js"
+      }
+    },
+    "./dropdown": {
+      "import": {
+        "types": "./dist/components/dropdown/index.d.ts",
+        "default": "./dist/components/dropdown/index.js"
+      },
+      "require": {
+        "types": "./dist/components/dropdown/index.d.ts",
+        "default": "./dist/components/dropdown/index.js"
+      }
+    },
+    "./focus-scope": {
+      "import": {
+        "types": "./dist/components/focus-scope/index.d.ts",
+        "default": "./dist/components/focus-scope/index.js"
+      },
+      "require": {
+        "types": "./dist/components/focus-scope/index.d.ts",
+        "default": "./dist/components/focus-scope/index.js"
+      }
+    },
+    "./hover-card": {
+      "import": {
+        "types": "./dist/components/hover-card/index.d.ts",
+        "default": "./dist/components/hover-card/index.js"
+      },
+      "require": {
+        "types": "./dist/components/hover-card/index.d.ts",
+        "default": "./dist/components/hover-card/index.js"
+      }
+    },
+    "./menu": {
+      "import": {
+        "types": "./dist/components/menu/index.d.ts",
+        "default": "./dist/components/menu/index.js"
+      },
+      "require": {
+        "types": "./dist/components/menu/index.d.ts",
+        "default": "./dist/components/menu/index.js"
+      }
+    },
+    "./menubar": {
+      "import": {
+        "types": "./dist/components/menubar/index.d.ts",
+        "default": "./dist/components/menubar/index.js"
+      },
+      "require": {
+        "types": "./dist/components/menubar/index.d.ts",
+        "default": "./dist/components/menubar/index.js"
+      }
+    },
+    "./overlay-host": {
+      "import": {
+        "types": "./dist/components/overlay-host/index.d.ts",
+        "default": "./dist/components/overlay-host/index.js"
+      },
+      "require": {
+        "types": "./dist/components/overlay-host/index.d.ts",
+        "default": "./dist/components/overlay-host/index.js"
+      }
+    },
+    "./popover": {
+      "import": {
+        "types": "./dist/components/popover/index.d.ts",
+        "default": "./dist/components/popover/index.js"
+      },
+      "require": {
+        "types": "./dist/components/popover/index.d.ts",
+        "default": "./dist/components/popover/index.js"
+      }
+    },
+    "./scroll-area": {
+      "import": {
+        "types": "./dist/components/scroll-area/index.d.ts",
+        "default": "./dist/components/scroll-area/index.js"
+      },
+      "require": {
+        "types": "./dist/components/scroll-area/index.d.ts",
+        "default": "./dist/components/scroll-area/index.js"
+      }
+    },
+    "./toast": {
+      "import": {
+        "types": "./dist/components/toast/index.d.ts",
+        "default": "./dist/components/toast/index.js"
+      },
+      "require": {
+        "types": "./dist/components/toast/index.d.ts",
+        "default": "./dist/components/toast/index.js"
+      }
+    },
+    "./tooltip": {
+      "import": {
+        "types": "./dist/components/tooltip/index.d.ts",
+        "default": "./dist/components/tooltip/index.js"
+      },
+      "require": {
+        "types": "./dist/components/tooltip/index.d.ts",
+        "default": "./dist/components/tooltip/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "clean": "npx rimraf dist node_modules",
+    "dev": "vp pack --watch",
+    "bench": "npm run bench:tier1 && npm run bench:tier2 && npm run bench:tier3",
+    "bench:tier1": "cross-env NODE_ENV=production vp test bench --run --reporter=default --config vitest.bench.tier1.config.ts",
+    "bench:tier2": "cross-env NODE_ENV=production vp test bench --run --reporter=default --config vitest.bench.tier2.config.ts",
+    "bench:tier3": "cross-env NODE_ENV=production vp test bench --run --reporter=default --config vitest.bench.tier3.config.ts",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "npm run test:types",
+    "test": "npm run test:unit && npm run test:integrity && npm run test:jsdom && npm run test:browser",
+    "test:browser": "playwright test",
+    "test:component": "npm run test:browser",
+    "test:jsdom": "npm run build && vp test run --config vitest.test.jsdom.config.ts",
+    "test:types": "tsc6 -p tsconfig.type-tests.json --noEmit && tsc -p tsconfig.type-tests.json --noEmit",
+    "test:unit": "npm run test:types && vp test run --config vitest.test.unit.config.ts",
+    "test:publint": "publint",
+    "pack:check": "node scripts/check-package.mjs",
+    "changelog:check": "node scripts/check-changelog.mjs",
+    "check": "npm run changelog:check && npm run build && npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "test:checks": "vp test run -c vitest.test.checks.config.ts",
+    "test:integrity": "vp test run -c vitest.test.integrity.config.ts"
+  },
+  "devDependencies": {
+    "@askrjs/askr": "^0.5.1",
+    "@askrjs/vite": ">=0.5.0 <0.6.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "^26.6.10",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "axe-core": "^4.14.1",
+    "cross-env": "^10.1.0",
+    "jsdom": "^31.0.1",
+    "playwright": "^1.65.1",
+    "publint": "^0.3.25",
+    "tinybench": "^6.2.5",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite-plus": "1.8.0"
+  },
+  "peerDependencies": {
+    "@askrjs/askr": ">=0.5.0 <0.6.0"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "npm@12.2.3"
+}

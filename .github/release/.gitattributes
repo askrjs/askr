@@ -1,0 +1,7 @@
+# Enforce consistent text handling and LF line endings
+* text=auto eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.sh text eol=lf
+*.txt text eol=lf

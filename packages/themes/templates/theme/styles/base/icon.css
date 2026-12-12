@@ -1,0 +1,12 @@
+:where([data-slot="icon"]) {
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: var(--ak-icon-size, 1em);
+  block-size: var(--ak-icon-size, 1em);
+  vertical-align: -0.125em;
+  color: inherit;
+}
+
+:where([data-slot="icon"][data-decorative="true"]) {
+  speak: none;
+}

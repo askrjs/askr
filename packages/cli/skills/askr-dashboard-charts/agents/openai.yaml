@@ -1,0 +1,4 @@
+interface:
+  display_name: "Askr Dashboard Charts"
+  short_description: "Compose typed Askr dashboard plots"
+  default_prompt: "Use $askr-dashboard-charts to build an accessible typed dashboard plot."

@@ -1,0 +1,135 @@
+:where(html) {
+  font-family: var(--ak-font-family-body);
+}
+
+:where(body) {
+  font-family: var(--ak-font-family-body);
+  font-size: var(--ak-type-3-size);
+  line-height: var(--ak-line-height-normal);
+  letter-spacing: 0;
+}
+
+:where(h1, h2, h3, h4, h5, h6) {
+  color: var(--ak-color-text);
+  font-family: var(--ak-font-family-display);
+  font-weight: var(--ak-font-weight-semibold);
+  text-wrap: balance;
+  margin: 0;
+}
+
+:where(h1) {
+  font-size: var(--ak-type-8-size);
+  line-height: var(--ak-type-8-line-height);
+  letter-spacing: var(--ak-type-8-letter-spacing);
+  font-family: var(--ak-font-family-display);
+  font-weight: 700;
+}
+
+:where(h2) {
+  font-size: var(--ak-type-7-size);
+  line-height: var(--ak-type-7-line-height);
+  letter-spacing: var(--ak-type-7-letter-spacing);
+  font-family: var(--ak-font-family-display);
+  font-weight: 700;
+}
+
+:where(h3) {
+  font-size: var(--ak-type-6-size);
+  line-height: var(--ak-type-6-line-height);
+  letter-spacing: var(--ak-type-6-letter-spacing);
+}
+
+:where(h4) {
+  font-size: var(--ak-type-5-size);
+  line-height: var(--ak-type-5-line-height);
+  letter-spacing: var(--ak-type-5-letter-spacing);
+}
+
+:where(h5) {
+  font-size: var(--ak-type-4-size);
+  line-height: var(--ak-type-4-line-height);
+  letter-spacing: var(--ak-type-4-letter-spacing);
+}
+
+:where(h6) {
+  font-size: var(--ak-type-3-size);
+  line-height: var(--ak-type-3-line-height);
+  letter-spacing: var(--ak-type-3-letter-spacing);
+}
+
+:where(p, li, dd, dt) {
+  color: var(--ak-color-text-muted);
+}
+
+:where(p, li) {
+  margin: 0;
+  font-size: var(--ak-type-3-size);
+  line-height: 1.6;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+:where(small) {
+  font-size: var(--ak-type-1-size);
+  line-height: var(--ak-type-1-line-height);
+  letter-spacing: var(--ak-type-1-letter-spacing);
+}
+
+:where(strong) {
+  font-weight: var(--ak-font-weight-bold);
+}
+
+:where(em) {
+  font-family: var(--ak-font-family-emphasis);
+  font-style: italic;
+}
+
+:where(blockquote) {
+  margin: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--ak-color-border);
+  color: var(--ak-color-text-muted);
+  font-family: var(--ak-font-family-quote);
+  font-size: var(--ak-type-5-size);
+  line-height: var(--ak-type-5-line-height);
+  letter-spacing: var(--ak-type-5-letter-spacing);
+}
+
+:where(code, kbd, samp, pre) {
+  font-family: var(--ak-font-family-mono);
+}
+
+:where(code, kbd) {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16em 0.45em;
+  border: 1px solid color-mix(in srgb, var(--ak-color-border) 86%, var(--ak-color-surface) 14%);
+  border-radius: calc(var(--ak-radius-sm) - 2px);
+  background: color-mix(in srgb, var(--ak-color-surface-muted) 88%, var(--ak-color-surface) 12%);
+  color: var(--ak-color-text);
+  font-size: 0.9em;
+}
+
+:where(pre) {
+  margin: 0;
+  overflow: auto;
+  font-size: var(--ak-type-2-size);
+  line-height: var(--ak-type-2-line-height);
+}
+
+@media (max-width: 720px) {
+  :where(h1) {
+    font-size: var(--ak-type-7-size);
+    line-height: var(--ak-type-7-line-height);
+  }
+
+  :where(h2) {
+    font-size: var(--ak-type-6-size);
+    line-height: var(--ak-type-6-line-height);
+  }
+
+  :where(h3) {
+    font-size: var(--ak-type-5-size);
+    line-height: var(--ak-type-5-line-height);
+  }
+}

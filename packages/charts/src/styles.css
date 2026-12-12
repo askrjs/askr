@@ -1,0 +1,576 @@
+:root {
+  --ak-chart-font-family: var(
+    --ak-font-family-body,
+    Inter,
+    Geist,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif
+  );
+  --ak-chart-font-family-mono: var(
+    --ak-font-family-mono,
+    "Geist Mono",
+    "SFMono-Regular",
+    Menlo,
+    Consolas,
+    monospace
+  );
+  --ak-chart-font-size: var(--ak-font-size-sm, 0.875rem);
+  --ak-chart-font-size-small: var(--ak-font-size-xs, 0.75rem);
+  --ak-chart-font-size-title: var(--ak-font-size-md, 1rem);
+  --ak-chart-line-height: 1.5;
+  --ak-chart-radius: var(--ak-radius-lg, 0.75rem);
+  --ak-chart-radius-small: var(--ak-radius-sm, 0.375rem);
+  --ak-chart-gap: var(--ak-space-4, 1rem);
+  --ak-chart-gap-small: var(--ak-space-2, 0.5rem);
+  --ak-chart-padding: var(--ak-space-5, 1.25rem);
+  --ak-chart-height: 20rem;
+  --ak-chart-control-size: 2rem;
+  --ak-chart-transition-duration: var(--ak-duration-fast, 160ms);
+  --ak-chart-transition-easing: var(--ak-ease-standard, cubic-bezier(0.22, 1, 0.36, 1));
+  --ak-chart-series-1: var(--ak-color-chart-series-1, #2563eb);
+  --ak-chart-series-2: var(--ak-color-chart-series-2, #bb8800);
+  --ak-chart-series-3: var(--ak-color-chart-series-3, #dd0044);
+  --ak-chart-series-4: var(--ak-color-chart-series-4, #889988);
+  --ak-chart-series-5: var(--ak-color-chart-series-5, #bb3399);
+  --ak-chart-series-6: var(--ak-color-chart-series-6, #cc3300);
+  --ak-chart-series-7: var(--ak-color-chart-series-7, #aa6644);
+  --ak-chart-series-8: var(--ak-color-chart-series-8, #5599cc);
+  --ak-chart-series-9: var(--ak-color-chart-series-9, #bb00bb);
+  --ak-chart-series-10: var(--ak-color-chart-series-10, #9900ff);
+}
+
+:root,
+[data-theme="light"] {
+  --ak-chart-bg: var(--ak-color-bg, #ffffff);
+  --ak-chart-surface: var(--ak-color-surface, #ffffff);
+  --ak-chart-surface-muted: var(--ak-color-surface-muted, #f4f4f5);
+  --ak-chart-surface-elevated: var(--ak-color-surface-raised, #ffffff);
+  --ak-chart-border: var(--ak-color-border, #e4e4e7);
+  --ak-chart-text: var(--ak-color-text, #18181b);
+  --ak-chart-text-muted: var(--ak-color-text-muted, #71717a);
+  --ak-chart-grid: var(--ak-color-chart-grid, rgb(113 113 122 / 0.18));
+  --ak-chart-axis: var(--ak-color-chart-axis, rgb(113 113 122 / 0.56));
+  --ak-chart-focus-ring: var(--ak-color-focus-ring, #2563eb);
+  --ak-chart-selection: var(--ak-color-chart-selection, rgb(37 99 235 / 0.16));
+  --ak-chart-selection-border: var(--ak-color-chart-selection-border, #2563eb);
+  --ak-chart-crosshair: var(--ak-color-chart-crosshair, rgb(63 63 70 / 0.68));
+  --ak-chart-tooltip-bg: var(--ak-color-popover, #18181b);
+  --ak-chart-tooltip-fg: var(--ak-color-text-inverse, #fafafa);
+  --ak-chart-tooltip-border: rgb(255 255 255 / 0.14);
+  --ak-chart-shadow: var(--ak-shadow-md, 0 12px 32px rgb(24 24 27 / 0.12));
+}
+
+[data-theme="dark"] {
+  --ak-chart-bg: var(--ak-color-bg, #09090b);
+  --ak-chart-surface: var(--ak-color-surface, #18181b);
+  --ak-chart-surface-muted: var(--ak-color-surface-muted, #27272a);
+  --ak-chart-surface-elevated: var(--ak-color-surface-raised, #27272a);
+  --ak-chart-border: var(--ak-color-border, rgb(255 255 255 / 0.14));
+  --ak-chart-text: var(--ak-color-text, #fafafa);
+  --ak-chart-text-muted: var(--ak-color-text-muted, #a1a1aa);
+  --ak-chart-grid: var(--ak-color-chart-grid, rgb(161 161 170 / 0.2));
+  --ak-chart-axis: var(--ak-color-chart-axis, rgb(161 161 170 / 0.6));
+  --ak-chart-focus-ring: var(--ak-color-focus-ring, #60a5fa);
+  --ak-chart-selection: var(--ak-color-chart-selection, rgb(96 165 250 / 0.2));
+  --ak-chart-selection-border: var(--ak-color-chart-selection-border, #60a5fa);
+  --ak-chart-crosshair: var(--ak-color-chart-crosshair, rgb(212 212 216 / 0.72));
+  --ak-chart-tooltip-bg: var(--ak-color-popover, #fafafa);
+  --ak-chart-tooltip-fg: var(--ak-color-text-inverse, #18181b);
+  --ak-chart-tooltip-border: rgb(24 24 27 / 0.14);
+  --ak-chart-shadow: var(--ak-shadow-md, 0 16px 40px rgb(0 0 0 / 0.42));
+}
+
+:where(.ak-plot-root, [data-slot="plot-root"]),
+:where(.ak-plot-root, [data-slot="plot-root"]) * {
+  box-sizing: border-box;
+}
+
+:where(.ak-plot-root, [data-slot="plot-root"]) {
+  position: relative;
+  display: grid;
+  min-inline-size: 0;
+  inline-size: 100%;
+  gap: var(--ak-chart-gap);
+  color: var(--ak-chart-text);
+  font-family: var(--ak-chart-font-family);
+  font-size: var(--ak-chart-font-size);
+  line-height: var(--ak-chart-line-height);
+  container-type: inline-size;
+}
+
+:where(.ak-plot-header, [data-slot="plot-header"]) {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.25rem;
+}
+
+:where(.ak-plot-title, [data-slot="plot-title"]) {
+  margin: 0;
+  color: var(--ak-chart-text);
+  font-size: var(--ak-chart-font-size-title);
+  font-weight: 650;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+:where(.ak-plot-description, [data-slot="plot-description"]),
+:where(.ak-plot-summary, [data-slot="plot-summary"]),
+:where(.ak-plot-instructions, [data-slot="plot-instructions"]),
+:where(.ak-plot-live-status, [data-slot="plot-live-status"]) {
+  margin: 0;
+  color: var(--ak-chart-text-muted);
+  font-size: var(--ak-chart-font-size-small);
+}
+
+:where(.ak-plot-body, [data-slot="plot-body"]) {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--ak-chart-gap-small) var(--ak-chart-gap);
+}
+
+:where(.ak-plot-frame, [data-slot="plot-frame"]) {
+  position: relative;
+  order: 2;
+  flex: 1 1 20rem;
+  isolation: isolate;
+  min-inline-size: 0;
+  inline-size: 100%;
+  block-size: var(--ak-chart-height);
+  min-block-size: 10rem;
+  overflow: clip;
+  border: 0;
+  border-radius: var(--ak-chart-radius);
+  background: var(--ak-chart-surface);
+  outline: 1px solid var(--ak-chart-border);
+  outline-offset: -1px;
+}
+
+:where(.ak-plot-graphic, [data-slot="plot-graphic"]):focus-visible {
+  outline: 2px solid var(--ak-chart-focus-ring);
+  outline-offset: -2px;
+}
+
+:where(.ak-plot-graphic, [data-slot="plot-graphic"]) {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: inherit;
+}
+
+:where(.ak-plot-canvas, [data-slot="plot-canvas"]),
+:where(.ak-plot-canvas-chrome, [data-slot="plot-canvas-chrome"]),
+:where(.ak-plot-canvas-marks, [data-slot="plot-canvas-marks"]),
+:where(.ak-plot-canvas-overlay, [data-slot="plot-canvas-overlay"]) {
+  position: absolute;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+:where(.ak-plot-canvas-chrome, [data-slot="plot-canvas-chrome"]),
+:where(.ak-plot-canvas-marks, [data-slot="plot-canvas-marks"]) {
+  z-index: 0;
+  pointer-events: none;
+}
+
+:where(.ak-plot-canvas-overlay, [data-slot="plot-canvas-overlay"]) {
+  z-index: 1;
+  cursor: default;
+  outline: none;
+  touch-action: pan-x pan-y;
+}
+
+:where(.ak-plot-frame, [data-slot="plot-frame"])[data-cursor="inspect"]
+  :where(.ak-plot-canvas-overlay, [data-slot="plot-canvas-overlay"]) {
+  cursor: crosshair;
+}
+
+:where(.ak-plot-frame, [data-slot="plot-frame"])[data-cursor="action"]
+  :where(.ak-plot-canvas-overlay, [data-slot="plot-canvas-overlay"]) {
+  cursor: pointer;
+}
+
+:where(.ak-plot-root, [data-slot="plot-root"])[data-interactive="true"]
+  :where(.ak-plot-canvas-overlay, [data-slot="plot-canvas-overlay"]) {
+  touch-action: none;
+}
+
+:where(.ak-plot-root, [data-slot="plot-root"])[data-panning="true"]
+  :where(.ak-plot-canvas-overlay, [data-slot="plot-canvas-overlay"]) {
+  cursor: grabbing;
+}
+
+:where(.ak-plot-empty-state, [data-slot="plot-empty-state"]) {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: var(--ak-chart-gap-small);
+  padding: var(--ak-chart-padding);
+  color: var(--ak-chart-text-muted);
+  text-align: center;
+  background: var(--ak-chart-surface);
+}
+
+:where(.ak-plot-legend, [data-slot="plot-legend"]) {
+  min-inline-size: 0;
+}
+
+:where(.ak-plot-legends, [data-slot="plot-legends"]) {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--ak-chart-gap-small);
+}
+
+:where(.ak-plot-legends, [data-slot="plot-legends"])[data-plot-legend-position="top"] {
+  order: 0;
+  flex: 1 0 100%;
+}
+
+:where(.ak-plot-legends, [data-slot="plot-legends"])[data-plot-legend-position="left"] {
+  order: 1;
+  flex: 0 1 auto;
+}
+
+:where(.ak-plot-legends, [data-slot="plot-legends"])[data-plot-legend-position="right"] {
+  order: 3;
+  flex: 0 1 auto;
+}
+
+:where(.ak-plot-legends, [data-slot="plot-legends"])[data-plot-legend-position="bottom"] {
+  order: 4;
+  flex: 1 0 100%;
+}
+
+:where(.ak-plot-legends, [data-slot="plot-legends"])
+  :where(.ak-plot-legend-title, [data-slot="plot-legend-title"]):last-child {
+  margin-block-end: 0;
+}
+
+:where(.ak-plot-legends, [data-slot="plot-legends"])[data-plot-legend-position="left"]
+  :where(.ak-plot-legend-list, [data-slot="plot-legend-list"]),
+:where(.ak-plot-legends, [data-slot="plot-legends"])[data-plot-legend-position="right"]
+  :where(.ak-plot-legend-list, [data-slot="plot-legend-list"]) {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+:where(.ak-plot-legend-title, [data-slot="plot-legend-title"]) {
+  margin: 0 0 var(--ak-chart-gap-small);
+  color: var(--ak-chart-text);
+  font-size: var(--ak-chart-font-size-small);
+  font-weight: 650;
+}
+
+:where(.ak-plot-legend-list, [data-slot="plot-legend-list"]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ak-chart-gap-small) var(--ak-chart-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(.ak-plot-legend-item, [data-slot="plot-legend-item"]) {
+  display: inline-flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 0.375rem;
+  border: 0;
+  border-radius: var(--ak-chart-radius-small);
+  padding: 0.25rem 0.375rem;
+  background: transparent;
+  color: var(--ak-chart-text-muted);
+  font: inherit;
+  font-size: var(--ak-chart-font-size-small);
+  line-height: 1.25;
+}
+
+button:where(.ak-plot-legend-item, [data-slot="plot-legend-item"]) {
+  cursor: pointer;
+}
+
+:where(.ak-plot-legend-item, [data-slot="plot-legend-item"]):hover {
+  background: var(--ak-chart-surface-muted);
+  color: var(--ak-chart-text);
+}
+
+:where(.ak-plot-legend-item, [data-slot="plot-legend-item"]):focus-visible {
+  outline: 2px solid var(--ak-chart-focus-ring);
+  outline-offset: 2px;
+}
+
+:where(.ak-plot-legend-item, [data-slot="plot-legend-item"])[aria-pressed="false"]
+  :where(.ak-plot-legend-swatch, [data-slot="plot-legend-swatch"]),
+:where(.ak-plot-legend-item, [data-slot="plot-legend-item"])[data-filtered="true"]
+  :where(.ak-plot-legend-swatch, [data-slot="plot-legend-swatch"]) {
+  opacity: 0.4;
+}
+
+:where(.ak-plot-legend-swatch, [data-slot="plot-legend-swatch"]) {
+  flex: 0 0 auto;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border: 1px solid var(--ak-chart-border);
+  border-radius: 999px;
+  background: var(--ak-chart-series-color, currentcolor);
+}
+
+:where(.ak-plot-tooltip, [data-slot="plot-tooltip"]) {
+  position: absolute;
+  z-index: 4;
+  inset-inline-start: var(--ak-chart-tooltip-x, 50%);
+  inset-block-start: var(--ak-chart-tooltip-y, 50%);
+  max-inline-size: min(18rem, calc(100% - 1rem));
+  border: 1px solid var(--ak-chart-tooltip-border);
+  border-radius: var(--ak-chart-radius-small);
+  padding: 0.5rem 0.625rem;
+  background: var(--ak-chart-tooltip-bg);
+  box-shadow: var(--ak-chart-shadow);
+  color: var(--ak-chart-tooltip-fg);
+  font-size: var(--ak-chart-font-size-small);
+  line-height: 1.35;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 0.5rem));
+  transition:
+    opacity var(--ak-chart-transition-duration) var(--ak-chart-transition-easing),
+    transform var(--ak-chart-transition-duration) var(--ak-chart-transition-easing);
+}
+
+:where(.ak-plot-tooltip, [data-slot="plot-tooltip"])[data-open="true"],
+:where(.ak-plot-tooltip, [data-slot="plot-tooltip"])[aria-hidden="false"] {
+  opacity: 1;
+  transform: translate(-50%, calc(-100% - 0.25rem));
+}
+
+:where(.ak-plot-tooltip-heading, [data-slot="plot-tooltip-heading"]) {
+  display: block;
+  margin-block-end: 0.375rem;
+  font-weight: 650;
+}
+
+:where(.ak-plot-tooltip-values, [data-slot="plot-tooltip-values"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.125rem 0.75rem;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.ak-plot-tooltip-values, [data-slot="plot-tooltip-values"]) dt,
+:where(.ak-plot-tooltip-values, [data-slot="plot-tooltip-values"]) dd {
+  margin: 0;
+}
+
+:where(.ak-plot-tooltip-values, [data-slot="plot-tooltip-values"]) dt {
+  opacity: 0.72;
+}
+
+:where(.ak-plot-controls, [data-slot="plot-controls"]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ak-chart-gap-small);
+}
+
+:where(.ak-plot-control, [data-slot="plot-control"]),
+:where(.ak-plot-data-toggle, [data-slot="plot-data-toggle"]) {
+  display: inline-flex;
+  min-block-size: var(--ak-chart-control-size);
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border: 1px solid var(--ak-chart-border);
+  border-radius: var(--ak-chart-radius-small);
+  padding: 0.25rem 0.625rem;
+  background: var(--ak-chart-surface);
+  color: var(--ak-chart-text);
+  font: inherit;
+  font-size: var(--ak-chart-font-size-small);
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color var(--ak-chart-transition-duration) var(--ak-chart-transition-easing),
+    background-color var(--ak-chart-transition-duration) var(--ak-chart-transition-easing);
+}
+
+:where(.ak-plot-control, [data-slot="plot-control"]):hover,
+:where(.ak-plot-data-toggle, [data-slot="plot-data-toggle"]):hover {
+  border-color: var(--ak-chart-axis);
+  background: var(--ak-chart-surface-muted);
+}
+
+:where(.ak-plot-control, [data-slot="plot-control"]):focus-visible,
+:where(.ak-plot-data-toggle, [data-slot="plot-data-toggle"]):focus-visible {
+  outline: 2px solid var(--ak-chart-focus-ring);
+  outline-offset: 2px;
+}
+
+:where(.ak-plot-control, [data-slot="plot-control"]):disabled,
+:where(.ak-plot-data-toggle, [data-slot="plot-data-toggle"]):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:where(.ak-plot-live-status, [data-slot="plot-live-status"])[data-following="true"]::before {
+  display: inline-block;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  margin-inline-end: 0.375rem;
+  border-radius: 999px;
+  background: var(--ak-chart-series-3);
+  content: "";
+}
+
+:where(.ak-plot-data-panel, [data-slot="plot-data-panel"]) {
+  min-inline-size: 0;
+  max-block-size: min(32rem, 70vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ak-chart-border);
+  border-radius: var(--ak-chart-radius);
+  background: var(--ak-chart-surface);
+}
+
+:where(.ak-plot-data-table, [data-slot="plot-data-table"]) {
+  inline-size: 100%;
+  border-collapse: collapse;
+  color: var(--ak-chart-text);
+  font-size: var(--ak-chart-font-size-small);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+:where(.ak-plot-data-table, [data-slot="plot-data-table"]) caption {
+  padding: 0.625rem;
+  color: var(--ak-chart-text);
+  font-weight: 650;
+  text-align: start;
+}
+
+:where(.ak-plot-data-table, [data-slot="plot-data-table"]) :where(th, td) {
+  border-block-end: 1px solid var(--ak-chart-border);
+  padding: 0.5rem 0.625rem;
+  text-align: start;
+  white-space: nowrap;
+}
+
+:where(.ak-plot-data-table, [data-slot="plot-data-table"]) tbody td {
+  font-family: var(--ak-chart-font-family-mono);
+}
+
+:where(.ak-plot-data-table, [data-slot="plot-data-table"]) thead th {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  background: var(--ak-chart-surface-muted);
+  color: var(--ak-chart-text);
+  font-weight: 650;
+}
+
+:where(.ak-plot-data-table, [data-slot="plot-data-table"]) tbody tr:last-child :where(th, td) {
+  border-block-end: 0;
+}
+
+:where(.ak-plot-data-table, [data-slot="plot-data-table"]) tbody tr:hover {
+  background: var(--ak-chart-surface-muted);
+}
+
+:where(.ak-plot-sr-only, [data-plot-visually-hidden="true"]) {
+  position: absolute !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+}
+
+:where(.ak-plot-root, [data-slot="plot-root"]) [hidden] {
+  display: none !important;
+}
+
+@container (max-width: 32rem) {
+  :where(.ak-plot-root, [data-slot="plot-root"]) {
+    --ak-chart-height: 16rem;
+    --ak-chart-padding: 0.875rem;
+  }
+
+  :where(.ak-plot-controls, [data-slot="plot-controls"]) {
+    justify-content: flex-start;
+  }
+
+  :where(.ak-plot-body, [data-slot="plot-body"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :where(.ak-plot-frame, [data-slot="plot-frame"]),
+  :where(.ak-plot-legends, [data-slot="plot-legends"]) {
+    inline-size: 100%;
+  }
+
+  :where(.ak-plot-legends, [data-slot="plot-legends"])[data-plot-legend-position="left"]
+    :where(.ak-plot-legend-list, [data-slot="plot-legend-list"]),
+  :where(.ak-plot-legends, [data-slot="plot-legends"])[data-plot-legend-position="right"]
+    :where(.ak-plot-legend-list, [data-slot="plot-legend-list"]) {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  :where(.ak-plot-legend-list, [data-slot="plot-legend-list"]) {
+    gap: 0.25rem 0.5rem;
+  }
+
+  :where(.ak-plot-data-panel, [data-slot="plot-data-panel"]) {
+    border-radius: var(--ak-chart-radius-small);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.ak-plot-root, [data-slot="plot-root"]),
+  :where(.ak-plot-root, [data-slot="plot-root"]) * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :where(.ak-plot-control, [data-slot="plot-control"]),
+  :where(.ak-plot-data-toggle, [data-slot="plot-data-toggle"]),
+  :where(.ak-plot-data-panel, [data-slot="plot-data-panel"]) {
+    border-color: CanvasText;
+  }
+
+  :where(.ak-plot-frame, [data-slot="plot-frame"]) {
+    outline-color: CanvasText;
+  }
+
+  :where(.ak-plot-legend-swatch, [data-slot="plot-legend-swatch"]) {
+    forced-color-adjust: none;
+  }
+}
+
+@media print {
+  :where(.ak-plot-controls, [data-slot="plot-controls"]),
+  :where(.ak-plot-tooltip, [data-slot="plot-tooltip"]),
+  :where(.ak-plot-canvas-overlay, [data-slot="plot-canvas-overlay"]) {
+    display: none !important;
+  }
+
+  :where(.ak-plot-frame, [data-slot="plot-frame"]) {
+    break-inside: avoid;
+    box-shadow: none;
+  }
+}

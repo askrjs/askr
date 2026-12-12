@@ -1,0 +1,41 @@
+{
+  "name": "{{appName}}",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "npm run build:client && npm run generate",
+    "build:client": "vp build --outDir .askr/client",
+    "generate": "askr ssg --config ./ssg.config.ts --output ./dist",
+    "generate:incremental": "npm run generate -- --incremental",
+    "preview": "vp preview",
+    "test": "vp test run -c ./vitest.config.ts",
+    "typecheck": "tsc --noEmit",
+    "fmt": "vp fmt .",
+    "check": "vp lint --deny-warnings && vp run typecheck && vp run test && vp run build"
+  },
+  "dependencies": {
+    "@askrjs/askr": "^0.5.1",
+    "@askrjs/themes": "^0.5.1",
+    "@askrjs/ui": ">=0.5.0 <0.6.0"
+  },
+  "devDependencies": {
+    "@askrjs/cli": "^0.5.1",
+    "@askrjs/lint": "^0.1.0",
+    "@askrjs/vite": ">=0.5.0 <0.6.0",
+    "@types/node": "^26.6.10",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite-plus": "1.8.0",
+    "vitest": "5.1.1"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "npm@12.2.3"
+}

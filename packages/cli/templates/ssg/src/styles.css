@@ -1,0 +1,89 @@
+@import "@askrjs/themes/default";
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ak-color-fg);
+  font-family: var(--ak-font-family);
+  line-height: 1.5;
+  background: var(--ak-color-bg);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site-shell {
+  min-height: 100vh;
+}
+
+.site-main {
+  padding-block: clamp(2rem, 4vw, 4rem);
+}
+
+.brand {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.brand strong {
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+}
+
+.brand span {
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-sm);
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ak-space-sm);
+}
+
+.card-grid {
+  display: grid;
+  gap: var(--ak-space-lg);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.text-muted {
+  color: var(--ak-color-text-muted);
+}
+
+code {
+  padding: 0.15em 0.4em;
+  border-radius: 0.4rem;
+  background: var(--ak-color-surface-muted);
+  font-size: 0.9em;
+}
+
+.counter-value {
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  font-weight: var(--ak-font-weight-bold);
+  letter-spacing: -0.05em;
+}
+
+.counter-controls,
+.preview-controls,
+.resource-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ak-space-sm);
+  align-items: center;
+}
+
+.resource-panel {
+  display: grid;
+  gap: var(--ak-space-sm);
+}

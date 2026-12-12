@@ -1,0 +1,73 @@
+:where(.card, [data-slot="card"]) {
+  display: grid;
+  gap: var(--ak-space-2xl);
+  --_card-inset: var(--ak-card-inset, var(--ak-space-2xl));
+  padding: var(--ak-space-2xl) var(--_card-inset);
+  /* Card sections at any depth read this; the root owns their inline inset. */
+  --_card-section-inset: 0;
+  border: 1px solid var(--ak-color-border);
+  border-radius: var(--ak-radius-xl);
+  background: var(--ak-color-surface);
+  color: var(--ak-color-text);
+  overflow: hidden;
+  box-shadow: none;
+}
+
+:where(.card-raised, [data-slot="card"][data-variant="raised"]) {
+  background: var(--ak-color-surface-raised);
+  border-color: var(--ak-color-border);
+  box-shadow: var(--ak-shadow-md);
+}
+
+/* Floating and menu surfaces inside a card are their own surface, so their sections keep padding. */
+:where(
+  [data-slot="menu-content"],
+  [data-slot="dropdown-content"],
+  [data-slot="menubar-content"],
+  [data-slot="navigation-menu-content"],
+  [data-slot="navigation-menu-viewport"],
+  [data-slot="nav-dropdown-content"],
+  [data-slot="popover-content"],
+  [data-slot="hover-card-content"],
+  [data-slot="dialog-content"],
+  [data-slot="command-dialog"],
+  [data-slot="sheet-content"],
+  [data-slot="select-content"],
+  [data-slot="combobox-list"],
+  [data-slot="tooltip-content"],
+  [data-slot="toast"],
+  [data-command-palette-content]
+):where(:not(.card, [data-slot="card"])) {
+  --_card-section-inset: initial;
+}
+
+/* data-bleed opts a direct child out of the card inset, for media, tables, and separators; a menu
+   placed directly in a card bleeds by default, and data-bleed="false" opts either back in. The
+   bled child stretches to the grid area plus the negative margins; auto width (rather than a
+   percentage) keeps tables correct in Firefox. The selector carries (0,1,0) so it beats the
+   child's own inline-size: 100%. */
+:where(.card, [data-slot="card"])
+  > :is([data-bleed], [data-slot="menu-content"]):where(:not([data-bleed="false"])) {
+  inline-size: auto;
+  max-inline-size: none;
+  justify-self: stretch;
+  margin-inline: calc(-1 * var(--_card-inset));
+}
+
+/* A bled menu becomes card navigation: the card supplies the frame. */
+:where(.card, [data-slot="card"]) > [data-slot="menu-content"]:where(:not([data-bleed="false"])) {
+  border-inline: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:where(.card, [data-slot="card"]) :where(h2, h3, h4, h5, h6) {
+  margin: 0;
+  font-size: var(--ak-font-size-lg);
+  line-height: var(--ak-line-height-tight);
+  letter-spacing: 0;
+}
+
+:where(.card, [data-slot="card"]) :where(p) {
+  margin: 0;
+}

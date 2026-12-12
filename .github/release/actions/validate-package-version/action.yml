@@ -1,0 +1,50 @@
+name: Validate package version
+description: Validate that package.json version matches a semver tag.
+inputs:
+  package-json-path:
+    description: Path to the package.json file.
+    required: true
+    default: package.json
+  tag:
+    description: Release tag to validate against package.json, for example v1.2.3.
+    required: true
+outputs:
+  version:
+    description: The package.json version.
+    value: ${{ steps.compare.outputs.version }}
+  tag:
+    description: The validated release tag.
+    value: ${{ steps.compare.outputs.tag }}
+  normalized:
+    description: The validated release tag without a leading v prefix.
+    value: ${{ steps.compare.outputs.normalized }}
+runs:
+  using: composite
+  steps:
+    - name: Compare package version to tag
+      id: compare
+      shell: bash
+      env:
+        INPUT_PACKAGE_JSON_PATH: ${{ inputs.package-json-path }}
+        INPUT_TAG: ${{ inputs.tag }}
+      run: |
+        package_path=$INPUT_PACKAGE_JSON_PATH
+        package_version=$(node -e "const fs = require('fs'); const path = process.argv[1]; const pkg = JSON.parse(fs.readFileSync(path, 'utf8')); if (!pkg.version) { throw new Error('package.json missing version'); } process.stdout.write(pkg.version);" "$package_path")
+
+        tag=$INPUT_TAG
+
+        if ! [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "tag must be a semver major.minor.patch string, optionally prefixed with v"
+          exit 1
+        fi
+
+        normalized="${tag#v}"
+
+        if [ "$package_version" != "$normalized" ]; then
+          echo "package version ($package_version) does not match tag ($tag)"
+          exit 1
+        fi
+
+        echo "version=$package_version" >> "$GITHUB_OUTPUT"
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "normalized=$normalized" >> "$GITHUB_OUTPUT"

@@ -1,0 +1,226 @@
+:where([data-slot="virtual-table"]) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  border: 1px solid var(--ak-color-border);
+  border-radius: var(--ak-radius-lg);
+  background: var(--ak-color-surface);
+  color: var(--ak-color-text);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ak-color-border-strong) transparent;
+  transition:
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="virtual-table"][data-viewport="lg"]) {
+  block-size: 28rem;
+}
+
+:where([data-slot="virtual-table-table"]) {
+  inline-size: 100%;
+  min-inline-size: var(--ak-virtual-table-min-inline-size, 44rem);
+  border-collapse: collapse;
+  border-spacing: 0;
+  background: transparent;
+  color: inherit;
+}
+
+:where([data-slot="virtual-table"][data-table-width="compact"])
+  :where([data-slot="virtual-table-table"]) {
+  min-inline-size: var(--ak-virtual-table-compact-min-inline-size, 40rem);
+}
+
+:where([data-slot="virtual-table-head"]) {
+  background: var(--ak-color-surface-muted);
+  box-shadow: inset 0 -1px 0 var(--ak-color-border);
+}
+
+:where([data-slot="virtual-table-header-row"]) {
+  background: inherit;
+}
+
+:where([data-slot="virtual-table"][data-at-top="false"]) :where([data-slot="virtual-table-head"]) {
+  box-shadow:
+    inset 0 -1px 0 var(--ak-color-border),
+    var(--ak-shadow-md);
+}
+
+:where([data-slot="virtual-table-body"]) {
+  background: transparent;
+}
+
+:where([data-slot="virtual-table-header-cell"], [data-slot="virtual-table-cell"]) {
+  font-size: var(--ak-font-size-sm);
+  line-height: var(--ak-line-height-normal);
+  text-align: start;
+  vertical-align: middle;
+}
+
+:where([data-slot="virtual-table-header-cell"]) {
+  padding: 0 var(--ak-space-sm);
+  background: inherit;
+  color: var(--ak-color-text-muted);
+  font-weight: var(--ak-font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where([data-slot="virtual-table-cell"]) {
+  position: relative;
+  padding: 0;
+  border-block-end: 1px solid var(--ak-color-border);
+  color: var(--ak-color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where([data-slot="virtual-table-row"]) {
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="virtual-table-row"])
+  :where(
+    [data-slot="input"]:not(:disabled, [data-disabled], [aria-disabled="true"]),
+    [data-slot="textarea"]:not(:disabled, [data-disabled], [aria-disabled="true"]),
+    [contenteditable="true"],
+    [role="searchbox"],
+    [role="spinbutton"],
+    [role="textbox"]
+  ) {
+  cursor: text;
+}
+
+:where([data-slot="virtual-table-row"]:hover) {
+  background: var(--ak-color-hover);
+}
+
+:where([data-slot="virtual-table-row"][data-selected="true"]) {
+  background: var(--ak-color-selected);
+  color: var(--ak-color-text);
+  box-shadow: inset 0 0 0 var(--ak-border-width-sm) var(--ak-color-selected-border);
+}
+
+:where(
+  [data-slot="virtual-table-row"][data-selected="true"]
+    > [data-slot="virtual-table-cell"]:first-child
+)::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--ak-border-width-md);
+  background: var(--ak-color-primary);
+  content: "";
+}
+
+:where([data-slot="virtual-table-spacer-row"]) {
+  background: transparent;
+}
+
+:where([data-slot="virtual-table-cell-content"]) {
+  display: flex;
+  align-items: center;
+  gap: var(--ak-space-xs);
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  padding-inline: var(--ak-space-sm);
+  box-sizing: border-box;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(
+  [data-slot="virtual-table-cell-content"] > [data-slot="text"],
+  [data-slot="virtual-table-cell-content"] > [data-truncate="true"]
+) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(
+  [data-slot="virtual-table-header-cell"]:has([role="checkbox"]),
+  [data-slot="virtual-table-cell-content"]:has([role="checkbox"])
+) {
+  padding-inline-end: 0;
+}
+
+:where([data-slot="virtual-table-header-cell"] > [role="checkbox"]) {
+  transform: translateY(2px);
+}
+
+:where(
+  [data-slot="virtual-table-body"]
+    > [data-slot="virtual-table-row"][data-terminal-row="true"]
+    > [data-slot="virtual-table-cell"]
+) {
+  border-block-end: 0;
+}
+
+:where([data-slot="virtual-table"]:focus-visible, [data-slot="virtual-table-table"]:focus-visible) {
+  outline: none;
+}
+
+:where(
+  [data-slot="virtual-table"]:focus-visible,
+  [data-slot="virtual-table"]:has([data-slot="virtual-table-table"]:focus-visible)
+) {
+  border-color: var(--ak-color-ring);
+  outline: var(--ak-focus-ring-width) solid var(--ak-color-focus-ring);
+  outline-offset: var(--ak-focus-ring-offset);
+}
+
+@media (forced-colors: active) {
+  :where([data-slot="virtual-table"]) {
+    border-color: CanvasText;
+  }
+
+  :where(
+    [data-slot="virtual-table"]:focus-visible,
+    [data-slot="virtual-table"]:has([data-slot="virtual-table-table"]:focus-visible)
+  ) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+
+  :where([data-slot="virtual-table-head"]) {
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: inset 0 -1px 0 CanvasText;
+  }
+
+  :where([data-slot="virtual-table-header-cell"], [data-slot="virtual-table-cell"]) {
+    border-color: CanvasText;
+  }
+
+  :where([data-slot="virtual-table-row"][data-selected="true"]) {
+    background: Highlight;
+    color: HighlightText;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+
+  :where([data-slot="virtual-table-row"][data-selected="true"] > [data-slot="virtual-table-cell"]) {
+    color: HighlightText;
+  }
+
+  :where(
+    [data-slot="virtual-table-row"][data-selected="true"]
+      > [data-slot="virtual-table-cell"]:first-child
+  )::before {
+    background: HighlightText;
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tgz
+.DS_Store
+test-results/
+playwright-report/
+
+# Local agent state and worktrees
+.claude/
+.vitest/

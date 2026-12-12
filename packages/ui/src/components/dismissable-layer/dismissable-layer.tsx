@@ -1,0 +1,364 @@
+import type { JSX } from '@askrjs/askr/jsx-runtime';
+import { Slot } from '@askrjs/askr/foundations/structures';
+import {
+  composeRefs,
+  mergeProps,
+  type Ref,
+} from '@askrjs/askr/foundations/utilities';
+import { getSignal, state } from '@askrjs/askr';
+import { resolveCompoundId } from '../_internal/id';
+import type {
+  DismissableLayerAsChildProps,
+  DismissableLayerProps,
+} from './dismissable-layer.types';
+
+type LayerEntry = {
+  node: Element | null;
+  unregister: (() => void) | null;
+  unregisterDocumentListeners: (() => void) | null;
+  isTop: (() => boolean) | null;
+  setNode: (node: Element | null) => void;
+  handleKeyDown: (event: KeyboardEvent) => void;
+  handlePointerDownCapture: (event: PointerEvent) => void;
+  lastEscapeEvent: KeyboardEvent | null;
+  lastOutsidePointerEvent: PointerEvent | null;
+  disabled: boolean;
+  disableOutsidePointerEvents: boolean;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  onPointerDownOutside?: (event: PointerEvent) => void;
+  onInteractOutside?: (event: Event) => void;
+  onDismiss?: () => void;
+  cleanupSignal: AbortSignal | null;
+};
+
+const layerEntries = new Map<object, LayerEntry>();
+
+/**
+ * Mounted layers mapped to their registration order. A later registration is
+ * above an earlier one, except that a layer nested inside another layer's
+ * element is always above that ancestor: nested refs attach child-first, so
+ * registration order alone would put the outer layer on top.
+ */
+const mountedLayers = new Map<LayerEntry, number>();
+let nextLayerOrder = 1;
+
+function shouldBlockPointerEvent(event: PointerEvent): boolean {
+  const target = event.target;
+  if (!target || !('nodeType' in target)) return false;
+  const targetNode = target as Node;
+  const activeLayers = Array.from(mountedLayers.keys()).filter(
+    (entry) =>
+      !entry.disabled &&
+      entry.node &&
+      entry.node.ownerDocument === targetNode.ownerDocument
+  );
+
+  for (const entry of activeLayers) {
+    if (
+      !entry.disableOutsidePointerEvents ||
+      entry.node?.contains(targetNode)
+    ) {
+      continue;
+    }
+
+    const targetIsInHigherLayer = activeLayers.some(
+      (other) =>
+        other !== entry &&
+        other.node?.contains(targetNode) &&
+        isAbove(other, entry)
+    );
+    if (!targetIsInHigherLayer) return true;
+  }
+
+  return false;
+}
+
+function isAbove(candidate: LayerEntry, other: LayerEntry): boolean {
+  const candidateNode = candidate.node;
+  const otherNode = other.node;
+
+  if (candidateNode && otherNode && candidateNode !== otherNode) {
+    if (otherNode.contains(candidateNode)) {
+      return true;
+    }
+
+    if (candidateNode.contains(otherNode)) {
+      return false;
+    }
+  }
+
+  return (mountedLayers.get(candidate) ?? 0) > (mountedLayers.get(other) ?? 0);
+}
+
+function isTopLayer(entry: LayerEntry): boolean {
+  if (entry.disabled || !mountedLayers.has(entry)) {
+    return false;
+  }
+
+  for (const other of mountedLayers.keys()) {
+    if (
+      other !== entry &&
+      !other.disabled &&
+      other.node?.ownerDocument === entry.node?.ownerDocument &&
+      isAbove(other, entry)
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function getLayerEntry(identity: object): LayerEntry {
+  const existing = layerEntries.get(identity);
+
+  if (existing) {
+    return existing;
+  }
+
+  const created: LayerEntry = {
+    node: null,
+    unregister: null,
+    isTop: null,
+    setNode: (node: Element | null) => {
+      if (!node) {
+        const detached = created.node;
+        queueMicrotask(() => {
+          if (created.node === detached && !detached?.isConnected) {
+            unregisterLayer(created);
+          }
+        });
+        return;
+      }
+
+      if (created.node === node) {
+        return;
+      }
+
+      const order = mountedLayers.get(created);
+      unregisterLayer(created);
+
+      created.node = node;
+      mountedLayers.set(created, order ?? nextLayerOrder++);
+      const ownerDocument = node.ownerDocument;
+      const handleDocumentKeyDown = (event: KeyboardEvent) => {
+        created.handleKeyDown(event);
+      };
+      const handleDocumentPointerDown = (event: PointerEvent) => {
+        created.handlePointerDownCapture(event);
+      };
+
+      ownerDocument.addEventListener('keydown', handleDocumentKeyDown, true);
+      ownerDocument.addEventListener(
+        'pointerdown',
+        handleDocumentPointerDown,
+        true
+      );
+      created.unregister = () => {
+        mountedLayers.delete(created);
+      };
+      created.unregisterDocumentListeners = () => {
+        ownerDocument.removeEventListener(
+          'keydown',
+          handleDocumentKeyDown,
+          true
+        );
+        ownerDocument.removeEventListener(
+          'pointerdown',
+          handleDocumentPointerDown,
+          true
+        );
+      };
+      created.isTop = () => isTopLayer(created);
+    },
+    handleKeyDown: (event: KeyboardEvent) => {
+      if (created.disabled) {
+        return;
+      }
+
+      if (event.key !== 'Escape') {
+        return;
+      }
+
+      if (created.lastEscapeEvent === event) {
+        return;
+      }
+      created.lastEscapeEvent = event;
+      runDismissCallbacks(created, 'escape');
+    },
+    handlePointerDownCapture: (event: PointerEvent) => {
+      if (created.disabled) {
+        return;
+      }
+
+      if (!event.target || !('nodeType' in event.target)) {
+        return;
+      }
+
+      if (!created.node || created.node.contains(event.target as Node)) {
+        return;
+      }
+
+      created.lastOutsidePointerEvent = event;
+      runDismissCallbacks(created, 'outside');
+      if (shouldBlockPointerEvent(event)) {
+        if (created.isTop?.()) event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+    lastEscapeEvent: null,
+    lastOutsidePointerEvent: null,
+    unregisterDocumentListeners: null,
+    disabled: false,
+    disableOutsidePointerEvents: false,
+    cleanupSignal: null,
+  };
+
+  layerEntries.set(identity, created);
+  return created;
+}
+
+function registerLayerCleanup(identity: object, entry: LayerEntry) {
+  const signal = getSignal();
+  if (entry.cleanupSignal === signal) {
+    return;
+  }
+  entry.cleanupSignal = signal;
+  signal.addEventListener(
+    'abort',
+    () => {
+      if (entry.cleanupSignal !== signal) {
+        return;
+      }
+      unregisterLayer(entry);
+      layerEntries.delete(identity);
+    },
+    { once: true }
+  );
+}
+
+/**
+ * Renders a part of `dismissable-layer`.
+ */
+export function dismissableLayerEntryCountForTests(): number {
+  return layerEntries.size;
+}
+
+function unregisterLayer(entry: LayerEntry) {
+  if (!entry.unregister) {
+    return;
+  }
+
+  entry.unregister();
+  entry.unregisterDocumentListeners?.();
+  entry.unregister = null;
+  entry.unregisterDocumentListeners = null;
+  entry.isTop = null;
+  entry.node = null;
+}
+
+function runDismissCallbacks(entry: LayerEntry, trigger: 'escape' | 'outside') {
+  if (entry.disabled || !entry.isTop?.()) {
+    return;
+  }
+
+  if (trigger === 'escape') {
+    const escapeEvent =
+      entry.lastEscapeEvent ??
+      new KeyboardEvent('keydown', { cancelable: true, key: 'Escape' });
+
+    entry.onEscapeKeyDown?.(escapeEvent);
+
+    if (escapeEvent.defaultPrevented) {
+      return;
+    }
+
+    escapeEvent.preventDefault?.();
+    entry.onDismiss?.();
+    return;
+  }
+
+  const pointerEvent =
+    entry.lastOutsidePointerEvent ??
+    new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+
+  entry.onPointerDownOutside?.(pointerEvent);
+
+  if (pointerEvent.defaultPrevented) {
+    return;
+  }
+
+  entry.onInteractOutside?.(pointerEvent);
+
+  if (pointerEvent.defaultPrevented) {
+    return;
+  }
+
+  entry.onDismiss?.();
+}
+
+/**
+ * Renders a part of `dismissable-layer`.
+ *
+ * Supports polymorphic rendering via `asChild`.
+ */
+export function DismissableLayer(props: DismissableLayerProps): JSX.Element;
+export function DismissableLayer(
+  props: DismissableLayerAsChildProps
+): JSX.Element;
+export function DismissableLayer(
+  props: DismissableLayerProps | DismissableLayerAsChildProps
+) {
+  const {
+    asChild,
+    children,
+    id,
+    disabled = false,
+    disableOutsidePointerEvents = false,
+    onEscapeKeyDown,
+    onPointerDownOutside,
+    onInteractOutside,
+    onDismiss,
+    ref,
+    ...rest
+  } = props;
+
+  const childRef = asChild
+    ? (children as { props?: { ref?: Ref<Element> } } | null)?.props?.ref
+    : undefined;
+  const identity = state<object>({
+    id: resolveCompoundId('dismissable-layer', id, children),
+  })();
+  const entry = getLayerEntry(identity);
+  registerLayerCleanup(identity, entry);
+  const setNode = (node: Element | null) => {
+    if (node) {
+      const becameEnabled = entry.disabled && !disabled;
+      entry.disabled = disabled;
+      if (becameEnabled && mountedLayers.has(entry))
+        mountedLayers.set(entry, nextLayerOrder++);
+      entry.disableOutsidePointerEvents = disableOutsidePointerEvents;
+      entry.onEscapeKeyDown = onEscapeKeyDown;
+      entry.onPointerDownOutside = onPointerDownOutside;
+      entry.onInteractOutside = onInteractOutside;
+      entry.onDismiss = onDismiss;
+    }
+    entry.setNode(node);
+  };
+
+  const refHandler =
+    asChild || ref
+      ? composeRefs(ref as Ref<Element>, childRef, setNode)
+      : setNode;
+
+  const finalProps = mergeProps(rest, {
+    ref: refHandler,
+    'data-dismissable-layer': 'true',
+  });
+
+  if (asChild) {
+    return <Slot asChild {...finalProps} children={children} />;
+  }
+
+  return <div {...finalProps}>{children}</div>;
+}

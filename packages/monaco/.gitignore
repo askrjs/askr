@@ -1,0 +1,13 @@
+node_modules
+dist
+coverage
+.DS_Store
+*.tsbuildinfo
+.vitest-attachments
+**/__screenshots__
+test-results
+playwright-report
+blob-report
+
+# Local agent state and worktrees
+.claude/

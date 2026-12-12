@@ -1,0 +1,52 @@
+:where(.empty-state, [data-slot="empty-state"]) {
+  text-align: center;
+}
+
+/* The EmptyState component lays out through Block props; raw block markup gets a compact
+   centered rhythm here. Only plain block containers are restyled, so hidden, popover, dialog,
+   table, list, and form-control hosts keep their native display. */
+:where(.empty-state, [data-slot="empty-state"]):where(div, section, article, aside, figure):where(
+    :not([data-ak-layout], [hidden], [popover])
+  ) {
+  display: grid;
+  justify-items: center;
+  gap: var(--ak-space-sm);
+  padding: var(--ak-space-xl) var(--ak-space-md);
+}
+
+:where(.empty-state-icon, [data-slot="empty-state-icon"]) {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  border-radius: var(--ak-radius-round);
+  background: var(--ak-color-primary-soft);
+  color: var(--ak-color-primary-ink);
+}
+
+:where(.empty-state-title, [data-slot="empty-state-title"]) {
+  margin: 0;
+  color: var(--ak-color-text);
+  font-size: var(--ak-font-size-lg);
+  font-weight: var(--ak-font-weight-semibold);
+  letter-spacing: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+:where(.empty-state-description, [data-slot="empty-state-description"]) {
+  margin: 0;
+  max-inline-size: 32rem;
+  color: var(--ak-color-text-muted);
+  line-height: var(--ak-line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+:where(.empty-state-actions, [data-slot="empty-state-actions"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ak-space-sm);
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+}

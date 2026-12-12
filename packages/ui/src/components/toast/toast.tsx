@@ -1,0 +1,744 @@
+import type { JSX } from '@askrjs/askr/jsx-runtime';
+import {
+  nativeButtonProps,
+  withDefaultNativeButtonType,
+} from '../_internal/native-control';
+import { nativeRef } from '../_internal/native-ref';
+/**
+ * Toast is the stacked notification family.
+ *
+ * Responsibilities:
+ * - ToastHost owns the notification registry and default timing.
+ * - ToastViewport renders the current stack in declaration order.
+ * - Toast declares a notification entry; it does not render DOM by itself.
+ *
+ * @example
+ * ```tsx
+ * <ToastHost duration={5000}>
+ *   <ToastViewport />
+ *   <Toast defaultOpen>
+ *     <ToastTitle>Saved</ToastTitle>
+ *     <ToastDescription>Changes stored</ToastDescription>
+ *     <ToastClose>Dismiss</ToastClose>
+ *   </Toast>
+ * </ToastHost>
+ * ```
+ */
+import { Presence, Slot } from '@askrjs/askr/foundations/structures';
+import { composeRefs, mergeProps } from '@askrjs/askr/foundations/utilities';
+import type { Ref } from '@askrjs/askr/foundations/utilities';
+import { controllableState } from '@askrjs/askr/foundations/state';
+import { pressable } from '@askrjs/askr/foundations/interactions';
+import { runCancelablePress } from '../_internal/press';
+import { state } from '@askrjs/askr';
+import { For } from '@askrjs/askr/control';
+import { resource } from '@askrjs/askr/resources';
+import { resolveCompoundId, resolvePartId } from '../_internal/id';
+import {
+  collectJsxElements,
+  isJsxElement,
+  serializeForId,
+} from '../_internal/jsx';
+import type {
+  ToastActionAsChildProps,
+  ToastActionProps,
+  ToastCloseAsChildProps,
+  ToastCloseProps,
+  ToastDescriptionAsChildProps,
+  ToastDescriptionProps,
+  ToastProps,
+  ToastHostProps,
+  ToastTitleAsChildProps,
+  ToastTitleProps,
+  ToastViewportAsChildProps,
+  ToastViewportProps,
+} from './toast.types';
+import {
+  ToastHostContext,
+  ToastRootContext,
+  readToastHostContext,
+  readToastRootContext,
+  type ToastRegistration,
+  type ToastHostContextValue,
+  type ToastRootContextValue,
+} from './toast.shared';
+
+function readToastChildRef(children: unknown): Ref<Element> | undefined {
+  if (!isJsxElement(children)) return undefined;
+  return children.props.ref as Ref<Element> | undefined;
+}
+
+function resolveToastSlotRef(
+  asChild: boolean | undefined,
+  children: unknown,
+  ref: Ref<Element> | undefined
+): Ref<Element> | undefined {
+  if (!asChild) return ref;
+  const childRef = readToastChildRef(children);
+  if (ref == null && childRef == null) return undefined;
+  return composeRefs(ref, childRef);
+}
+
+type ToastLifecycleEntry = {
+  node: HTMLElement | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  deadline: number;
+  remainingDuration: number;
+  pointerInside: boolean;
+  focusInside: boolean;
+  previousFocused: HTMLElement | null;
+  focusWasInside: boolean;
+};
+
+function clearToastTimer(entry: ToastLifecycleEntry) {
+  if (entry.timer) {
+    clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+}
+
+function restoreToastFocus(entry: ToastLifecycleEntry) {
+  const previousFocused = entry.previousFocused;
+  const activeElement = document.activeElement;
+  const shouldRestore =
+    entry.focusWasInside ||
+    (entry.node !== null &&
+      activeElement instanceof HTMLElement &&
+      entry.node.contains(activeElement));
+  entry.previousFocused = null;
+  entry.focusWasInside = false;
+
+  if (previousFocused && shouldRestore) {
+    previousFocused.focus?.();
+  }
+}
+
+function ToastRegistrationView(props: {
+  key?: string;
+  registration: ToastRegistration;
+  host: ToastHostContextValue;
+}) {
+  const toastProps = props.registration.props;
+  const {
+    children,
+    open,
+    defaultOpen = true,
+    onOpenChange,
+    duration,
+    variant,
+    ref,
+    ...rest
+  } = toastProps;
+  const toastId = props.registration.toastId;
+  const openState = controllableState({
+    value: open,
+    defaultValue: defaultOpen,
+    onChange: onOpenChange,
+  });
+  const hasTitle =
+    collectJsxElements(children, (element) => element.type === ToastTitle)
+      .length > 0;
+  const hasDescription =
+    collectJsxElements(children, (element) => element.type === ToastDescription)
+      .length > 0;
+  const entryState = state<ToastLifecycleEntry>({
+    node: null,
+    timer: null,
+    deadline: 0,
+    remainingDuration: 0,
+    pointerInside: false,
+    focusInside: false,
+    previousFocused: null,
+    focusWasInside: false,
+  });
+  const entry = entryState();
+  const resolvedDuration = duration ?? props.host.duration;
+  const armTimer = (delay: number) => {
+    entry.remainingDuration = Math.max(0, delay);
+    if (!Number.isFinite(entry.remainingDuration)) {
+      entry.deadline = Number.POSITIVE_INFINITY;
+      entry.timer = null;
+      return;
+    }
+    entry.deadline = Date.now() + entry.remainingDuration;
+    const timeoutId = setTimeout(() => {
+      if (entry.timer === timeoutId) entry.timer = null;
+      rootContext.setOpen(false);
+    }, entry.remainingDuration);
+    entry.timer = timeoutId;
+  };
+  const pauseTimer = () => {
+    if (entry.timer === null) return;
+    entry.remainingDuration = Math.max(0, entry.deadline - Date.now());
+    clearToastTimer(entry);
+  };
+  const resumeTimer = () => {
+    if (
+      rootContext.open &&
+      entry.timer === null &&
+      !entry.pointerInside &&
+      !entry.focusInside
+    ) {
+      armTimer(entry.remainingDuration);
+    }
+  };
+  const setOpen = (nextOpen: boolean) => {
+    if (
+      !nextOpen &&
+      entry.node !== null &&
+      document.activeElement instanceof HTMLElement &&
+      entry.node.contains(document.activeElement)
+    ) {
+      entry.focusWasInside = true;
+    }
+    openState.set(nextOpen);
+  };
+  const setNode = (node: HTMLElement | null) => {
+    if (
+      node === null &&
+      entry.node !== null &&
+      document.activeElement instanceof HTMLElement &&
+      entry.node.contains(document.activeElement)
+    ) {
+      entry.focusWasInside = true;
+    }
+    entry.node = node;
+    if (
+      node !== null &&
+      openState() &&
+      entry.timer === null &&
+      entry.remainingDuration === 0
+    ) {
+      armTimer(resolvedDuration);
+    }
+  };
+  const rootContext: ToastRootContextValue = {
+    hostId: props.host.hostId,
+    toastId,
+    open: openState(),
+    setOpen,
+    titleId: resolvePartId(toastId, 'title'),
+    descriptionId: resolvePartId(toastId, 'description'),
+    variant,
+    hasTitle,
+    hasDescription,
+    setNode,
+  };
+
+  resource(
+    ({ signal }) => {
+      if (!rootContext.open) {
+        return null;
+      }
+
+      if (entry.previousFocused === null) {
+        entry.previousFocused =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+      }
+
+      clearToastTimer(entry);
+
+      entry.remainingDuration = resolvedDuration;
+      // A duration change re-runs this while the toast may be hovered or
+      // focused; stay paused and let resumeTimer arm the new duration.
+      if (!entry.pointerInside && !entry.focusInside) {
+        armTimer(resolvedDuration);
+      }
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearToastTimer(entry);
+        },
+        { once: true }
+      );
+
+      return null;
+    },
+    [toastId, rootContext.open, resolvedDuration]
+  );
+
+  resource(() => {
+    if (rootContext.open) {
+      return null;
+    }
+
+    clearToastTimer(entry);
+    restoreToastFocus(entry);
+    return null;
+  }, [toastId, rootContext.open]);
+
+  resource(
+    ({ signal }) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearToastTimer(entry);
+          restoreToastFocus(entry);
+          entry.node = null;
+        },
+        { once: true }
+      );
+
+      return null;
+    },
+    [toastId]
+  );
+
+  const finalProps = mergeProps(rest, {
+    ref: composeRefs(
+      ref as
+        | ((value: HTMLElement | null) => void)
+        | { current: HTMLElement | null }
+        | null
+        | undefined,
+      rootContext.setNode
+    ),
+    id: toastId,
+    role: 'status',
+    'aria-live': 'polite',
+    'aria-labelledby': rootContext.hasTitle ? rootContext.titleId : undefined,
+    'aria-describedby': rootContext.hasDescription
+      ? rootContext.descriptionId
+      : undefined,
+    'data-slot': 'toast',
+    'data-state': rootContext.open ? 'open' : 'closed',
+    'data-toast': 'true',
+    'data-variant': variant && variant !== 'default' ? variant : undefined,
+    onFocusIn: (event: FocusEvent) => {
+      entry.focusInside = true;
+      pauseTimer();
+      const previousFocused = event.relatedTarget;
+      if (
+        previousFocused instanceof HTMLElement &&
+        entry.node !== null &&
+        !entry.node.contains(previousFocused)
+      ) {
+        entry.previousFocused = previousFocused;
+      }
+    },
+    onFocusOut: (event: FocusEvent) => {
+      const nextFocused = event.relatedTarget;
+      if (
+        !(nextFocused instanceof Node) ||
+        !entry.node?.contains(nextFocused)
+      ) {
+        entry.focusInside = false;
+        resumeTimer();
+      }
+    },
+    onPointerEnter: () => {
+      entry.pointerInside = true;
+      pauseTimer();
+    },
+    onPointerLeave: () => {
+      entry.pointerInside = false;
+      resumeTimer();
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        rootContext.setOpen(false);
+      }
+    },
+  });
+
+  return (
+    <ToastRootContext value={rootContext}>
+      <Presence present={rootContext.open}>
+        <div {...finalProps}>{children}</div>
+      </Presence>
+    </ToastRootContext>
+  );
+}
+
+/**
+ * ToastHost owns the registry of active toast entries and the default
+ * display duration for the family.
+ */
+export function ToastHost(props: ToastHostProps) {
+  const { children, duration = 5000, id, ref, ...rest } = props;
+  const generatedHostId = state(resolveCompoundId('toast-host', id, children));
+  const hostId =
+    id === undefined
+      ? generatedHostId()
+      : resolveCompoundId('toast-host', id, children);
+  const toastRegistrationsState = state<ToastRegistration[]>([]);
+  const registerToast = (registration: ToastRegistration) => {
+    const currentRegistrations = toastRegistrationsState();
+    const currentRegistration = currentRegistrations.find(
+      (entry) => entry.toastId === registration.toastId
+    );
+
+    if (currentRegistration === registration) {
+      return;
+    }
+
+    const nextRegistrations = [...currentRegistrations];
+    if (currentRegistration) {
+      nextRegistrations[nextRegistrations.indexOf(currentRegistration)] =
+        registration;
+    } else {
+      nextRegistrations.push(registration);
+    }
+    toastRegistrationsState.set(nextRegistrations);
+  };
+  const unregisterToast = (
+    toastId: string,
+    registration: ToastRegistration
+  ) => {
+    queueMicrotask(() => {
+      const currentRegistrations = toastRegistrationsState();
+
+      if (
+        currentRegistrations.find((entry) => entry.toastId === toastId) !==
+        registration
+      ) {
+        return;
+      }
+
+      toastRegistrationsState.set(
+        currentRegistrations.filter((entry) => entry.toastId !== toastId)
+      );
+    });
+  };
+  // A fresh value every render: the scope provider only re-renders consumers
+  // when its value changes identity, so mutating one cached object in place
+  // would leave open toasts timed with the previous `duration`.
+  const hostContext: ToastHostContextValue = {
+    hostId,
+    duration,
+    toasts: toastRegistrationsState(),
+    getToasts: toastRegistrationsState,
+    registerToast,
+    unregisterToast,
+  };
+  const finalProps = mergeProps(rest, {
+    ref,
+    'data-slot': 'toast-host',
+    'data-toast-host': 'true',
+  });
+
+  return (
+    <ToastHostContext value={hostContext}>
+      <div {...finalProps}>{children}</div>
+    </ToastHostContext>
+  );
+}
+
+/**
+ * ToastViewport renders the live toast stack and the notification region.
+ */
+export function ToastViewport(props: ToastViewportProps): JSX.Element;
+/**
+ * Renders the `toast-viewport` part of `toast` with `role="region"`.
+ *
+ * Supports polymorphic rendering via `asChild`.
+ */
+export function ToastViewport(props: ToastViewportAsChildProps): JSX.Element;
+export function ToastViewport(
+  props: ToastViewportProps | ToastViewportAsChildProps
+) {
+  const { asChild, children, ref, ...rest } = props;
+  const host = readToastHostContext();
+  const toasts = (
+    <For each={host.getToasts} by={(registration) => registration.toastId}>
+      {(registration) => (
+        <ToastRegistrationView
+          key={registration.toastId}
+          registration={registration}
+          host={host}
+        />
+      )}
+    </For>
+  );
+  const finalProps = mergeProps(rest, {
+    ref: resolveToastSlotRef(
+      asChild,
+      children,
+      ref as Ref<Element> | undefined
+    ),
+    role: 'region',
+    'aria-label': 'Notifications',
+    'data-slot': 'toast-viewport',
+    'data-toast-viewport': 'true',
+  });
+
+  if (asChild) {
+    if (!isJsxElement(children)) {
+      throw new Error(
+        'ToastViewport asChild requires a single JSX element host'
+      );
+    }
+    return (
+      <Slot
+        asChild
+        {...finalProps}
+        children={{
+          ...children,
+          props: {
+            ...children.props,
+            children: (
+              <>
+                {toasts}
+                {children.props?.children}
+              </>
+            ),
+          },
+        }}
+      />
+    );
+  }
+
+  return (
+    <div {...finalProps} ref={nativeRef<HTMLDivElement>(props)}>
+      {toasts}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Toast registers a notification entry with the host and returns no DOM on
+ * its own.
+ */
+export function Toast(props: ToastProps): JSX.Element | null {
+  const host = readToastHostContext();
+  const toastId = resolveCompoundId('toast', props.id, props.children);
+  const childrenSignature = serializeForId(props.children);
+  const registration: ToastRegistration = {
+    toastId,
+    signature: [
+      childrenSignature,
+      String(props.defaultOpen),
+      String(props.duration),
+      String(props.open),
+      String(props.variant),
+    ].join('|'),
+    props,
+  };
+
+  resource(
+    ({ signal }) => {
+      host.registerToast(registration);
+
+      signal.addEventListener(
+        'abort',
+        () => {
+          host.unregisterToast(toastId, registration);
+        },
+        { once: true }
+      );
+
+      return null;
+    },
+    [
+      host.hostId,
+      toastId,
+      ...Object.entries(props).flatMap(([key, value]) => [key, value]),
+    ]
+  );
+
+  return null;
+}
+
+/**
+ * ToastTitle marks the accessible title slot for a toast entry.
+ */
+export function ToastTitle(props: ToastTitleProps): JSX.Element;
+/**
+ * Renders the `toast-title` part of `toast`.
+ *
+ * Supports polymorphic rendering via `asChild`.
+ */
+export function ToastTitle(props: ToastTitleAsChildProps): JSX.Element;
+export function ToastTitle(props: ToastTitleProps | ToastTitleAsChildProps) {
+  const { asChild, children, ref, ...rest } = props;
+  const root = readToastRootContext();
+  const finalProps = mergeProps(rest, {
+    ref: resolveToastSlotRef(
+      asChild,
+      children,
+      ref as Ref<Element> | undefined
+    ),
+    id: root.titleId,
+    'data-slot': 'toast-title',
+    'data-toast-title': 'true',
+  });
+
+  if (asChild) {
+    return <Slot asChild {...finalProps} children={children} />;
+  }
+
+  return (
+    <div {...finalProps} ref={nativeRef<HTMLDivElement>(props)}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * ToastDescription marks the accessible description slot for a toast entry.
+ */
+export function ToastDescription(props: ToastDescriptionProps): JSX.Element;
+/**
+ * Renders the `toast-description` part of `toast`.
+ *
+ * Supports polymorphic rendering via `asChild`.
+ */
+export function ToastDescription(
+  props: ToastDescriptionAsChildProps
+): JSX.Element;
+export function ToastDescription(
+  props: ToastDescriptionProps | ToastDescriptionAsChildProps
+) {
+  const { asChild, children, ref, ...rest } = props;
+  const root = readToastRootContext();
+  const finalProps = mergeProps(rest, {
+    ref: resolveToastSlotRef(
+      asChild,
+      children,
+      ref as Ref<Element> | undefined
+    ),
+    id: root.descriptionId,
+    'data-slot': 'toast-description',
+    'data-toast-description': 'true',
+  });
+
+  if (asChild) {
+    return <Slot asChild {...finalProps} children={children} />;
+  }
+
+  return (
+    <div {...finalProps} ref={nativeRef<HTMLDivElement>(props)}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * ToastAction closes the toast after handling a user-triggered action.
+ */
+export function ToastAction(props: ToastActionProps): JSX.Element;
+/**
+ * Renders the `toast-action` part of `toast`.
+ *
+ * Supports polymorphic rendering via `asChild`.
+ */
+export function ToastAction(props: ToastActionAsChildProps): JSX.Element;
+export function ToastAction(props: ToastActionProps | ToastActionAsChildProps) {
+  const {
+    asChild,
+    children,
+    disabled = false,
+    onPress,
+    ref,
+    type: typeProp,
+    ...rest
+  } = props;
+  const root = readToastRootContext();
+  const interactionProps = pressable({
+    disabled,
+    onPress: (event) => {
+      runCancelablePress(event, onPress, () => {
+        root.setOpen(false);
+      });
+    },
+    isNativeButton: !asChild,
+  });
+  const finalProps = mergeProps(rest, {
+    ...interactionProps,
+    ref: resolveToastSlotRef(
+      asChild,
+      children,
+      ref as Ref<Element> | undefined
+    ),
+    'data-slot': 'toast-action',
+    'data-disabled': disabled ? 'true' : undefined,
+    'data-toast-action': 'true',
+  });
+
+  if (asChild) {
+    return (
+      <Slot
+        asChild
+        {...withDefaultNativeButtonType(children, finalProps, typeProp)}
+        children={children}
+      />
+    );
+  }
+
+  return (
+    <button
+      type={typeProp ?? 'button'}
+      {...nativeButtonProps(finalProps)}
+      ref={nativeRef<HTMLButtonElement>(props)}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * ToastClose is the dedicated dismiss control for a toast entry.
+ */
+export function ToastClose(props: ToastCloseProps): JSX.Element;
+/**
+ * Renders the `toast-close` part of `toast`.
+ *
+ * Supports polymorphic rendering via `asChild`.
+ */
+export function ToastClose(props: ToastCloseAsChildProps): JSX.Element;
+export function ToastClose(props: ToastCloseProps | ToastCloseAsChildProps) {
+  const {
+    asChild,
+    children,
+    disabled = false,
+    onPress,
+    ref,
+    type: typeProp,
+    ...rest
+  } = props;
+  const root = readToastRootContext();
+  const interactionProps = pressable({
+    disabled,
+    onPress: (event) => {
+      runCancelablePress(event, onPress, () => {
+        root.setOpen(false);
+      });
+    },
+    isNativeButton: !asChild,
+  });
+  const finalProps = mergeProps(rest, {
+    ...interactionProps,
+    ref: resolveToastSlotRef(
+      asChild,
+      children,
+      ref as Ref<Element> | undefined
+    ),
+    'data-slot': 'toast-close',
+    'data-disabled': disabled ? 'true' : undefined,
+    'data-toast-close': 'true',
+  });
+
+  if (asChild) {
+    return (
+      <Slot
+        asChild
+        {...withDefaultNativeButtonType(children, finalProps, typeProp)}
+        children={children}
+      />
+    );
+  }
+
+  return (
+    <button
+      type={typeProp ?? 'button'}
+      {...nativeButtonProps(finalProps)}
+      ref={nativeRef<HTMLButtonElement>(props)}
+    >
+      {children ?? 'Close'}
+    </button>
+  );
+}

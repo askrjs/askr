@@ -1,0 +1,110 @@
+{
+  "name": "@askrjs/cli",
+  "version": "0.6.0",
+  "description": "Unified CLI for the Askr platform",
+  "homepage": "https://github.com/askrjs/askr-cli#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr-cli/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr-cli.git"
+  },
+  "bin": {
+    "askr": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "docs/0.5.0-api.md"
+  ],
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    "./ssg": {
+      "types": "./dist/ssg-config.d.ts",
+      "import": "./dist/ssg-config.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "npx rimraf dist node_modules",
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test run -c vitest.config.ts",
+    "test:coverage": "vp test run -c vitest.config.ts --coverage",
+    "fmt": "vp fmt .",
+    "lint": "vp lint src tests benchmarks vite.config.ts vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:changelog": "vp test run -c vitest.config.ts tests/changelog.test.ts",
+    "test:registry-database": "vp test run -c vitest.integration.config.ts tests/integration/registry-database.test.ts",
+    "test:publint": "publint",
+    "pack:check": "npm pack --ignore-scripts --dry-run --json",
+    "test:templates": "vp test run -c vitest.integration.config.ts tests/integration/packed-templates.test.ts",
+    "bench": "npm run build --silent && node --import tsx benchmarks/cli.mjs --gate",
+    "bench:json": "npm run build --silent && node --import tsx benchmarks/cli.mjs --gate --json",
+    "docs:check": "npm run build && node ./dist/cli.js docs check",
+    "docs:snapshot": "npm run build && node ./dist/cli.js docs snapshot",
+    "check": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:changelog && npm run build && npm run docs:check && npm run test:publint && npm run pack:check && npm run test:types",
+    "prepack": "npm run build",
+    "test:peer-floor": "vp test run -c vitest.integration.config.ts tests/integration/peer-floor.test.ts",
+    "prepublishOnly": "npm run check && npm run test:templates && npm run test:peer-floor",
+    "test:types": "npm run build && node tests/package-consumers.js"
+  },
+  "dependencies": {
+    "@npmcli/config": "^11.2.1",
+    "js-yaml": "^5.5.0",
+    "minimatch": "^11.0.10",
+    "npm-registry-fetch": "^20.0.2",
+    "parse5": "^8.1.1",
+    "semver": "^7.8.6",
+    "tsx": "^4.23.15",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  },
+  "devDependencies": {
+    "@askrjs/askr": "^0.5.1",
+    "@askrjs/charts": ">=0.5.0 <0.6.0",
+    "@askrjs/fetch": "^0.5.0",
+    "@askrjs/logos": ">=0.5.0 <0.6.0",
+    "@askrjs/lucide": "^0.5.1",
+    "@askrjs/schema": "^0.5.0",
+    "@askrjs/themes": "^0.5.1",
+    "@askrjs/ui": ">=0.5.0 <0.6.0",
+    "@askrjs/vite": ">=0.5.0 <0.6.0",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^26.6.10",
+    "@types/semver": "^7.8.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "@vitest/coverage-v8": "5.1.1",
+    "publint": "^0.3.25",
+    "vite-plus": "1.8.0",
+    "vitest": "5.1.1"
+  },
+  "peerDependencies": {
+    "@askrjs/askr": ">=0.5.0 <0.6.0"
+  },
+  "peerDependenciesMeta": {
+    "@askrjs/askr": {
+      "optional": true
+    }
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "npm@12.2.3",
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true
+  }
+}

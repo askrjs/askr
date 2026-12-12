@@ -1,0 +1,90 @@
+{
+  "name": "@askrjs/lint",
+  "version": "0.1.1",
+  "description": "Askr-specific lint rules for Vite+ and Oxlint",
+  "keywords": [
+    "askr",
+    "lint",
+    "oxlint",
+    "typescript",
+    "vite-plus"
+  ],
+  "homepage": "https://github.com/askrjs/askr-lint#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr-lint/issues"
+  },
+  "license": "Apache-2.0",
+  "author": {
+    "name": "askrjs",
+    "url": "https://github.com/askrjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr-lint.git"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json",
+    "./project": {
+      "types": "./dist/project.d.ts",
+      "import": "./dist/project.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "fmt": "vp fmt .",
+    "lint": "vp lint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vp test run",
+    "test:publint": "node tests/lint-package.js",
+    "pack:check": "npm pack --ignore-scripts --dry-run --json",
+    "check": "npm run fmt -- --check && npm run lint && npm run typecheck && npm run build && npm test && npm run test:publint && npm run pack:check",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check",
+    "bench": "vp test bench --run -c vitest.bench.config.ts"
+  },
+  "dependencies": {
+    "ignore": "^7.0.17",
+    "js-yaml": "^5.5.0",
+    "minimatch": "^11.0.9",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^26.6.10",
+    "publint": "^0.3.25",
+    "vite-plus": "1.8.0",
+    "vitest": "5.1.1"
+  },
+  "peerDependencies": {
+    "vite-plus": "^1.8.0"
+  },
+  "peerDependenciesMeta": {
+    "vite-plus": {
+      "optional": true
+    }
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "npm@12.2.3"
+}

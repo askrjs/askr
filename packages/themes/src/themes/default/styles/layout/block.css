@@ -1,0 +1,105 @@
+:where(
+  [data-slot="container"],
+  [data-slot="header"],
+  [data-slot="main"],
+  [data-slot="section"],
+  [data-slot="aside"],
+  [data-slot="sidebar"],
+  [data-slot="navbar"],
+  [data-slot="navbar-collapse"],
+  [data-slot="navbar-content"],
+  [data-slot="nav-brand"],
+  [data-slot="nav-dropdown"],
+  [data-slot="nav-group"],
+  [data-slot="nav-group-body"],
+  [data-slot="brand"],
+  [data-slot="grid"],
+  [data-slot="page"],
+  [data-slot="page-header"],
+  [data-slot="toolbar"],
+  [data-slot="empty-state"]
+) {
+  min-inline-size: 0;
+}
+
+:where([data-slot="nav-group-label"]) {
+  max-inline-size: 100%;
+  margin: 0;
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-xs);
+  font-weight: var(--ak-font-weight-medium);
+  line-height: var(--ak-line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+:where([data-slot="nav-item"]) {
+  max-inline-size: 100%;
+  min-block-size: 2rem;
+  color: var(--ak-color-text-muted);
+  text-decoration: none;
+  white-space: normal;
+  transition:
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    color var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where([data-slot="nav-item"]:hover) {
+  background: var(--ak-color-hover);
+  color: var(--ak-color-text);
+}
+
+:where([data-slot="nav-item"][data-active="true"], [data-slot="nav-item"][aria-current="page"]) {
+  background: var(--ak-color-selected);
+  color: var(--ak-color-text);
+}
+
+:where([data-slot="page-header-actions"], [data-slot="toolbar-actions"]) {
+  flex-wrap: wrap;
+}
+
+:where([data-slot="page-header"]) {
+  padding-block-end: var(--ak-space-sm);
+}
+
+:where([data-slot="page-header-copy"]) {
+  max-inline-size: 48rem;
+}
+
+:where([data-slot="page-header-title"], [data-slot="toolbar-title"]) {
+  margin: 0;
+  color: var(--ak-color-text);
+  line-height: var(--ak-line-height-tight);
+  text-wrap: balance;
+}
+
+:where([data-slot="page-header-title"]) {
+  font-size: var(--ak-font-size-heading);
+  font-weight: var(--ak-font-weight-bold);
+}
+
+:where([data-slot="toolbar-title"]) {
+  font-size: var(--ak-font-size-xl);
+  font-weight: var(--ak-font-weight-semibold);
+}
+
+:where([data-slot="page-header-description"]) {
+  margin: 0;
+  color: var(--ak-color-text-muted);
+  max-inline-size: 42rem;
+  font-size: var(--ak-font-size-md);
+  line-height: var(--ak-line-height-normal);
+  text-wrap: pretty;
+}
+
+:where([data-slot="empty-state"]) {
+  text-align: center;
+}
+
+:where([data-slot="empty-state-title"]) {
+  margin: 0;
+}
+
+:where([data-slot="empty-state-description"]) {
+  margin: 0;
+  color: var(--ak-color-text-muted);
+}

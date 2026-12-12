@@ -1,0 +1,28 @@
+export {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarScope,
+  SidebarRail,
+  SidebarTrigger,
+} from "./sidebar";
+export type {
+  SidebarButtonProps,
+  SidebarCollapsible,
+  SidebarPartProps,
+  SidebarProps,
+  SidebarRailProps,
+  SidebarSide,
+  SidebarTooltipSide,
+  SidebarVariant,
+} from "./sidebar.types";

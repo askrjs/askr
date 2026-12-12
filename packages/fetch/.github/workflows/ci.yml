@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 3 * * *"
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        if: ${{ hashFiles('vitest.test.browser.config.ts', 'playwright.config.*') != '' }}
+        run: npx playwright install chromium
+
+      - name: Format check
+        run: npm run fmt --if-present -- --check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Type checks
+        run: |
+          npm run typecheck --if-present
+          npm run test:types --if-present
+
+      - name: Test packed consumers
+        run: npm run test:installed
+
+      - name: Measure package coverage
+        run: npm run test:coverage
+
+      - name: Upload package coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fetch-coverage-${{ matrix.os }}
+          path: coverage/

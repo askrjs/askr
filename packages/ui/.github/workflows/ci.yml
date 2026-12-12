@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 3 * * *'
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version: 'lts/*'
+          cache: true
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install browser engines with Linux dependencies
+        if: ${{ hashFiles('playwright.config.*') != '' && runner.os == 'Linux' }}
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Install browser engines
+        if: ${{ hashFiles('playwright.config.*') != '' && runner.os != 'Linux' }}
+        run: npx playwright install chromium firefox webkit
+
+      - name: Format check
+        if: runner.os != 'Windows'
+        run: npm run fmt --if-present -- --check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Type checks
+        run: |
+          npm run typecheck --if-present
+          npm run test:types --if-present

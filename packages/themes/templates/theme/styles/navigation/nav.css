@@ -1,0 +1,183 @@
+:where(.nav-item, .navbar-item, [data-slot="nav-item"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ak-space-sm);
+  min-block-size: var(--ak-density-control-height-md);
+  min-inline-size: 0;
+  padding-inline: var(--ak-density-control-padding-x-sm);
+  border: 1px solid transparent;
+  border-radius: var(--ak-radius-md);
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-sm);
+  font-weight: var(--ak-font-weight-medium);
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-decoration: none;
+  transition:
+    color var(--ak-duration-fast) var(--ak-ease-standard),
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where(.nav-item:hover, .navbar-item:hover, [data-slot="nav-item"]:hover) {
+  color: var(--ak-color-text);
+  background: var(--ak-color-hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:where([data-slot="navbar"] [data-slot="nav-item"]) {
+  min-block-size: var(--ak-density-control-height-md);
+  padding-inline: var(--ak-space-md);
+  border-color: transparent;
+  border-radius: var(--ak-radius-md);
+  color: var(--ak-color-text-muted);
+  line-height: var(--ak-type-2-line-height);
+  overflow-wrap: anywhere;
+}
+
+:where([data-slot="navbar"] [data-slot="nav-item"]:hover) {
+  color: var(--ak-color-text);
+  background: var(--ak-color-hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:where(
+  .nav-item[aria-current="page"],
+  .navbar-item[aria-current="page"],
+  [data-slot="nav-item"][aria-current="page"],
+  .nav-item[data-active="true"],
+  .navbar-item[data-active="true"],
+  [data-slot="nav-item"][data-active="true"]
+) {
+  color: var(--ak-color-primary-ink);
+  background: var(--ak-color-primary-soft);
+  border-color: color-mix(in srgb, var(--ak-color-primary) 16%, var(--ak-color-border));
+  box-shadow: var(--ak-shadow-xs);
+}
+
+:where(
+  [data-slot="navbar"] [data-slot="nav-item"][aria-current="page"],
+  [data-slot="navbar"] [data-slot="nav-item"][data-active="true"]
+) {
+  color: var(--ak-color-text);
+  background: var(--ak-color-selected);
+  border-color: var(--ak-color-selected-border);
+  box-shadow: none;
+}
+
+:where(.tabs, [data-slot="tabs"]) {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: var(--ak-space-2xs, 0.125rem);
+  padding-block-end: var(--ak-space-2xs, 0.125rem);
+  box-shadow: none;
+  /* One row that scrolls on narrow containers, so the active tab never separates from its row. */
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+:where(.tab, [data-slot="tab"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ak-space-sm);
+  flex: none;
+  min-block-size: var(--ak-density-control-height-md);
+  min-inline-size: auto;
+  padding-inline: var(--ak-space-md);
+  border: 1px solid transparent;
+  border-radius: var(--ak-radius-md);
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-sm);
+  font-weight: var(--ak-font-weight-medium);
+  overflow-wrap: normal;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    color var(--ak-duration-fast) var(--ak-ease-standard),
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+/* The tab and pill rows scroll, which clips anything painted outside their box, so the focus ring is
+   drawn inside the item with the same gap from its edge instead of outside it. */
+:where(.tab, [data-slot="tab"], .pill, [data-slot="pill"]):focus-visible {
+  outline-offset: calc(-1 * (var(--ak-focus-ring-width) + var(--ak-focus-ring-offset)));
+}
+
+:where(.tab:hover, [data-slot="tab"]:hover) {
+  color: var(--ak-color-text);
+  background: var(--ak-color-hover);
+}
+
+:where(
+  .tab[aria-current="page"],
+  [data-slot="tab"][aria-current="page"],
+  .tab[data-active="true"],
+  [data-slot="tab"][data-active="true"]
+) {
+  color: var(--ak-color-text);
+  /* Segmented selection lifts onto the surface, like the toggle group. */
+  background: var(--ak-color-surface);
+  border-color: transparent;
+  box-shadow: var(--ak-shadow-xs);
+}
+
+:where(.pills, [data-slot="pills"]) {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: var(--ak-space-xs);
+  padding: var(--ak-space-2xs, 0.125rem);
+  border: 0;
+  border-radius: var(--ak-radius-md);
+  background: var(--ak-color-surface-muted);
+}
+
+:where(.pill, [data-slot="pill"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ak-space-sm);
+  flex: none;
+  min-block-size: var(--ak-density-control-height-md);
+  min-inline-size: auto;
+  padding-inline: var(--ak-density-control-padding-x-sm);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--ak-color-text-muted);
+  font-size: var(--ak-font-size-sm);
+  font-weight: var(--ak-font-weight-medium);
+  overflow-wrap: normal;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    color var(--ak-duration-fast) var(--ak-ease-standard),
+    background var(--ak-duration-fast) var(--ak-ease-standard),
+    border-color var(--ak-duration-fast) var(--ak-ease-standard),
+    box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
+}
+
+:where(.pill:hover, [data-slot="pill"]:hover) {
+  color: var(--ak-color-text);
+  background: var(--ak-color-hover);
+  border-color: transparent;
+}
+
+:where(
+  .pill[aria-current="page"],
+  [data-slot="pill"][aria-current="page"],
+  .pill[data-active="true"],
+  [data-slot="pill"][data-active="true"]
+) {
+  color: var(--ak-color-text);
+  background: var(--ak-color-selected);
+  border-color: var(--ak-color-selected-border);
+  box-shadow: none;
+}

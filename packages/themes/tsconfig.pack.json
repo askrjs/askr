@@ -1,0 +1,11 @@
+﻿{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": false
+  },
+  "include": ["src/components/**/*", "src/themes/**/*", "src/*.ts", "src/*.d.ts"],
+  "exclude": ["src/default/**/*"]
+}

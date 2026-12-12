@@ -1,0 +1,76 @@
+{
+  "name": "@askrjs/testing",
+  "version": "0.5.1",
+  "description": "Transport-neutral request injection and HTTP testing utilities for Askr applications.",
+  "keywords": [
+    "askr",
+    "http",
+    "request",
+    "testing"
+  ],
+  "homepage": "https://github.com/askrjs/askr-testing#readme",
+  "bugs": {
+    "url": "https://github.com/askrjs/askr-testing/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "askrjs (https://github.com/askrjs)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/askrjs/askr-testing.git"
+  },
+  "directories": {
+    "test": "tests"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "docs/**/*.md",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "fmt": "vp fmt .",
+    "lint": "vp lint src tests vite.config.ts vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run test:unit",
+    "test:unit": "vp test run -c vitest.config.ts",
+    "test:coverage": "vp test run -c vitest.config.ts --coverage",
+    "test:types": "npm run build && tsc -p tests/types/tsconfig.json",
+    "test:publint": "publint",
+    "pack:check": "node tests/package-artifacts.js",
+    "test:packed": "node tests/package-consumers.js",
+    "check": "npm run fmt -- --check && npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check"
+  },
+  "dependencies": {
+    "tough-cookie": "^6.1.0"
+  },
+  "devDependencies": {
+    "@askrjs/server": "^0.5.0",
+    "@typescript/typescript6": "npm:typescript@6.0.3",
+    "@vitest/coverage-v8": "5.1.1",
+    "publint": "^0.3.25",
+    "typescript": "7.0.2",
+    "vite-plus": "1.8.0",
+    "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "npm@12.2.3"
+}

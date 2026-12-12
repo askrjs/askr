@@ -1,0 +1,69 @@
+openapi: 3.1.0
+info:
+  title: Grouped API
+  version: "1"
+servers:
+  - url: https://default.example.test
+paths:
+  /a-selected/{id}:
+    post:
+      operationId: saveTree
+      tags: [Documentation, Trees]
+      x-adapter-group: tree-v2
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Tree" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tree" }
+  /b-ungrouped:
+    get:
+      operationId: getStatus
+      tags: [Documentation, Trees]
+      responses:
+        "204":
+          description: Available
+  /c-unused:
+    get:
+      operationId: getUnused
+      x-adapter-group: unused
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Unused" }
+  /d-selected:
+    get:
+      operationId: getTreeStatus
+      x-adapter-group: tree-v2
+      responses:
+        "204":
+          description: Available
+components:
+  schemas:
+    Tree:
+      type: object
+      required: [selectedTreeId]
+      properties:
+        selectedTreeId: { type: string }
+        branch: { $ref: "#/components/schemas/Branch" }
+    Branch:
+      type: object
+      required: [selectedBranchTree]
+      properties:
+        selectedBranchTree: { $ref: "#/components/schemas/Tree" }
+    Unused:
+      type: object
+      required: [unusedValidatorMarker]
+      properties:
+        unusedValidatorMarker: { type: integer }

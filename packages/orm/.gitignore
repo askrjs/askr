@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+*.tgz
+.DS_Store
+
+# Local agent state and worktrees
+.claude/
+.vitest/

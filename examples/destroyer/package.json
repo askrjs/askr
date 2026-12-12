@@ -1,0 +1,60 @@
+{
+  "name": "destroyer",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --host 127.0.0.1 --port 5173",
+    "build": "vp build --configLoader native && vp build --ssr server.ts --outDir dist/server --configLoader native",
+    "preview": "node dist/server/server.js",
+    "fmt": "vp fmt .",
+    "lint": "vp lint src server.ts tests vite.config.ts vitest.production.config.ts",
+    "typecheck": "tsc --noEmit --pretty false",
+    "test": "vp test run",
+    "test:unit": "vp test run",
+    "test:production": "vp test run --config vitest.production.config.ts",
+    "test:browser": "playwright test --grep-invert @finding",
+    "test:scenarios": "playwright test --grep-invert @finding",
+    "test:development": "playwright test --config playwright.dev-findings.config.ts",
+    "test:findings": "node scripts/run-findings.mjs",
+    "test:visual": "playwright test --config playwright.visual.config.ts",
+    "test:visual:update": "node scripts/visual-update.mjs",
+    "test:visual:canonical": "docker build -f Dockerfile.visual -t destroyer-visual . && docker run --rm destroyer-visual",
+    "test:journey": "playwright test tests/browser/operations-workspace.spec.ts --grep responsive",
+    "test:heap": "playwright test tests/browser/operations-workspace.spec.ts --grep 'heap plateau'",
+    "acceptance": "npm run check && npm run test:production && npm run test:browser && npm run test:development",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@askrjs/askr": "^0.5.1",
+    "@askrjs/auth": "^0.5.1",
+    "@askrjs/charts": ">=0.5.0 <0.6.0",
+    "@askrjs/lucide": "^0.5.1",
+    "@askrjs/node": ">=0.5.0 <0.6.0",
+    "@askrjs/schema": ">=0.5.0 <0.6.0",
+    "@askrjs/server": ">=0.5.0 <0.6.0",
+    "@askrjs/themes": "^0.5.1",
+    "@askrjs/ui": ">=0.5.0 <0.6.0",
+    "argon2": "^0.45.2",
+    "better-sqlite3": "^13.2.0"
+  },
+  "devDependencies": {
+    "@askrjs/vite": ">=0.5.0 <0.6.0",
+    "@playwright/test": "^1.65.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "~26.6.10",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.8.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "npm@12.2.3",
+  "allowScripts": {
+    "argon2@0.45.2": true,
+    "better-sqlite3@13.2.0": true,
+    "fsevents@2.3.2": true,
+    "fsevents@2.3.3": true
+  }
+}
