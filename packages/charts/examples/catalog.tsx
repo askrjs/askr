@@ -1,6 +1,7 @@
 import type { JSXElement } from "@askrjs/askr/jsx-runtime";
 import { LiveInteractionsExport } from "./live-interactions-export";
-import { MarkFamilies } from "./mark-families";
+import { LaunchDemand, Infrastructure } from "./mark-families";
+import { firstHour, launchOrders } from "./launch-data";
 import { MixedHistogramTrend } from "./mixed-histogram-trend";
 import { CatalogRecipes } from "./catalog-recipes";
 
@@ -74,40 +75,36 @@ function catalogCase(entry: VisualCatalogCase): VisualCatalogCase {
   return Object.freeze(entry);
 }
 
+function Operations() {
+  return (
+    <>
+      <MixedHistogramTrend />
+      <Infrastructure />
+    </>
+  );
+}
+
 export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
   catalogCase({
     id: "mark-families",
-    title: "Launch performance",
-    recipes: Object.freeze([
-      "line",
-      "area",
-      "horizontal-bars",
-      "donut",
-      "gauge",
-      "heatmap",
-      "flame-graph",
-      "timeline",
-      "progress",
-    ]),
+    title: "Launch demand",
+    recipes: Object.freeze(["line", "area", "donut", "heatmap"]),
     primitives: Object.freeze([
       "Root",
       "Scale",
       "Axis",
       "Crosshair",
-      "Bar",
       "Line",
       "Area",
       "Point",
       "Arc",
       "Cell",
-      "Rect",
-      "Rule",
       "Text",
       "Legend",
       "Tooltip",
     ]),
     scales: Object.freeze(["band", "linear", "ordinal-color", "continuous-color"]),
-    render: MarkFamilies,
+    render: LaunchDemand,
   }),
   catalogCase({
     id: "recipe-coverage",
@@ -130,6 +127,7 @@ export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
       "Area",
       "Point",
       "Arc",
+      "Text",
       "Legend",
       "Tooltip",
     ]),
@@ -138,8 +136,16 @@ export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
   }),
   catalogCase({
     id: "histogram-trend",
-    title: "Request volume and latency",
-    recipes: Object.freeze(["histogram-trend", "mixed-dual-axis"]),
+    title: "Checkout performance",
+    recipes: Object.freeze([
+      "histogram-trend",
+      "mixed-dual-axis",
+      "horizontal-bars",
+      "gauge",
+      "flame-graph",
+      "timeline",
+      "progress",
+    ]),
     primitives: Object.freeze([
       "Root",
       "Scale",
@@ -148,15 +154,20 @@ export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
       "Bar",
       "Line",
       "Crosshair",
+      "Point",
+      "Rule",
+      "Arc",
+      "Rect",
+      "Text",
       "Legend",
       "Tooltip",
     ]),
-    scales: Object.freeze(["utc", "linear", "ordinal-color"]),
-    render: MixedHistogramTrend,
+    scales: Object.freeze(["utc", "band", "linear", "ordinal-color"]),
+    render: Operations,
   }),
   catalogCase({
     id: "live-interactions",
-    title: "Live monitoring",
+    title: "Service replay",
     recipes: Object.freeze(["live-data"]),
     primitives: Object.freeze([
       "Root",
@@ -180,18 +191,27 @@ export function VisualCatalog() {
   return (
     <main className="ak-visual-lab" data-slot="visual-catalog" data-testid="visual-catalog">
       <header className="ak-visual-lab-header">
-        <p className="ak-visual-lab-kicker">@askrjs/charts</p>
-        <h1>Checkout operations</h1>
-        <p>Explore a simulated store launch, from the first orders to the traffic peak.</p>
+        <div className="ak-visual-masthead">
+          <strong>Askr Charts</strong>
+          <span>Simulated store · 13–19 July 2026</span>
+        </div>
+        <h1>Ten minutes above forecast</h1>
+        <p>
+          Customers placed {firstHour} of Saturday’s {launchOrders.toLocaleString("en-US")} orders
+          in the first hour after the noon launch. Demand peaked at 12:35 UTC.
+        </p>
       </header>
-      {visualCatalog.map((entry) => (
+      {visualCatalog.map((entry, index) => (
         <section
           key={entry.id}
           data-visual-case={entry.id}
           data-testid={`visual-${entry.id}`}
           className="ak-visual-case"
         >
-          <h2>{entry.title}</h2>
+          <h2>
+            <span aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+            {entry.title}
+          </h2>
           <entry.render />
         </section>
       ))}

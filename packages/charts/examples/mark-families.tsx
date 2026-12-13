@@ -1,57 +1,14 @@
 import { constant, createPlot, partition } from "@askrjs/charts";
 
-const traffic = (
-  [
-    [28, 41, 31],
-    [32, 46, 36],
-    [35, 51, 44],
-    [38, 53, 49],
-    [38, 56, 45],
-    [40, 57, 52],
-    [42, 61, 58],
-    [44, 65, 77],
-    [47, 66, 69],
-    [49, 68, 58],
-    [46, 65, 55],
-    [41, 60, 48],
-    [38, 56, 47],
-    [32, 50, 42],
-    [27, 43, 35],
-    [22, 37, 29],
-  ] as const
-).map(([low, high, orders], index) => ({
-  minute: index * 5,
-  low,
-  high,
-  orders,
-}));
+import { aboveForecast, demand, launch, launchOrders, peak, traffic } from "./launch-data";
+
 const Traffic = createPlot<(typeof traffic)[number]>();
-
-const channels = [
-  { channel: "Web", share: 51 },
-  { channel: "iOS", share: 28 },
-  { channel: "Android", share: 17 },
-  { channel: "Partner", share: 4 },
-];
+const channels = (["Web", "iOS", "Android"] as const).map((channel) => ({
+  channel,
+  orders: launch[channel],
+  share: `${channel} ${((launch[channel] * 100) / launchOrders).toFixed(1)}%`,
+}));
 const Channels = createPlot<(typeof channels)[number]>();
-
-const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const demand = [
-  [16, 12, 13, 14, 17, 28, 19],
-  [24, 22, 23, 24, 33, 56, 42],
-  [33, 30, 38, 33, 48, 76, 63],
-  [28, 24, 26, 32, 42, 71, 55],
-  [40, 42, 46, 51, 63, 83, 68],
-  [56, 62, 58, 69, 77, 96, 74],
-  [51, 53, 49, 56, 64, 82, 55],
-  [27, 29, 34, 30, 46, 61, 36],
-].flatMap((counts, index) =>
-  counts.map((orders, day) => ({
-    day: days[day]!,
-    time: `${String(8 + index * 2).padStart(2, "0")}:00`,
-    orders,
-  })),
-);
 const Demand = createPlot<(typeof demand)[number]>();
 
 const duration = 250;
@@ -79,37 +36,66 @@ const Meter = createPlot<(typeof storage)[number]>();
 const blue = constant("var(--ak-chart-series-1)");
 const surface = constant("var(--ak-chart-surface)");
 
+const ink = constant("var(--ak-chart-text)");
+const emphasis = constant("var(--ak-chart-series-3)");
+const clock = (minute: unknown) => `12:${String(minute).padStart(2, "0")}`;
+
 export function MarkFamilies() {
+  return (
+    <>
+      <LaunchDemand />
+      <Infrastructure />
+    </>
+  );
+}
+
+export function LaunchDemand() {
   return (
     <>
       <Traffic.Root
         data={traffic}
         rowKey="minute"
         label="Orders every five minutes after launch"
-        title="Launch orders beat the forecast"
+        title="The first hour of orders"
         headingLevel={3}
-        description="Orders per five minutes. The shaded band shows the forecast range."
-        summary="At 35 minutes, 77 orders came in against a forecast of 44–65."
-        height={274}
+        description="Each point starts a five-minute window in UTC. Orange dots mark orders above the shaded forecast range."
+        summary={`From 12:35 to 12:45, customers placed ${aboveForecast} more orders than the upper forecast.`}
+        height={302}
       >
-        <Traffic.Scale channel="y" domain={[0, 90]} />
+        <Traffic.Scale channel="y" domain={[0, 100]} />
         <Traffic.Area
           x="minute"
           y="high"
           y2="low"
           fill={blue}
           stroke={constant("none")}
-          opacity={0.17}
+          opacity={0.23}
         />
         <Traffic.Line x="minute" y="orders" stroke={blue} strokeWidth={2.5} />
-        <Traffic.Point x="minute" y="orders" fill={blue} stroke={surface} r={3.5} />
-        <Traffic.Axis axis="x" tickFormat={(minute) => `${minute}m`} />
+        <Traffic.Point
+          data={traffic.filter((row) => row.orders > row.high)}
+          x="minute"
+          y="orders"
+          fill={emphasis}
+          stroke={surface}
+          r={5}
+        />
+        <Traffic.Text
+          data={[peak]}
+          placement="auto"
+          x="minute"
+          y="orders"
+          text={({ orders }) => `${orders} orders`}
+          fill={ink}
+          font="600 13px system-ui"
+        />
+        <Traffic.Axis axis="x" tickFormat={clock} />
         <Traffic.Axis axis="y" grid />
         <Traffic.Tooltip
           mode="x"
           channels={["minute", "orders", "low", "high"]}
           format={({ minute, orders, low, high }) =>
-            `${minute}m · ${orders} orders (forecast ${low}–${high})`
+            `${clock(minute)} UTC · ${orders} orders (forecast ${low}–${high})`
           }
         />
         <Traffic.Crosshair axes="x" />
@@ -119,23 +105,23 @@ export function MarkFamilies() {
         data={channels}
         rowKey="channel"
         label="Order share by channel"
-        title="Where orders came from"
+        title="Apps accounted for 50.3% of orders"
         headingLevel={3}
-        description="Share of completed orders across four channels."
-        summary="Web accounted for 51% of orders, mobile apps for 45% and partners for 4%."
+        description="Share of completed orders on Saturday."
+        summary="iOS accounted for 450 orders and Android for 320."
         height={256}
       >
         <Channels.Arc
-          value="share"
-          category="channel"
+          value="orders"
+          category="share"
           innerRadius={67}
           padAngle={0.025}
           cornerRadius={3}
         />
         <Channels.Legend interactive />
         <Channels.Tooltip
-          channels={["channel", "share"]}
-          format={({ channel, share }) => `${channel} · ${share}%`}
+          channels={["share", "orders"]}
+          format={({ share, orders }) => `${share} · ${orders} orders`}
         />
       </Channels.Root>
 
@@ -143,15 +129,30 @@ export function MarkFamilies() {
         data={demand}
         rowKey={({ day, time }) => `${day}-${time}`}
         label="Orders by weekday and hour"
-        title="Saturday evenings lead demand"
+        title="An unusual midday rush"
         headingLevel={3}
-        description="Orders in two-hour windows, starting at the hour shown."
-        summary="Saturday from 18:00 to 20:00 was busiest with 96 orders."
+        description="Orders every two hours, by start time in UTC."
+        summary="On every other day, orders peaked at 18:00 UTC."
         height={256}
       >
         <Demand.Scale channel="y" type="band" reverse />
-        <Demand.Scale channel="color" type="continuous-color" domain={[0, 100]} />
+        <Demand.Scale
+          channel="color"
+          type="continuous-color"
+          domain={[0, 800]}
+          range={["#eef4fc", "#88bce7", "#488cc9", "#2762b0", "#183e87", "#162b56"]}
+        />
         <Demand.Cell x="day" y="time" value="orders" inset={1} />
+        <Demand.Text
+          data={demand.filter(({ orders }) => orders > 400)}
+          x="day"
+          y="time"
+          text="orders"
+          align="center"
+          baseline="middle"
+          font="600 10px system-ui"
+          fill={constant("#fff")}
+        />
         <Demand.Axis axis="x" tickFormat={(day) => String(day).slice(0, 2)} />
         <Demand.Axis axis="y" />
         <Demand.Legend label="Orders" />
@@ -161,15 +162,21 @@ export function MarkFamilies() {
           format={({ day, time, orders }) => `${day} ${time} · ${orders} orders`}
         />
       </Demand.Root>
+    </>
+  );
+}
 
+export function Infrastructure() {
+  return (
+    <>
       <Trace.Root
         data={frames}
         rowKey="name"
         label="Checkout request flame graph"
         title="Inside a 250 ms checkout"
         headingLevel={3}
-        description="Each row expands the work in the span below it."
-        summary="Loading the cart took 150 ms. Items and prices each took 75 ms."
+        description="Read from the bottom up. Wider spans took longer."
+        summary="The cart took 60% of the request time, split evenly between items and prices."
         height={224}
       >
         <Trace.Scale channel="x" domain={[0, 1]} />
@@ -206,17 +213,24 @@ export function MarkFamilies() {
         data={release}
         rowKey="stage"
         label="Release timeline"
-        title="Release took 30 minutes"
+        title="A 30-minute release"
         headingLevel={3}
-        description="Elapsed minutes from the start of the build."
+        description="Minutes from build to verification before launch."
         summary="Tests ran for 12 minutes, 40% of the release."
-        height={224}
+        height={264}
       >
         <Timeline.Scale channel="x" domain={[-1, 31]} />
         <Timeline.Scale channel="y" type="band" reverse />
         <Timeline.Rule x="start" x2="end" y="lane" stroke={blue} strokeWidth={5} />
         <Timeline.Point x="start" y="lane" fill={blue} stroke={surface} r={5} />
         <Timeline.Point x="end" y="lane" fill={surface} stroke={blue} r={4} />
+        <Timeline.Text
+          x={({ start, end }) => (start + end) / 2}
+          y="lane"
+          placement="auto"
+          text={({ start, end }) => `${end - start}m`}
+          fill={ink}
+        />
         <Timeline.Axis axis="x" grid tickFormat={(minute) => `${minute}m`} />
         <Timeline.Axis axis="y" tickFormat={(lane) => release[Number(lane)]!.stage} />
         <Timeline.Tooltip
@@ -230,10 +244,10 @@ export function MarkFamilies() {
         data={migration}
         rowKey="name"
         label="Order migration progress"
-        title="64% of orders migrated"
+        title="Historical orders migrated"
         headingLevel={3}
-        description="320,000 of 500,000 orders moved to the new store."
-        summary="180,000 orders remain."
+        description="320,000 of 500,000 orders now use the new store."
+        summary="180,000 historical orders remain in the queue."
         height={178}
         meter={{ role: "meter", min: 0, max: 100, value: 64, valueText: "64%" }}
       >
@@ -258,10 +272,10 @@ export function MarkFamilies() {
         <Meter.Text
           x="percent"
           y="name"
-          text={({ percent }) => `${percent}%  `}
-          align="right"
-          baseline="middle"
-          fill={constant("#fff")}
+          text={({ percent }) => `${percent}%`}
+          placement="auto"
+          font="600 14px system-ui"
+          fill={ink}
         />
         <Meter.Axis axis="x" tickCount={5} tickFormat={(percent) => `${percent}%`} />
         <Meter.Tooltip channels={["percent"]} format={({ percent }) => `${percent}% migrated`} />
@@ -271,10 +285,10 @@ export function MarkFamilies() {
         data={storage}
         rowKey="name"
         label="Storage used"
-        title="72% of storage used"
+        title="Storage in use"
         headingLevel={3}
         description="720 GB used out of 1,000 GB."
-        summary="280 GB available for the next migration."
+        summary="280 GB remain for the next batch of orders."
         height={178}
         meter={{ role: "meter", min: 0, max: 100, value: 72, valueText: "72%" }}
       >

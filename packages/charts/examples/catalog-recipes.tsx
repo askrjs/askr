@@ -1,26 +1,20 @@
 import { constant, createPlot } from "@askrjs/charts";
 
-const channels = ["Web", "iOS", "Android"];
-const weekdays = ["Thu", "Fri", "Sat", "Sun"];
-const sales = [
-  [45, 26, 18],
-  [56, 37, 24],
-  [76, 45, 32],
-  [61, 32, 27],
-].flatMap((counts, day) =>
-  counts.map((orders, index) => ({
-    channel: channels[index]!,
-    day: weekdays[day]!,
-    orders,
-    // Leave one empty band between groups.
-    slot: day * (channels.length + 1) + index,
-  })),
-);
-const Sales = createPlot<(typeof sales)[number]>();
-const slots = Array.from({ length: weekdays.length * (channels.length + 1) - 1 }, (_, i) => i);
+import { launchOrders, sales } from "./launch-data";
+
+const channelTotals = sales.flatMap(({ day, Web, iOS, Android }) => [
+  { day, channel: "Web", orders: Web },
+  { day, channel: "Mobile", orders: iOS + Android },
+]);
+const platforms = sales.flatMap(({ day, iOS, Android }) => [
+  { day, channel: "iOS", orders: iOS },
+  { day, channel: "Android", orders: Android },
+]);
+const Sales = createPlot<(typeof channelTotals)[number]>();
+const orderScale = [0, 900];
 
 const retries = [66, 59, 62, 51, 54, 49, 34, 18, 15, 19, 11, 9, 10, 6].map((count, index) => ({
-  day: `Jul ${index + 1}`,
+  day: `Jul ${index + 6}`,
   count,
 }));
 const Retries = createPlot<(typeof retries)[number]>();
@@ -41,52 +35,79 @@ const baskets = [
 const Basket = createPlot<(typeof baskets)[number]>();
 
 const delivery = [
-  { method: "Standard", share: 65 },
-  { method: "Express", share: 25 },
-  { method: "Pickup", share: 10 },
-];
+  { method: "Standard", orders: 949 },
+  { method: "Express", orders: 428 },
+  { method: "Pickup", orders: 153 },
+].map(({ method, orders }) => ({
+  method,
+  orders,
+  share: `${method} ${Math.round((orders * 100) / launchOrders)}%`,
+}));
 const Delivery = createPlot<(typeof delivery)[number]>();
 
 export function CatalogRecipes() {
   return (
     <>
       <Sales.Root
-        data={sales}
-        rowKey="slot"
+        data={channelTotals}
+        rowKey={({ day, channel }) => `${day}-${channel}`}
         label="Grouped order counts by channel and day"
-        title="Order volume by channel"
+        title="Mobile passed web on Saturday"
         headingLevel={3}
-        description="Daily orders from the website and mobile apps."
-        summary="Web led every day, peaking at 76 orders on Saturday."
-        height={232}
+        description="Website and app orders per day."
+        summary="Web led by 70 orders on Friday. Mobile led by ten on Saturday."
+        height={240}
       >
-        <Sales.Scale channel="x" type="band" domain={slots} paddingOuter={0.35} />
-        <Sales.Scale channel="y" nice />
-        <Sales.Bar x="slot" y="orders" fill="channel" title="day" inset={0.5} />
-        <Sales.Axis
-          axis="x"
-          tickFormat={(slot) =>
-            sales.find((row) => row.slot === slot && row.channel === "iOS")?.day ?? ""
-          }
+        <Sales.Scale channel="x" type="band" paddingInner={0.22} paddingOuter={0.11} />
+        <Sales.Scale channel="y" domain={orderScale} />
+        <Sales.Scale
+          channel="color"
+          type="ordinal-color"
+          range={["var(--ak-chart-series-1)", "var(--ak-chart-series-4)"]}
         />
+        <Sales.Bar x="day" y="orders" group="channel" />
+        <Sales.Text
+          data={channelTotals.filter((row) => row.day === "Fri" || row.day === "Sat")}
+          x="day"
+          y="orders"
+          fill="channel"
+          text="orders"
+          placement="auto"
+          font="600 11px system-ui"
+        />
+        <Sales.Axis axis="x" />
         <Sales.Axis axis="y" grid />
         <Sales.Legend interactive />
-        <Sales.Tooltip mode="mark" channels={["channel", "orders"]} />
+        <Sales.Tooltip mode="x" channels={["channel", "orders"]} />
       </Sales.Root>
 
       <Sales.Root
-        data={sales}
-        rowKey="slot"
-        label="Stacked orders by day"
-        title="Total daily orders"
+        data={platforms}
+        rowKey={({ day, channel }) => `${day}-${channel}`}
+        label="Stacked mobile orders by platform and day"
+        title="Inside the mobile total"
         headingLevel={3}
-        description="The same channels stacked to show the daily total."
-        summary="Mobile apps contributed 77 of Saturday’s 153 orders."
-        height={232}
+        description="App orders per day on the same scale."
+        summary="iOS added 120 orders from Friday to Saturday. Android added 100."
+        height={240}
       >
-        <Sales.Scale channel="x" type="band" paddingInner={0.34} paddingOuter={0.17} />
-        <Sales.Scale channel="y" nice />
-        <Sales.Bar x="day" y="orders" fill="channel" stack="channel" radius={0} />
+        <Sales.Scale channel="x" type="band" paddingInner={0.22} paddingOuter={0.11} />
+        <Sales.Scale channel="y" domain={orderScale} />
+        <Sales.Scale
+          channel="color"
+          type="ordinal-color"
+          range={["var(--ak-chart-series-2)", "var(--ak-chart-series-3)"]}
+        />
+        <Sales.Bar
+          x="day"
+          y="orders"
+          fill="channel"
+          stack="channel"
+          stroke={constant("var(--ak-chart-surface)")}
+          radius={0}
+        />
+        <Sales.Axis axis="x" />
+        <Sales.Axis axis="y" grid />
         <Sales.Legend />
         <Sales.Tooltip mode="x" channels={["channel", "orders"]} />
       </Sales.Root>
@@ -97,14 +118,27 @@ export function CatalogRecipes() {
         label="Payment retries per day"
         title="Payment retries fell 91%"
         headingLevel={3}
-        description="Daily retries in early July, on a square-root scale."
-        summary="From 66 retries on July 1 to 6 on July 14."
-        height={184}
+        description="Daily retries on a square-root scale, July 6–19."
+        summary="Retries fell from 66 on July 6 to six on July 19."
+        height={248}
       >
-        <Retries.Scale channel="x" type="point" />
-        <Retries.Scale channel="y" type="power" exponent={0.5} domain={[0, 80]} />
-        <Retries.Area x="day" y="count" opacity={0.16} />
+        <Retries.Scale channel="x" type="point" padding={0.25} />
+        <Retries.Scale channel="y" type="power" exponent={0.5} domain={[0, 100]} />
         <Retries.Line x="day" y="count" stroke={constant("var(--ak-chart-series-1)")} />
+        <Retries.Text
+          data={[retries[0]!, retries[retries.length - 1]!]}
+          x="day"
+          y="count"
+          text="count"
+          placement="auto"
+          fill={constant("var(--ak-chart-text)")}
+        />
+        <Retries.Axis
+          axis="x"
+          tickFormat={(day) =>
+            ["Jul 6", "Jul 13", "Jul 19"].includes(String(day)) ? String(day) : ""
+          }
+        />
         <Retries.Axis axis="y" grid />
         <Retries.Tooltip
           channels={["day", "count"]}
@@ -116,17 +150,17 @@ export function CatalogRecipes() {
         data={delivery}
         rowKey="method"
         label="Delivery method share"
-        title="Delivery preferences"
+        title="Nine in ten chose delivery"
         headingLevel={3}
-        description="Share of orders by fulfillment method."
-        summary="65% standard, 25% express and 10% pickup."
-        height={184}
+        description="Saturday orders by fulfillment method."
+        summary="Customers chose express shipping for 428 orders and pickup for 153."
+        height={210}
       >
-        <Delivery.Arc value="share" category="method" innerRadius={0} padAngle={0.02} />
+        <Delivery.Arc value="orders" category="share" innerRadius={0} padAngle={0.02} />
         <Delivery.Legend />
         <Delivery.Tooltip
-          channels={["method", "share"]}
-          format={({ method, share }) => `${method} · ${share}%`}
+          channels={["share", "orders"]}
+          format={({ share, orders }) => `${share} · ${orders} orders`}
         />
       </Delivery.Root>
 
@@ -134,11 +168,11 @@ export function CatalogRecipes() {
         data={baskets}
         rowKey="spend"
         label="Order value and profit by customer segment"
-        title="When do orders turn a profit?"
+        title="Repeat orders earned more at similar spending levels"
         headingLevel={3}
-        description="Bubble area shows orders. Spend uses a log scale and profit a symmetric log scale."
-        summary="At similar spend, repeat orders earned more than first orders."
-        height={272}
+        description="Bubble area shows the number of orders in each July sample. Both axes use nonlinear scales."
+        summary="Repeat orders averaging $42 earned $2 each. First orders averaging $35 lost $4 each."
+        height={314}
       >
         <Basket.Scale channel="x" type="log" domain={[10, 1000]} />
         <Basket.Scale channel="y" type="symlog" constant={8} domain={[-10, 100]} />
@@ -152,8 +186,17 @@ export function CatalogRecipes() {
           opacity={0.85}
           stroke={constant("var(--ak-chart-surface)")}
         />
-        <Basket.Axis axis="x" label="Spend ($)" />
-        <Basket.Axis axis="y" label="Profit ($)" tickCount={10} grid />
+        <Basket.Text
+          data={baskets.filter(({ spend }) => spend === 820 || spend === 14)}
+          x="spend"
+          y="profit"
+          placement="auto"
+          text={({ profit }) => (profit < 0 ? `−$${-profit}` : `+$${profit}`)}
+          fill="segment"
+          font="600 12px system-ui"
+        />
+        <Basket.Axis axis="x" label="Average spend ($, log)" />
+        <Basket.Axis axis="y" label="Avg. profit ($, symlog)" tickCount={10} grid />
         <Basket.Legend interactive />
         <Basket.Tooltip mode="mark" channels={["spend", "profit", "orders"]} />
       </Basket.Root>

@@ -1,6 +1,6 @@
 import { bin, constant, count, createPlot, movingAverage } from "@askrjs/charts";
 
-const start = Date.parse("2026-07-17T12:00:00Z");
+const start = Date.parse("2026-07-18T12:29:00Z");
 const minute = 60_000;
 // Each minute contains a request count, an error count and its observed P95 in ms.
 const minutes = [
@@ -35,10 +35,10 @@ export function MixedHistogramTrend() {
       data={requests}
       rowKey="id"
       label="Request counts and rolling latency"
-      title="Checkout during the traffic peak"
+      title="Seven requests failed at the peak"
       headingLevel={3}
       description="Bars count requests per minute. The line tracks the three-minute average of P95 latency."
-      summary="Traffic peaked at 36 requests in the minute starting at 12:06 UTC. Seven failed."
+      summary="At 12:35 UTC, 7 of 36 checkout requests failed. The rolling latency peak followed two minutes later."
       height={296}
     >
       <Latency.Scale channel="x" type="utc" />
@@ -48,7 +48,7 @@ export function MixedHistogramTrend() {
         channel="color"
         type="ordinal-color"
         domain={["Success", "Error"]}
-        range={["#3897c5", "#e76546"]}
+        range={["var(--ak-chart-series-1)", "var(--ak-chart-series-3)"]}
       />
       <Latency.Bar
         x={bin("timestamp", {
@@ -58,13 +58,14 @@ export function MixedHistogramTrend() {
         y={count()}
         fill="outcome"
         stack="outcome"
+        stroke={constant("var(--ak-chart-surface)")}
         radius={0}
         opacity={0.75}
       />
       <Latency.Line
         data={samples}
         x="midpoint"
-        y={movingAverage("p95", { window: 3 })}
+        y={movingAverage("p95", { window: 3, partial: false })}
         yScale="latency"
         stroke={constant("var(--ak-chart-text)")}
         strokeWidth={2.5}
@@ -75,7 +76,18 @@ export function MixedHistogramTrend() {
       <Latency.Axis scale="latency" orient="right" label="Mean P95 (ms)" tickCount={4} />
       <Latency.Grid axis="y" tickCount={4} />
       <Latency.Legend />
-      <Latency.Tooltip mode="mark" channels={["x", "y"]} />
+      <Latency.Tooltip
+        mode="mark"
+        channels={["x", "x0", "y"]}
+        format={({ x, x0, y }) => {
+          const time = x0 instanceof Date ? x0 : x;
+          if (!(time instanceof Date)) return "";
+          const stamp = time.toISOString().slice(11, 16) + " UTC";
+          if (x0 == null) return `${stamp} · Mean P95 ${Number(y).toFixed(1)} ms`;
+          const [total, errors] = minutes[(time.getTime() - start) / minute]!;
+          return `${stamp} · ${total - errors} succeeded, ${errors} failed`;
+        }}
+      />
       <Latency.Crosshair axes="x" />
     </Latency.Root>
   );

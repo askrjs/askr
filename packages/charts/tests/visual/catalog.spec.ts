@@ -1,3 +1,4 @@
+import { sales } from "../../examples/launch-data";
 import { expect, test } from "../browser/fixtures";
 
 const cases = [
@@ -16,6 +17,31 @@ test.describe("visual catalog", () => {
     await page.evaluate(() => {
       document.querySelector('[data-slot="visual-catalog"]')?.parentElement?.remove();
     });
+  });
+
+  test("compares the active day by keyboard and drops hidden groups from the comparison", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(async () => {
+      const h = window.charts;
+      h.mount(() => h.components.VisualCatalog(), { width: "800px" });
+      await h.flushPaint();
+    });
+    const grouped = page
+      .locator('[data-slot="plot-root"]')
+      .filter({ has: page.getByRole("button", { name: "Web", exact: true }) });
+    const graphic = grouped.locator('[data-slot="plot-graphic"]');
+    const values = grouped.locator('[data-slot="plot-tooltip-values"] dd');
+    const day = sales[0]!;
+    const mobile = String(day.iOS + day.Android);
+    await graphic.press("ArrowRight");
+    await expect(values).toHaveText([String(day.Web), mobile]);
+    await graphic.press("ArrowRight");
+    await expect(values).toHaveText([mobile, String(day.Web)]);
+    await grouped.getByRole("button", { name: "Web", exact: true }).click();
+    await graphic.press("ArrowRight");
+    await expect(values).toHaveText([mobile]);
   });
 
   for (const { theme, width, palette } of cases) {
@@ -82,7 +108,7 @@ test.describe("visual catalog", () => {
                     errors.push("Overlap " + box.text + " / " + other.text);
                 }
               }
-              return { count: bounds.length, errors };
+              return { count: bounds.length, errors, labels: bounds.map((box) => box.text) };
             },
           });
           const root = document.createElement("div");
@@ -118,7 +144,11 @@ test.describe("visual catalog", () => {
           const canvas = frame?.querySelector<HTMLCanvasElement>('[data-slot="plot-canvas-marks"]');
           const inspect = (
             window as unknown as {
-              labelErrors: (c: HTMLCanvasElement) => { count: number; errors: string[] };
+              labelErrors: (c: HTMLCanvasElement) => {
+                count: number;
+                errors: string[];
+                labels: string[];
+              };
             }
           ).labelErrors;
           const chrome = frame!.querySelector<HTMLCanvasElement>(
@@ -129,6 +159,7 @@ test.describe("visual catalog", () => {
             live: !!element.querySelector('[data-slot="plot-live-status"]'),
             axes: inspect(chrome),
             annotations: inspect(canvas!),
+            meter: element.querySelector('[role="meter"]')?.getAttribute("aria-valuetext"),
             marks: Number(frame?.getAttribute("data-mark-count") ?? 0),
             paintedPixels: canvas ? window.charts.countPaintedPixels(canvas) : 0,
             theme: element.closest<HTMLElement>("[data-theme]")?.dataset.theme,
@@ -148,6 +179,7 @@ test.describe("visual catalog", () => {
           [...rendered.axes.errors, ...rendered.annotations.errors],
           rendered.graphicLabel,
         ).toEqual([]);
+        if (rendered.meter) expect(rendered.annotations.labels).toContain(rendered.meter);
         if (rendered.live) expect(rendered.axes.count).toBeGreaterThan(3);
       }
     });

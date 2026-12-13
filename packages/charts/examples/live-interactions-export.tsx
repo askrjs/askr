@@ -11,13 +11,13 @@ import {
 type LiveRow = {
   id: string;
   timestamp: Date;
-  latencyMs: number;
-  service: "api" | "worker";
+  latency_ms: number;
+  service: "API" | "Worker";
 };
 
 const LivePlot = createPlot<LiveRow>();
 
-const start = Date.parse("2026-07-17T12:00:00Z");
+const start = Date.parse("2026-07-18T12:33:00Z");
 const interval = 15_000;
 const windowMs = 5 * 60_000;
 
@@ -29,14 +29,14 @@ function sample(index: number): LiveRow[] {
     {
       id: `api-${index}`,
       timestamp,
-      latencyMs: Math.round(108 + traffic + ((index * 13) % 21)),
-      service: "api",
+      latency_ms: Math.round(108 + traffic + ((index * 13) % 21)),
+      service: "API",
     },
     {
       id: `worker-${index}`,
       timestamp,
-      latencyMs: Math.round(162 + traffic + ((index * 7) % 29)),
-      service: "worker",
+      latency_ms: Math.round(162 + traffic + ((index * 7) % 29)),
+      service: "Worker",
     },
   ];
 }
@@ -101,10 +101,10 @@ export function LiveInteractionsExport() {
         data={rows}
         rowKey="id"
         label="Live service latency"
-        title="Live service latency"
+        title="API and worker latency"
         headingLevel={3}
-        description="Simulated readings every 15 seconds over a five-minute window."
-        summary="Select points to export them. Pan or zoom to pause the live view."
+        description="Readings every 15 seconds, starting at 12:33 UTC. Add a sample to move the five-minute window forward."
+        summary="Pan or zoom to pause. Select points to export a CSV."
         view={view()}
         onViewChange={(next) => setView(next)}
         selection={selection()}
@@ -116,10 +116,10 @@ export function LiveInteractionsExport() {
         <LivePlot.Scale channel="y" domain={[40, 240]} />
         <LivePlot.Axis axis="x" label="Local time" />
         <LivePlot.Axis axis="y" grid label="Latency (ms)" />
-        <LivePlot.Line x="timestamp" y="latencyMs" stroke="service" />
-        <LivePlot.Point x="timestamp" y="latencyMs" fill="service" stroke="service" r={2.5} />
+        <LivePlot.Line x="timestamp" y="latency_ms" stroke="service" />
+        <LivePlot.Point x="timestamp" y="latency_ms" fill="service" stroke="service" r={2.5} />
         <LivePlot.Legend interactive />
-        <LivePlot.Tooltip mode="x" channels={["timestamp", "latencyMs", "service"]} />
+        <LivePlot.Tooltip mode="x" channels={["timestamp", "latency_ms", "service"]} />
         <LivePlot.Crosshair axes="xy" />
         <LivePlot.Select mode="toggle" />
         <LivePlot.Zoom axes="xy" wheel pinch pan />
