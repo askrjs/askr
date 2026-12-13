@@ -149,11 +149,11 @@ function beginSliderDrag(
   identity: object,
   sliderId: string,
   event: PointerEvent
-) {
+): boolean {
   const entry = getSliderEntry(identity);
 
-  if (entry.dragMove || entry.dragEnd) {
-    return;
+  if (event.button !== 0 || entry.dragMove || entry.dragEnd) {
+    return false;
   }
 
   const ownerWindow = entry.track?.ownerDocument.defaultView ?? window;
@@ -185,6 +185,7 @@ function beginSliderDrag(
   ownerWindow.addEventListener('pointermove', entry.dragMove);
   ownerWindow.addEventListener('pointerup', entry.dragEnd);
   ownerWindow.addEventListener('pointercancel', entry.dragEnd);
+  return true;
 }
 
 function endSliderDrag(identity: object) {
@@ -394,8 +395,9 @@ export function SliderTrack(props: SliderTrackProps | SliderTrackAsChildProps) {
         return;
       }
 
-      updateSliderValueFromPointer(event, liveRoot);
-      beginSliderDrag(liveRoot.identity, liveRoot.sliderId, event);
+      if (beginSliderDrag(liveRoot.identity, liveRoot.sliderId, event)) {
+        updateSliderValueFromPointer(event, liveRoot);
+      }
     },
   });
 
@@ -486,8 +488,9 @@ export function SliderThumb(props: SliderThumbProps | SliderThumbAsChildProps) {
         return;
       }
 
-      event.preventDefault();
-      beginSliderDrag(root.identity, root.sliderId, event);
+      if (beginSliderDrag(root.identity, root.sliderId, event)) {
+        event.preventDefault();
+      }
     },
     onKeyDown: (event: KeyboardEvent) => {
       if (event.defaultPrevented || root.disabled) {

@@ -1,6 +1,6 @@
 # Working in Askr
 
-Use Node 24+ and npm 12 at the repository root. Install with `npm ci`, then
+Use Node 26+ and npm 12 at the repository root. Install with `npm ci`, then
 run `npm run build` before testing consumers. Run the package's checks in its directory.
 
 - Keep public names, exports and version ranges in each package manifest.

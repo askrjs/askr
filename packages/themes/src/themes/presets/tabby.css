@@ -42,5 +42,7 @@
   --ak-color-backdrop: rgba(45, 35, 26, 0.46);
   --ak-color-fg: var(--ak-color-text);
   --ak-color-muted: var(--ak-color-text-muted);
+  --ak-color-popover: var(--ak-color-surface-overlay);
+  --ak-color-popover-ink: var(--ak-color-text);
   color-scheme: light;
 }

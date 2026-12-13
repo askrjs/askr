@@ -367,22 +367,38 @@ test.describe('Dialog - Behavior', () => {
     await expect(dialogs).toHaveText(['First dialog', 'Second dialog']);
   });
 
-  test('should toggle trigger expansion state when activated', async ({
-    render,
-    root,
-  }) => {
-    await render('triggered');
-    const trigger = root.locator('[aria-haspopup="dialog"]');
+  for (const modal of [true, false]) {
+    test(`should honor the background click policy when dismissing with modal=${modal}`, async ({
+      render,
+      root,
+      run,
+    }) => {
+      await render('triggered', modal);
+      const trigger = root.locator('[aria-haspopup="dialog"]');
+      const outside = root.getByRole('button', { name: 'Background' });
+      await trigger.click();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await outside.click();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(await run('clicks')).toBe(modal ? 0 : 1);
+      await outside.click();
+      expect(await run('clicks')).toBe(modal ? 1 : 2);
+    });
 
-    await trigger.click();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-
-    // A real press on the trigger also lands outside the open content, so it
-    // would exercise outside-press dismissal first. This case is about
-    // activating the trigger itself while open, so dispatch only the click.
-    await trigger.dispatchEvent('click');
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  });
+    test(`should toggle once per trigger click with modal=${modal}`, async ({
+      render,
+      root,
+      run,
+    }) => {
+      await render('triggered', modal);
+      const trigger = root.locator('[aria-haspopup="dialog"]');
+      await trigger.click();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await trigger.click();
+      expect(await run('openChanges')).toEqual([[true], [false]]);
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    });
+  }
 
   test('should preserve button styling props when trigger and close compose as children', async ({
     page,

@@ -49,6 +49,8 @@
 
 :where([data-slot="dialog-overlay"][data-state="closed"]) {
   animation: ak-fade-out var(--ak-duration-fast) var(--ak-ease-standard);
+  visibility: hidden;
+  transition: visibility 0s linear var(--ak-duration-fast);
   pointer-events: none;
 }
 
@@ -75,8 +77,13 @@
   animation: ak-scale-in var(--ak-duration-normal) var(--ak-ease-standard);
 }
 
-:where([data-slot="dialog-content"][data-state="closed"]) {
+:where(
+  [data-slot="dialog-content"][data-state="closed"],
+  [data-slot="sheet-content"][data-state="closed"]
+) {
   animation: ak-scale-out var(--ak-duration-fast) var(--ak-ease-standard);
+  visibility: hidden;
+  transition: visibility 0s linear var(--ak-duration-fast);
   pointer-events: none;
 }
 

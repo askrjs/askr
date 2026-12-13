@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { build as viteBuild } from "vite";
 import { build as vitePlusBuild } from "vite-plus";
+import manifest from "../package.json" with { type: "json" };
 import { image as nodeImage } from "../src/image-node.ts";
 import { ImagePipeline } from "../src/image-pipeline.ts";
 import { askr } from "../src/index.ts";
@@ -377,7 +378,7 @@ it("should require an aspect ratio for cover and explain a missing Sharp peer", 
       'import { image } from "@askrjs/vite/image"; image(new URL("./hero.jpg", import.meta.url));',
       path.join(root, "src/main.ts"),
     ),
-  ).rejects.toThrow(/optional peer "sharp".*sharp@\^0\.35\.3/);
+  ).rejects.toThrow(`sharp@${manifest.peerDependencies.sharp}`);
 });
 
 it("should not resolve Sharp for SVG, animated, or already-small declarations", async () => {

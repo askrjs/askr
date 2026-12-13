@@ -1,9 +1,40 @@
-import { defineScope, readScope } from '@askrjs/askr';
+import { defineScope, readScope, Fragment, unwrap } from '@askrjs/askr';
+import { For } from '@askrjs/askr/control';
+import { isJsxElement } from './jsx';
+
+/** A getter-driven For can move retained nodes without rerendering the group.
+ * Keep its owner subscribed to the list so it assigns fresh positions too. */
+export function trackCompositeOrder(
+  children: unknown,
+  content?: unknown
+): void {
+  if (Array.isArray(children)) {
+    for (const child of children) trackCompositeOrder(child, content);
+    return;
+  }
+  if (!isJsxElement(children)) return;
+  if (children.type === For) {
+    const source = children.props.each;
+    const list = typeof source === 'function' ? source() : source;
+    // Store arrays track iteration independently of the array reference.
+    if (Array.isArray(list) && unwrap(list) !== list) list.values();
+    return;
+  }
+  // Opaque components own whether and when their children are rendered.
+  if (
+    typeof children.type === 'string' ||
+    children.type === Fragment ||
+    children.type === content
+  ) {
+    trackCompositeOrder(children.props.children, content);
+  }
+}
 
 export type CompositePlacement = {
   index: number;
   setSize?: number;
   virtualIdentity?: string;
+  claimIndex?: () => number;
 };
 
 export type VirtualCompositeScopeValue = CompositePlacement & {
@@ -57,8 +88,14 @@ export function claimVirtualCompositePlacement(
     placement.setSize = undefined;
     placement.virtualIdentity = undefined;
   }
-  if (!scopedPlacement && placement.index < 0) {
+  // A fresh group render gets a new index allocator. Retained keyed items
+  // participate in its order too. A local item update keeps its previous slot.
+  if (
+    !scopedPlacement &&
+    (placement.index < 0 || placement.claimIndex !== claimIndex)
+  ) {
     placement.index = claimIndex();
+    placement.claimIndex = claimIndex;
   }
   return scopedPlacement;
 }

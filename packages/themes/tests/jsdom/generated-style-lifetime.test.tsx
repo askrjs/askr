@@ -15,27 +15,23 @@ const NONCE = "MDEyMzQ1Njc4OWFiY2RlZg";
 const families = [
   {
     name: "Block",
-    render: (width: string, ref?: (node: HTMLElement | null) => void) => (
-      <Block ref={ref} style={{ width }} />
-    ),
+    render: (width: string, ref?: (node: unknown) => void) => <Block ref={ref} style={{ width }} />,
   },
   {
     name: "Grid",
-    render: (width: string, ref?: (node: HTMLElement | null) => void) => (
+    render: (width: string, ref?: (node: unknown) => void) => (
       <Grid ref={ref} columns={2} style={{ width }} />
     ),
   },
   {
     name: "AspectRatio",
-    render: (width: string, ref?: (node: HTMLElement | null) => void) => (
+    render: (width: string, ref?: (node: unknown) => void) => (
       <AspectRatio ref={ref} ratio={2} style={{ width }} />
     ),
   },
   {
     name: "Skeleton",
-    render: (width: string, ref?: (node: HTMLElement | null) => void) => (
-      <Skeleton ref={ref} width={width} />
-    ),
+    render: (width: string, ref?: (node: unknown) => void) => <Skeleton ref={ref} width={width} />,
   },
 ];
 const ssrRegistry = createRouteRegistry(() => {
@@ -132,6 +128,23 @@ it("should retain the committed registry after a later sibling rejects a propose
   expect(registryText()).toBe(previousCss);
 });
 
+it.each(["", "<html>", "<html><head>"])(
+  "should preserve standards mode and head styles with optional document tags (%s)",
+  (opening) => {
+    const html = renderToString({
+      url: "/",
+      registry: ssrRegistry,
+      document: withThemeStyles(
+        ({ appHtml }) => `<!doctype html>${opening}<title>Demo</title><main>${appHtml}</main>`,
+      ),
+    });
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    expect(parsed.compatMode).toBe("CSS1Compat");
+    expect(parsed.head.querySelector("style[data-askr-style-registry]")).not.toBeNull();
+    expect(parsed.body.querySelector("main > [data-slot=block]")).not.toBeNull();
+  },
+);
+
 it("should collect SSR styles without mutating an available browser document", () => {
   const before = document.head.innerHTML;
   const html = renderToString({
@@ -154,7 +167,8 @@ it.each(families)(
     let width = "701px";
     let reject = false;
     const notifications: Array<HTMLElement | null> = [];
-    const ref = (node: HTMLElement | null) => {
+    const ref = (node: unknown) => {
+      if (node !== null && !(node instanceof HTMLElement)) throw Error("Expected a native element");
       notifications.push(node);
       if (node) {
         const generated = Array.from(node.classList).find((value) =>
@@ -277,7 +291,8 @@ it("should leave committed CSS unchanged when structural insertion aborts before
   host.insertBefore = function (node, before) {
     if (node instanceof Element && node.hasAttribute("data-reject-insertion"))
       throw Error("reject structural style commit");
-    return originalInsert.call(this, node, before);
+    originalInsert.call(this, node, before);
+    return node;
   };
   replace = true;
   try {
@@ -294,17 +309,18 @@ it("should forward actual node and caller ref replacements synchronously", async
   const root = attachedRoot();
   let section = false;
   let alternate = false;
-  const first: Array<HTMLElement | null> = [];
-  const second: Array<HTMLElement | null> = [];
-  const firstRef = (node: HTMLElement | null) => first.push(node);
-  const secondRef = (node: HTMLElement | null) => second.push(node);
-  const Root = () => (
-    <Block
-      as={section ? "section" : "div"}
-      ref={alternate ? secondRef : firstRef}
-      style={{ width: "731px" }}
-    />
-  );
+  const first: unknown[] = [];
+  const second: unknown[] = [];
+  const firstRef = (node: unknown) => {
+    first.push(node);
+  };
+  const secondRef = (node: unknown) => {
+    second.push(node);
+  };
+  const Root = () => {
+    const props = { ref: alternate ? secondRef : firstRef, style: { width: "731px" } };
+    return section ? <Block as="section" {...props} /> : <Block as="div" {...props} />;
+  };
   createIsland({ root, component: Root });
   const initial = root.firstElementChild;
   expect(first).toEqual([initial]);
@@ -379,11 +395,11 @@ it("should retain separate committed nonce registries", () => {
 it("should preserve later parent state when direct Block calls shrink grow and reorder", async () => {
   const root = attachedRoot();
   let names = ["first", "second"];
-  const refs = new Map<string, (node: HTMLElement | null) => void>();
+  const refs = new Map<string, (node: unknown) => void>();
   const attached = new Map<string, HTMLElement>();
   for (const name of ["first", "second", "third"]) {
     refs.set(name, (node) => {
-      if (node) attached.set(name, node);
+      if (node instanceof HTMLElement) attached.set(name, node);
       else attached.delete(name);
     });
   }
@@ -449,8 +465,10 @@ it("should publish a committed node rule in its owning document", () => {
 it("should retain independent generated bindings composed onto the same native child", async () => {
   const root = document.createElement("div");
   roots.push(root);
-  const notifications: Array<HTMLElement | null> = [];
-  const ref = (node: HTMLElement | null) => notifications.push(node);
+  const notifications: unknown[] = [];
+  const ref = (node: unknown) => {
+    notifications.push(node);
+  };
   const Root = () => (
     <Block asChild ref={ref} style={{ height: "773px" }}>
       <AspectRatio asChild ratio={2} style={{ width: "774px" }}>

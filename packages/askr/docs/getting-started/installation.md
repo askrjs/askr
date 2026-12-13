@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 24+
+- Node.js 26+
 - npm, or another package manager that installs from the npm registry
 
 ## Install package

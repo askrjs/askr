@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/orm",
-  "version": "0.5.2",
+  "version": "0.7.0",
   "description": "Postgres-first, SQL-shaped micro-ORM for Askr",
   "keywords": [
     "askr",
@@ -74,10 +74,10 @@
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:packed && npm run bench && npm run test:publint && npm run pack:check"
   },
   "dependencies": {
+    "@types/pg": "^8.23.1",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
-    "@types/pg": "^8.23.1",
     "pg": "^8.23.1",
     "pg-query-stream": "^4.17.1"
   },
@@ -94,6 +94,6 @@
     }
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   }
 }

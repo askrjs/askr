@@ -1,6 +1,7 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   nativeButtonProps,
+  resolveCompositeDisabled,
   withDefaultNativeButtonType,
 } from '../_internal/native-control';
 import { state } from '@askrjs/askr';
@@ -49,16 +50,8 @@ export function ToggleGroupItem(
 export function ToggleGroupItem(
   props: ToggleGroupItemProps | ToggleGroupItemAsChildProps
 ) {
-  const {
-    asChild,
-    children,
-    disabled = false,
-    onPress,
-    ref,
-    type,
-    value,
-    ...rest
-  } = props;
+  const { asChild, children, disabled, onPress, ref, type, value, ...rest } =
+    props;
   const root = readToggleGroupRootContext();
   const renderContext = readToggleGroupRenderContext();
   const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
@@ -70,7 +63,9 @@ export function ToggleGroupItem(
   const itemIndex = scopedVirtualPlacement?.index ?? placement.index;
   const itemId = resolvePartId(root.groupId, `item-${itemIndex}`);
   const collection = getCompositeCollection(root.groupId);
-  const isDisabled = root.disabled || disabled;
+  const isDisabled =
+    root.disabled ||
+    resolveCompositeDisabled(children, disabled, asChild === true);
   const nav = rovingFocus({
     currentIndex: root.currentIndex,
     itemCount: Math.max(root.itemCount, 1),

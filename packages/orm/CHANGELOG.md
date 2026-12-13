@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-12
+
+- Require Node.js 26 or later.
+- Supply the PostgreSQL pool types used by `@askrjs/orm/postgres` so consumers can typecheck with just the two documented driver peers.
+
 ## 0.5.2 - 2026-11-28
 
 ### Fixed

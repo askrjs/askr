@@ -1,6 +1,7 @@
 import { createTestRegistry, resetTestRoutes, testRoute, testGroup } from "../router-test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { state } from "@askrjs/askr";
 import { cleanupApp, createSPA, hydrateSPA } from "@askrjs/askr/boot";
 import { renderToStringSync } from "@askrjs/askr/ssr";
 import type { JSX } from "@askrjs/askr/jsx-runtime";
@@ -10,6 +11,7 @@ import {
   CAT_THEME_OPTIONS,
   DEFAULT_THEME_OPTIONS,
   type ThemeName,
+  type ThemeToggleRenderContext,
   ThemePicker,
   ThemeScope,
   ThemeToggle,
@@ -75,10 +77,7 @@ function installMediaPreference(initialMatches: boolean) {
 }
 
 function clearStoredThemes(): void {
-  const storage = window.localStorage as
-    | { removeItem?: (key: string) => void }
-    | Record<string, unknown>
-    | undefined;
+  const storage = window.localStorage;
 
   if (!storage) {
     return;
@@ -422,7 +421,7 @@ describe("theme contracts", () => {
     const System = () => (
       <ThemeScope defaultTheme="system" storageKey="askr-theme-cross-root-b">
         <ThemeToggle themes={["light", "dark"]}>
-          {({ nextTheme }) => {
+          {({ nextTheme }: ThemeToggleRenderContext) => {
             renderedNextThemes.push(nextTheme);
             return nextTheme;
           }}
@@ -702,6 +701,106 @@ describe("theme contracts", () => {
     expect(probeTheme("outer")).toBe("light");
     expect(probeTheme("inner")).toBe("torty");
     expect(document.documentElement.getAttribute("data-theme")).toBe("torty");
+  });
+
+  it("should keep a theme selected by a child ref before the scope attaches", async () => {
+    let selected = false;
+    function SelectOnMount() {
+      const { setTheme } = theme();
+      return (
+        <span
+          ref={(node) => {
+            if (!node || selected) return;
+            selected = true;
+            setTheme("dark");
+          }}
+        />
+      );
+    }
+    window.localStorage.setItem("askr-theme", "light");
+    testRoute("/theme", () => (
+      <ThemeScope defaultTheme="light">
+        <ThemePicker />
+        <SelectOnMount />
+      </ThemeScope>
+    ));
+    await createSPA({ root: container!, registry: createTestRegistry() });
+    await settle();
+    expect(window.localStorage.getItem("askr-theme")).toBe("dark");
+    expect(container!.querySelector("select")!.value).toBe("dark");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("should adopt each storage key's own preference or default when the key changes", async () => {
+    const first = "askr-theme";
+    const second = "askr-theme-custom";
+    window.localStorage.setItem(first, "dark");
+    window.localStorage.setItem(second, "light");
+    let changeKey!: (key: string) => void;
+    testRoute("/theme", () => {
+      const key = state<string>(first);
+      changeKey = key.set;
+      return (
+        <ThemeScope storageKey={key()}>
+          <ThemePicker />
+        </ThemeScope>
+      );
+    });
+    await createSPA({ root: container!, registry: createTestRegistry() });
+    await settle();
+    const picker = container!.querySelector("select")!;
+    expect(picker.value).toBe("dark");
+    changeKey(second);
+    await settle();
+    expect(picker.value).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    changePicker(picker, "system");
+    await settle();
+    expect(window.localStorage.getItem(second)).toBe("system");
+    expect(window.localStorage.getItem(first)).toBe("dark");
+    changeKey(first);
+    await settle();
+    expect(picker.value).toBe("dark");
+    changeKey("askr-theme-empty");
+    await settle();
+    expect(picker.value).toBe("system");
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+    expect(window.localStorage.getItem("askr-theme-empty")).toBeNull();
+  });
+
+  it("should honor a nested persisted choice even when it equals the nested default", async () => {
+    window.localStorage.setItem("askr-theme", "dark");
+    window.localStorage.setItem("askr-theme-nested", "light");
+    testRoute("/theme", () => (
+      <ThemeScope defaultTheme="light">
+        <ThemeScope defaultTheme="light" storageKey="askr-theme-nested">
+          <ThemePicker />
+        </ThemeScope>
+      </ThemeScope>
+    ));
+    await createSPA({ root: container!, registry: createTestRegistry() });
+    await settle();
+    expect(container!.querySelector("select")!.value).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+  });
+
+  it("should follow the accessible name supplied to a theme toggle", async () => {
+    let rename!: (label: string) => void;
+    testRoute("/theme", () => {
+      const name = state("Appearance");
+      rename = name.set;
+      return (
+        <ThemeScope>
+          <ThemeToggle aria-label={name} />
+        </ThemeScope>
+      );
+    });
+    await createSPA({ root: container!, registry: createTestRegistry() });
+    const toggle = container!.querySelector("button")!;
+    expect(toggle.getAttribute("aria-label")).toBe("Appearance");
+    rename("Color");
+    await settle();
+    expect(toggle.getAttribute("aria-label")).toBe("Color");
   });
 
   it("should let the deepest scope own the document when every depth adopts storage", async () => {

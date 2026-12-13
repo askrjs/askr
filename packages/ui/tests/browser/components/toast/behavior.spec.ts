@@ -17,6 +17,30 @@ async function installPausedClock(page: Page): Promise<void> {
 }
 
 test.describe('Toast - Behavior', () => {
+  for (const interaction of ['hover', 'focus']) {
+    test(`should restart the timer after closing during ${interaction} and reopening`, async ({
+      page,
+      render,
+      root,
+      run,
+    }) => {
+      await installPausedClock(page);
+      await render('controlledToast');
+      const toast = root.locator(TOAST);
+      if (interaction === 'hover') await toast.hover();
+      else await toast.locator('button').focus();
+      await page.clock.runFor(100);
+      await run('click', '[data-toast-close="true"]');
+      await expect(toast).toHaveCount(0);
+      await page.mouse.move(1270, 890);
+      await run('click', '#launcher');
+      await page.clock.runFor(999);
+      await expect(toast).toHaveCount(1);
+      await page.clock.runFor(1);
+      expect(await toast.count()).toBe(0);
+    });
+  }
+
   test('should coexist with a default Portal without scheduling an update loop', async ({
     render,
     run,

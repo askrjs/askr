@@ -17,6 +17,7 @@ import {
   compositeItemCount,
   disabledCompositeItemIndexes,
   firstEnabledCompositeItemIndex,
+  trackCompositeOrder,
   VirtualCompositeOwnerContext,
 } from '../_internal/virtual-composite';
 import { isDisclosureValueOpen } from '../_internal/disclosure';
@@ -198,6 +199,7 @@ export function ToggleGroup(props: ToggleGroupProps) {
     restoreItemFocus: (index, node) =>
       restorePendingCollectionItemFocus(pendingFocus, index, node),
   };
+  trackCompositeOrder(children);
   const renderContext = createToggleGroupRenderContext();
   const finalProps = mergeProps(rest, {
     ref,

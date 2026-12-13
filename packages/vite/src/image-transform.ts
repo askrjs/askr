@@ -62,7 +62,7 @@ async function loadSharp(loader: SharpLoader): Promise<SharpFactory> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND") {
       throw new Error(
-        '@askrjs/vite responsive images require the optional peer "sharp". Install sharp@^0.35.3 and rebuild.',
+        '@askrjs/vite responsive images require the optional peer "sharp". Install sharp@^0.35.6 and rebuild.',
         { cause: error },
       );
     }

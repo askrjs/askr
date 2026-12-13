@@ -4,6 +4,7 @@ import { Block } from "../block";
 import { classes } from "../_internal/classes";
 import { mergeProps } from "../_internal/merge-props";
 import { intrinsicElement, normalizeAriaProps } from "../_internal/jsx";
+import { buttonSlotProps, slotProps } from "../_internal/slot";
 import type {
   SidebarButtonProps,
   SidebarPartProps,
@@ -33,7 +34,7 @@ function sidebarPart(
   });
 
   if (asChild) {
-    return <Slot asChild {...finalProps} children={children as JSX.Element} />;
+    return <Slot asChild {...slotProps(children, finalProps)} children={children as JSX.Element} />;
   }
 
   return intrinsicElement(String(as ?? element), finalProps, children);
@@ -145,7 +146,13 @@ export function SidebarMenuButton(props: SidebarButtonProps): JSX.Element {
   });
 
   if (asChild) {
-    return <Slot asChild {...finalProps} children={children as JSX.Element} />;
+    return (
+      <Slot
+        asChild
+        {...buttonSlotProps(children, finalProps, type)}
+        children={children as JSX.Element}
+      />
+    );
   }
 
   return (
@@ -171,7 +178,14 @@ export function SidebarMenuAction(props: SidebarButtonProps): JSX.Element {
     "data-slot": "sidebar-menu-action",
     ...sidebarTooltipProps(tooltip, tooltipSide),
   });
-  if (asChild) return <Slot asChild {...finalProps} children={children as JSX.Element} />;
+  if (asChild)
+    return (
+      <Slot
+        asChild
+        {...buttonSlotProps(children, finalProps, type)}
+        children={children as JSX.Element}
+      />
+    );
   return (
     <button type={type as "button" | "submit" | "reset" | undefined} {...finalProps}>
       {children}
@@ -191,7 +205,14 @@ export function SidebarRail(props: SidebarButtonProps): JSX.Element {
     class: classes(className),
     "data-slot": "sidebar-rail",
   });
-  if (asChild) return <Slot asChild {...finalProps} children={children as JSX.Element} />;
+  if (asChild)
+    return (
+      <Slot
+        asChild
+        {...buttonSlotProps(children, finalProps, type)}
+        children={children as JSX.Element}
+      />
+    );
   return (
     <button type={type as "button" | "submit" | "reset" | undefined} {...finalProps}>
       {children}
@@ -215,7 +236,14 @@ export function SidebarTrigger(props: SidebarButtonProps): JSX.Element {
     "data-slot": "sidebar-trigger",
     ...sidebarTooltipProps(tooltip, tooltipSide),
   });
-  if (asChild) return <Slot asChild {...finalProps} children={children as JSX.Element} />;
+  if (asChild)
+    return (
+      <Slot
+        asChild
+        {...buttonSlotProps(children, finalProps, type)}
+        children={children as JSX.Element}
+      />
+    );
   return (
     <button type={type as "button" | "submit" | "reset" | undefined} {...finalProps}>
       {children}

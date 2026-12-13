@@ -1,5 +1,5 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
-import { cspNonce, getSignal, state } from '@askrjs/askr';
+import { cspNonce, derive, getSignal, state } from '@askrjs/askr';
 import type { JSXElement } from '@askrjs/askr/foundations/structures';
 import type { Ref } from '@askrjs/askr/foundations/utilities';
 import { composeRefs, mergeProps } from '@askrjs/askr/foundations/utilities';
@@ -134,6 +134,7 @@ type VirtualTableEntry<Row> = {
   overscan: VirtualOverscan;
   columns: readonly VirtualTableColumn<Row>[];
   rowsRef: readonly Row[] | null;
+  readKeys?: () => string[];
   keys: string[];
   keyIndexMap: Map<string, number>;
   placements: Map<string, VirtualCompositeScopeValue>;
@@ -507,25 +508,10 @@ function getVirtualTableEntry<Row>(
   };
 
   const selectRowByIndex = (index: number, reveal = true) => {
-    const rows = entry.rowsRef;
-    if (
-      !rows ||
-      !Number.isInteger(index) ||
-      index < 0 ||
-      index >= rows.length
-    ) {
+    if (!Number.isInteger(index) || index < 0 || index >= entry.keys.length) {
       return;
     }
-    const row = rows[index];
-
-    const getKey = entry.getKey;
-
-    if (!getKey) {
-      return;
-    }
-
-    const rowKey = String(getKey(row, index));
-    entry.selectedKeyState.set(rowKey);
+    entry.selectedKeyState.set(entry.keys[index]);
 
     if (reveal) {
       const visibleRange = entry.visibleRange;
@@ -775,7 +761,6 @@ function renderVirtualTableRows<Row>(
   columns: readonly VirtualTableColumn<Row>[],
   visibleRange: VirtualRange,
   selectedKey: string | null,
-  getKey: (row: Row, index: number) => string | number,
   onRowClick: (
     row: Row,
     rowIndex: number,
@@ -823,7 +808,7 @@ function renderVirtualTableRows<Row>(
     index += 1
   ) {
     const row = rows[index];
-    const rowKey = String(getKey(row, index));
+    const rowKey = entry.keys[index];
     const selected = selectedKey === rowKey;
 
     renderedRows.push(
@@ -1101,7 +1086,13 @@ export function VirtualTable<Row>(
 
   let scheduleScroll = false;
   let measureResize = false;
-  if (entry.rowsRef !== rows || entry.getKey !== getKey) {
+  // Store mutations can change the keys without replacing the rows array.
+  const readKeys =
+    entry.rowsRef === rows && entry.getKey === getKey && entry.readKeys
+      ? entry.readKeys
+      : () => rows.map((row, index) => String(getKey(row, index)));
+  const keys = derive(readKeys)();
+  if (entry.keys !== keys) {
     // Keep proposed keys and placement metadata private until DOM attachment.
     entry = {
       ...entry,
@@ -1114,8 +1105,8 @@ export function VirtualTable<Row>(
         measureResize = true;
       },
     };
+    syncVirtualTableRows(entry, rows, getKey, keys);
   }
-  syncVirtualTableRows(entry, rows, getKey);
 
   const currentScrollTop = scrollTopState();
   const currentViewportHeight = viewportHeightState() || viewportHeightHint;
@@ -1185,7 +1176,6 @@ export function VirtualTable<Row>(
     columns,
     visibleRange,
     selectedRowKeySnapshot,
-    getKey,
     (row, rowIndex, rowKey, event) => {
       committedEntry.selectedKeyState.set(rowKey);
 
@@ -1238,6 +1228,7 @@ export function VirtualTable<Row>(
     keys: entry.keys,
     keyIndexMap: entry.keyIndexMap,
     rowsRef: entry.rowsRef,
+    readKeys,
     getKey: entry.getKey,
     placements: entry.placements,
     pendingScrollTop: entry.pendingScrollTop,

@@ -9,7 +9,6 @@ import { findTemplateDir } from "../template-path";
 import { planProviderAuth, providerAuthSelection } from "../generate/auth";
 import { writeFileChanges } from "../file-changes";
 import { isDirectExecution } from "./is-direct-execution";
-import { installBundledSkills } from "./skills";
 import {
   createSiblingStage,
   swapStagedDirectoryLocked,
@@ -75,7 +74,6 @@ interface ParsedArgs {
   install: boolean;
   help: boolean;
   promptText: string;
-  skills: boolean;
   errors: string[];
   targetDir: string;
   auth: string;
@@ -436,8 +434,8 @@ function helpText(): string {
     "askr create - Project scaffolding for Askr",
     "",
     "Usage:",
-    "  askr create [template] <name> [--dir <path>] [--prompt <text>] [--no-install] [--no-skills]",
-    "  askr create --prompt <text> [name] [--no-install] [--no-skills]",
+    "  askr create [template] <name> [--dir <path>] [--prompt <text>] [--no-install]",
+    "  askr create --prompt <text> [name] [--no-install]",
     "",
     "Templates:",
     "  startkit, spa, ssr, ssg, full-stack",
@@ -447,7 +445,6 @@ function helpText(): string {
     "                   An explicit positional template takes precedence; the prompt can still name the app",
     "  --dir <path>     Explicit output directory (defaults to ./<name>)",
     "  --no-install     Skip dependency installation",
-    "  --no-skills      Skip bundled Askr skill installation into skills/",
     "  --auth <name>    Configure auth0, microsoft, google, or apple using the same planner as add auth",
     "  --origin <url>   Exact HTTPS application origin; required with --auth, repeat for environments",
     "  --help, -h       Show help",
@@ -538,7 +535,6 @@ function parseArgs(args: string[]): ParsedArgs {
   let install = true;
   let help = false;
   let promptText = "";
-  let skills = true;
   let targetDir = "";
   let auth = "";
   const origins: string[] = [];
@@ -548,8 +544,6 @@ function parseArgs(args: string[]): ParsedArgs {
     const arg = args[i];
     if (arg === "--no-install") {
       install = false;
-    } else if (arg === "--no-skills") {
-      skills = false;
     } else if (arg === "--auth" || arg === "--origin") {
       if (i + 1 >= args.length || args[i + 1].startsWith("-")) {
         errors.push(`Missing value for ${arg}`);
@@ -586,7 +580,7 @@ function parseArgs(args: string[]): ParsedArgs {
     }
   }
 
-  return { positional, install, help, promptText, skills, errors, targetDir, auth, origins };
+  return { positional, install, help, promptText, errors, targetDir, auth, origins };
 }
 
 function validateAppName(name: string): string | undefined {
@@ -810,9 +804,7 @@ function buildFollowUpPrompts(capabilities: Capability[]): string[] {
     );
   }
 
-  suggestions.push(
-    "Use the bundled Askr skills before adding new features so generated code stays idiomatic.",
-  );
+  suggestions.push("Choose relevant agent skills with `gh skill install askrjs/askr`.");
   return suggestions.slice(0, 4);
 }
 
@@ -1090,27 +1082,6 @@ export async function runCreateCli(
     return 1;
   }
 
-  if (parsed.skills) {
-    try {
-      const { bundledNames, targetSkillsDir } = await installBundledSkills({
-        cwd: stagingTarget,
-        force: true,
-      });
-      io.log(
-        `Installed ${bundledNames.length} bundled Askr skills into ${path.basename(targetSkillsDir)}/`,
-      );
-      io.log("");
-    } catch (error) {
-      await fs.rm(stagingTarget, { recursive: true, force: true });
-      io.error("Failed to install bundled Askr skills");
-      io.error(error instanceof Error ? error.message : String(error));
-      return 1;
-    }
-  } else {
-    io.log("Skipping bundled Askr skill installation (--no-skills)");
-    io.log("");
-  }
-
   const pm = detectPm();
   if (!parsed.install) {
     try {
@@ -1126,9 +1097,7 @@ export async function runCreateCli(
     io.log("Next steps:");
     io.log(`  cd ${name}`);
     io.log("  review .askr/builder-brief.md");
-    if (!parsed.skills) {
-      io.log("  askr skills install");
-    }
+    io.log("  Optional agent skills: gh skill install askrjs/askr");
     io.log(`  ${pm} install`);
     io.log(`  ${pm} run dev`);
     return 0;
@@ -1165,9 +1134,7 @@ export async function runCreateCli(
   io.log("Next steps:");
   io.log(`  cd ${name}`);
   io.log("  review .askr/builder-brief.md");
-  if (!parsed.skills) {
-    io.log("  askr skills install");
-  }
+  io.log("  Optional agent skills: gh skill install askrjs/askr");
   io.log(`  ${pm} run dev`);
   return 0;
 }

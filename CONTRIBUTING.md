@@ -22,7 +22,7 @@ pull request open at a time unless a maintainer agrees otherwise.
 
 ## Prerequisites
 
-- Node.js 24+ (the `engines` range)
+- Node.js 26+ (the `engines` range)
 - npm 12 (the `packageManager` version)
 
 ## Local Setup

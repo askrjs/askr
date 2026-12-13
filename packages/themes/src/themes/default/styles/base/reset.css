@@ -2,6 +2,11 @@
   box-sizing: border-box;
 }
 
+/* Display rules for themed controls and layouts must respect native hiding. */
+[hidden]:not([hidden="until-found" i]) {
+  display: none;
+}
+
 :where(html) {
   background: var(--ak-color-bg);
   color-scheme: light dark;

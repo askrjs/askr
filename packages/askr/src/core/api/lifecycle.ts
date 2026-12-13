@@ -115,6 +115,8 @@ function observe<TValue>(
   previous: TValue | undefined
 ): void {
   stopGeneration(slot as WatchSlot<unknown>);
+  // Abort listeners and cleanup can synchronously unmount the component.
+  if (instance.disposed) return;
   const controller = new AbortController();
   slot.controller = controller;
   const initial = !slot.observed;
@@ -129,7 +131,9 @@ function observe<TValue>(
     return;
   }
   if (typeof result === 'function') {
-    slot.cleanup = result;
+    // The callback can also unmount before returning its cleanup.
+    if (controller.signal.aborted) result();
+    else slot.cleanup = result;
   } else if (result && typeof result.then === 'function') {
     Promise.resolve(result).catch((error) => {
       if (!controller.signal.aborted) reportLifecycleError(instance, error);

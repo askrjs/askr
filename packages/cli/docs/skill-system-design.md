@@ -1,77 +1,28 @@
-# Skill System Design
+# Writing an Askr skill
 
-This note captures the current design of the bundled Askr skill system.
+Edit `skills/askr-<topic>/SKILL.md` by hand. Give the skill a description
+that names the task and the symptom a reader would recognize. Someone who
+installed only this skill should be able to follow it.
 
-## Goals
+Use **Bad** and **Good** to teach one decision. Keep the task, inputs and
+desired outcome the same. Show where a plausible implementation fails,
+then make the smallest change that fixes it.
 
-- Small models should produce structurally correct Askr apps.
-- Mid-range models should complete production-ready workflow work without broad architectural invention.
-- Frontier models should stay constrained instead of overengineering the repo.
-- All models should converge on the same route-first Askr structure.
+## Bad
 
-## Layering
+A project list saves the selected row number. Select Birch, then sort by
+name. Cedar moves into Birch's old position and appears selected.
 
-The bundle is intentionally layered so the default path stays narrow.
+## Good
 
-### Foundation sequence
+Save Birch's project ID when the user selects it. Use that same ID for
+the row key and the selection check. Sort again and verify that Birch
+stays selected even though it moved.
 
-- `askr-agent-execution`
-- `askr-mental-model`
-- `askr-project-structure`
-- `askr-routing-layouts`
-- `askr-runtime-reactivity`
-- `askr-testing-determinism`
+For a code example, use the public Askr imports and show where the code
+runs. A working component makes the lifetime of a state cell obvious.
+For a design decision, a short interaction like the one above can be enough.
 
-### Core workflows
-
-These are the normal task skills for most application work: data loading, query and mutation ownership, async state truth, CRUD, auth, theming, UI composition, SSR and SSG, realtime, and agent workflows.
-
-### Domain add-ons
-
-These are opt-in skills for narrower surfaces such as API integration, observability, uploads, env config, dashboards, accessibility, and repeated design-system work.
-
-### Low-frequency exception skills
-
-- `askr-cli-vite` exists for scaffold choice and build wiring, not feature delivery.
-- `askr-migration-react` exists for translation from foreign React-shaped inputs, not for ordinary Askr-first tasks.
-- `askr-app-builder` exists for broad planning and dispatch, not as the default first skill.
-
-## Recommendation policy
-
-Builder recommendations are intentionally narrower than the full bundle. The default path should usually be the foundation sequence plus one specialized workflow skill. Broad planning and overlapping UI-system skills are only recommended when the prompt clearly spans multiple owned surfaces.
-
-## Anti-drift policy
-
-The bundle does not rely on prose alone. `askr skills review` provides deterministic smoke checks for recurring drift patterns.
-
-Current negative checks reject:
-
-- React hooks and TanStack Query as the default state model
-- app-local primitive clones before `@askrjs/ui` or `@askrjs/themes`
-- one-spinner async state modeling
-- parallel architecture drift such as extra routers, store layers, service locators, and duplicate primitive systems
-
-These prompts report both related skills and a repair focus so the next correction step is explicit.
-
-## Skill authoring rule
-
-Bundled skills are being normalized to one operational structure:
-
-- Inspect First
-- Use This When
-- Do This In Order
-- Copy This Shape
-- Never Do These
-- Validate
-- Done When
-- Handoff
-
-This structure is optimized for constrained decision space and predictable execution across model sizes.
-
-## Practical outcome
-
-The intended behavior is simple:
-
-- ordinary feature work starts on the foundation path and adds one owned workflow skill
-- setup, migration, and broad planning skills stay off the default path
-- review prompts catch the most common ways agents drift away from idiomatic Askr
+Read the pair again after editing. Can a reader explain the failure,
+apply the fix, and tell whether it worked? Cut any instructions that
+repeat the example without helping them answer those questions.

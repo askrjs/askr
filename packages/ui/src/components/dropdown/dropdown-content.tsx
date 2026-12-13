@@ -3,6 +3,7 @@ import { Presence, Slot } from '@askrjs/askr/foundations/structures';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import { mergeComponentProps } from '../_internal/component-props';
 import { registerSsrPartId } from '../_internal/ssr-id-association';
+import { trackCompositeOrder } from '../_internal/virtual-composite';
 import { rovingFocus } from '../_internal/roving-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
@@ -16,6 +17,8 @@ import {
   syncOverlayPosition,
 } from '../_internal/overlay';
 import {
+  createDropdownRenderContext,
+  DropdownRenderContext,
   readDropdownChildRef,
   readDropdownRootContext,
 } from './dropdown.shared';
@@ -49,6 +52,8 @@ export function DropdownContent(
     ...rest
   } = props;
   const root = readDropdownRootContext();
+  if (root.open || forceMount) trackCompositeOrder(children);
+  const renderContext = createDropdownRenderContext();
   const childRef = asChild ? readDropdownChildRef(children) : undefined;
   claimOpenAutoFocus(root.overlayIdentity, root.open, null);
   const { items, currentIndex, disabledIndexes } = root.resolvedState;
@@ -195,7 +200,9 @@ export function DropdownContent(
             root.setOpen(false);
           }}
         >
-          {contentNode}
+          <DropdownRenderContext value={renderContext}>
+            {contentNode}
+          </DropdownRenderContext>
         </DismissableLayer>
       </FocusScope>
     </Presence>

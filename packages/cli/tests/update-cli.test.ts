@@ -166,6 +166,33 @@ describe("update CLI", () => {
     expect(await fs.readFile(path.join(root, "package.json"), "utf8")).toContain('"foo": "~1.8.0"');
   });
 
+  test("updates a dev dependency without narrowing its compatible peer range", async () => {
+    const peerDependencies = { "vite-plus": "^0.3.1 || >=1.1.0 <2" };
+    const root = await tempRoot(
+      JSON.stringify({
+        name: "fixture",
+        devDependencies: { "vite-plus": "^1.8.0" },
+        peerDependencies,
+      }),
+    );
+
+    const code = await runUpdateCli(["--cwd", root], ioCapture().io, {
+      registry: registry({
+        "vite-plus": {
+          "dist-tags": { latest: "1.10.0" },
+          versions: { "0.3.1": {}, "1.1.0": {}, "1.8.0": {}, "1.10.0": {} },
+        },
+      }),
+    });
+
+    expect(code).toBe(0);
+    expect(JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8"))).toEqual({
+      name: "fixture",
+      devDependencies: { "vite-plus": "^1.10.0" },
+      peerDependencies,
+    });
+  });
+
   test("should skip a breaking edit given upgrade without force when an update exists", async () => {
     const source = '{\n  "name": "fixture",\n  "dependencies": { "foo": "^1.0.0" }\n}\n';
     const root = await tempRoot(source);
@@ -437,7 +464,7 @@ describe("update CLI", () => {
     const forbiddenPackage = ["npm", "check", "updates"].join("-");
     const forbiddenAlias = ["n", "c", "u"].join("");
 
-    expect(manifest.engines.node).toBe(">=24.0.0");
+    expect(manifest.engines.node).toBe(">=26.0.0");
     expect(Object.keys(manifest.dependencies).sort()).toEqual([
       "@npmcli/config",
       "js-yaml",

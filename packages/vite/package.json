@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/vite",
-  "version": "0.5.1",
+  "version": "0.7.0",
   "description": "Vite plugin for Askr JSX and template transforms",
   "homepage": "https://github.com/askrjs/askr/tree/main/packages/vite#readme",
   "bugs": {
@@ -61,21 +61,22 @@
     "check": "npm run build && npm run verify",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
-    "verify": "npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check"
+    "verify": "npm run verify:node && npm run test:browser",
+    "verify:node": "npm run lint && npm run typecheck && npm run test:unit && npm run test:publint && npm run pack:check"
   },
   "dependencies": {
-    "@askrjs/node": ">=0.5.0 <0.6.0",
+    "@askrjs/node": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/server": ">=0.5.0 <0.6.0 || ^0.7.0",
     "oxc-parser": "^0.162.0",
     "parse5": "^8.1.1"
   },
   "devDependencies": {
-    "@askrjs/askr": "^0.5.1",
-    "@askrjs/server": ">=0.5.0 <0.6.0",
+    "@askrjs/askr": "^0.5.1 || ^0.7.0",
     "sharp": "^0.35.6"
   },
   "peerDependencies": {
-    "@askrjs/askr": ">=0.5.0 <0.6.0",
-    "sharp": "^0.35.3",
+    "@askrjs/askr": ">=0.5.1 <0.6.0 || ^0.7.0",
+    "sharp": "^0.35.6",
     "vite-plus": "^0.3.1 || >=1.1.0 <2"
   },
   "peerDependenciesMeta": {
@@ -84,6 +85,6 @@
     }
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   }
 }

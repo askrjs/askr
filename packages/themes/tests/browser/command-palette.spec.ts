@@ -69,6 +69,65 @@ test.describe("CommandPalette", () => {
     await expect(outside).toBeFocused();
   });
 
+  test("should leave focus on a result when the parent updates", async ({ render, page, run }) => {
+    await render("paletteFocus");
+    await page.getByRole("button", { name: "Launch" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("input")).toBeFocused();
+    await dialog.getByRole("button").focus();
+    await run("updateResult");
+    await expect(dialog.getByRole("button")).toHaveText("Updated result");
+    expect(await run("initialFocusCalls")).toBe(1);
+    await expect(dialog.getByRole("button")).toBeFocused();
+  });
+
+  test("should skip initial focus while a force-mounted palette is closed", async ({
+    render,
+    page,
+    run,
+  }) => {
+    await render("paletteFocus", { forceMount: true });
+    await expect(page.locator('[role="dialog"]')).toHaveAttribute("data-state", "closed");
+    expect(await run("initialFocusCalls")).toBe(0);
+    for (const opens of [1, 2]) {
+      await page.getByRole("button", { name: "Launch" }).click();
+      await expect(page.getByRole("dialog").locator("input")).toBeFocused();
+      expect(await run("initialFocusCalls")).toBe(opens);
+      await page.keyboard.press("Escape");
+      await expect(page.locator('[role="dialog"]')).toHaveAttribute("data-state", "closed");
+    }
+  });
+
+  test("should leave focus on the restore target after closing a persistent palette", async ({
+    render,
+    page,
+    run,
+  }) => {
+    await render("persistentPalette");
+    for (const opens of [1, 2]) {
+      await page.getByRole("button", { name: "Open" }).press("Enter");
+      await expect(page.getByRole("dialog").locator("input")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.locator('[role="dialog"]')).toHaveAttribute("data-state", "closed");
+      expect(await run("initialFocusCalls")).toBe(opens);
+      await expect(page.getByRole("button", { name: "Return here" })).toBeFocused();
+    }
+  });
+
+  test("should honor an explicit restore target on a controlled palette", async ({
+    render,
+    page,
+  }) => {
+    await render("paletteFocus");
+    const launch = page.getByRole("button", { name: "Launch" });
+    await launch.focus();
+    await launch.press("Enter");
+    await expect(page.getByRole("dialog").locator("input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Return here" })).toBeFocused();
+  });
+
   test("should allow Escape and backdrop dismissal to be disabled explicitly", async ({
     render,
     page,

@@ -1,5 +1,5 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
-import { state } from '@askrjs/askr';
+import { getSignal, state } from '@askrjs/askr';
 import { task, watch } from '@askrjs/askr/resources';
 import { nativeRef } from '../_internal/native-ref';
 import { Slot } from '@askrjs/askr/foundations/structures';
@@ -92,6 +92,7 @@ export function DebouncedInput(props: DebouncedInputProps) {
   } = props;
 
   const isDisabled = disabled === true;
+  const signal = getSignal();
   const store = state<DebounceStore>({
     timer: null,
     debounceMs,
@@ -149,7 +150,8 @@ export function DebouncedInput(props: DebouncedInputProps) {
     const inputEvent = event as InputEvent;
     onInput?.(inputEvent);
 
-    if (isDisabled) {
+    // onInput can synchronously unmount this component and run cleanup.
+    if (isDisabled || signal.aborted) {
       cancelPending();
       return;
     }

@@ -154,6 +154,15 @@ export function Select(props: SelectProps) {
   watch(
     () => resolvedState.items,
     (committedItems) => {
+      if (!openState()) {
+        // Only options still registered after closing supply live labels.
+        // Preserve cached text for options inside unmounted components.
+        for (const { metadata } of collection.items()) {
+          if (metadata.value !== undefined)
+            observedLabels.delete(metadata.value);
+        }
+        return;
+      }
       for (const item of committedItems) {
         if (item.value === undefined) continue;
         // Literal options keep following current JSX props. Only labels that
@@ -261,8 +270,12 @@ export function Select(props: SelectProps) {
     resolvedState,
     handleTypeaheadKeyDown: (event) =>
       handleTypeaheadKeyDown(overlayIdentity, event, () => ({
-        currentIndex: resolvedState.items.findIndex(
-          (item) => item.index === resolvedState.currentIndex
+        // Start from the actual selection while closed so an empty value
+        // can still match the first item on the first keystroke.
+        currentIndex: resolvedState.items.findIndex((item) =>
+          openState()
+            ? item.index === resolvedState.currentIndex
+            : item.value === valueState()
         ),
         items: resolvedState.items,
         onMatch: (matchIndex) => {

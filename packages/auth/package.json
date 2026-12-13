@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/auth",
-  "version": "0.5.2",
+  "version": "0.7.0",
   "description": "Shared authentication contracts and request auth resolution for Askr",
   "keywords": [
     "askr",
@@ -106,7 +106,8 @@
     "test:packed": "node tests/packed-contract.ts",
     "test:coverage": "vp test run --coverage",
     "fmt": "vp fmt .",
-    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:browser && npm run test:publint && npm run pack:check && npm run test:packed"
+    "verify": "npm run verify:node && npm run test:browser",
+    "verify:node": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:publint && npm run pack:check && npm run test:packed"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
@@ -114,6 +115,6 @@
     "xml-encryption": "6.0.2"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   }
 }

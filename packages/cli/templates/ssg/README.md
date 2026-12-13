@@ -4,6 +4,8 @@ Static site built with [Askr](https://github.com/askrjs/askr).
 
 ## Development workflow
 
+Use Node.js 26 or later.
+
 The starter keeps the authoring loop small and explicit:
 
 1. Run `npm run dev` for the SPA-style editing experience.

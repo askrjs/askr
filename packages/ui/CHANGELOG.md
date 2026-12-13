@@ -7,8 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+### Breaking changes
+
+- Require Node.js 26 or later.
+
 ### Fixed
 
+- Require Askr `^0.5.2 || ^0.7.0` so virtual lists can import `unwrap` and
+  deferred children retain their parent component's context during server rendering.
+- Keep keyboard navigation, tab stops and generated IDs in sync when keyed items change. Skip disabled button hosts in composed controls.
+- Show current Select labels for `For` options while closed, match the first option with typeahead, and focus the selected option when opened.
+- Block background actions during modal clicks, toggle dialogs once per trigger press, and keep radio groups in separate forms independently tabbable.
+- Keep Switch labels and form submissions synchronized, preserve controlled mixed checkboxes, and ignore secondary slider presses during a drag.
+- Cancel debounced input callbacks on unmount and restart toast expiration after reopening.
+- Stop idle virtual lists from rescanning every row and keep virtual row counts, keys and selection current after store edits.
 - Dispose server-rendered sliders without accessing a browser window.
 
 ## [0.5.1] - 2026-11-28

@@ -33,7 +33,7 @@ it on first use, in this order:
 1. `globalThis.AsyncLocalStorage`.
 2. `process.getBuiltinModule('node:async_hooks')`.
 
-Node.js 24+ (the supported Node range) provides the second. Other runtimes
+Node.js 26+ (the supported Node range) provides the second. Other runtimes
 qualify when they implement either API; for example, recent Deno and Bun
 releases and Cloudflare Workers with Node.js compatibility enabled. Check your
 runtime's documentation for its current support.

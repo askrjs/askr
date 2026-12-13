@@ -5,7 +5,7 @@ import {
   mergeProps,
   type Ref,
 } from '@askrjs/askr/foundations/utilities';
-import { DismissableLayer } from '../dismissable-layer';
+import { DialogLayer } from '../dismissable-layer/dismissable-layer';
 import { FocusScope } from '../focus-scope';
 import { syncPersistentOverlayFocus } from '../_internal/overlay-focus';
 import {
@@ -116,7 +116,8 @@ export function DialogContent(
         restoreFocus
         restoreFocusTarget={getRestoreTarget}
       >
-        <DismissableLayer
+        <DialogLayer
+          getTriggerNode={root.getTriggerNode}
           disabled={!root.open}
           disableOutsidePointerEvents={root.modal}
           onEscapeKeyDown={onEscapeKeyDown}
@@ -132,7 +133,7 @@ export function DialogContent(
           }}
         >
           {contentNode}
-        </DismissableLayer>
+        </DialogLayer>
       </FocusScope>
     </Presence>
   );

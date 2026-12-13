@@ -20,6 +20,7 @@ import { reportTeardown } from './teardown';
 import {
   isSimpleAttribute,
   isInputValue,
+  isRangeConstraint,
   isBooleanControl,
 } from './prop-policy';
 import {
@@ -150,6 +151,18 @@ export function bind(
         if (changed && tag === 'option' && key === 'value') {
           const select = enclosingSelect(node.parent);
           if (select) resyncSelect(select);
+        }
+        // A bound limit can change without a render. The reflected value
+        // retains the requested amount even when the live value was clamped.
+        if (
+          !installing &&
+          changed &&
+          isRangeConstraint(el, key) &&
+          'value' in node.props
+        ) {
+          const requested = el.getAttribute('value');
+          if (requested !== null)
+            applyScalarPropValue(el, 'value', requested, tag);
         }
         appliedByBinding.set(binding, value);
       } catch (error) {

@@ -17,6 +17,8 @@ Stack:
 
 ## Quick start
 
+Use Node.js 26 or later.
+
 ```bash
 npm install
 npm run dev

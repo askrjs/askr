@@ -5,8 +5,8 @@ Scaffold a new Askr project from a template.
 ## Usage
 
 ```bash
-askr create [template] <name> [--dir <path>] [--prompt <text>] [--no-install] [--no-skills]
-askr create --prompt <text> [name] [--no-install] [--no-skills]
+askr create [template] <name> [--dir <path>] [--prompt <text>] [--no-install]
+askr create --prompt <text> [name] [--no-install]
 ```
 
 ## Arguments
@@ -25,7 +25,6 @@ slug from the prompt.
 | -------------- | -------------------------------------------------- |
 | `--dir <path>` | Use an explicit output directory                   |
 | `--no-install` | Scaffold files without installing npm dependencies |
-| `--no-skills`  | Skip installing bundled Askr skills into `skills/` |
 | `--prompt`     | Infer the best template from a product prompt      |
 | `--help`, `-h` | Show help                                          |
 
@@ -41,8 +40,7 @@ preset. Run `vp lint` for source diagnostics or `vp run check` for lint,
 type checking, tests, and build.
 
 When you pass `--prompt`, the CLI selects a template deterministically, writes
-`.askr/blueprint.json` and `.askr/builder-brief.md`, and installs the bundled
-Askr skills into `skills/` unless you opt out with `--no-skills`.
+`.askr/blueprint.json` and `.askr/builder-brief.md`, and recommends optional [agent skills](./skills.md).
 
 The builder brief is intentionally operational, not just descriptive. It now includes:
 

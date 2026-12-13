@@ -1,22 +1,11 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import { expect, test } from "vite-plus/test";
 import manifest from "../../package.json" with { type: "json" };
+import { packDependency, run } from "../helpers/packed-consumer";
 
-const execFileAsync = promisify(execFile);
-
-async function run(command: string, args: string[], cwd: string): Promise<string> {
-  const { stdout, stderr } = await execFileAsync(command, args, {
-    cwd,
-    env: { ...process.env, NO_COLOR: "1" },
-    maxBuffer: 20 * 1024 * 1024,
-  });
-  if (stderr) process.stderr.write(stderr);
-  return stdout;
-}
+const registry = process.env.ASKR_DATABASE_SOURCE === "registry";
 
 async function installRegistryArtifacts(root: string, versions: readonly string[]): Promise<void> {
   let lastError: unknown;
@@ -32,19 +21,31 @@ async function installRegistryArtifacts(root: string, versions: readonly string[
   throw lastError;
 }
 
-test("should validate a database using only public registry artifacts", async () => {
+test(`should validate a database using ${registry ? "public registry" : "packed workspace"} artifacts`, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-registry-database-"));
-  const cliVersion = process.env.ASKR_CLI_REGISTRY_VERSION ?? manifest.version;
-  const ormVersion = process.env.ASKR_ORM_REGISTRY_VERSION ?? "0.5.0";
   try {
     await fs.writeFile(
       path.join(root, "package.json"),
       `${JSON.stringify({ name: "askr-registry-database", private: true, type: "module" }, null, 2)}\n`,
     );
-    await installRegistryArtifacts(root, [
-      `@askrjs/cli@${cliVersion}`,
-      `@askrjs/orm@${ormVersion}`,
-    ]);
+    if (registry) {
+      await installRegistryArtifacts(root, [
+        `@askrjs/cli@${process.env.ASKR_CLI_REGISTRY_VERSION ?? manifest.version}`,
+        `@askrjs/orm@${process.env.ASKR_ORM_REGISTRY_VERSION ?? manifest.version}`,
+      ]);
+    } else {
+      await run(
+        "npm",
+        [
+          "install",
+          "--no-audit",
+          "--no-fund",
+          packDependency("cli", root),
+          packDependency("orm", root),
+        ],
+        root,
+      );
+    }
     await fs.mkdir(path.join(root, "database"));
     await fs.writeFile(
       path.join(root, "database", "index.ts"),

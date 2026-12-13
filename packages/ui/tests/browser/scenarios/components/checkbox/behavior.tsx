@@ -64,6 +64,24 @@ export function checkedIndeterminate(root: HTMLElement): void {
   mount(<Checkbox checked indeterminate />, root);
 }
 
+export function controlledMixed(root: HTMLElement) {
+  const onCheckedChange = spy<[boolean]>();
+  mount(
+    <div>
+      <Checkbox
+        checked={false}
+        indeterminate
+        onCheckedChange={onCheckedChange}
+      />
+      <Checkbox asChild checked indeterminate onCheckedChange={onCheckedChange}>
+        <input type="checkbox" />
+      </Checkbox>
+    </div>,
+    root
+  );
+  return { calls: () => onCheckedChange.calls };
+}
+
 export function retainedIndeterminate(root: HTMLElement) {
   let setIndeterminate = (_value: boolean): void => undefined;
   let refNode: HTMLInputElement | null = null;

@@ -19,10 +19,12 @@ function readSwitchChildRef(children: unknown): Ref<Element> | undefined {
   return (children as { props?: { ref?: Ref<Element> } }).props?.ref;
 }
 
-function readSwitchChildForm(children: unknown): string | undefined {
-  if (typeof children !== 'object' || children === null) return undefined;
-  const form = (children as { props?: { form?: unknown } }).props?.form;
-  return typeof form === 'string' ? form : undefined;
+function readSwitchForm(props: {
+  [attribute: string]: unknown;
+  'attr:form'?: JSX.IntrinsicElements['input']['attr:form'];
+  form?: string;
+}) {
+  return props['attr:form'] ?? props.form;
 }
 
 /**
@@ -62,12 +64,22 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
 
   const interactionProps = checkablePress({
     disabled,
-    onPress: () => checkedState.set(!currentChecked),
+    onPress: (event) => {
+      if (asChild && name) {
+        const host = (event as Event).currentTarget as Element;
+        const control = host.closest('label')?.control;
+        // Avoid activating the submission checkbox again on a direct press.
+        if (control && control === host.nextElementSibling) {
+          event.preventDefault?.();
+        }
+      }
+      checkedState.set(!currentChecked);
+    },
   });
   const childRef = asChild ? readSwitchChildRef(children) : undefined;
   const formAssociation =
-    (rest as { form?: string }).form ??
-    (asChild ? readSwitchChildForm(children) : undefined);
+    readSwitchForm(rest) ??
+    (asChild ? readSwitchForm(children.props) : undefined);
   const switchStateProps = {
     role: 'switch',
     'aria-checked': currentChecked ? 'true' : 'false',
@@ -86,12 +98,11 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
   });
   Object.assign(finalProps, switchStateProps);
 
-  const formProps = formAssociation
-    ? ({ form: formAssociation } as unknown as JSX.IntrinsicElements['input'])
-    : {};
+  // A wrapping label activates its first labelable descendant. Keep the
+  // submission checkbox after the interactive host.
   const hiddenInput = name ? (
     <input
-      {...formProps}
+      attr:form={formAssociation}
       type="checkbox"
       hidden
       aria-hidden="true"
@@ -99,6 +110,13 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
       name={name}
       value={value}
       checked={currentChecked}
+      onChange={(event) => {
+        // A non-labelable host such as a span leaves this input as the
+        // label's target. Send the change through the same state owner.
+        const input = event.currentTarget as HTMLInputElement;
+        checkedState.set(input.checked);
+        if (checked !== undefined) input.checked = checked;
+      }}
       required={required}
       disabled={disabled}
     />
@@ -107,22 +125,22 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
   if (asChild) {
     return (
       <>
-        {hiddenInput}
         <Slot
           asChild
           {...withDefaultNativeButtonType(children, finalProps, typeProp)}
           children={children}
         />
+        {hiddenInput}
       </>
     );
   }
 
   return (
     <>
-      {hiddenInput}
       <button type={typeProp ?? 'button'} {...nativeButtonProps(finalProps)}>
         {children}
       </button>
+      {hiddenInput}
     </>
   );
 }

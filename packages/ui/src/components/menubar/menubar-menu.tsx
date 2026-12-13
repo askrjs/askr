@@ -1,6 +1,7 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   nativeButtonProps,
+  resolveCompositeDisabled,
   withDefaultNativeButtonType,
 } from '../_internal/native-control';
 import { getSignal, state } from '@askrjs/askr';
@@ -24,7 +25,7 @@ import { resolveMenuItemText } from '../_internal/menu';
 import { getPersistentPortal, registerOverlayNode } from '../_internal/overlay';
 import { runCancelablePress } from '../_internal/press';
 import {
-  readVirtualCompositePlacement,
+  claimVirtualCompositePlacement,
   resolveVirtualCompositePlacement,
 } from '../_internal/virtual-composite';
 import {
@@ -85,13 +86,12 @@ function MenubarPortalRuntimeView(props: {
 export function MenubarMenu(props: MenubarMenuProps) {
   const root = readMenubarRootContext();
   const renderContext = readMenubarRootRenderContext();
-  const scopedVirtualPlacement = readVirtualCompositePlacement(
+  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
+  const scopedVirtualPlacement = claimVirtualCompositePlacement(
+    placement,
+    renderContext.claimMenuIndex,
     renderContext.virtualIdentity
   );
-  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
-  if (!scopedVirtualPlacement && placement.index < 0) {
-    placement.index = renderContext.claimMenuIndex();
-  }
   const resolvedPlacement = scopedVirtualPlacement ?? placement;
   const menuIndex = resolvedPlacement.index;
   const menuKey = props.value ?? `menu-${menuIndex}`;
@@ -137,13 +137,18 @@ export function MenubarTrigger(
   const {
     asChild,
     children,
-    disabled = false,
+    disabled: disabledProp,
     onPress,
     ref,
     textValue,
     type: typeProp,
     ...rest
   } = props;
+  const disabled = resolveCompositeDisabled(
+    children,
+    disabledProp,
+    asChild === true
+  );
   const callerProps = omitMenubarStateAriaProps(rest, [
     'aria-disabled',
     'aria-expanded',

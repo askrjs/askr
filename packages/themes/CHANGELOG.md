@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-12
+
+### Breaking changes
+
+- Require Node.js 26 or later.
+
+### Fixed
+
+- Require Askr `^0.5.2 || ^0.7.0` to preserve `ThemeScope` when rendering deferred content on the server.
+- Respect native hiding and disabled links, keep closed overlays out of the tab
+  order, and preserve visible selection cues in forced colors.
+- Keep slotted button types, select values, refs and classes intact. Ignore
+  stale clipboard completions and release callback refs on detach.
+- Preserve mounted routes and active links, follow reordered dropdown items,
+  and keep command palette focus stable through updates and dismissal.
+- Apply stored theme changes to the correct scope, document or shadow root.
+  Preserve reactive labels, classes, styles and case-sensitive CSS variables.
+- Keep server-rendered pages in standards mode when optional tags are omitted.
+- Fix responsive and nested layouts, navbar collapse, vertical input groups,
+  RTL switches and sliders, short skeletons and nested preset contrast.
+
 ## 0.5.2 - 2026-11-28
 
 ### Fixed

@@ -39,6 +39,75 @@ import { mountRoute } from "./_spa";
 
 import "../../../src/themes/default/index.css";
 
+export function blockBreakpoints(root: HTMLElement) {
+  const spacing = { base: "xs", sm: "sm", md: "md", lg: "lg", xl: "xl" } as const;
+  const enabled = { base: false, sm: true, md: false, lg: true, xl: false };
+  return mountRoute(root, "/block-breakpoints", () => (
+    <>
+      <Block id="responsive" padding={spacing} margin={spacing} wrap={enabled} border={enabled} />
+      <Block
+        id="axes"
+        padding={spacing}
+        paddingX="0"
+        margin={spacing}
+        marginY="0"
+        border={enabled}
+        borderRight={false}
+      />
+      {Object.entries(spacing).map(([name, size]) => (
+        <Block
+          id={name}
+          padding={size}
+          margin={size}
+          wrap={enabled[name as keyof typeof enabled]}
+          border={enabled[name as keyof typeof enabled]}
+        />
+      ))}
+    </>
+  ));
+}
+
+export function nestedLayouts(root: HTMLElement) {
+  const innerGrid = (id: string) => (
+    <Grid id={id} columns={2} gap="sm" align="start">
+      <span>A</span>
+      <span>B</span>
+    </Grid>
+  );
+  const innerBlock = (id: string) => (
+    <Block
+      id={id}
+      paddingX="sm"
+      marginY="sm"
+      top="0"
+      zIndex="sticky"
+      radius="sm"
+      borderBottom={false}
+    />
+  );
+  return mountRoute(root, "/nested-layouts", () => (
+    <>
+      <Grid columns={{ base: 1, md: 3 }} gap={{ md: "xl" }} align={{ md: "end" }}>
+        {innerGrid("nestedGrid")}
+        <Grid id="nestedDefault" />
+      </Grid>
+      {innerGrid("isolatedGrid")}
+      <Grid id="isolatedDefault" />
+      <Block
+        paddingX={{ xl: "xl" }}
+        marginY={{ xl: "lg" }}
+        top={{ xl: "xl" }}
+        zIndex={{ xl: "modal" }}
+        radius={{ xl: "xl" }}
+        borderBottom={{ xl: true }}
+      >
+        {innerBlock("nestedBlock")}
+      </Block>
+      {innerBlock("isolatedBlock")}
+    </>
+  ));
+}
+
 /** Responsive container/section/block/grid stack that crosses the `lg` breakpoint. */
 export async function responsiveLayout(root: HTMLElement): Promise<void> {
   await mountRoute(root, "/responsive-layout", () => (

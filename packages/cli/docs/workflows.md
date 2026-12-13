@@ -6,7 +6,8 @@ These workflows assume `@askrjs/cli` is installed globally, so the command surfa
 
 ## Agent workflow defaults
 
-The bundled skills are now meant to be used as task workflows, not just concept references. The default execution path is:
+For an unfamiliar project, follow the change from the entry point to the
+user-visible result. For a focused fix, start with the relevant skill.
 
 1. `askr-agent-execution`
 2. `askr-mental-model`
@@ -29,8 +30,8 @@ vp run check
 ```
 
 Resolve any remaining lint findings before running the full check. Use
-`vp env doctor node` for toolchain issues and `askr skills status` to inspect
-the project's bundled skills. For projects using Askr ORM, include
+`vp env doctor node` for toolchain issues and `gh skill list` to inspect
+installed skills. For projects using Askr ORM, include
 `askr database validate` in the check task.
 
 ### Evolve a Postgres schema
@@ -61,7 +62,7 @@ is supplied.
 ### Add route-owned async data
 
 - `askr-agent-execution`
-- `askr-resources-data`
+- `askr-routing-layouts` for loaders or `askr-query-mutation` for shared preloaded reads
 - `askr-error-loading-empty`
 - `askr-testing-determinism`
 
@@ -85,7 +86,7 @@ is supplied.
 - `askr-agent-execution`
 - `askr-project-structure`
 - `askr-forms-tables-crud`
-- `askr-query-mutation` or `askr-resources-data`
+- `askr-page-actions` for native form submissions or `askr-query-mutation` for client API writes
 - `askr-error-loading-empty`
 - `askr-testing-determinism`
 
@@ -156,8 +157,7 @@ cd my-app
 npm run dev
 ```
 
-`askr create` installs the bundled Askr skills into `skills/` by default, so
-the repo is immediately ready for agentic builders.
+Choose optional skills with `gh skill install askrjs/askr`.
 
 ## Start a minimal SPA
 
@@ -180,11 +180,8 @@ the route is live immediately.
 ## Update agent skills
 
 ```bash
-askr skills sync
+gh skill update askr-routing-layouts
 ```
-
-This refreshes bundled `askr-*` skills in `skills/` and leaves unrelated custom
-skills alone.
 
 ## Generate a static site
 

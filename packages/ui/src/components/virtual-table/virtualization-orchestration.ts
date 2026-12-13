@@ -77,10 +77,12 @@ export function buildVirtualTableState<Row>(
 export function syncVirtualTableRows<Row>(
   host: VirtualTableOrchestrationHost<Row>,
   rows: readonly Row[],
-  getKey: (row: Row, index: number) => string | number
+  getKey: (row: Row, index: number) => string | number,
+  keys?: string[]
 ) {
   const previousKeys = host.keys;
   const itemsChanged =
+    (keys !== undefined && keys !== previousKeys) ||
     host.rowsRef !== rows ||
     (host.getKey !== undefined && host.getKey !== getKey);
 
@@ -88,7 +90,7 @@ export function syncVirtualTableRows<Row>(
     return;
   }
 
-  const nextKeys = rows.map((row, index) => String(getKey(row, index)));
+  const nextKeys = keys ?? rows.map((row, index) => String(getKey(row, index)));
   host.placements.clear();
   const nextKeyIndexMap = buildVirtualKeyIndexMap(nextKeys);
   const previousVisibleKeys =

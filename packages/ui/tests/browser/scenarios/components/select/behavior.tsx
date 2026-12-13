@@ -656,9 +656,51 @@ function WrappedOptions() {
 function WrappedLabel() {
   return <SelectLabel>Frameworks</SelectLabel>;
 }
+
+export function closedDynamicOptions(root: HTMLElement) {
+  const change = spy<[string]>();
+  let options!: ReturnType<typeof state<string[]>>;
+  function Choice() {
+    options = state(['Apple', 'Berry']);
+    return (
+      <form>
+        <Select name="fruit" defaultValue="Berry" onValueChange={change}>
+          <SelectTrigger>
+            <SelectValue placeholder="Choose" />
+          </SelectTrigger>
+          <SelectContent>
+            <input name="filter" />
+            <SelectItem value="Apricot">Apricot</SelectItem>
+            <For
+              each={options}
+              by={(name) => name}
+              fallback={<input name="empty" />}
+            >
+              {(name) => (
+                <>
+                  <input name="search" value={name} />
+                  <SelectItem value={name}>{name}</SelectItem>
+                </>
+              )}
+            </For>
+          </SelectContent>
+        </Select>
+      </form>
+    );
+  }
+  mount(<Choice />, root);
+  return {
+    replace: async (names: string[]) => {
+      options.set(names);
+      await flushUpdates();
+    },
+    changes: () => change.calls,
+  };
+}
+
 export function wrappedOptions(
   root: HTMLElement,
-  options?: { forRendered?: boolean }
+  options?: { forRendered?: boolean; mixed?: boolean }
 ): void {
   mount(
     <form>
@@ -684,6 +726,11 @@ export function wrappedOptions(
                 </For>
               ) : (
                 <WrappedOptions />
+              )}
+              {options?.mixed && (
+                <For each={['Vue']} byIndex>
+                  {(name) => <SelectItem value={name}>{name}</SelectItem>}
+                </For>
               )}
             </SelectGroup>
           </SelectContent>

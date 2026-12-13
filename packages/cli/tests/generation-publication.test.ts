@@ -324,7 +324,7 @@ describe("generated directory ownership and recovery", () => {
     const result = await worker(target, "backed-up", true);
     const errors: string[] = [];
     expect(
-      await runCreateCli(["spa", "replacement", "--dir", target, "--no-install", "--no-skills"], {
+      await runCreateCli(["spa", "replacement", "--dir", target, "--no-install"], {
         log() {},
         error: (message) => {
           errors.push(message);
@@ -396,7 +396,7 @@ describe("generated directory ownership and recovery", () => {
     const errors: string[] = [];
     const results = await Promise.all(
       ["first-app", "second-app"].map((name) =>
-        runCreateCli(["spa", name, "--dir", target, "--no-install", "--no-skills"], {
+        runCreateCli(["spa", name, "--dir", target, "--no-install"], {
           log() {},
           error: (message) => {
             errors.push(message);

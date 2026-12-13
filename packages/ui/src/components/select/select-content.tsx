@@ -1,11 +1,19 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
-import { Presence, Slot } from '@askrjs/askr/foundations/structures';
+import { For } from '@askrjs/askr/control';
+import {
+  Presence,
+  Slot,
+  type JSXElement,
+} from '@askrjs/askr/foundations/structures';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import { mergeComponentProps } from '../_internal/component-props';
+import { collectJsxElements } from '../_internal/jsx';
 import { registerSsrPartId } from '../_internal/ssr-id-association';
+import { trackCompositeOrder } from '../_internal/virtual-composite';
 import { rovingFocus } from '../_internal/roving-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
+import { SelectItem } from './select-item';
 import { claimOpenAutoFocus, dismissPopupWithTab } from '../_internal/focus';
 import { getMenuCollection, getMenuCollectionItems } from '../_internal/menu';
 import {
@@ -16,7 +24,7 @@ import {
   syncOverlayPosition,
 } from '../_internal/overlay';
 import {
-  readSelectRenderContext,
+  createSelectRenderContext,
   readSelectRootContext,
   SelectRenderContext,
   SelectRootContext,
@@ -26,6 +34,27 @@ import type {
   SelectContentAsChildProps,
   SelectContentProps,
 } from './select.types';
+
+// Preserve For's keyed row lifecycle while collecting only option metadata.
+// Even hidden form controls in a row or fallback would submit their values.
+function closedOptions(children: unknown): JSXElement[] {
+  return collectJsxElements(
+    children,
+    (element) => element.type === For || element.type === SelectItem
+  ).map((element) => {
+    const { children: render, fallback } = element.props;
+    if (element.type !== For || typeof render !== 'function') return element;
+    return {
+      ...element,
+      props: {
+        ...element.props,
+        fallback: fallback == null ? fallback : closedOptions(fallback),
+        children: (item: unknown, index: () => number) =>
+          closedOptions(render(item, index)),
+      },
+    };
+  });
+}
 
 /**
  * Renders a part of `select` with `role="listbox"`.
@@ -52,7 +81,8 @@ export function SelectContent(
 
   const root = readSelectRootContext();
   claimOpenAutoFocus(root.overlayIdentity, root.open, null);
-  const renderContext = readSelectRenderContext();
+  trackCompositeOrder(children);
+  const renderContext = createSelectRenderContext();
   const { currentIndex, disabledIndexes } = root.resolvedState;
   const overlayNodes = getOverlayNodes(root.overlayIdentity);
   const collection = getMenuCollection(root.selectId);
@@ -150,6 +180,19 @@ export function SelectContent(
       );
     },
   });
+  // The static declaration scan cannot see options produced by a For row.
+  if (!root.open && !forceMount) {
+    const options = closedOptions(children);
+    if (options.some((element) => element.type === For)) {
+      return (
+        <SelectRenderContext value={{ ...renderContext, collectOnly: true }}>
+          <div hidden inert>
+            {options}
+          </div>
+        </SelectRenderContext>
+      );
+    }
+  }
   registerSsrPartId(finalProps, root.idAssociation.ssrContentId);
   const nativeId = (finalProps as Record<string, unknown>).id;
   if (typeof nativeId === 'function') {
@@ -174,7 +217,9 @@ export function SelectContent(
 
   return (
     <Presence present={forceMount || root.open}>
-      <FocusScope autoFocus={root.open} restoreFocus>
+      {/* Let the listbox focus its current option. Generic autofocus would
+          focus the first descendant before the option refs have committed. */}
+      <FocusScope autoFocus={root.open && currentIndex < 0} restoreFocus>
         <DismissableLayer
           onPointerDownOutside={(event) => {
             const trigger = getOverlayNodes(root.overlayIdentity).trigger;

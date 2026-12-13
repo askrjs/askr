@@ -5,6 +5,81 @@ function columnCount(value: string): number {
 }
 
 test.describe("responsive and visual theme contracts", () => {
+  test("responsive Block spacing, borders and wrapping follow each breakpoint", async ({
+    page,
+    render,
+    root,
+  }) => {
+    await render("blockBreakpoints");
+    for (const [name, width] of [
+      ["base", 500],
+      ["sm", 640],
+      ["md", 768],
+      ["lg", 1024],
+      ["xl", 1280],
+    ] as const) {
+      await page.setViewportSize({ width, height: 850 });
+      const [responsive, axes, fixed] = await root.evaluate(
+        (node, name) =>
+          ["responsive", "axes", name].map((id) => {
+            const s = getComputedStyle(node.querySelector("#" + id)!);
+            return {
+              padding: s.padding,
+              margin: s.margin,
+              border: s.borderWidth,
+              wrap: s.flexWrap,
+              paddingX: s.paddingLeft,
+              paddingY: s.paddingTop,
+              marginX: s.marginLeft,
+              marginY: s.marginTop,
+              right: s.borderRightWidth,
+              left: s.borderLeftWidth,
+            };
+          }),
+        name,
+      );
+      expect.soft(responsive, name).toEqual(fixed);
+      expect.soft(axes, name).toMatchObject({
+        paddingX: "0px",
+        paddingY: fixed!.paddingY,
+        marginX: fixed!.marginX,
+        marginY: "0px",
+        right: "0px",
+        left: fixed!.left,
+      });
+    }
+  });
+
+  test("nested Grid and Block layout props are independent of ancestor breakpoints", async ({
+    render,
+    root,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await render("nestedLayouts");
+    for (const family of ["Grid", "Default", "Block"]) {
+      const [nested, isolated] = await root.evaluate(
+        (node, family) =>
+          ["nested", "isolated"].map((prefix) => {
+            const s = getComputedStyle(node.querySelector("#" + prefix + family)!);
+            return {
+              columns: s.gridTemplateColumns.split(" ").length,
+              gap: s.gap,
+              align: s.alignItems,
+              padding: s.padding,
+              margin: s.margin,
+              zIndex: s.zIndex,
+              top: s.top,
+              radius: s.borderRadius,
+              border: s.borderBottomWidth,
+            };
+          }),
+        family,
+      );
+      expect.soft(nested, family).toEqual(isolated);
+    }
+  });
+
   test("should preserve layout invariants given responsive components when crossing breakpoints", async ({
     render,
     page,

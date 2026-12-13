@@ -15,7 +15,7 @@ const result = readPackRecord(
 
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const dependencies = Object.keys(manifest.dependencies ?? {}).sort();
-const allowedDependencies = ["@askrjs/auth", "@askrjs/server", "@types/ws", "ws"];
+const allowedDependencies = ["@askrjs/auth", "@askrjs/server", "@types/node", "@types/ws", "ws"];
 if (JSON.stringify(dependencies) !== JSON.stringify(allowedDependencies)) {
   throw new Error(`Unexpected production dependencies: ${dependencies.join(", ")}`);
 }

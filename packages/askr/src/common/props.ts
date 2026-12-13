@@ -395,8 +395,10 @@ export interface InputIntrinsicProps extends IntrinsicProps {
   disabled?: ReactiveProp<IntrinsicBooleanValue>;
   /** Sets the `indeterminate` property; there is no attribute to render. */
   indeterminate?: ReactiveProp<IntrinsicBooleanValue>;
+  max?: ReactiveProp<IntrinsicTextLikeValue>;
   maxLength?: ReactiveProp<IntrinsicNumberValue>;
   maxlength?: ReactiveProp<IntrinsicNumberValue>;
+  min?: ReactiveProp<IntrinsicTextLikeValue>;
   minLength?: ReactiveProp<IntrinsicNumberValue>;
   minlength?: ReactiveProp<IntrinsicNumberValue>;
   name?: ReactiveProp<IntrinsicTextValue>;
@@ -404,6 +406,7 @@ export interface InputIntrinsicProps extends IntrinsicProps {
   readOnly?: ReactiveProp<IntrinsicBooleanValue>;
   readonly?: ReactiveProp<IntrinsicBooleanValue>;
   required?: ReactiveProp<IntrinsicBooleanValue>;
+  step?: ReactiveProp<IntrinsicTextLikeValue>;
   type?: ReactiveProp<IntrinsicTextValue>;
   value?: ReactiveProp<IntrinsicFormValue>;
 }

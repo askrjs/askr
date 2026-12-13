@@ -57,6 +57,7 @@ import {
 import {
   claimVirtualCompositePlacement,
   resolveVirtualCompositePlacement,
+  trackCompositeOrder,
   VirtualCompositeOwnerContext,
 } from '../_internal/virtual-composite';
 
@@ -245,6 +246,7 @@ export function Accordion(props: AccordionProps) {
     collection,
     pendingFocus,
   };
+  trackCompositeOrder(children);
   const renderContext = createAccordionRenderContext();
   const finalProps = mergeProps(rest, {
     ref,

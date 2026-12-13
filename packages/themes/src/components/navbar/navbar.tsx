@@ -17,6 +17,9 @@ const LayoutBlock = Block as (props: Record<string, unknown>) => JSX.Element;
 
 function flattenNavbarChildren(children: unknown): unknown[] {
   return toChildArray(children).flatMap((child) => {
+    if (Array.isArray(child)) {
+      return flattenNavbarChildren(child);
+    }
     if (isJsxElement(child) && child.type === ASKR_FRAGMENT) {
       return flattenNavbarChildren(child.props?.children);
     }

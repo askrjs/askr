@@ -5,6 +5,7 @@ import { classes } from "../_internal/classes";
 import { mergeProps } from "../_internal/merge-props";
 import { intrinsicElement } from "../_internal/jsx";
 import { generatedStyleBinding } from "../_internal/style";
+import { slotClass, slotRef } from "../_internal/slot";
 import type { SkeletonAsChildProps, SkeletonProps } from "./skeleton.types";
 
 function resolveSkeletonDimension(value: string | number | undefined): string | undefined {
@@ -36,7 +37,10 @@ export function Skeleton(props: SkeletonProps | SkeletonAsChildProps) {
   const inlineSize = resolveSkeletonDimension(width);
   if (blockSize !== undefined) dimensions.blockSize = blockSize;
   if (inlineSize !== undefined) dimensions.inlineSize = inlineSize;
-  const layout = generatedStyleBinding(mergeLayoutStyles(dimensions, style), ref);
+  const layout = generatedStyleBinding(
+    mergeLayoutStyles(dimensions, style),
+    asChild ? slotRef(children, ref) : ref,
+  );
   const finalProps = mergeProps(rest, {
     ref: layout.ref,
     class: classes(classProp, className, layout.className),
@@ -46,7 +50,14 @@ export function Skeleton(props: SkeletonProps | SkeletonAsChildProps) {
   });
 
   if (asChild) {
-    return <Slot asChild {...finalProps} children={children} />;
+    return (
+      <Slot
+        asChild
+        {...finalProps}
+        class={slotClass(children, finalProps.class)}
+        children={children}
+      />
+    );
   }
 
   return intrinsicElement("div", finalProps, children);

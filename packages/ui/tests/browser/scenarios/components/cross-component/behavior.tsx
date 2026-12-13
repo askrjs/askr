@@ -123,7 +123,8 @@ export function asChildButtonTypeDefaults(root: HTMLElement) {
           </button>
         </CollapsibleTrigger>
       </Collapsible>
-      <Dialog defaultOpen>
+      {/* The button-type check also operates the menubar outside this dialog. */}
+      <Dialog defaultOpen modal={false}>
         <DialogTrigger asChild>
           <button data-testid="native-type-dialog-trigger">Dialog</button>
         </DialogTrigger>

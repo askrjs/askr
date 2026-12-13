@@ -1,9 +1,10 @@
-import { readPackRecord } from "../../../tooling/pack.ts";
+import { packWorkspace } from "../../../tooling/pack.ts";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { minVersion } from "semver";
 
 const repositoryRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const consumerRoot = mkdtempSync(join(tmpdir(), "askr-themes-consumer-"));
@@ -12,40 +13,42 @@ const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 try {
   const sourcePackage = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8"));
   function pack(name: string) {
-    const output = execFileSync(
+    return "file:./" + packWorkspace(join(repositoryRoot, "..", name), consumerRoot).filename;
+  }
+
+  function minimum(name: string) {
+    const version = minVersion(sourcePackage.peerDependencies[name]);
+    if (!version) throw new Error(`Invalid peer dependency range for ${name}`);
+    return version.version;
+  }
+
+  const themes = pack("themes");
+  function install(askr: string, ui: string) {
+    console.log(`Checking Themes with Askr ${askr} and UI ${ui}`);
+    writeFileSync(
+      join(consumerRoot, "package.json"),
+      JSON.stringify({
+        name: "askr-themes-consumer",
+        private: true,
+        type: "module",
+        dependencies: { "@askrjs/askr": askr, "@askrjs/ui": ui, "@askrjs/themes": themes },
+      }),
+    );
+    execFileSync(
       npm,
-      ["pack", "--ignore-scripts", "--json", "--pack-destination", consumerRoot],
+      ["install", "--ignore-scripts", "--no-package-lock", "--no-audit", "--no-fund"],
       {
-        cwd: join(repositoryRoot, "..", name),
-        encoding: "utf8",
+        cwd: consumerRoot,
+        stdio: "inherit",
         shell: process.platform === "win32",
       },
     );
-    return "file:./" + readPackRecord(JSON.parse(output)).filename;
   }
-
-  writeFileSync(
-    join(consumerRoot, "package.json"),
-    JSON.stringify({
-      name: "askr-themes-consumer",
-      private: true,
-      type: "module",
-      dependencies: {
-        "@askrjs/askr": pack("askr"),
-        "@askrjs/ui": pack("ui"),
-        "@askrjs/themes": pack("themes"),
-      },
-    }),
-  );
-  execFileSync(npm, ["install", "--ignore-scripts", "--no-package-lock"], {
-    cwd: consumerRoot,
-    stdio: "pipe",
-    shell: process.platform === "win32",
-  });
+  install(minimum("@askrjs/askr"), minimum("@askrjs/ui"));
   // Themes declarations use the scoped Askr JSX namespace and must not add globals.
   const installedPackageRoot = join(consumerRoot, "node_modules/@askrjs/themes");
-  const globalJsxLeaks = [];
-  const scanDeclarations = (directory) => {
+  const globalJsxLeaks: string[] = [];
+  const scanDeclarations = (directory: string) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const entryPath = join(directory, entry.name);
       if (entry.isDirectory()) {
@@ -177,7 +180,6 @@ try {
       stdio: "inherit",
     });
   }
-  compile("tsconfig.json");
 
   // Check the aggregate entry alone as well as the complete declaration graph.
   writeFileSync(
@@ -195,7 +197,6 @@ try {
     join(consumerRoot, "jsx-compatibility.tsconfig.json"),
     JSON.stringify({ extends: "./tsconfig.json", include: ["jsx-compatibility.tsx"] }),
   );
-  compile("jsx-compatibility.tsconfig.json");
 
   for (const file of ["public-surface.json", "installed-runtime.ts"]) {
     writeFileSync(
@@ -203,10 +204,6 @@ try {
       readFileSync(join(repositoryRoot, "tests/fixtures", file)),
     );
   }
-  execFileSync(process.execPath, [join(consumerRoot, "installed-runtime.ts")], {
-    cwd: consumerRoot,
-    stdio: "inherit",
-  });
 
   writeFileSync(
     join(consumerRoot, "runtime.ts"),
@@ -220,17 +217,26 @@ try {
       'for (const name of ["CommandPalette", "CommandPaletteContent", "CommandPaletteLink", "CommandPaletteList", "CommandPaletteTrigger"]) if (typeof command[name] !== "function") throw new Error(`Missing ${name}`);',
     ].join("\n"),
   );
-  execFileSync(process.execPath, [join(consumerRoot, "runtime.ts")], {
-    cwd: consumerRoot,
-    stdio: "pipe",
-  });
-
-  const installedPackage = JSON.parse(
-    readFileSync(join(consumerRoot, "node_modules/@askrjs/themes/package.json"), "utf8"),
-  );
-  if (installedPackage.version !== sourcePackage.version) {
-    throw new Error(`Installed unexpected themes version ${installedPackage.version}.`);
+  function checkConsumer() {
+    const installedPackage = JSON.parse(
+      readFileSync(join(installedPackageRoot, "package.json"), "utf8"),
+    );
+    if (installedPackage.version !== sourcePackage.version) {
+      throw new Error(`Installed unexpected themes version ${installedPackage.version}.`);
+    }
+    compile("tsconfig.json");
+    compile("jsx-compatibility.tsconfig.json");
+    for (const file of ["installed-runtime.ts", "runtime.ts"]) {
+      execFileSync(process.execPath, [join(consumerRoot, file)], {
+        cwd: consumerRoot,
+        stdio: "inherit",
+      });
+    }
   }
+  checkConsumer();
+  rmSync(join(consumerRoot, "node_modules"), { recursive: true, force: true });
+  install(pack("askr"), pack("ui"));
+  checkConsumer();
 } finally {
   rmSync(consumerRoot, { recursive: true, force: true });
 }

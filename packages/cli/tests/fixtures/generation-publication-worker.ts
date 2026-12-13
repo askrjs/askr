@@ -110,7 +110,7 @@ try {
     syncBuiltinESMExports();
     const { runCreateCli } = await import("../../src/bin/create");
     logs = [];
-    commandCode = await runCreateCli(["spa", "test-app", "--dir", target, "--no-skills"], {
+    commandCode = await runCreateCli(["spa", "test-app", "--dir", target], {
       log: (message) => {
         logs!.push(message);
       },

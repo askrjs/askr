@@ -141,6 +141,18 @@ test.describe('VirtualList - Behavior', () => {
     expect(await run<number>('scrollCount')).toBe(1);
   });
 
+  test('should stop reading fixed-height row keys once the viewport settles', async ({
+    render,
+    root,
+    run,
+  }) => {
+    await render('nativeScrollExtent');
+    await expect(root.locator('[data-slot="virtual-list-row"]')).toHaveCount(
+      10
+    );
+    expect(await run<number>('idleKeyReads')).toBe(0);
+  });
+
   test('should reserve the full native scroll extent and advance from browser scrolling', async ({
     render,
     root,

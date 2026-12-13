@@ -4,6 +4,8 @@ A route-first Askr SPA built with `@askrjs/askr`, `@askrjs/ui`, `@askrjs/themes`
 
 ## Quick Start
 
+Use Node.js 26 or later.
+
 ```bash
 npm install
 npm run dev      # Start dev server at http://localhost:5173

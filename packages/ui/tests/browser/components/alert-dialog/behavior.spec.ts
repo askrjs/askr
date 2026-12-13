@@ -88,20 +88,26 @@ test.describe('AlertDialog - Behavior', () => {
     expect(await run<number>('dismissCount')).toBe(1);
   });
 
-  test('should not dismiss on pointer interaction outside the content', async ({
-    page,
-    render,
-    run,
-  }) => {
-    await render('outsidePointerBlocked');
-
-    await page
-      .locator('#mount-root')
-      .dispatchEvent('pointerdown', { bubbles: true, cancelable: true });
-
-    await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(1);
-    expect(await run<number>('outsideCalls')).toBe(1);
-  });
+  for (const action of ['click', 'tap'] as const) {
+    test.describe(action, () => {
+      test.use({ hasTouch: action === 'tap' });
+      test('should block background actions until the alert is dismissed', async ({
+        page,
+        render,
+        run,
+      }) => {
+        await render('outsidePointerBlocked');
+        const outside = page.getByRole('button', { name: 'Background' });
+        await outside[action]();
+        await expect(page.getByRole('alertdialog')).toHaveCount(1);
+        expect(await run<number>('outsideCalls')).toBe(1);
+        expect(await run<number>('clicks')).toBe(0);
+        await page.getByRole('button', { name: 'Cancel' })[action]();
+        await outside[action]();
+        expect(await run<number>('clicks')).toBe(1);
+      });
+    });
+  }
 
   test('should honor canceled Escape in the content callback', async ({
     page,

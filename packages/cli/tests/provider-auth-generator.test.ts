@@ -38,10 +38,7 @@ async function scaffold(template = "ssr") {
   const target = path.join(root, "app");
   const output = capture();
   expect(
-    await runCreateCli(
-      [template, "provider-app", "--dir", target, "--no-install", "--no-skills"],
-      output.io,
-    ),
+    await runCreateCli([template, "provider-app", "--dir", target, "--no-install"], output.io),
   ).toBe(0);
   expect(output.errors).toEqual([]);
   return target;
@@ -260,7 +257,6 @@ test("create --auth uses the same provider artifacts as add auth", async () => {
         "--origin",
         "https://app.example",
         "--no-install",
-        "--no-skills",
       ],
       output.io,
     ),

@@ -96,17 +96,26 @@ export function dismissCallback(root: HTMLElement) {
 
 export function outsidePointerBlocked(root: HTMLElement) {
   const onPointerDownOutside = spy();
+  const onClick = spy();
   mount(
-    <AlertDialog defaultOpen>
-      <AlertDialogPortal>
-        <AlertDialogContent onPointerDownOutside={onPointerDownOutside}>
-          Confirm action
-        </AlertDialogContent>
-      </AlertDialogPortal>
-    </AlertDialog>,
+    <>
+      <button onClick={onClick}>Background</button>
+      <AlertDialog defaultOpen>
+        <AlertDialogPortal>
+          <AlertDialogOverlay />
+          <AlertDialogContent onPointerDownOutside={onPointerDownOutside}>
+            Confirm action
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+          </AlertDialogContent>
+        </AlertDialogPortal>
+      </AlertDialog>
+    </>,
     root
   );
-  return { outsideCalls: () => onPointerDownOutside.count() };
+  return {
+    outsideCalls: () => onPointerDownOutside.count(),
+    clicks: () => onClick.count(),
+  };
 }
 
 export function escapeCanceled(root: HTMLElement) {

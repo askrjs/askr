@@ -17,7 +17,10 @@ import {
   restorePendingCollectionItemFocus,
   type PendingCollectionFocus,
 } from '../_internal/focus';
-import { VirtualCompositeOwnerContext } from '../_internal/virtual-composite';
+import {
+  trackCompositeOrder,
+  VirtualCompositeOwnerContext,
+} from '../_internal/virtual-composite';
 import { pathIsOpen } from '../_internal/hierarchical-menu';
 import {
   getCompositeCollection,
@@ -142,6 +145,7 @@ function renderMenubarSurfaceContent(
   const { currentIndex, disabledItemIndexes, itemCount } =
     resolveMenubarContentState(contentContext);
   const open = pathIsOpen(root.openPath, contentContext.path);
+  if (open || forceMount) trackCompositeOrder(children);
   claimOpenAutoFocus(contentContext.overlayIdentity, open, null);
   syncOverlayStackActive(contentContext.overlayIdentity, open, cleanupSignal);
   const overlayNodes = getOverlayNodes(contentContext.overlayIdentity);

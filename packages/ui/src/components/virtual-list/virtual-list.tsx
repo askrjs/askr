@@ -51,16 +51,17 @@ type StateCell<T> = (() => T) & {
   set: (next: T | ((prev: T) => T)) => void;
 };
 
-type RowHeightMeasurement = {
+type ListMeasurement = {
+  keys: string[];
   rowHeights: number[] | null;
   rowHeightOffsets: number[] | null;
 };
 
-type RowHeightCalculation<Item> = {
+type ListCalculation<Item> = {
   items: readonly Item[];
   getKey: (item: Item, index: number) => string | number;
   getRowHeight: ((item: Item, index: number) => number) | undefined;
-  compute: () => RowHeightMeasurement;
+  compute: () => ListMeasurement;
 };
 
 function virtualListLayoutProps<Item>(
@@ -110,12 +111,9 @@ type VirtualListEntry<Item> = {
   rowHeight: number;
   rowHeights: number[] | null;
   rowHeightOffsets: number[] | null;
-  getRowHeight: ((item: Item, index: number) => number) | null;
-  rowHeightCalculation: RowHeightCalculation<Item> | null;
+  listCalculation: ListCalculation<Item> | null;
   overscan: VirtualOverscan;
   rowComponent: VirtualListRowComponent<Item>;
-  itemsRef: readonly Item[] | null;
-  getKey: ((item: Item, index: number) => string | number) | null;
   keys: string[];
   keyIndexMap: Map<string, number>;
   placements: Map<string, VirtualCompositeScopeValue>;
@@ -652,12 +650,9 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
   entry.rowHeight = entry.rowHeight ?? 0;
   entry.rowHeights = entry.rowHeights ?? null;
   entry.rowHeightOffsets = entry.rowHeightOffsets ?? null;
-  entry.getRowHeight = entry.getRowHeight ?? null;
-  entry.rowHeightCalculation = entry.rowHeightCalculation ?? null;
+  entry.listCalculation = entry.listCalculation ?? null;
   entry.overscan = entry.overscan ?? 0;
   entry.rowComponent = entry.rowComponent ?? (() => null as never);
-  entry.itemsRef = entry.itemsRef ?? null;
-  entry.getKey = entry.getKey ?? null;
   entry.keys = entry.keys ?? [];
   entry.keyIndexMap = entry.keyIndexMap ?? new Map<string, number>();
   entry.placements =
@@ -716,7 +711,6 @@ function buildVirtualListState<Item>(
 function renderVirtualListRows<Item>(
   entry: VirtualListEntry<Item>,
   items: readonly Item[],
-  getKey: (item: Item, index: number) => string | number,
   visibleRange: VirtualRange,
   rendersSemanticListItems: boolean,
   parentVirtualIdentity: string | null,
@@ -754,7 +748,7 @@ function renderVirtualListRows<Item>(
     index += 1
   ) {
     const item = items[index];
-    const rowKey = String(getKey(item, index));
+    const rowKey = entry.keys[index];
     const isVisible =
       index >= visibleRange.visibleStartIndex &&
       index <= visibleRange.visibleEndIndex;
@@ -804,25 +798,13 @@ function renderVirtualListRows<Item>(
 
 function syncVirtualListItems<Item>(
   entry: VirtualListEntry<Item>,
-  items: readonly Item[],
-  getKey: (item: Item, index: number) => string | number,
-  nextRowHeights: number[] | null,
-  nextRowHeightOffsets: number[] | null,
-  getRowHeight: ((item: Item, index: number) => number) | undefined
+  {
+    keys: nextKeys,
+    rowHeights: nextRowHeights,
+    rowHeightOffsets: nextRowHeightOffsets,
+  }: ListMeasurement
 ) {
   const previousKeys = entry.keys;
-  const itemsChanged =
-    entry.itemsRef !== items ||
-    entry.getKey !== getKey ||
-    entry.getRowHeight !== getRowHeight;
-
-  if (!itemsChanged) {
-    entry.rowHeights = nextRowHeights;
-    entry.rowHeightOffsets = nextRowHeightOffsets;
-    return;
-  }
-
-  const nextKeys = items.map((item, index) => String(getKey(item, index)));
   const nextKeySet = new Set(nextKeys);
   for (const key of entry.placements.keys()) {
     if (!nextKeySet.has(key)) entry.placements.delete(key);
@@ -915,11 +897,8 @@ function syncVirtualListItems<Item>(
 
   entry.keys = nextKeys;
   entry.keyIndexMap = nextKeyIndexMap;
-  entry.itemsRef = items;
-  entry.getKey = getKey;
   entry.rowHeights = nextRowHeights;
   entry.rowHeightOffsets = nextRowHeightOffsets;
-  entry.getRowHeight = getRowHeight ?? null;
 
   const maxScrollTop = resolveVirtualScrollTopForBottom(
     nextTotalHeight,
@@ -1034,17 +1013,17 @@ export function VirtualList<Item>(
   entry.scrollTopState = scrollTopState;
   entry.viewportHeightState = viewportHeightState;
   entry.rowHeight = rowHeight;
-  const previousRowHeightCalculation = committedEntry.rowHeightCalculation;
-  const rowHeightCalculation =
-    previousRowHeightCalculation?.items === items &&
-    previousRowHeightCalculation.getKey === getKey &&
-    previousRowHeightCalculation.getRowHeight === getRowHeight
-      ? previousRowHeightCalculation
+  const previousListCalculation = committedEntry.listCalculation;
+  const listCalculation =
+    previousListCalculation?.items === items &&
+    previousListCalculation.getKey === getKey &&
+    previousListCalculation.getRowHeight === getRowHeight
+      ? previousListCalculation
       : {
           items,
           getKey,
           getRowHeight,
-          compute: (): RowHeightMeasurement => {
+          compute: (): ListMeasurement => {
             const rowHeights = getRowHeight
               ? items.map((item, index) =>
                   assertPositiveVirtualHeight(
@@ -1054,6 +1033,7 @@ export function VirtualList<Item>(
                 )
               : null;
             return {
+              keys: items.map((item, index) => String(getKey(item, index))),
               rowHeights,
               rowHeightOffsets: rowHeights
                 ? buildVariableVirtualOffsets(rowHeights)
@@ -1061,10 +1041,9 @@ export function VirtualList<Item>(
             };
           },
         };
-  // The derived calculation tracks state read by getRowHeight while letting
-  // scroll-only renders reuse its latest measurements.
-  const { rowHeights: nextRowHeights, rowHeightOffsets: nextRowHeightOffsets } =
-    derive(rowHeightCalculation.compute)();
+  // Track in-place store edits as well as new arrays and callbacks.
+  // Scroll-only renders reuse the committed keys and height measurements.
+  const measurement = derive(listCalculation.compute)();
   entry.layoutNonce = layoutNonce;
   entry.viewportHeightHint = viewportHeightHint;
   entry.overscan = overscan;
@@ -1077,11 +1056,7 @@ export function VirtualList<Item>(
       : Math.max(0, followBottom.threshold ?? rowHeight);
 
   let scheduleScroll = false;
-  if (
-    entry.itemsRef !== items ||
-    entry.getKey !== getKey ||
-    entry.getRowHeight !== getRowHeight
-  ) {
+  if (entry.keys !== measurement.keys) {
     // Reconcile proposed identities without exposing them to the live API or
     // scheduling scroll writes before this render attaches to the DOM.
     entry = {
@@ -1092,15 +1067,8 @@ export function VirtualList<Item>(
         scheduleScroll = true;
       },
     };
+    syncVirtualListItems(entry, measurement);
   }
-  syncVirtualListItems(
-    entry,
-    items,
-    getKey,
-    nextRowHeights,
-    nextRowHeightOffsets,
-    getRowHeight
-  );
 
   const currentScrollTop = entry.scrollTopState();
   const effectiveScrollTop =
@@ -1127,7 +1095,6 @@ export function VirtualList<Item>(
       {renderVirtualListRows(
         entry,
         items,
-        getKey,
         visibleRange,
         rendersSemanticListItems,
         parentVirtualIdentity,
@@ -1151,10 +1118,7 @@ export function VirtualList<Item>(
     followBottomThreshold: entry.followBottomThreshold,
     keys: entry.keys,
     keyIndexMap: entry.keyIndexMap,
-    itemsRef: entry.itemsRef,
-    getKey: entry.getKey,
-    getRowHeight: entry.getRowHeight,
-    rowHeightCalculation,
+    listCalculation,
     placements: entry.placements,
     rowHeights: entry.rowHeights,
     rowHeightOffsets: entry.rowHeightOffsets,

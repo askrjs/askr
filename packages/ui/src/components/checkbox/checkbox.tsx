@@ -39,6 +39,11 @@ function getNativeInputProps({
   disabled: boolean;
   toggleChecked: (event: PressEvent) => void;
 }) {
+  const restoreControlledState = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    input.checked = currentChecked;
+    input.indeterminate = indeterminate;
+  };
   return {
     ref: composeRefs(ref, resetRef, (node: Element | null) => {
       if (node instanceof HTMLInputElement) {
@@ -48,15 +53,9 @@ function getNativeInputProps({
     onClick: (event: Event) => {
       toggleChecked(event as PressEvent);
 
-      if (isControlled) {
-        (event.currentTarget as HTMLInputElement).checked = currentChecked;
-      }
+      if (isControlled) restoreControlledState(event);
     },
-    onChange: isControlled
-      ? (event: Event) => {
-          (event.currentTarget as HTMLInputElement).checked = currentChecked;
-        }
-      : undefined,
+    onChange: isControlled ? restoreControlledState : undefined,
     'aria-checked': indeterminate ? undefined : ariaChecked,
     'aria-disabled': disabled ? 'true' : undefined,
     'data-slot': 'checkbox',

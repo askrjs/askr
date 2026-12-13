@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/lucide",
-  "version": "0.5.2",
+  "version": "0.7.0",
   "description": "Thin Askr wrappers for the Lucide SVG icon set",
   "keywords": [
     "askr",
@@ -69,14 +69,14 @@
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
-    "@askrjs/askr": "^0.5.1",
+    "@askrjs/askr": "^0.5.1 || ^0.7.0",
     "jsdom": "^31.2.0",
     "lucide": "1.91.0"
   },
   "peerDependencies": {
-    "@askrjs/askr": ">=0.5.1 <0.6.0"
+    "@askrjs/askr": ">=0.5.1 <0.6.0 || ^0.7.0"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   }
 }

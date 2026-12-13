@@ -25,9 +25,9 @@
     "test:provider-installed": "npm run test:installed --workspace @askrjs/example-provider-auth"
   },
   "devDependencies": {
-    "@askrjs/askr": ">=0.5.1 <0.6.0"
+    "@askrjs/askr": ">=0.5.1 <0.6.0 || ^0.7.0"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   }
 }

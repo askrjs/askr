@@ -79,6 +79,8 @@
 
 :where([data-slot="tooltip-content"][data-state="closed"]) {
   animation: ak-tooltip-out var(--ak-duration-fast) var(--ak-ease-standard);
+  visibility: hidden;
+  transition: visibility 0s linear var(--ak-duration-fast);
   pointer-events: none;
 }
 

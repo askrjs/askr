@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-12
+
+- Require Node.js 26 or later.
+
 ## 0.1.1 - 2026-12-07
 
 ### Fixed

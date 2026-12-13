@@ -13,9 +13,9 @@
     "check": "npm run lint && npm run typecheck && npm test"
   },
   "dependencies": {
-    "@askrjs/node": ">=0.5.0 <0.6.0",
-    "@askrjs/schema": ">=0.5.0 <0.6.0",
-    "@askrjs/server": ">=0.5.0 <0.6.0"
+    "@askrjs/node": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/server": ">=0.5.0 <0.6.0 || ^0.7.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -25,6 +25,6 @@
     "vite-plus": "1.10.0"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   }
 }

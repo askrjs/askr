@@ -102,6 +102,48 @@ test.describe('Switch - Behavior', () => {
     await expect(input).toBeChecked();
   });
 
+  for (const host of ['native', 'button', 'span']) {
+    test(`should activate the ${host} switch through its wrapping label`, async ({
+      render,
+      root,
+      run,
+    }) => {
+      await render('implicitLabel', host);
+      const control = root.getByRole('switch');
+      const label = root.getByText('Power', { exact: true });
+      const submitted = () =>
+        root
+          .locator('form')
+          .evaluate((form: HTMLFormElement) => new FormData(form).get('power'));
+      await label.click();
+      expect(await run('calls')).toEqual([[true]]);
+      await expect(control).toHaveAttribute('aria-checked', 'true');
+      expect(await submitted()).toBe('on');
+      await label.click();
+      expect(await run('calls')).toEqual([[true], [false]]);
+      await expect(control).toHaveAttribute('aria-checked', 'false');
+      expect(await submitted()).toBeNull();
+      await control.click();
+      expect(await run('calls')).toEqual([[true], [false], [true]]);
+      expect(await submitted()).toBe('on');
+    });
+  }
+
+  test('should submit only to the form specified by attr:form on the switch or its child', async ({
+    render,
+    root,
+  }) => {
+    await render('attributedOwner');
+    const entries = (id: string) =>
+      root
+        .locator(id)
+        .evaluate((form: HTMLFormElement) =>
+          Object.fromEntries(new FormData(form))
+        );
+    expect(await entries('#owner')).toEqual({ power: 'on', sound: 'on' });
+    expect(await entries('#container')).toEqual({});
+  });
+
   test('should support asChild composition and merge host props', async ({
     render,
     root,

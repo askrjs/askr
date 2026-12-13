@@ -3,6 +3,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isDirectExecution } from "./is-direct-execution";
+import { getCliVersion } from "./package-version";
 import { writeFileChanges } from "../file-changes";
 import { planProviderAuth } from "../generate/auth";
 
@@ -814,9 +815,9 @@ async function addDatabase(
       dependencies?: Record<string, string>;
     };
     manifest.dependencies = {
+      "@askrjs/orm": `>=0.5.0 <0.6.0 || ^${getCliVersion()}`,
+      ...(parsed.name === "postgres" ? { pg: "^8.23.1", "pg-query-stream": "^4.17.1" } : {}),
       ...manifest.dependencies,
-      "@askrjs/orm": ">=0.5.0 <0.6.0",
-      ...(parsed.name === "postgres" ? { pg: "^8.16.0", "pg-query-stream": "^4.10.0" } : {}),
     };
     manifest.dependencies = Object.fromEntries(
       Object.entries(manifest.dependencies).sort(([left], [right]) => left.localeCompare(right)),

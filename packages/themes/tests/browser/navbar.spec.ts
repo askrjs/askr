@@ -150,6 +150,35 @@ test.describe("navbar browser behavior", () => {
     expect(rtlGeometry.trailingLeftOffset).toBeLessThanOrEqual(1);
   });
 
+  test("should lay out groups in the same row above every collapse breakpoint", async ({
+    render,
+    page,
+    root,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await render("collapseBreakpoints");
+    const rows = await root.locator("nav").evaluateAll((navs) =>
+      navs.map((nav) => {
+        const [first, last] = Array.from(nav.querySelectorAll('[data-slot="nav-group"]'), (group) =>
+          group.getBoundingClientRect(),
+        );
+        return first.bottom > last.top && last.bottom > first.top;
+      }),
+    );
+    expect(rows).toEqual([true, true, true, true]);
+  });
+
+  test("should keep brands from child arrays visible while collapsed", async ({
+    render,
+    page,
+    root,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await render("collapseBreakpoints");
+    await expect(root.locator('[data-slot="navbar-content"]:visible')).toHaveCount(0);
+    await expect(root.locator('[data-slot="nav-brand"]:visible')).toHaveCount(4);
+  });
+
   test("should prevent brand content from overlapping centered routes", async ({
     render,
     page,
@@ -219,6 +248,21 @@ test.describe("navbar browser behavior", () => {
       "data-collapse-at",
       "md",
     );
+  });
+
+  test("should follow reordered dropdown items during keyboard navigation", async ({
+    render,
+    page,
+    run,
+  }) => {
+    await render("reorderDropdown");
+    await page.getByRole("button", { name: "Fruit" }).click();
+    const items = page.getByRole("menuitem");
+    await items.first().focus();
+    await run("reorder");
+    await expect(items).toHaveText(["Apple", "Cherry", "Berry"]);
+    await page.keyboard.press("ArrowDown");
+    await expect(items.nth(1)).toBeFocused();
   });
 
   test("should open NavDropdown with route-aware NavLink children", async ({

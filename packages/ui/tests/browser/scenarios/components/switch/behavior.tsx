@@ -1,4 +1,5 @@
 import { Switch } from '../../../../../src/components/switch/switch';
+import { Label } from '../../../../../src/components/label/label';
 import { flushUpdates, mount, spy, unmount } from '../../_mount';
 
 export function nativeDefault(root: HTMLElement): void {
@@ -50,6 +51,44 @@ export function hiddenInputSync(root: HTMLElement): void {
     <Switch name="notifications" defaultChecked={false}>
       Notifications
     </Switch>,
+    root
+  );
+}
+
+export function implicitLabel(
+  root: HTMLElement,
+  host: 'native' | 'button' | 'span'
+) {
+  const onCheckedChange = spy<[boolean]>();
+  mount(
+    <form>
+      <Label>
+        <span>Power</span>
+        {host === 'native' ? (
+          <Switch name="power" onCheckedChange={onCheckedChange} />
+        ) : (
+          <Switch asChild name="power" onCheckedChange={onCheckedChange}>
+            {host === 'button' ? <button /> : <span>Toggle</span>}
+          </Switch>
+        )}
+      </Label>
+    </form>,
+    root
+  );
+  return { calls: () => onCheckedChange.calls };
+}
+
+export function attributedOwner(root: HTMLElement): void {
+  mount(
+    <div>
+      <form id="owner" />
+      <form id="container">
+        <Switch attr:form="owner" name="power" defaultChecked />
+        <Switch asChild name="sound" defaultChecked>
+          <button attr:form="owner">Sound</button>
+        </Switch>
+      </form>
+    </div>,
     root
   );
 }

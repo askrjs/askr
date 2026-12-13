@@ -2,23 +2,23 @@
 
 The public package manifests under `packages/` are the source of truth for
 npm names, versions, exports and dependency ranges. The workspace root, example
-harness and applications are private. Consolidation preserves the existing
-package versions, which currently differ.
+harness and applications are private. All public packages share a release version.
 
 ## Preparing a synchronized release
 
-Choose one explicit version higher than every published version in the group.
-Choose the increment based on the most significant public change. Applying a
-relative patch increment to different starting versions preserves their differences.
+Open a separate bump PR from current `main`. After `npm ci`, run one command
+at the repository root. The increment applies once to the highest public
+package version, so every package gets the same version.
 
-Open a separate bump PR from current `main`. Run the following at the
-workspace root with the exact release version, without a leading `v`.
+| Increment | Command                                | With an explicit flag     |
+| --------- | -------------------------------------- | ------------------------- |
+| Patch     | `npm run bump` or `npm run bump patch` | `npm run bump -- --patch` |
+| Minor     | `npm run bump minor`                   | `npm run bump -- --minor` |
+| Major     | `npm run bump major`                   | `npm run bump -- --major` |
 
-```sh
-npm ci
-npm run bump -- "$VERSION"
-git diff
-```
+npm 12 requires the extra `--` before flags. To set an exact version, use
+`npm run bump -- "$VERSION"` with a version higher than every public package,
+without a leading `v`. Review the result with `git diff`.
 
 The command updates the public manifests, records dated changelog entries,
 and refreshes the lockfile. It extends internal ranges in packages, examples,

@@ -66,9 +66,11 @@ test.each([
     const originalIndex = fixture.row.getAttribute('data-index');
 
     app.reorderFocusRows(mode);
+    await expect
+      .poll(() => fixture.row.getAttribute('data-index'))
+      .not.toBe(originalIndex);
 
     assertRetainedFocus(fixture);
-    expect(fixture.row.getAttribute('data-index')).not.toBe(originalIndex);
   }
 );
 
@@ -94,6 +96,9 @@ test('should retain focused keyed state during tail truncation', async () => {
   expect(fixture.localButton.textContent).toContain('Local count 1');
 
   app.reorderFocusRows('truncate', 75);
+  await expect
+    .poll(() => document.querySelectorAll('[data-focus-row]').length)
+    .toBe(75);
 
   expect(fixture.row.isConnected).toBe(true);
   expect(fixture.row.querySelector('input')).toBe(fixture.input);

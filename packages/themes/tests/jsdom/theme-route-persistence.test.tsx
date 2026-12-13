@@ -18,9 +18,7 @@ async function settle(): Promise<void> {
 }
 
 function clearStoredTheme(): void {
-  const storage = window.localStorage as
-    | { removeItem?: (key: string) => void }
-    | Record<string, unknown>;
+  const storage = window.localStorage;
 
   if (typeof storage.removeItem === "function") {
     storage.removeItem("askr-theme");
@@ -31,7 +29,7 @@ function clearStoredTheme(): void {
 }
 
 describe("theme route persistence", () => {
-  let container: HTMLDivElement | undefined;
+  let container: HTMLDivElement;
   let restoreLocalStorage: (() => void) | undefined;
 
   beforeEach(() => {
@@ -72,11 +70,8 @@ describe("theme route persistence", () => {
   });
 
   afterEach(() => {
-    if (container) {
-      cleanupApp(container);
-      container.remove();
-      container = undefined;
-    }
+    cleanupApp(container);
+    container.remove();
     resetTestRoutes();
     clearStoredTheme();
     document.documentElement.removeAttribute("data-theme");
@@ -100,7 +95,7 @@ describe("theme route persistence", () => {
       testRoute("/about", () => <div id="page">About</div>);
     });
 
-    await createSPA({ root: container!, registry: createTestRegistry() });
+    await createSPA({ root: container, registry: createTestRegistry() });
 
     expect(container.querySelector('[data-slot="theme-scope"]')).not.toBeNull();
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
@@ -108,9 +103,7 @@ describe("theme route persistence", () => {
 
     await settle();
 
-    const toggle = container.querySelector(
-      '[data-theme-control="toggle"]',
-    ) as HTMLButtonElement | null;
+    const toggle = container.querySelector<HTMLButtonElement>('[data-theme-control="toggle"]');
     const html = document.documentElement;
 
     expect(container.querySelector('[data-slot="theme-scope"]')).not.toBeNull();
@@ -121,9 +114,9 @@ describe("theme route persistence", () => {
     toggle?.click();
     await settle();
 
-    const toggleAfterPress = container.querySelector(
+    const toggleAfterPress = container.querySelector<HTMLButtonElement>(
       '[data-theme-control="toggle"]',
-    ) as HTMLButtonElement | null;
+    );
 
     expect(toggleAfterPress?.getAttribute("data-theme-choice")).toBe("dark");
     expect(toggleAfterPress?.getAttribute("data-next-theme")).toBe("light");
@@ -134,9 +127,7 @@ describe("theme route persistence", () => {
     navigate("/about");
     await settle();
 
-    const toggleAfter = container.querySelector(
-      '[data-theme-control="toggle"]',
-    ) as HTMLButtonElement | null;
+    const toggleAfter = container.querySelector<HTMLButtonElement>('[data-theme-control="toggle"]');
     const pageAfter = container.querySelector("#page");
 
     expect(pageAfter?.textContent).toBe("About");
@@ -155,11 +146,11 @@ describe("theme route persistence", () => {
     );
     testRoute("/example", App);
 
-    await createSPA({ root: container!, registry: createTestRegistry() });
+    await createSPA({ root: container, registry: createTestRegistry() });
 
-    const scope = container!.querySelector('[data-slot="theme-scope"]');
-    expect(container!.children).toHaveLength(1);
-    expect(container!.firstElementChild).toBe(scope);
+    const scope = container.querySelector('[data-slot="theme-scope"]');
+    expect(container.children).toHaveLength(1);
+    expect(container.firstElementChild).toBe(scope);
     expect(scope?.querySelector("#scope-content")?.textContent).toBe("Northstar");
   });
 
@@ -178,11 +169,11 @@ describe("theme route persistence", () => {
       testRoute("/example", () => <div id="page">Example</div>);
     });
 
-    await createSPA({ root: container!, registry: createTestRegistry() });
+    await createSPA({ root: container, registry: createTestRegistry() });
     await settle();
 
     const getToggle = () =>
-      container?.querySelector('[data-theme-control="toggle"]') as HTMLButtonElement | null;
+      container.querySelector<HTMLButtonElement>('[data-theme-control="toggle"]');
     const getIconSlots = () => getToggle()?.querySelectorAll('[data-slot="theme-toggle-icon"]');
     const getVisibleIcon = () =>
       getToggle()?.querySelector(
@@ -236,7 +227,7 @@ describe("theme route persistence", () => {
     });
 
     await expect(
-      createSPA({ root: container!, registry: createTestRegistry() }),
+      createSPA({ root: container, registry: createTestRegistry() }),
     ).resolves.toBeUndefined();
     await settle();
 
@@ -263,14 +254,11 @@ describe("theme route persistence", () => {
       testRoute("/example", () => <div id="page">Example</div>);
     });
 
-    await createSPA({ root: container!, registry: createTestRegistry() });
+    await createSPA({ root: container, registry: createTestRegistry() });
     await settle();
 
     const getToggles = () =>
-      [...(container?.querySelectorAll('[data-theme-control="toggle"]') ?? [])] as [
-        HTMLButtonElement,
-        HTMLButtonElement,
-      ];
+      container.querySelectorAll<HTMLButtonElement>('[data-theme-control="toggle"]');
 
     let [iconToggle, textToggle] = getToggles();
 
@@ -326,12 +314,10 @@ describe("theme route persistence", () => {
       testRoute("/example", () => <div id="page">Example</div>);
     });
 
-    await createSPA({ root: container!, registry: createTestRegistry() });
+    await createSPA({ root: container, registry: createTestRegistry() });
     await settle();
 
-    const toggle = container?.querySelector(
-      '[data-theme-control="toggle"]',
-    ) as HTMLButtonElement | null;
+    const toggle = container.querySelector<HTMLButtonElement>('[data-theme-control="toggle"]');
 
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     expect(window.localStorage.getItem("askr-theme")).toBeNull();
@@ -339,9 +325,7 @@ describe("theme route persistence", () => {
     toggle?.click();
     await settle();
 
-    const toggleAfter = container?.querySelector(
-      '[data-theme-control="toggle"]',
-    ) as HTMLButtonElement | null;
+    const toggleAfter = container.querySelector<HTMLButtonElement>('[data-theme-control="toggle"]');
 
     expect(events).toEqual(["light:false", "after:true"]);
     expect(toggleAfter?.getAttribute("data-theme-choice")).toBe("light");
@@ -366,11 +350,11 @@ describe("theme route persistence", () => {
       testRoute("/example", () => <div id="page">Example</div>);
     });
 
-    await createSPA({ root: container!, registry: createTestRegistry() });
+    await createSPA({ root: container, registry: createTestRegistry() });
     await settle();
 
     const getToggle = () =>
-      container?.querySelector('[data-theme-control="toggle"]') as HTMLButtonElement | null;
+      container.querySelector<HTMLButtonElement>('[data-theme-control="toggle"]');
 
     expect(getToggle()?.getAttribute("data-theme-choice")).toBe("light");
     expect(getToggle()?.getAttribute("data-next-theme")).toBe("light");
@@ -403,11 +387,11 @@ describe("theme route persistence", () => {
       testRoute("/example", () => <div id="page">Example</div>);
     });
 
-    await createSPA({ root: container!, registry: createTestRegistry() });
+    await createSPA({ root: container, registry: createTestRegistry() });
     await settle();
 
     const getToggle = () =>
-      container?.querySelector('[data-theme-control="toggle"]') as HTMLButtonElement | null;
+      container.querySelector<HTMLButtonElement>('[data-theme-control="toggle"]');
 
     expect(getToggle()?.getAttribute("data-theme-choice")).toBe("system");
     expect(getToggle()?.getAttribute("data-next-theme")).toBe("tabby");
@@ -441,11 +425,11 @@ describe("theme route persistence", () => {
       testRoute("/example", () => <div id="page">Example</div>);
     });
 
-    await createSPA({ root: container!, registry: createTestRegistry() });
+    await createSPA({ root: container, registry: createTestRegistry() });
     await settle();
 
     const getToggle = () =>
-      container?.querySelector('[data-theme-control="toggle"]') as HTMLButtonElement | null;
+      container.querySelector<HTMLButtonElement>('[data-theme-control="toggle"]');
 
     expect(getToggle()?.getAttribute("data-theme-choice")).toBe("neon");
     expect(getToggle()?.getAttribute("data-next-theme")).toBe("tabby");

@@ -1,6 +1,6 @@
 # Skill Review Prompts
 
-Use these prompts to review whether the bundled Askr skills reliably steer an AI agent toward idiomatic Askr output instead of React-style or generic SPA defaults.
+Use these prompts to review whether the Askr skills reliably steer an AI agent toward idiomatic Askr output instead of React-style or generic SPA defaults.
 
 Each prompt should be evaluated against the installed skill bundle in a fresh project or controlled review harness.
 

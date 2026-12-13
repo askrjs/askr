@@ -45,5 +45,7 @@
   --ak-shadow-lg: 0 30px 78px -38px rgba(0, 0, 0, 0.76), 0 14px 34px -20px rgba(0, 0, 0, 0.56);
   --ak-color-fg: var(--ak-color-text);
   --ak-color-muted: var(--ak-color-text-muted);
+  --ak-color-popover: var(--ak-color-surface-overlay);
+  --ak-color-popover-ink: var(--ak-color-text);
   color-scheme: dark;
 }

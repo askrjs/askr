@@ -1,7 +1,6 @@
 import { defineScope, readScope } from '@askrjs/askr';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import type { SsrIdRegistration } from '../_internal/ssr-id-association';
-import { isJsxElement } from '../_internal/jsx';
 import { getMenuCollection, getMenuCollectionItems } from '../_internal/menu';
 import type { OverlayPortal } from '../_internal/overlay';
 import {
@@ -10,6 +9,8 @@ import {
   firstEnabledCompositeItemIndex,
   readVirtualCompositeIdentity,
 } from '../_internal/virtual-composite';
+
+export { resolveCompositeDisabled as resolveSelectDisabled } from '../_internal/native-control';
 
 /** Select State Input. */
 export type SelectStateInput = {
@@ -61,6 +62,7 @@ export type SelectRootContextValue = {
 
 /** Shape of the Select Render Context Value. */
 export type SelectRenderContextValue = {
+  collectOnly?: boolean;
   claimItemIndex: () => number;
   claimGroupIndex: () => number;
   virtualIdentity: string | null;
@@ -166,31 +168,6 @@ export function createSelectRenderContext(): SelectRenderContextValue {
       return index;
     },
   };
-}
-
-function isEnabledAsBoolean(value: unknown): boolean {
-  const resolved = typeof value === 'function' ? value() : value;
-  return resolved === true || resolved === 'true';
-}
-
-/** Resolves the disabled state, inheriting it from an asChild host when omitted. */
-export function resolveSelectDisabled(
-  children: unknown,
-  disabled: unknown,
-  asChild: boolean
-): boolean {
-  if (disabled !== undefined) {
-    return isEnabledAsBoolean(disabled);
-  }
-
-  if (!asChild || !isJsxElement(children)) {
-    return false;
-  }
-
-  return (
-    isEnabledAsBoolean(children.props?.disabled) ||
-    isEnabledAsBoolean(children.props?.['aria-disabled'])
-  );
 }
 
 /**

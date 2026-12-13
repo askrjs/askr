@@ -45,8 +45,7 @@ export function asChildRef(root: HTMLElement) {
 export function lowerModalPointerGuard(root: HTMLElement) {
   const lowerDismiss = spy();
   const upperDismiss = spy();
-  let outsideClickCount = 0;
-  let outsidePointerDownCount = 0;
+  const outsideEvents: string[] = [];
   mount(
     <>
       <DismissableLayer disableOutsidePointerEvents onDismiss={lowerDismiss}>
@@ -61,16 +60,16 @@ export function lowerModalPointerGuard(root: HTMLElement) {
   const outside = document.createElement('button');
   outside.dataset.testid = 'outside';
   outside.textContent = 'Outside';
-  outside.addEventListener('click', () => outsideClickCount++);
-  outside.addEventListener('pointerdown', () => outsidePointerDownCount++);
+  for (const type of ['pointerdown', 'pointerup', 'click']) {
+    outside.addEventListener(type, () => outsideEvents.push(type));
+  }
   root.append(outside);
 
   return {
     counts: () => ({
       lower: lowerDismiss.count(),
       upper: upperDismiss.count(),
-      outsideClick: outsideClickCount,
-      outsidePointerDown: outsidePointerDownCount,
+      outsideEvents,
     }),
   };
 }

@@ -362,8 +362,9 @@ export function applyBlockLayoutStyles(
 
 export function mergeLayoutStyles(
   layout: Record<string, string | number>,
-  user: unknown,
+  style: unknown,
 ): string | undefined {
+  const user = typeof style === "function" ? (style as () => unknown)() : style;
   const merged: Record<string, unknown> = { ...layout };
 
   if (user !== null && user !== undefined && typeof user === "object") {

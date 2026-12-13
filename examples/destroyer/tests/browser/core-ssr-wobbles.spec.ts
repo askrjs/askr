@@ -78,6 +78,4 @@ test("CC05 should preserve Block layout through production SSR and hydration", a
   expect(layout.direction).toBe("column");
 });
 
-test.fixme("CC04 CSP nonce propagation is excluded from the current non-security scope", async () => {
-  // Deliberately not investigated or filed while security work is out of scope.
-});
+// CC04 (CSP nonce propagation) remains outside the scope of these SSR scenarios.

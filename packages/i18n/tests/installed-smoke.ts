@@ -1,16 +1,21 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { minVersion } from "semver";
 
 const npmCli = process.env.npm_execpath;
 if (!npmCli) {
   throw new Error("npm_execpath is required for the installed-package smoke test.");
 }
 
-const { version: expectedVersion } = JSON.parse(
-  readFileSync(join(process.cwd(), "package.json"), "utf8"),
-);
+const {
+  version: expectedVersion,
+  peerDependencies,
+  devDependencies,
+} = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
+const minimum = minVersion(peerDependencies["@askrjs/askr"]);
+if (!minimum) throw new Error("Invalid Askr peer dependency range");
 
 const temporaryRoot = mkdtempSync(join(tmpdir(), "askrjs-i18n-installed-"));
 const packed = join(temporaryRoot, "packed");
@@ -31,13 +36,21 @@ try {
     name: "askrjs-i18n-installed-smoke",
     private: true,
     type: "module",
-    dependencies: { "@askrjs/askr": "0.5.0" },
+    dependencies: { "@askrjs/askr": minimum.version, jsdom: devDependencies.jsdom },
   };
   writeFileSync(join(consumer, "package.json"), `${JSON.stringify(packageJson, null, 2)}\n`);
 
   execFileSync(
     process.execPath,
-    [npmCli, "install", "--package-lock=false", join(packed, filename)],
+    [
+      npmCli,
+      "install",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--no-package-lock",
+      join(packed, filename),
+    ],
     { cwd: consumer, stdio: "pipe" },
   );
   execFileSync(process.execPath, [npmCli, "ls", "@askrjs/askr", "--all"], {
@@ -52,6 +65,9 @@ try {
       `Expected packed @askrjs/i18n@${expectedVersion}, received ${installedManifest.version}.`,
     );
   }
+  console.log(`Checking deferred SSR and hydration with Askr ${minimum.version}`);
+  copyFileSync("tests/fixtures/deferred-consumer.ts", join(consumer, "deferred-consumer.ts"));
+  execFileSync(process.execPath, ["deferred-consumer.ts"], { cwd: consumer, stdio: "inherit" });
   execFileSync(
     process.execPath,
     [
@@ -121,7 +137,7 @@ createI18n("en", { en: source, ar: {} });
         module: "ESNext",
         moduleResolution: "Bundler",
         strict: true,
-        skipLibCheck: true,
+        skipLibCheck: false,
         noEmit: true,
         types: [],
       },

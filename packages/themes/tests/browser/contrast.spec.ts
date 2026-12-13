@@ -102,6 +102,39 @@ function contrast(foreground: RGBA, background: RGBA, page: RGB): number {
 }
 
 test.describe("computed WCAG contrast", () => {
+  test("nested preset popovers use their own readable surface under either mode", async ({
+    render,
+    root,
+  }) => {
+    await render("component-states#presetPopovers");
+    const surfaces = await root.locator('[data-slot="popover-content"]').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const scope = node.closest("[data-theme]")!;
+        const style = getComputedStyle(node);
+        return {
+          preset: scope.getAttribute("data-theme"),
+          color: style.color,
+          background: style.backgroundColor,
+          page: getComputedStyle(scope).backgroundColor,
+        };
+      }),
+    );
+    expect(surfaces).toHaveLength(10);
+    for (const surface of surfaces) {
+      const [r, g, b] = parseComputedColor(surface.page);
+      expect
+        .soft(
+          contrast(parseComputedColor(surface.color), parseComputedColor(surface.background), [
+            r,
+            g,
+            b,
+          ]),
+          surface.preset!,
+        )
+        .toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   for (const theme of THEMES) {
     test(`should keep ${theme} text and control colors readable`, async ({ render, run }) => {
       await render();

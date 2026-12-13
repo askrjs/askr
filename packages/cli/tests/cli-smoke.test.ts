@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import ts from "typescript";
-import { satisfies } from "semver";
+import { minVersion, satisfies } from "semver";
 import { expect, test, vi } from "vite-plus/test";
+import cliManifest from "../package.json" with { type: "json" };
 import { runAddCli } from "../src/bin/add";
 import { runCli } from "../src/bin/cli";
 import { runCreateCli } from "../src/bin/create";
@@ -140,6 +141,19 @@ test.each(["analyze", "check", "doctor", "repair"])(
   },
 );
 
+test("should reject Node versions below 26 before dispatching a command", async () => {
+  const { io, logs, errors } = createIo();
+  const originalVersion = process.versions.node;
+  try {
+    Object.defineProperty(process.versions, "node", { value: "25.9.0" });
+    expect(await runCli(["--help"], io)).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(logs).toHaveLength(0);
+  } finally {
+    Object.defineProperty(process.versions, "node", { value: originalVersion });
+  }
+});
+
 test("should ensure runCli prints version for short and long flags", async () => {
   const packageJson = JSON.parse(
     await fs.readFile(new URL("../package.json", import.meta.url), "utf8"),
@@ -209,10 +223,7 @@ test("should ensure runCreateCli supports an explicit output directory without d
   const target = path.join(tempRoot, "nested", "project");
   try {
     expect(
-      await runCreateCli(
-        ["ssr", "valid-app", "--dir", target, "--no-install", "--no-skills"],
-        createIo().io,
-      ),
+      await runCreateCli(["ssr", "valid-app", "--dir", target, "--no-install"], createIo().io),
     ).toBe(0);
     expect(JSON.parse(await fs.readFile(path.join(target, "package.json"), "utf8")).name).toBe(
       "valid-app",
@@ -232,9 +243,7 @@ test("should ensure runCreateCli preserves a file that occupies the requested ta
   try {
     process.chdir(tempRoot);
     await fs.writeFile(path.join(tempRoot, "existing-app"), "keep");
-    expect(await runCreateCli(["existing-app", "--no-install", "--no-skills"], createIo().io)).toBe(
-      1,
-    );
+    expect(await runCreateCli(["existing-app", "--no-install"], createIo().io)).toBe(1);
     expect(await fs.readFile(path.join(tempRoot, "existing-app"), "utf8")).toBe("keep");
   } finally {
     process.chdir(previousCwd);
@@ -382,7 +391,7 @@ test("should ensure runCreateCli scaffolds SSG with shared route registration an
   try {
     process.chdir(tempRoot);
     const { io, errors } = createIo();
-    const code = await runCreateCli(["ssg", "sample-ssg", "--no-install", "--no-skills"], io);
+    const code = await runCreateCli(["ssg", "sample-ssg", "--no-install"], io);
 
     expect(code).toBe(0);
     expect(errors).toHaveLength(0);
@@ -434,7 +443,7 @@ test("should ensure runCreateCli scaffolds SSG with shared route registration an
   }
 }, 15000);
 
-test("should ensure runCreateCli derives a prompt-aware builder blueprint and installs skills", async () => {
+test("should ensure runCreateCli derives a prompt-aware builder blueprint without installing skills", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-"));
   const previousCwd = process.cwd();
 
@@ -460,9 +469,7 @@ test("should ensure runCreateCli derives a prompt-aware builder blueprint and in
     };
     const brief = await fs.readFile(path.join(appRoot, ".askr", "builder-brief.md"), "utf8");
 
-    await expect(
-      fs.access(path.join(appRoot, "skills", "askr-app-builder", "SKILL.md")),
-    ).resolves.toBeUndefined();
+    expect(await fs.readdir(appRoot)).not.toContain("skills");
 
     expect(blueprint.appName).toBe("agent-workflow-console");
     expect(blueprint.template).toBe("spa");
@@ -507,10 +514,7 @@ test("should ensure prompt metacharacters and unrelated text cannot escape an ex
     process.chdir(tempRoot);
     const { io, errors } = createIo();
     expect(
-      await runCreateCli(
-        ["startkit", "safe-app", "--prompt", promptText, "--no-install", "--no-skills"],
-        io,
-      ),
+      await runCreateCli(["startkit", "safe-app", "--prompt", promptText, "--no-install"], io),
     ).toBe(0);
     expect(errors).toHaveLength(0);
     expect(await fs.readFile(path.join(tempRoot, "dirty.txt"), "utf8")).toBe("preserve\n");
@@ -538,10 +542,7 @@ test("should ensure runCreateCli scaffolds a function-first full-stack project",
   try {
     process.chdir(tempRoot);
     const { io, errors } = createIo();
-    const code = await runCreateCli(
-      ["full-stack", "sample-full-stack", "--no-install", "--no-skills"],
-      io,
-    );
+    const code = await runCreateCli(["full-stack", "sample-full-stack", "--no-install"], io);
 
     expect(code).toBe(0);
     expect(errors).toHaveLength(0);
@@ -566,7 +567,7 @@ test("should ensure runCreateCli scaffolds a function-first full-stack project",
     expect(packageJson).toMatch(/"@askrjs\/schema"/);
     expect(packageJson).toMatch(/"@askrjs\/i18n"/);
     expect(packageJson).toMatch(/"@askrjs\/otel"/);
-    expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/askr"])).toBe(true);
+    expect(minVersion(packageManifest.dependencies["@askrjs/askr"])?.version).toBe("0.5.2");
     expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/themes"])).toBe(true);
     expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/ui"])).toBe(true);
     expect(satisfies("0.5.1", packageManifest.devDependencies["@askrjs/vite"])).toBe(true);
@@ -602,7 +603,7 @@ test("should ensure templates require the 0.5 platform floor", async () => {
       await fs.readFile(new URL(`../templates/${template}/package.json`, import.meta.url), "utf8"),
     ) as { dependencies: Record<string, string> };
 
-    expect(satisfies("0.5.1", manifest.dependencies["@askrjs/askr"]), template).toBe(true);
+    expect(minVersion(manifest.dependencies["@askrjs/askr"])?.version, template).toBe("0.5.2");
     if (manifest.dependencies["@askrjs/themes"]) {
       expect(satisfies("0.5.1", manifest.dependencies["@askrjs/themes"]), template).toBe(true);
     }
@@ -615,14 +616,14 @@ test("should ensure templates require the 0.5 platform floor", async () => {
   }
 });
 
-test("should ensure runCreateCli can skip bundled skills installation", async () => {
+test("should ensure runCreateCli recommends skills without installing them", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-"));
   const previousCwd = process.cwd();
 
   try {
     process.chdir(tempRoot);
     const { io, errors } = createIo();
-    const code = await runCreateCli(["sample-app", "--no-install", "--no-skills"], io);
+    const code = await runCreateCli(["sample-app", "--no-install"], io);
 
     expect(code).toBe(0);
     expect(errors).toHaveLength(0);
@@ -693,9 +694,7 @@ test("should ensure numeric page names generate valid component identifiers", as
 
   try {
     process.chdir(tempRoot);
-    expect(
-      await runCreateCli(["spa", "sample-spa", "--no-install", "--no-skills"], createIo().io),
-    ).toBe(0);
+    expect(await runCreateCli(["spa", "sample-spa", "--no-install"], createIo().io)).toBe(0);
     const appRoot = path.join(tempRoot, "sample-spa");
     expect(await runAddCli(["page", "404", "--cwd", appRoot], createIo().io)).toBe(0);
 
@@ -725,9 +724,7 @@ test("should ensure add page treats route and title input as source text", async
 
   try {
     process.chdir(tempRoot);
-    expect(
-      await runCreateCli(["spa", "sample-spa", "--no-install", "--no-skills"], createIo().io),
-    ).toBe(0);
+    expect(await runCreateCli(["spa", "sample-spa", "--no-install"], createIo().io)).toBe(0);
     const appRoot = path.join(tempRoot, "sample-spa");
     expect(
       await runAddCli(
@@ -786,9 +783,7 @@ test("should refuse to add a page through a symlinked route directory", async ()
 
   try {
     process.chdir(tempRoot);
-    expect(
-      await runCreateCli(["spa", "sample-spa", "--no-install", "--no-skills"], createIo().io),
-    ).toBe(0);
+    expect(await runCreateCli(["spa", "sample-spa", "--no-install"], createIo().io)).toBe(0);
     const appRoot = path.join(tempRoot, "sample-spa");
     const routeDirectory = path.join(appRoot, "src/pages/app");
     const originalRoutes = await fs.readFile(path.join(routeDirectory, "_routes.tsx"), "utf8");
@@ -813,9 +808,7 @@ test("should ensure concurrent add page commands cannot silently lose a registra
   const previousCwd = process.cwd();
   try {
     process.chdir(tempRoot);
-    expect(
-      await runCreateCli(["spa", "sample-spa", "--no-install", "--no-skills"], createIo().io),
-    ).toBe(0);
+    expect(await runCreateCli(["spa", "sample-spa", "--no-install"], createIo().io)).toBe(0);
     const appRoot = path.join(tempRoot, "sample-spa");
     const alpha = createIo();
     const beta = createIo();
@@ -871,14 +864,34 @@ test("should ensure runAddCli transactionally scaffolds both database dialects",
       };
       expect(definition).toContain(`from '@askrjs/orm/${dialect}'`);
       expect(definition).toContain(`driver: ${dialect}()`);
-      expect(manifest.dependencies["@askrjs/orm"]).toBe(">=0.5.0 <0.6.0");
-      expect(manifest.dependencies.pg).toBe(dialect === "postgres" ? "^8.16.0" : undefined);
+      expect(satisfies("0.5.0", manifest.dependencies["@askrjs/orm"])).toBe(true);
+      expect(satisfies(cliManifest.version, manifest.dependencies["@askrjs/orm"])).toBe(true);
+      for (const [name, peer] of Object.entries({ pg: "^8.23.1", "pg-query-stream": "^4.17.1" })) {
+        if (dialect === "postgres") {
+          expect(satisfies(minVersion(manifest.dependencies[name])!, peer)).toBe(true);
+        } else {
+          expect(manifest.dependencies[name]).toBeUndefined();
+        }
+      }
       await expect(
         fs.access(path.join(tempRoot, "src", "database", "migrations", ".gitkeep")),
       ).resolves.toBeUndefined();
     } finally {
       await fs.rm(tempRoot, { recursive: true, force: true });
     }
+  }
+});
+
+test("should preserve existing ORM and PostgreSQL dependency selections", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-database-existing-"));
+  try {
+    const file = path.join(root, "package.json");
+    const dependencies = { "@askrjs/orm": "~0.7.0", pg: "8.23.1", "pg-query-stream": "4.17.1" };
+    await fs.writeFile(file, JSON.stringify({ name: "database-app", dependencies }));
+    expect(await runAddCli(["database", "postgres", "--cwd", root], createIo().io)).toBe(0);
+    expect(JSON.parse(await fs.readFile(file, "utf8")).dependencies).toEqual(dependencies);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
   }
 });
 
@@ -910,9 +923,8 @@ test("should ensure concurrent database generators report one complete winner", 
     expect(results.sort()).toEqual([0, 1]);
     const definition = await fs.readFile(path.join(tempRoot, "src/database/index.ts"), "utf8");
     expect(definition.includes("sqlite()") || definition.includes("postgres()")).toBe(true);
-    expect(
-      JSON.parse(await fs.readFile(path.join(tempRoot, "package.json"), "utf8")).dependencies,
-    ).toHaveProperty("@askrjs/orm", ">=0.5.0 <0.6.0");
+    const pkg = JSON.parse(await fs.readFile(path.join(tempRoot, "package.json"), "utf8"));
+    expect(satisfies(cliManifest.version, pkg.dependencies["@askrjs/orm"])).toBe(true);
   } finally {
     await fs.rm(tempRoot, { recursive: true, force: true });
   }
@@ -953,9 +965,7 @@ test("should ensure runAddCli rolls back page registration given a replacement f
   const previousCwd = process.cwd();
   try {
     process.chdir(tempRoot);
-    expect(
-      await runCreateCli(["spa", "sample-spa", "--no-install", "--no-skills"], createIo().io),
-    ).toBe(0);
+    expect(await runCreateCli(["spa", "sample-spa", "--no-install"], createIo().io)).toBe(0);
     const appRoot = path.join(tempRoot, "sample-spa");
     const routes = path.join(appRoot, "src/pages/app/_routes.tsx");
     const original = await fs.readFile(routes, "utf8");
@@ -1038,7 +1048,7 @@ test("should ensure runAddCli generates a browser-safe action and server registr
   try {
     process.chdir(tempRoot);
     const createCode = await runCreateCli(
-      ["full-stack", "sample-full-stack", "--no-install", "--no-skills"],
+      ["full-stack", "sample-full-stack", "--no-install"],
       createIo().io,
     );
     expect(createCode).toBe(0);
@@ -1105,10 +1115,7 @@ test("should ensure reserved action names generate valid server identifiers", as
   try {
     process.chdir(tempRoot);
     expect(
-      await runCreateCli(
-        ["full-stack", "sample-full-stack", "--no-install", "--no-skills"],
-        createIo().io,
-      ),
+      await runCreateCli(["full-stack", "sample-full-stack", "--no-install"], createIo().io),
     ).toBe(0);
     const appRoot = path.join(tempRoot, "sample-full-stack");
     expect(
@@ -1138,10 +1145,7 @@ test("should ensure concurrent add action commands cannot silently lose a regist
   try {
     process.chdir(tempRoot);
     expect(
-      await runCreateCli(
-        ["full-stack", "sample-full-stack", "--no-install", "--no-skills"],
-        createIo().io,
-      ),
+      await runCreateCli(["full-stack", "sample-full-stack", "--no-install"], createIo().io),
     ).toBe(0);
     const appRoot = path.join(tempRoot, "sample-full-stack");
     const archive = createIo();
@@ -1199,10 +1203,7 @@ test("should ensure add action snapshots registries before discovering descripto
   try {
     process.chdir(tempRoot);
     expect(
-      await runCreateCli(
-        ["full-stack", "sample-full-stack", "--no-install", "--no-skills"],
-        createIo().io,
-      ),
+      await runCreateCli(["full-stack", "sample-full-stack", "--no-install"], createIo().io),
     ).toBe(0);
     const appRoot = path.join(tempRoot, "sample-full-stack");
     const actionsDir = path.join(appRoot, "src/actions");
@@ -1972,37 +1973,18 @@ test("should ensure runSsgCli removes a retained output report when reporting is
   }
 });
 
-test("should ensure runSkillsCli lists bundled skills", async () => {
-  const { io, logs, errors } = createIo();
-  const code = await runSkillsCli(["list"], io);
-
-  expect(code).toBe(0);
-  expect(errors).toHaveLength(0);
-  expect(logs).toContain("askr-agent-execution");
-  expect(logs).toContain("askr-app-builder");
-  expect(logs).toContain("askr-agent-workflows");
-  expect(logs).toContain("askr-api-integration");
-  expect(logs).toContain("askr-error-loading-empty");
-  expect(logs).toContain("askr-mental-model");
-  expect(logs).toContain("askr-realtime-streaming");
-  expect(logs).toContain("askr-routing-layouts");
-  expect(logs).toContain("askr-testing-determinism");
-});
-
-test("should ensure runSkillsCli rejects missing cwd and unknown options before synchronization", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-input-"));
-  const previousCwd = process.cwd();
-  try {
-    process.chdir(tempRoot);
-    await fs.mkdir(path.join(tempRoot, "skills", "askr-obsolete"), { recursive: true });
-    expect(await runSkillsCli(["sync", "--cwd"], createIo().io)).toBe(1);
-    expect(await runSkillsCli(["list", "--definitely-invalid"], createIo().io)).toBe(1);
-    await fs.access(path.join(tempRoot, "skills", "askr-obsolete"));
-  } finally {
-    process.chdir(previousCwd);
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
+test.each(["install", "sync", "status", "list"])(
+  "rejects retired skills %s without writing",
+  async (command) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-skills-"));
+    try {
+      expect(await runSkillsCli([command, "--cwd", root], createIo().io)).toBe(1);
+      expect(await fs.readdir(root)).toEqual([]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test("should ensure runSkillsCli bounds review input size", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-size-"));
@@ -2011,17 +1993,6 @@ test("should ensure runSkillsCli bounds review input size", async () => {
     const { io, errors } = createIo();
     expect(await runSkillsCli(["review", "foundation", "--cwd", tempRoot], io)).toBe(1);
     expect(errors.join("\n")).toMatch(/exceeds .* bytes/);
-  } finally {
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("should ensure runSkillsCli preserves a file that occupies the skills target", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-file-"));
-  try {
-    await fs.writeFile(path.join(tempRoot, "skills"), "keep");
-    expect(await runSkillsCli(["sync", "--cwd", tempRoot], createIo().io)).toBe(1);
-    expect(await fs.readFile(path.join(tempRoot, "skills"), "utf8")).toBe("keep");
   } finally {
     await fs.rm(tempRoot, { recursive: true, force: true });
   }
@@ -2037,51 +2008,52 @@ test("should ensure runSkillsCli lists skill review prompts", async () => {
   expect(logs.join("\n")).toMatch(/reject-react-query/);
 });
 
-test("should ensure skill review prompts only reference bundled skills", async () => {
+test("should ensure skill review prompts only reference repository skills", async () => {
   const prompts = listSkillReviewPrompts();
-  const bundledSkillEntries = await fs.readdir(new URL("../skills/", import.meta.url), {
+  const repositorySkillEntries = await fs.readdir(new URL("../../../skills/", import.meta.url), {
     withFileTypes: true,
   });
-  const bundledSkillNames = new Set(
-    bundledSkillEntries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
+  const repositorySkillNames = new Set(
+    repositorySkillEntries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
   );
 
   for (const prompt of prompts) {
     for (const skill of prompt.relatedSkills) {
-      expect(bundledSkillNames.has(skill), `${prompt.id} references missing skill ${skill}`).toBe(
-        true,
-      );
+      expect(
+        repositorySkillNames.has(skill),
+        `${prompt.id} references missing skill ${skill}`,
+      ).toBe(true);
     }
   }
 });
 
-test("should ensure skills docs stay aligned with bundled skill folders", async () => {
+test("should ensure skills docs stay aligned with repository skill folders", async () => {
   const skillsDoc = await fs.readFile(new URL("../docs/skills.md", import.meta.url), "utf8");
   const documentedSkills = [
     ...getBacktickedBulletItems(getMarkdownSection(skillsDoc, "Foundation sequence")),
     ...getBacktickedBulletItems(getMarkdownSection(skillsDoc, "Core workflows")),
     ...getBacktickedBulletItems(getMarkdownSection(skillsDoc, "Domain add-ons")),
   ].sort();
-  const bundledSkillEntries = await fs.readdir(new URL("../skills/", import.meta.url), {
+  const repositorySkillEntries = await fs.readdir(new URL("../../../skills/", import.meta.url), {
     withFileTypes: true,
   });
-  const bundledSkillNames = bundledSkillEntries
+  const repositorySkillNames = repositorySkillEntries
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
 
   expect(new Set(documentedSkills).size).toBe(documentedSkills.length);
-  expect(documentedSkills).toEqual(bundledSkillNames);
+  expect(documentedSkills).toEqual(repositorySkillNames);
 });
 
 test("should ensure workflow docs stay aligned with the layered skill system", async () => {
   const workflowsDoc = await fs.readFile(new URL("../docs/workflows.md", import.meta.url), "utf8");
   const skillsDoc = await fs.readFile(new URL("../docs/skills.md", import.meta.url), "utf8");
-  const bundledSkillEntries = await fs.readdir(new URL("../skills/", import.meta.url), {
+  const repositorySkillEntries = await fs.readdir(new URL("../../../skills/", import.meta.url), {
     withFileTypes: true,
   });
-  const bundledSkillNames = new Set(
-    bundledSkillEntries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
+  const repositorySkillNames = new Set(
+    repositorySkillEntries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
   );
   const foundationSequence = getBacktickedBulletItems(
     getMarkdownSection(skillsDoc, "Foundation sequence"),
@@ -2109,7 +2081,9 @@ test("should ensure workflow docs stay aligned with the layered skill system", a
     );
 
     for (const skill of skills) {
-      expect(bundledSkillNames.has(skill), `${title} references unknown skill ${skill}`).toBe(true);
+      expect(repositorySkillNames.has(skill), `${title} references unknown skill ${skill}`).toBe(
+        true,
+      );
     }
   }
 });
@@ -2722,280 +2696,6 @@ test("should ensure runSkillsCli fails a negative review when parallel architect
     expect(logs.join("\n")).toMatch(/PASS Keeps Askr-native route or state primitives in use/);
     expect(logs.join("\n")).toMatch(/Repair focus:/);
   } finally {
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("should ensure runSkillsCli installs bundled skills into project skills", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-"));
-
-  try {
-    const { io, logs, errors } = createIo();
-    const code = await runSkillsCli(["install", "--cwd", tempRoot], io);
-
-    expect(code).toBe(0);
-    expect(errors).toHaveLength(0);
-    expect(logs.join("\n")).toMatch(/Installed 26 Askr skills/);
-
-    const skillFile = await fs.readFile(
-      path.join(tempRoot, "skills", "askr-app-builder", "SKILL.md"),
-      "utf8",
-    );
-    const metadataFile = await fs.readFile(
-      path.join(tempRoot, "skills", "askr-app-builder", "agents", "openai.yaml"),
-      "utf8",
-    );
-
-    expect(skillFile).toMatch(/name: askr-app-builder/);
-    expect(metadataFile).toMatch(/display_name: "Askr App Builder"/);
-  } finally {
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("should ensure runSkillsCli refuses install into non-empty skills without force", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-"));
-
-  try {
-    await fs.mkdir(path.join(tempRoot, "skills"), { recursive: true });
-    await fs.writeFile(path.join(tempRoot, "skills", "note.md"), "keep me", "utf8");
-
-    const { io, errors } = createIo();
-    const code = await runSkillsCli(["install", "--cwd", tempRoot], io);
-
-    expect(code).toBe(1);
-    expect(errors.join("\n")).toMatch(/Refusing to install/);
-  } finally {
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("should report skill drift without writing and clear it after a sync", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-status-"));
-  try {
-    const check = () => ["status", "--cwd", root, "--json"];
-    const missing = createIo();
-    expect(await runSkillsCli(check(), missing.io)).toBe(1);
-    expect(JSON.parse(missing.logs[0])).toMatchObject({ current: false, installed: 0 });
-    await expect(fs.access(path.join(root, "skills"))).rejects.toMatchObject({ code: "ENOENT" });
-
-    expect(await runSkillsCli(["sync", "--cwd", root], createIo().io)).toBe(0);
-    const current = createIo();
-    expect(await runSkillsCli(check(), current.io)).toBe(0);
-    expect(JSON.parse(current.logs[0])).toMatchObject({ current: true, missing: [] });
-
-    const skill = "askr-mental-model";
-    const file = path.join(root, "skills", skill, "SKILL.md");
-    await fs.writeFile(file, "locally modified");
-    const drift = createIo();
-    expect(await runSkillsCli(check(), drift.io)).toBe(1);
-    expect(JSON.parse(drift.logs[0])).toMatchObject({ current: false, modified: [skill] });
-    expect(await fs.readFile(file, "utf8")).toBe("locally modified");
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
-
-test("should ensure runSkillsCli sync updates Askr skills and preserves unrelated skills", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-"));
-
-  try {
-    const skillsRoot = path.join(tempRoot, "skills");
-    await fs.mkdir(path.join(skillsRoot, "custom-skill"), { recursive: true });
-    await fs.writeFile(path.join(skillsRoot, "custom-skill", "SKILL.md"), "custom", "utf8");
-    await fs.mkdir(path.join(skillsRoot, "askr-old-skill"), { recursive: true });
-    await fs.writeFile(path.join(skillsRoot, "askr-old-skill", "SKILL.md"), "old", "utf8");
-    await fs.writeFile(path.join(skillsRoot, "askr-routing.md"), "old flat skill", "utf8");
-
-    const { io, logs, errors } = createIo();
-    const code = await runSkillsCli(["sync", "--cwd", tempRoot], io);
-
-    expect(code).toBe(0);
-    expect(errors).toHaveLength(0);
-    expect(logs.join("\n")).toMatch(/Synced 26 Askr skills/);
-
-    await expect(
-      fs.access(path.join(skillsRoot, "custom-skill", "SKILL.md")),
-    ).resolves.toBeUndefined();
-    await expect(fs.access(path.join(skillsRoot, "askr-old-skill"))).rejects.toThrow();
-    await expect(fs.access(path.join(skillsRoot, "askr-routing.md"))).rejects.toThrow();
-    await expect(
-      fs.access(path.join(skillsRoot, "askr-app-builder", "SKILL.md")),
-    ).resolves.toBeUndefined();
-  } finally {
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("should ensure concurrent skill syncs publish complete trees", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-race-"));
-  try {
-    const results = await Promise.all([
-      runSkillsCli(["sync", "--cwd", tempRoot], createIo().io),
-      runSkillsCli(["sync", "--cwd", tempRoot], createIo().io),
-    ]);
-    expect(results).toEqual([0, 0]);
-    await expect(
-      fs.access(path.join(tempRoot, "skills", "askr-app-builder", "SKILL.md")),
-    ).resolves.toBeUndefined();
-    expect(
-      (await fs.readdir(path.join(tempRoot, "skills"))).filter((name) => name.startsWith("askr-")),
-    ).toHaveLength(26);
-  } finally {
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("should ensure many concurrent skill syncs all succeed and preserve unrelated skills", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-stress-"));
-  try {
-    const skillsRoot = path.join(tempRoot, "skills");
-    await fs.mkdir(path.join(skillsRoot, "custom-skill"), { recursive: true });
-    await fs.writeFile(path.join(skillsRoot, "custom-skill", "SKILL.md"), "custom", "utf8");
-
-    // Syncs serialize on the target lock (~0.5s each on Windows CI), so keep the
-    // count modest and the timeout explicit.
-    const runs = Array.from({ length: 6 }, () => createIo());
-    const results = await Promise.all(
-      runs.map(({ io }) => runSkillsCli(["sync", "--cwd", tempRoot], io)),
-    );
-
-    expect(runs.flatMap(({ errors }) => errors)).toEqual([]);
-    expect(results).toEqual(runs.map(() => 0));
-    await expect(
-      fs.readFile(path.join(skillsRoot, "custom-skill", "SKILL.md"), "utf8"),
-    ).resolves.toBe("custom");
-    const entries = await fs.readdir(tempRoot);
-    expect(entries).toEqual(["skills"]);
-    expect((await fs.readdir(skillsRoot)).filter((name) => name.startsWith("askr-"))).toHaveLength(
-      26,
-    );
-  } finally {
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-}, 20_000);
-
-test("should ensure concurrent skill installs admit exactly one into an empty target", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-install-race-"));
-  try {
-    const runs = [createIo(), createIo()];
-    const results = await Promise.all(
-      runs.map(({ io }) => runSkillsCli(["install", "--cwd", tempRoot], io)),
-    );
-
-    expect([...results].sort()).toEqual([0, 1]);
-    expect(runs.flatMap(({ errors }) => errors).join("\n")).toMatch(
-      /Refusing to install into non-empty/,
-    );
-    expect(
-      (await fs.readdir(path.join(tempRoot, "skills"))).filter((name) => name.startsWith("askr-")),
-    ).toHaveLength(26);
-    expect(await fs.readdir(tempRoot)).toEqual(["skills"]);
-  } finally {
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("should ensure skill sync never swaps the live tree while another sync is copying it", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-handles-"));
-  const skillsRoot = path.join(tempRoot, "skills");
-  const lockPath = `${skillsRoot}.askr-lock`;
-  await fs.mkdir(path.join(skillsRoot, "custom-skill"), { recursive: true });
-  await fs.writeFile(path.join(skillsRoot, "custom-skill", "SKILL.md"), "custom", "utf8");
-
-  // Emulate Windows: a directory with open handles beneath it cannot be renamed.
-  let copiesInFlight = 0;
-  let swapsDuringCopy = 0;
-  let gated = false;
-  let releaseGate!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseGate = resolve;
-  });
-  const originalCp = fs.cp.bind(fs);
-  const originalRename = fs.rename.bind(fs);
-  const cp = vi.spyOn(fs, "cp").mockImplementation((async (...args: Parameters<typeof fs.cp>) => {
-    if (path.resolve(String(args[0])) !== skillsRoot) return originalCp(...args);
-    copiesInFlight += 1;
-    try {
-      if (!gated) {
-        gated = true;
-        await gate;
-      }
-      return await originalCp(...args);
-    } finally {
-      copiesInFlight -= 1;
-    }
-  }) as typeof fs.cp);
-  const rename = vi.spyOn(fs, "rename").mockImplementation((async (
-    ...args: Parameters<typeof fs.rename>
-  ) => {
-    if (path.resolve(String(args[0])) === skillsRoot && copiesInFlight > 0) {
-      swapsDuringCopy += 1;
-      releaseGate();
-      throw Object.assign(new Error(`EPERM: operation not permitted, rename '${args[0]}'`), {
-        code: "EPERM",
-      });
-    }
-    try {
-      return await originalRename(...args);
-    } catch (error) {
-      // A second sync waiting on the lock lets the first one finish its copy.
-      if (path.resolve(String(args[1])) === lockPath) releaseGate();
-      throw error;
-    }
-  }) as typeof fs.rename);
-
-  try {
-    const results = await Promise.all([
-      runSkillsCli(["sync", "--cwd", tempRoot], createIo().io),
-      runSkillsCli(["sync", "--cwd", tempRoot], createIo().io),
-    ]);
-
-    expect(swapsDuringCopy).toBe(0);
-    expect(results).toEqual([0, 0]);
-    await expect(
-      fs.readFile(path.join(skillsRoot, "custom-skill", "SKILL.md"), "utf8"),
-    ).resolves.toBe("custom");
-  } finally {
-    cp.mockRestore();
-    rename.mockRestore();
-    await fs.rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("should ensure skill sync retries a transient Windows EPERM when replacing the tree", async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-skills-eperm-"));
-  const skillsRoot = path.join(tempRoot, "skills");
-  await fs.mkdir(path.join(skillsRoot, "custom-skill"), { recursive: true });
-  await fs.writeFile(path.join(skillsRoot, "custom-skill", "SKILL.md"), "custom", "utf8");
-  const originalRename = fs.rename.bind(fs);
-  let failures = 0;
-  const rename = vi.spyOn(fs, "rename").mockImplementation((async (
-    ...args: Parameters<typeof fs.rename>
-  ) => {
-    if (failures === 0 && path.resolve(String(args[0])) === skillsRoot) {
-      failures += 1;
-      throw Object.assign(new Error(`EPERM: operation not permitted, rename '${args[0]}'`), {
-        code: "EPERM",
-      });
-    }
-    return originalRename(...args);
-  }) as typeof fs.rename);
-  const { io, errors } = createIo();
-
-  try {
-    expect(await runSkillsCli(["sync", "--cwd", tempRoot], io)).toBe(0);
-    expect(errors).toEqual([]);
-    expect(failures).toBe(1);
-    await expect(
-      fs.access(path.join(skillsRoot, "askr-app-builder", "SKILL.md")),
-    ).resolves.toBeUndefined();
-    await expect(
-      fs.readFile(path.join(skillsRoot, "custom-skill", "SKILL.md"), "utf8"),
-    ).resolves.toBe("custom");
-    expect(await fs.readdir(tempRoot)).toEqual(["skills"]);
-  } finally {
-    rename.mockRestore();
     await fs.rm(tempRoot, { recursive: true, force: true });
   }
 });

@@ -16,13 +16,13 @@ to validate database artifacts.
 
 ## Migrate from CLI validation
 
-| Previous command              | Replacement                                               |
-| ----------------------------- | --------------------------------------------------------- |
-| `askr analyze --check`        | `vp lint --deny-warnings`                                 |
-| `askr analyze --json --check` | `vp lint --deny-warnings --format json`                   |
-| `askr doctor`                 | `vp env doctor node`, `vp lint`, and `askr skills status` |
-| `askr repair`                 | `vp lint --fix` and follow remaining diagnostics          |
-| `askr check`                  | `vp run check`                                            |
+| Previous command              | Replacement                                          |
+| ----------------------------- | ---------------------------------------------------- |
+| `askr analyze --check`        | `vp lint --deny-warnings`                            |
+| `askr analyze --json --check` | `vp lint --deny-warnings --format json`              |
+| `askr doctor`                 | `vp env doctor node`, `vp lint`, and `gh skill list` |
+| `askr repair`                 | `vp lint --fix` and follow remaining diagnostics     |
+| `askr check`                  | `vp run check`                                       |
 
 For an existing application, add `@askrjs/lint` as a development dependency
 and load `askrLint` in the `lint` section of your Vite+ config. Use lint paths
@@ -31,6 +31,6 @@ or run the command from the desired workspace. Move severity overrides into
 transactional configuration fixes, use the `@askrjs/lint/project` API.
 See the [Askr Lint setup guide](https://github.com/askrjs/askr-lint#readme).
 
-Update bundled skills with `askr skills sync`. Diagnose Node setup with
+Update a skill with `gh skill update <name>`. Diagnose Node setup with
 `vp env doctor node` and verify the project's selected package manager and
 committed lockfile when installing dependencies.

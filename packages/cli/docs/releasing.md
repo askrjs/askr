@@ -5,7 +5,7 @@ request and the manually dispatched trusted-publishing workflow.
 
 ## Release pull request
 
-1. Start from current `main` and run `npm ci`.
+1. Start from current `main` and run `npm ci` with Node.js 26 or later and npm 12.
 2. Update `package.json` and `package-lock.json` to the target version.
 3. Move every applicable entry from `CHANGELOG.md`'s `[Unreleased]` section to
    a new `## [X.Y.Z] - YYYY-MM-DD` section and update the comparison links.

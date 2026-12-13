@@ -94,8 +94,8 @@ stale artifacts, migration drift, failed replay recovery, incremental related
 tables, unique-column rename and no-op replay, composite keys, enums,
 indexes, checks, views and standard query value types.
 
-The packed contract normally installs minimum `pg@8.23.0` and
-`pg-query-stream@4.17.0`, repeats generation/validation/no-op through the installed
+The packed contract normally installs minimum `pg@8.23.1` and
+`pg-query-stream@4.17.1`, repeats generation/validation/no-op through the installed
 public tooling bridge and compiles the generated artifact under TypeScript 7. CI runs both source and installed workflows on PostgreSQL 16, 17 and 18.
 
 Local integration requires explicit isolated databases:
@@ -103,7 +103,7 @@ Local integration requires explicit isolated databases:
 ```sh
 ASKR_ORM_TEST_DATABASE_URL=<isolated-target-url> \
 ASKR_ORM_TEST_SHADOW_URL=<disposable-scratch-url> \
-vp env exec --node 24.21.0 npm run test:integration
+npm run test:integration
 ```
 
 Ordinary package tests skip these native PostgreSQL cases without both URLs.

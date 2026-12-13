@@ -1,6 +1,7 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   nativeButtonProps,
+  resolveCompositeDisabled,
   withDefaultNativeButtonType,
 } from '../_internal/native-control';
 import { state } from '@askrjs/askr';
@@ -71,7 +72,7 @@ export function RadioGroupItem(props: RadioGroupItemAsChildProps): JSX.Element;
 export function RadioGroupItem(
   props: RadioGroupItemProps | RadioGroupItemAsChildProps
 ) {
-  const { asChild, children, value, disabled = false, ref, ...rest } = props;
+  const { asChild, children, value, disabled, ref, ...rest } = props;
   const idProp = (rest as { id?: string }).id;
   const root = readRadioGroupRootContext();
   const renderContext = readRadioGroupRenderContext();
@@ -84,7 +85,9 @@ export function RadioGroupItem(
   const itemIndex = scopedVirtualPlacement?.index ?? placement.index;
   const itemId = resolvePartId(root.groupId, `item-${itemIndex}`);
   const collection = getCompositeCollection(root.groupId);
-  const isDisabled = root.disabled || disabled;
+  const isDisabled =
+    root.disabled ||
+    resolveCompositeDisabled(children, disabled, asChild === true);
   const nav = rovingFocus({
     currentIndex: root.currentIndex,
     itemCount: Math.max(root.itemCount, 1),

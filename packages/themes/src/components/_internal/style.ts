@@ -1,4 +1,5 @@
 import * as Askr from "@askrjs/askr";
+import { themeRoot, type ThemeRoot } from "./theme-root";
 
 const cssPropertyNameCache = new Map<string, string>();
 const MAX_PROPERTY_CACHE = 256;
@@ -141,6 +142,7 @@ function serializeCssString(value: string): string {
 }
 
 function cssPropertyName(name: string): string {
+  if (name.startsWith("--")) return name;
   let cached = cssPropertyNameCache.get(name);
   if (cached !== undefined) {
     return cached;
@@ -220,12 +222,13 @@ type StyleRule = {
 
 const styleCollisionCache = new Map<string, StyleRule>();
 type StyleRegistry = {
+  root: ThemeRoot;
   element: HTMLStyleElement;
   ruleCount: number;
   rules: Map<string, StyleRule>;
   leases: Map<string, number>;
 };
-const registries = new WeakMap<Document, Map<string, StyleRegistry>>();
+const registries = new WeakMap<ThemeRoot, Map<string, StyleRegistry>>();
 function countRegisteredRules(value: string | null): number {
   return value?.match(/\.ak-style-[a-z0-9]+\{/g)?.length ?? 0;
 }
@@ -283,10 +286,9 @@ function rememberStyleRule(entry: StyleRule): void {
 }
 
 function evictUnusedStyleRule(registry: StyleRegistry): boolean {
-  const doc = registry.element.ownerDocument;
   for (const [declarations, entry] of registry.rules) {
     if (registry.leases.has(declarations)) continue;
-    if (doc.querySelector(`.${entry.className}`)) continue;
+    if (registry.root.querySelector(`.${entry.className}`)) continue;
 
     const cssText = registry.element.textContent ?? "";
     const index = cssText.indexOf(entry.rule);
@@ -313,33 +315,35 @@ function registerSSRStyle(entry: StyleRule): void {
 
 function ensureStyleRegistry(
   nonce: string | undefined,
-  doc: Document | undefined = typeof document === "undefined" ? undefined : document,
+  root: ThemeRoot | undefined = typeof document === "undefined" ? undefined : document,
 ): StyleRegistry | null {
-  if (!doc) return null;
+  if (!root) return null;
   const key = nonce ?? "";
-  let documentRegistries = registries.get(doc);
+  let documentRegistries = registries.get(root);
   if (!documentRegistries) {
     documentRegistries = new Map();
-    registries.set(doc, documentRegistries);
+    registries.set(root, documentRegistries);
   }
   const current = documentRegistries.get(key);
-  if (current?.element.isConnected) return current;
+  if (current?.element.getRootNode() === root) return current;
 
   const existingStyleElements = Array.from(
-    doc.querySelectorAll<HTMLStyleElement>(`style[${STYLE_REGISTRY_ATTR}]`),
+    root.querySelectorAll<HTMLStyleElement>(`style[${STYLE_REGISTRY_ATTR}]`),
   );
+  const doc = "host" in root ? root.ownerDocument : root;
   const styleElement =
     existingStyleElements.find((element) => (element.nonce || undefined) === nonce) ??
     (nonce === undefined && existingStyleElements.length === 1
       ? existingStyleElements[0]
       : undefined) ??
     doc.createElement("style");
-  if (!styleElement.isConnected) {
+  if (!styleElement.parentNode) {
     styleElement.setAttribute(STYLE_REGISTRY_ATTR, "true");
     if (nonce !== undefined) styleElement.nonce = nonce;
-    (doc.head ?? doc.documentElement).append(styleElement);
+    ("host" in root ? root : (doc.head ?? doc.documentElement)).append(styleElement);
   }
   const registry: StyleRegistry = {
+    root,
     element: styleElement,
     ruleCount: countRegisteredRules(styleElement.textContent),
     rules: new Map(),
@@ -395,6 +399,7 @@ type GeneratedStyleAttachment = {
   node: Element | null;
   root: Node | null;
   ref: unknown;
+  refCleanup: (() => void) | undefined;
   registry: StyleRegistry | null;
   rule: StyleRule | undefined;
   pendingDetach: number;
@@ -407,9 +412,10 @@ const generatedStyleAttachments = new WeakMap<
 >();
 const generatedStyleOwners = new WeakMap<AbortSignal, Set<GeneratedStyleAttachment>>();
 
-function setGeneratedStyleRef(ref: unknown, node: Element | null): void {
+function setGeneratedStyleRef(ref: unknown, node: Element | null): (() => void) | undefined {
   if (typeof ref === "function") {
-    (ref as (node: Element | null) => void)(node);
+    const cleanup = (ref as (node: Element | null) => void | (() => void))(node);
+    if (typeof cleanup === "function") return cleanup;
   } else if (ref && typeof ref === "object") {
     try {
       (ref as { current: Element | null }).current = node;
@@ -417,6 +423,14 @@ function setGeneratedStyleRef(ref: unknown, node: Element | null): void {
       // Like native refs, read-only object refs are ignored.
     }
   }
+  return undefined;
+}
+
+function detachGeneratedStyleRef(attachment: GeneratedStyleAttachment, ref: unknown): void {
+  const cleanup = attachment.refCleanup;
+  attachment.refCleanup = undefined;
+  if (cleanup) cleanup();
+  else setGeneratedStyleRef(ref, null);
 }
 
 function releaseGeneratedStyle(attachment: GeneratedStyleAttachment): void {
@@ -447,7 +461,7 @@ function releaseGeneratedStyleAttachment(attachment: GeneratedStyleAttachment): 
   attachment.ref = undefined;
   attachment.pendingDetach += 1;
   releaseGeneratedStyle(attachment);
-  if (hadNode) setGeneratedStyleRef(ref, null);
+  if (hadNode) detachGeneratedStyleRef(attachment, ref);
 }
 
 function retainGeneratedStyleOwner(
@@ -525,6 +539,7 @@ export function generatedStyleBinding(
       node: null,
       root: null,
       ref: undefined,
+      refCleanup: undefined,
       registry: null,
       rule: undefined,
       pendingDetach: 0,
@@ -537,7 +552,7 @@ export function generatedStyleBinding(
     attachment.binding = binding;
     attachment.pendingDetach += 1;
     const bindingChanged = attachment.node !== node || attachment.ref !== ref;
-    const registry = rule ? ensureStyleRegistry(nonce, node.ownerDocument) : null;
+    const registry = rule ? ensureStyleRegistry(nonce, themeRoot(node)) : null;
     if (attachment.registry !== registry || attachment.rule?.declarations !== rule?.declarations) {
       if (registry && rule) {
         registry.leases.set(rule.declarations, (registry.leases.get(rule.declarations) ?? 0) + 1);
@@ -560,8 +575,8 @@ export function generatedStyleBinding(
       attachment.node = node;
       attachment.ref = ref;
       attachment.root = node.getRootNode();
-      if (hadNode) setGeneratedStyleRef(previousRef, null);
-      setGeneratedStyleRef(ref, node);
+      if (hadNode) detachGeneratedStyleRef(attachment, previousRef);
+      attachment.refCleanup = setGeneratedStyleRef(ref, node);
     }
     attachment.root = node.getRootNode();
   };

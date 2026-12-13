@@ -6,7 +6,7 @@ export default defineConfig({
   fullyParallel: false,
   timeout: 60_000,
   expect: { toHaveScreenshot: { animations: "disabled", maxDiffPixelRatio: 0.001 } },
-  reporter: [["html", { outputFolder: "artifacts/visual-report", open: "never" }]],
+  reporter: [["list"], ["html", { outputFolder: "artifacts/visual-report", open: "never" }]],
   use: { baseURL: "http://127.0.0.1:4179", browserName: "chromium", trace: "retain-on-failure" },
   webServer: {
     command: "node dist/server/server.js",

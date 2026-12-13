@@ -16,16 +16,12 @@ test.describe('DismissableLayer - Behavior', () => {
     run,
   }) => {
     await render('lowerModalPointerGuard');
-    await root.getByTestId('outside').dispatchEvent('pointerdown', {
-      bubbles: true,
-      cancelable: true,
-    });
+    await root.getByTestId('outside').click();
 
     expect(await run('counts')).toEqual({
       lower: 0,
       upper: 1,
-      outsideClick: 0,
-      outsidePointerDown: 0,
+      outsideEvents: [],
     });
   });
 

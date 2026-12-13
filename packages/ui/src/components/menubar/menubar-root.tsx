@@ -7,7 +7,10 @@ import {
   restorePendingCollectionItemFocus,
   type PendingCollectionFocus,
 } from '../_internal/focus';
-import { VirtualCompositeOwnerContext } from '../_internal/virtual-composite';
+import {
+  trackCompositeOrder,
+  VirtualCompositeOwnerContext,
+} from '../_internal/virtual-composite';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
 import { observeCompositeCollection } from '../_internal/composite';
 import { setCommittedDynamicStyleRule } from '../_internal/dynamic-style';
@@ -138,6 +141,7 @@ export function Menubar(props: MenubarProps) {
     menubarId,
     currentTriggerIndexCandidate: currentTriggerIndexState(),
   };
+  trackCompositeOrder(children);
   const runtimeRenderContext = createMenubarRootRenderContext();
   const rootState = resolveMenubarRootState(rootContextBase);
   const collection = observeCompositeCollection(menubarId);

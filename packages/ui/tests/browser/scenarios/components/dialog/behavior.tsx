@@ -452,16 +452,27 @@ export function sharedPublicId(root: HTMLElement) {
   };
 }
 
-export function triggered(root: HTMLElement): void {
+export function triggered(root: HTMLElement, modal: boolean) {
+  const onOpenChange = spy<[boolean]>();
+  const onClick = spy();
   mount(
-    <Dialog>
-      <DialogTrigger>Open dialog</DialogTrigger>
-      <DialogPortal>
-        <DialogContent>Body</DialogContent>
-      </DialogPortal>
-    </Dialog>,
+    <>
+      <button onClick={onClick}>Background</button>
+      <Dialog modal={modal} onOpenChange={onOpenChange}>
+        <DialogTrigger>
+          <span>Open dialog</span>
+        </DialogTrigger>
+        <DialogPortal>
+          <DialogContent>Body</DialogContent>
+        </DialogPortal>
+      </Dialog>
+    </>,
     root
   );
+  return {
+    openChanges: () => onOpenChange.calls,
+    clicks: () => onClick.count(),
+  };
 }
 
 export function composedButtons(root: HTMLElement): void {

@@ -22,9 +22,11 @@ test.each(['deterministic', 'native'] as const)(
     const beforePlacement = () => {
       placementCalls += 1;
       placementActive = true;
-      if (mode === 'deterministic' && placementCalls === 1) {
-        input.dispatchEvent(new FocusEvent('blur'));
-      }
+      if (placementCalls !== 1) return;
+      // A retained row keeps focus. Trigger blur explicitly during placement
+      // so both paths exercise a state write inside the commit.
+      if (mode === 'native') input.blur();
+      else input.dispatchEvent(new FocusEvent('blur'));
     };
     list.replaceChildren = (...nodes: Array<Node | string>) => {
       beforePlacement();
@@ -58,29 +60,21 @@ test.each(['deterministic', 'native'] as const)(
 
       app.reverseBulkCommitStateReplayRows();
 
-      // Removal emits blur in Chromium. Firefox and WebKit remove focus without
-      // dispatching that event. The deterministic case exercises writes in all engines.
-      const emitsBlur =
-        mode === 'deterministic' || /Chrome\//.test(navigator.userAgent);
       await expect
         .poll(() => list.firstElementChild?.getAttribute('data-row'))
         .toBe('199');
-      await expect
-        .poll(() => list.dataset.blurCount)
-        .toBe(emitsBlur ? '1' : '0');
+      await expect.poll(() => list.dataset.blurCount).toBe('1');
       expect(placementCalls).toBeGreaterThan(0);
-      expect(blurredDuringPlacement).toBe(emitsBlur);
-      expect(derivedReadDuringBlur).toBe(emitsBlur ? '1' : undefined);
-      expect(list.dataset.derivedReadDuringBlur).toBe(
-        emitsBlur ? '1' : 'pending'
-      );
+      expect(blurredDuringPlacement).toBe(true);
+      expect(derivedReadDuringBlur).toBe('1');
+      expect(list.dataset.derivedReadDuringBlur).toBe('1');
       await expect
         .poll(
           () =>
             document.querySelector('[aria-label="Bulk commit blur observer"]')
               ?.textContent
         )
-        .toBe(emitsBlur ? '1' : '0');
+        .toBe('1');
       expect(list.firstElementChild?.getAttribute('data-row')).toBe('199');
       expect(input.isConnected).toBe(true);
     } finally {

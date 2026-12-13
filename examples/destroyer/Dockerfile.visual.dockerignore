@@ -1,6 +1,9 @@
 **
 !package.json
 !package-lock.json
+!tsconfig*.json
+!tooling/
+!tooling/**
 !packages/
 !packages/**
 !examples/

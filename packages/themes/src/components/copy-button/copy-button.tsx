@@ -21,9 +21,10 @@ export function CopyButton(props: CopyButtonProps): JSX.Element {
   } = props;
   const copyState = state<CopyState>("idle");
   const lifecycle = state<{
+    request: number;
     resetTimer: ReturnType<typeof setTimeout> | undefined;
     cleanupSignal: AbortSignal | null;
-  }>({ resetTimer: undefined, cleanupSignal: null })();
+  }>({ request: 0, resetTimer: undefined, cleanupSignal: null })();
   const signal = getSignal();
   if (lifecycle.cleanupSignal !== signal) {
     lifecycle.cleanupSignal = signal;
@@ -45,13 +46,17 @@ export function CopyButton(props: CopyButtonProps): JSX.Element {
     }, resetAfter);
   };
   const copy = async () => {
+    const request = ++lifecycle.request;
+    let result: CopyState;
     try {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard API is unavailable");
       await navigator.clipboard.writeText(text);
-      copyState.set("success");
+      result = "success";
     } catch {
-      copyState.set("error");
+      result = "error";
     }
+    if (signal.aborted || request !== lifecycle.request) return;
+    copyState.set(result);
     resetLater();
   };
   const announcement =

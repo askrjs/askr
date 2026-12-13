@@ -4,6 +4,8 @@ An Askr full-stack application with shared routes, executable schemas, declared 
 
 ## Commands
 
+Use Node.js 26 or later.
+
 ```bash
 npm install
 npm run dev

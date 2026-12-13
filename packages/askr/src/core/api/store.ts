@@ -12,9 +12,8 @@ import { claimHook, requireInstance } from '../component/instance';
 import { Signal, isTracking } from '../reactive/graph';
 import { guardDerivedWrite, guardRenderWrite } from './state';
 
-const RAW = Symbol('askr.store.raw');
-
 interface Meta {
+  target: object;
   proxy: object;
   /** Debug name, shown in write-guard errors. */
   name: string | null;
@@ -91,6 +90,7 @@ function metaOf(target: object): Meta {
   let meta = metas.get(target);
   if (!meta) {
     meta = {
+      target,
       proxy: undefined as unknown as object,
       name: null,
       signals: null,
@@ -99,6 +99,8 @@ function metaOf(target: object): Meta {
     };
     meta.proxy = new Proxy(target, handlerFor(meta));
     metas.set(target, meta);
+    // A copied or filtered array can already contain store proxies.
+    metas.set(meta.proxy, meta);
   }
   return meta;
 }
@@ -107,29 +109,43 @@ function label(meta: Meta, action: string): string {
   return meta.name ? `store "${meta.name}" ${action}` : `store ${action}`;
 }
 
-const RAW_LOOKUPS = new Set<PropertyKey>([
-  'includes',
-  'indexOf',
-  'lastIndexOf',
-]);
-
 function wrap(value: unknown): unknown {
   return isWrappable(value) ? metaOf(value).proxy : value;
 }
 
 /** The raw object behind a store proxy; any other value is returned as is. */
 export function unwrap<T>(value: T): T {
-  if (typeof value === 'object' && value !== null) {
-    const raw = (value as { [RAW]?: T })[RAW];
-    if (raw !== undefined) return raw;
+  return (metas.get(value as object)?.target ?? value) as T;
+}
+
+// Array methods can leave raw and proxied references to the same record
+// in one array. Keep the native starting index and first/last match rules.
+function lookup(
+  array: unknown[],
+  key: 'includes' | 'indexOf' | 'lastIndexOf',
+  search: unknown,
+  ...args: [] | [number]
+) {
+  const meta = metas.get(search as object);
+  if (key === 'includes') {
+    return (
+      Array.prototype.includes.call(array, meta?.target ?? search, ...args) ||
+      (meta !== undefined &&
+        Array.prototype.includes.call(array, meta.proxy, ...args))
+    );
   }
-  return value;
+  const method = Array.prototype[key];
+  const raw = method.call(array, meta?.target ?? search, ...args);
+  if (!meta) return raw;
+  const proxy = method.call(array, meta.proxy, ...args);
+  if (raw === -1) return proxy;
+  if (proxy === -1) return raw;
+  return key === 'indexOf' ? Math.min(raw, proxy) : Math.max(raw, proxy);
 }
 
 function handlerFor(meta: Meta): ProxyHandler<object> {
   return {
     get(target, key, receiver) {
-      if (key === RAW) return target;
       const value = Reflect.get(target, key, receiver);
       // A frozen or otherwise non-configurable, non-writable property must
       // report its own value through a proxy (an engine invariant), so it is
@@ -142,17 +158,12 @@ function handlerFor(meta: Meta): ProxyHandler<object> {
       ) {
         return value;
       }
-      if (Array.isArray(target) && RAW_LOOKUPS.has(key)) {
-        // includes/indexOf compare against the raw elements, so the
-        // application's own object references are found.
+      if (
+        Array.isArray(target) &&
+        (key === 'includes' || key === 'indexOf' || key === 'lastIndexOf')
+      ) {
         if (isTracking()) (meta.version ??= new Signal(0)).read();
-        return (search: unknown, ...rest: unknown[]) =>
-          (
-            Array.prototype[key as 'includes' | 'indexOf' | 'lastIndexOf'] as (
-              this: unknown[],
-              ...args: unknown[]
-            ) => unknown
-          ).call(target, unwrap(search), ...rest);
+        return lookup.bind(null, target, key);
       }
       if (isTracking()) {
         if (Array.isArray(target) && ITERATING.has(key)) {
@@ -171,7 +182,6 @@ function handlerFor(meta: Meta): ProxyHandler<object> {
     },
 
     has(target, key) {
-      if (key === RAW) return true;
       if (isTracking()) (meta.keys ??= new Signal(0)).read();
       return Reflect.has(target, key);
     },

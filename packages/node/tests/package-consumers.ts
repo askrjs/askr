@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { minVersion } from "semver";
 import ts from "typescript";
 import { readPackRecord } from "../../../tooling/pack.ts";
 
@@ -25,6 +26,9 @@ try {
     join(directory, "package.json"),
     JSON.stringify({ private: true, type: "module" }),
   );
+  const { dependencies } = JSON.parse(await readFile("package.json", "utf8"));
+  const nodeTypes = minVersion(dependencies["@types/node"]);
+  assert.ok(nodeTypes);
   npm(
     [
       "install",
@@ -32,7 +36,7 @@ try {
       "--no-fund",
       "--no-package-lock",
       join(directory, packed.filename),
-      "@types/node@24.19.2",
+      `@types/node@${nodeTypes.version}`,
     ],
     { cwd: directory, stdio: "pipe" },
   );
@@ -61,11 +65,27 @@ try {
       files: ["contract.ts"],
     }),
   );
-  execFileSync(
-    process.execPath,
-    [join(root, "../../node_modules/@typescript/native/bin/tsc"), "-p", "tsconfig.json"],
-    { cwd: directory, stdio: "pipe" },
+  // Import the MCP subpath alone so the main entry's WebSocket types cannot
+  // supply Node declarations missing from the MCP entry.
+  await writeFile(
+    join(directory, "mcp.ts"),
+    'import { connectMcpStdio } from "@askrjs/node/mcp";\nvoid connectMcpStdio;\n',
   );
+  await writeFile(
+    join(directory, "tsconfig.mcp.json"),
+    JSON.stringify({
+      extends: "./tsconfig.json",
+      compilerOptions: { types: [] },
+      files: ["mcp.ts"],
+    }),
+  );
+  for (const config of ["tsconfig.json", "tsconfig.mcp.json"]) {
+    execFileSync(
+      process.execPath,
+      [join(root, "../../node_modules/@typescript/native/bin/tsc"), "-p", config],
+      { cwd: directory, stdio: "inherit" },
+    );
+  }
   const program = ts.createProgram([fixture], {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.NodeNext,

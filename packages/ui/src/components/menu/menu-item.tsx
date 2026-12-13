@@ -1,6 +1,7 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   nativeButtonProps,
+  resolveCompositeDisabled,
   withDefaultNativeButtonType,
 } from '../_internal/native-control';
 import { state } from '@askrjs/askr';
@@ -42,13 +43,18 @@ export function MenuItem(props: MenuItemProps | MenuItemAsChildProps) {
   const {
     asChild,
     children,
-    disabled = false,
+    disabled: disabledProp,
     onSelect,
     ref,
     textValue,
     type: typeProp,
     ...rest
   } = props;
+  const disabled = resolveCompositeDisabled(
+    children,
+    disabledProp,
+    asChild === true
+  );
   const root = readMenuRootContext();
   const renderContext = readMenuRenderContext();
   const childRef = asChild ? readMenuChildRef(children) : undefined;

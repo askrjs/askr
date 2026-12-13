@@ -36,10 +36,11 @@ function withLayout(root: HTMLElement): void {
   root.append(style);
 }
 
-export function pointerAndKeyboard(root: HTMLElement): void {
+export function pointerAndKeyboard(root: HTMLElement) {
   withLayout(root);
+  const onValueChange = spy<[number]>();
   mount(
-    <Slider defaultValue={20} name="volume">
+    <Slider defaultValue={20} name="volume" onValueChange={onValueChange}>
       <SliderTrack>
         <SliderRange />
         <SliderThumb aria-label="Volume" />
@@ -47,6 +48,7 @@ export function pointerAndKeyboard(root: HTMLElement): void {
     </Slider>,
     root
   );
+  return { calls: () => onValueChange.calls };
 }
 
 export function callerTrackRef(root: HTMLElement) {

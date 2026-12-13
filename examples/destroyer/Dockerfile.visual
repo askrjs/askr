@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim@sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df
+FROM node:lts-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 
 ENV CI=1 \
     TZ=UTC \
@@ -9,9 +9,10 @@ ENV CI=1 \
 WORKDIR /workspace
 COPY . .
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 make g++ locales \
+    && apt-get install -y --no-install-recommends ca-certificates python3 make g++ locales \
     && sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen \
     && locale-gen \
+    && npm install --global "$(node -p 'require("./package.json").packageManager')" \
     && npm ci \
     && npx playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
