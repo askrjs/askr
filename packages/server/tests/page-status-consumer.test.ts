@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import assert from "node:assert/strict";
 import { createRouteRegistry, route, forbidden, fallback } from "@askrjs/askr/router";
 import { createAskrPageHandler } from "@askrjs/server/askr";
@@ -24,7 +24,7 @@ for (const [path, status, body] of [
   ["/failed", 500, "loader error page"],
   ["/denied", 403, "denied page"],
   ["/missing", 404, "missing page"],
-]) {
+] as const) {
   test(`renders ${path} with status ${status}`, async () => {
     const response = await app.fetch(new Request(new URL(path, "https://example.test")));
     assert.ok((await response.text()).includes(body), path);

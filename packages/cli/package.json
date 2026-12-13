@@ -43,7 +43,8 @@
     "fmt": "vp fmt .",
     "lint": "vp lint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:registry-database": "vp test run -c vitest.integration.config.ts tests/integration/registry-database.test.ts",
+    "test:integration": "vp test run -c vitest.integration.config.ts",
+    "test:registry-database": "cross-env ASKR_DATABASE_SOURCE=registry vp test run -c vitest.integration.config.ts tests/integration/registry-database.test.ts",
     "test:publint": "publint",
     "pack:check": "npm pack --ignore-scripts --dry-run --json",
     "test:templates": "vp test run -c vitest.integration.config.ts tests/integration/packed-templates.test.ts",
@@ -54,9 +55,9 @@
     "check": "npm run build && npm run verify",
     "prepack": "npm run build",
     "test:peer-floor": "vp test run -c vitest.integration.config.ts tests/integration/peer-floor.test.ts",
-    "prepublishOnly": "npm run check && npm run test:peer-floor",
+    "prepublishOnly": "npm run check",
     "test:types": "node tests/package-consumers.ts",
-    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run docs:check && npm run test:publint && npm run pack:check && npm run test:types && npm run test:templates"
+    "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run docs:check && npm run test:publint && npm run pack:check && npm run test:types && npm run test:integration"
   },
   "dependencies": {
     "@npmcli/config": "^11.2.1",
