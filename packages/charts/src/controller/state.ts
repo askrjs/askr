@@ -22,6 +22,8 @@ export type InspectionState<Row> = Pick<
   "inspection" | "scene" | "config" | "hitIndex" | "hiddenSeries"
 >;
 
+export type FocusTarget = Pick<HitRegion<unknown>, "key" | "mark" | "markOrdinal">;
+
 export interface InspectionCache<Row> {
   readonly locale?: string;
   numbers?: Intl.NumberFormat;
@@ -78,7 +80,7 @@ export interface ControllerState<Row> {
   internalSelection: Set<PlotKey>;
   hiddenSeries: Set<string>;
   focusIndex: number;
-  focusKeyToRestore: PlotKey | null;
+  focusToRestore: FocusTarget | null;
   hoverCohort: readonly HitRegion<Row>[];
   drag: DragState | null;
   pointers: Map<number, { x: number; y: number }>;

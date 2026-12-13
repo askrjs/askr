@@ -44,12 +44,16 @@ import {
   clearInspection,
   announceFocusedHit,
   hitCenter,
+  inspectionHits,
+  inspectHits,
   retainSelection,
   selectionKeys,
 } from "./controller/selection";
-import type { ControllerState } from "./controller/state";
+import type { ControllerState, FocusTarget } from "./controller/state";
+import { syncPlotSemantics } from "./controller/semantics";
 import { hideTooltip } from "./controller/tooltip";
 import {
+  applyCanvasViewTransform,
   clearCanvasTransform,
   copyPlotView,
   currentDomainView,
@@ -75,7 +79,7 @@ export interface PlotRuntimeSnapshot<Row> {
   readonly internalView: PlotView | undefined;
   readonly internalSelection: readonly PlotKey[];
   readonly hiddenSeries: readonly string[];
-  readonly focusedKey: PlotKey | null;
+  readonly focus: FocusTarget | null;
   readonly followPaused: boolean;
   readonly frozenFollowRows: readonly Row[] | null;
   readonly fullView: PlotView;
@@ -186,7 +190,7 @@ export function createPlotController<Row>(
     ),
     hiddenSeries: new Set<string>(runtimeSnapshot?.hiddenSeries ?? []),
     focusIndex: -1,
-    focusKeyToRestore: runtimeSnapshot?.focusedKey ?? null,
+    focusToRestore: runtimeSnapshot?.focus ?? null,
     hoverCohort: Object.freeze([]),
     drag: null,
     pointers: new Map<number, { x: number; y: number }>(),
@@ -422,9 +426,8 @@ function bindController<Row>(state: ControllerState<Row>): void {
     const update = () => {
       state.host.setAttribute("data-reduced-motion", media.matches ? "true" : "false");
       if (media.matches && state.hasPaintedScene) {
-        cancelSceneTransition(state);
-        setTransitionMode(state, "none");
-        paintBaseScene(state, state.scene);
+        paintBase(state);
+        paintOverlay(state);
       }
     };
     update();
@@ -479,15 +482,17 @@ function installSceneAndPaint<Row>(
 ): void {
   const previousPaintedScene = previousSceneOverride ?? state.transitionScene ?? state.scene;
   const wasPainted = state.hasPaintedScene;
-  const focusedKey =
-    state.focusKeyToRestore ??
-    (state.focusIndex >= 0 ? (filteredHits(state)[state.focusIndex]?.key ?? null) : null);
+  const focus = state.focusToRestore ?? focusedTarget(state);
   cancelSceneTransition(state);
   state.scene = scene;
   state.hitIndex = createHitIndex(scene.hits, { width, height });
-  state.focusIndex =
-    focusedKey == null ? -1 : filteredHits(state).findIndex((hit) => hit.key === focusedKey);
-  state.focusKeyToRestore = null;
+  state.focusIndex = focus
+    ? filteredHits(state).findIndex(
+        (hit) =>
+          hit.key === focus.key && hit.mark === focus.mark && hit.markOrdinal === focus.markOrdinal,
+      )
+    : -1;
+  state.focusToRestore = null;
   if (state.focusIndex >= 0)
     announceFocusedHit(state, filteredHits(state)[state.focusIndex] ?? null);
   else if (state.hoverCohort.length > 0) clearInspection(state);
@@ -508,6 +513,7 @@ function installSceneAndPaint<Row>(
   state.transientView = null;
   clearCanvasTransform(state);
   state.host.setAttribute("data-mark-count", String(state.scene.marks.length));
+  syncPlotSemantics(state.host, state.scene, state.config.props);
   const transitionMode =
     animateDataUpdate || !wasPainted
       ? resolveSceneTransitionMode(
@@ -608,9 +614,22 @@ function applyFollowLatest<Row>(
 }
 
 export function paintBase<Row>(state: ControllerState<Row>): void {
+  const projected = state.transitionScene != null;
   cancelSceneTransition(state);
   setTransitionMode(state, "none");
   paintBaseScene(state, state.scene);
+  if (!projected) return;
+  // A keyed frame installs different geometry. Keep the hit index and any
+  // open inspection in sync when a repaint settles the transition early.
+  if (state.transientView && state.scene.interactions.zoom)
+    applyCanvasViewTransform(state, state.transientView, state.scene.interactions.zoom.axes);
+  else state.hitIndex = createHitIndex(state.scene.hits, state.scene);
+  const primary = state.hoverCohort[0];
+  if (!primary || state.pendingInspectionPoint) return;
+  const final = state.hitIndex.regions.find((hit) => hit.id === primary.id);
+  if (!final) return clearInspection(state);
+  const { x, y } = hitCenter(final);
+  inspectHits(state, inspectionHits(state, x, y, final));
 }
 
 function paintBaseScene<Row>(state: ControllerState<Row>, scene: PlotScene<Row>): void {
@@ -651,20 +670,15 @@ function startKeyedSceneTransition<Row>(
   const step = (timestamp: number) => {
     if (state.destroyed) return;
     const linearProgress = Math.max(0, Math.min(1, (timestamp - startedAt) / duration));
-    const easedProgress = transitionEasing(state.host, linearProgress);
-    paintKeyedTransitionFrame(state, next, previousMarks, nextMarks, easedProgress);
-    if (linearProgress < 1) {
-      state.transitionFrameHandle = requestAnimationFrame(step);
+    if (linearProgress >= 1 || state.transientView) {
+      state.transitionFrameHandle = null;
+      paintBase(state);
+      paintOverlay(state);
       return;
     }
-    state.transitionFrameHandle = null;
-    state.transitionScene = null;
-    setTransitionMode(state, "none");
-    state.hitIndex = createHitIndex(state.scene.hits, {
-      width: state.scene.width,
-      height: state.scene.height,
-    });
-    state.host.removeAttribute("data-animation-running");
+    const easedProgress = transitionEasing(state.host, linearProgress);
+    paintKeyedTransitionFrame(state, next, previousMarks, nextMarks, easedProgress);
+    state.transitionFrameHandle = requestAnimationFrame(step);
   };
   state.transitionFrameHandle = requestAnimationFrame(step);
 }
@@ -803,15 +817,18 @@ function interactionOverlayState<Row>(state: ControllerState<Row>): PlotInteract
   };
 }
 
+function focusedTarget<Row>(state: ControllerState<Row>): FocusTarget | null {
+  const hit = state.focusIndex < 0 ? undefined : state.hoverCohort[0];
+  return hit ? Object.freeze({ key: hit.key, mark: hit.mark, markOrdinal: hit.markOrdinal }) : null;
+}
+
 function snapshotRuntime<Row>(state: ControllerState<Row>): PlotRuntimeSnapshot<Row> {
-  const focusedKey =
-    state.focusIndex >= 0 ? (filteredHits(state)[state.focusIndex]?.key ?? null) : null;
   return Object.freeze({
     scene: state.transitionScene ?? state.scene,
     internalView: copyPlotView(state.internalView),
     internalSelection: Object.freeze([...state.internalSelection]),
     hiddenSeries: Object.freeze([...state.hiddenSeries]),
-    focusedKey,
+    focus: focusedTarget(state),
     followPaused: state.followPaused,
     frozenFollowRows: state.frozenFollowRows ? Object.freeze([...state.frozenFollowRows]) : null,
     fullView: copyPlotView(state.fullView) ?? Object.freeze({}),

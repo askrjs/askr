@@ -10,7 +10,8 @@ import {
 import { collectPlotDescriptors, createDescriptorComponent } from "./descriptors";
 import type { FollowLatest, PlotFactory, PlotKey, RootProps } from "./model";
 import { trimPlotRows } from "./rows";
-import type { PlotScene, SceneExportRow, SceneLegend, SceneLegendItem } from "./scene-model";
+import { plotInstructions } from "./controller/semantics";
+import type { SceneExportRow, SceneLegend, SceneLegendItem } from "./scene-model";
 
 interface RootHolder<Row> {
   config: PlotRuntimeConfig<Row> | null;
@@ -322,27 +323,6 @@ function renderHeading(
     case 6:
       return <h6 {...attributes}>{title}</h6>;
   }
-}
-
-function plotInstructions<Row>(scene: PlotScene<Row>, canActivate: boolean): string {
-  const instructions: string[] = [];
-  if (scene.hits.length > 0) {
-    instructions.push("Use the arrow keys to inspect marks.");
-    if (canActivate) {
-      instructions.push("Press Enter or Space to activate a focused mark.");
-    }
-    if (scene.interactions.brush) {
-      instructions.push("Press Shift+Space to add or remove a focused mark from the selection.");
-    }
-    if (scene.interactions.zoom) {
-      instructions.push("Use the plus and minus keys to zoom and Home to reset the view.");
-      if (scene.interactions.zoom.pan) {
-        instructions.push("Use Shift plus the arrow keys to pan.");
-      }
-    }
-  }
-  instructions.push("Use the View data control for a table.");
-  return instructions.join(" ");
 }
 
 function validateRootProps<Row>(props: RootProps<Row>): void {
