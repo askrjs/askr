@@ -29,6 +29,8 @@
   box-sizing: border-box;
   min-inline-size: min(14rem, 100%);
   max-inline-size: min(100%, calc(100vw - 1rem));
+  max-block-size: var(--ak-overlay-available-height, none);
+  overflow: auto;
   display: grid;
   gap: var(--ak-space-sm);
   padding: calc(var(--ak-space-md) + 0.125rem);
