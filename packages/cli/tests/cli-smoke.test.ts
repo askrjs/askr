@@ -252,6 +252,28 @@ test("should ensure runCreateCli preserves a file that occupies the requested ta
 });
 
 test.each([
+  ["SSR", "ssr"],
+  ["a dashboard", "spa"],
+  ["auth", "startkit"],
+])("keeps %s requirements when learning prompts overlap", async (requirement, template) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-learning-"));
+  try {
+    const { io, errors } = createIo();
+    const prompt = `Learn Askr with a minimal app with ${requirement}`;
+    expect(
+      await runCreateCli(["demo", "--prompt", prompt, "--dir", root, "--no-install"], io),
+      errors.join("\n"),
+    ).toBe(0);
+    const blueprint = JSON.parse(
+      await fs.readFile(path.join(root, ".askr/blueprint.json"), "utf8"),
+    );
+    expect(blueprint.template).toBe(template);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test.each([
   { args: ["minimal", "my-counter"], mode: "explicit" },
   { args: ["my-counter", "--prompt", "Build a minimal counter"], mode: "prompt" },
 ])("creates a minimal counter with $mode selection", async ({ args, mode }) => {

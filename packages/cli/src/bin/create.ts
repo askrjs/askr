@@ -645,7 +645,10 @@ function inferTemplateFromPrompt(promptText: string): PromptSelection {
   for (const templateType of TEMPLATE_ORDER) {
     const { terms, weight, reason } = TEMPLATE_PROMPT_RULES[templateType];
     const matchedTerms = scoreTerms(promptText, terms);
-    const score = matchedTerms.length * weight + (templateType === "startkit" ? 1 : 0);
+    // Learning phrases express one preference. Repetition must not outrank a runtime requirement.
+    const matches =
+      templateType === "minimal" ? Math.min(1, matchedTerms.length) : matchedTerms.length;
+    const score = matches * weight + (templateType === "startkit" ? 1 : 0);
     if (score > bestScore) {
       bestScore = score;
       selection = { templateType, matchedTerms, reason };
