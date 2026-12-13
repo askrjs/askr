@@ -108,6 +108,13 @@ jsx('div', {
 expectError(jsx('button', { ref: inputRef }));
 expectError(<button ref={inputRef} />);
 expectAssignable<JSXElement>(<input ref={inputRef} />);
+expectAssignable<JSXElement>(
+  <input type="range" min={0} max={() => 100} step={0.5} />
+);
+expectAssignable<JSXElement>(
+  <input type="date" min="2026-01-01" max="2026-12-31" step="any" />
+);
+expectError(jsx('input', { max: true }));
 expectAssignable<JSXElement>(<video ref={videoRef} />);
 expectError(<video ref={inputRef} />);
 expectError(jsx('video', { ref: inputRef }));

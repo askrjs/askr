@@ -52,6 +52,18 @@ export function isInputValue(tag: string, key: string): boolean {
   return key === 'value' && (tag === 'input' || tag === 'textarea');
 }
 
+/** Changing these attributes can immediately clamp the live range value. */
+export function isRangeConstraint(
+  el: Element,
+  key: string
+): el is HTMLInputElement {
+  return (
+    (key === 'min' || key === 'max' || key === 'step') &&
+    el.localName === 'input' &&
+    (el as HTMLInputElement).type === 'range'
+  );
+}
+
 export function isBooleanControl(tag: string, key: string): boolean {
   return (
     (tag === 'input' && key === 'checked') ||

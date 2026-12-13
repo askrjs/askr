@@ -14,7 +14,8 @@ import { logger } from '../../common/logger';
 import type { Props } from '../../common/props';
 import { recordUndo } from '../component/journal';
 import { isRendering } from '../component/render-state';
-import { Signal } from '../reactive/graph';
+import { notifySource, Signal } from '../reactive/graph';
+import { unwrap } from './store';
 import { currentComponent, hookSlot, onCommit } from './hooks';
 import type { RenderableChild } from '../../common/vnode';
 
@@ -184,9 +185,15 @@ function createRow(index: number, item: unknown): RowRecord {
   const properties = new Map<string | symbol, Signal<unknown>>();
   let proxy: object | null = null;
   const readProperty = (key: string | symbol): unknown => {
+    const current = source.peek() as object;
+    if (unwrap(current) !== current) {
+      // Store fields can change in place. Subscribe to both replacement
+      // of this row and the store's own per-property signal.
+      return Reflect.get(source.read() as object, key);
+    }
     let property = properties.get(key);
     if (!property) {
-      property = new Signal(Reflect.get(source.peek() as object, key));
+      property = new Signal(Reflect.get(current, key));
       properties.set(key, property);
       // Created from an item a discarded render may rewind: forget it then,
       // so the next read starts from the item the row actually holds.
@@ -297,6 +304,11 @@ function createRow(index: number, item: unknown): RowRecord {
         source.write(previousItem);
       });
       if (typeof item !== 'object' || item === null) return;
+      if (unwrap(item) !== item) {
+        // A retained row can switch from plain records to a store.
+        for (const property of properties.values()) notifySource(property);
+        return;
+      }
       for (const [key, property] of properties) {
         const previous = property.peek();
         if (property.write(Reflect.get(item, key))) {

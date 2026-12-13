@@ -281,17 +281,11 @@ export class ResourceCell<U> {
     if (!current()) return;
 
     const fail = (reason: unknown, asynchronous = false) => {
+      // Only our own cancellation makes a result obsolete. A loader can
+      // reject with AbortError while its Askr signal is still active.
       if (!current()) return;
       let error: Error;
       try {
-        if (
-          asynchronous &&
-          ((reason instanceof Error && reason.name === 'AbortError') ||
-            (typeof DOMException !== 'undefined' &&
-              reason instanceof DOMException &&
-              reason.name === 'AbortError'))
-        )
-          return;
         error = reason instanceof Error ? reason : new Error(String(reason));
       } catch {
         error = new Error('Resource error normalization failed');

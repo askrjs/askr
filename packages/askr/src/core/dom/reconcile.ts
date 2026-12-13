@@ -426,6 +426,31 @@ function indexChildren(children: RNode[]): ChildIndex {
   return index;
 }
 
+// insertBefore detaches even a retained node, losing focus and selection.
+// Keep the focused child in the stable subsequence and move conflicting
+// siblings around it. Removed children still follow normal browser blur.
+function keepFocusedChild(
+  container: Element,
+  children: RNode[],
+  sources: Int32Array,
+  stable: Set<number>
+): void {
+  if (!stable.size || stable.size === children.length) return;
+  const active = (container.getRootNode() as Document | ShadowRoot)
+    .activeElement;
+  if (!active || active === container || !container.contains(active)) return;
+  for (let i = 0; i < children.length; i++) {
+    if (sources[i] < 0 || stable.has(i)) continue;
+    if (!collectDom(children[i]).some((dom) => dom.contains(active))) continue;
+    for (const j of stable) {
+      const wasBefore = sources[j] < sources[i];
+      if (wasBefore !== j < i) stable.delete(j);
+    }
+    stable.add(i);
+    return;
+  }
+}
+
 /**
  * Put `children`'s DOM in order, walking backwards from the end so every
  * insertion has a settled reference node. Reused children on the stable
@@ -439,6 +464,7 @@ function placeChildren(
   record: (node: Node) => void
 ): void {
   const container = containerOf(parent);
+  keepFocusedChild(container, children, sources, stable);
   let next: Node | null = endOf(parent);
   for (let i = children.length - 1; i >= 0; i--) {
     const node = children[i];

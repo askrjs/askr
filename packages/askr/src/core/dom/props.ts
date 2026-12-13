@@ -47,6 +47,19 @@ function queueSelectUndo(pass: Pass, node: HostNode): void {
   });
 }
 
+// The browser immediately clamps a range value to the limits in effect at
+// the time of assignment. Install its type and constraints before its value.
+function orderedProps(tag: string, props: Props): Props {
+  if (
+    tag !== 'input' ||
+    !('value' in props) ||
+    (props.type !== 'range' && typeof props.type !== 'function')
+  )
+    return props;
+  const { value, ...rest } = props;
+  return { ...rest, value };
+}
+
 /**
  * Write props to an element that has no committed props yet: a new, detached
  * element (written now) or an adopted server element (`adopted`: recorded as
@@ -57,7 +70,7 @@ export function applyInitialProps(
   node: HostNode,
   adopted = false
 ): void {
-  const props = node.props;
+  const props = orderedProps(node.tag, node.props);
   let scalars: Record<string, unknown> | null = null;
   const flushScalars = () => {
     if (!scalars) return;
@@ -280,7 +293,7 @@ export function patchProps(
     }
   }
 
-  for (const key in next) {
+  for (const key in orderedProps(tag, next)) {
     if (isSkippedProp(key)) continue;
     if (followsChildren(tag, key)) {
       queueSelectUndo(pass, node);
@@ -294,7 +307,15 @@ export function patchProps(
       continue;
     }
     if (isBinding(key, value, node.tag)) {
-      if (value === old && node.bindings?.has(key)) continue;
+      // The user can change live controls without changing their getter.
+      // A select already replays its value after its options are patched.
+      if (
+        value === old &&
+        node.bindings?.has(key) &&
+        !isInputValue(tag, key) &&
+        !isBooleanControl(tag, key)
+      )
+        continue;
       const replaced = node.bindings?.get(key);
       const from = replaced ? lastApplied(replaced) : old;
       pass.op(() => retireBindingForCommit(pass, node, key));

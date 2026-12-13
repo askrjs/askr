@@ -7,6 +7,7 @@ import {
   isDangerousInnerHTMLPayload,
 } from './prop-values';
 import { CommitMutationError, type Pass } from './pass';
+import { isRangeConstraint } from './prop-policy';
 import { replaceChildrenOf } from './replace-children';
 import type { HostNode } from './tree';
 
@@ -73,6 +74,13 @@ export function recordAttributeUndo(
   const before = snapshot(() =>
     namespace ? el.getAttributeNS(namespace, localName) : el.getAttribute(name)
   );
+  // Undo the constraint before restoring any value the browser clamped.
+  if (isRangeConstraint(el, name)) {
+    const value = snapshot(() => el.value);
+    pass.onReversibleCommit(() => {
+      el.value = value;
+    });
+  }
   pass.onReversibleCommit(() => {
     if (before === null) {
       if (namespace) el.removeAttributeNS(namespace, localName);

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Keep keyed rows up to date after store edits, preserve record identity across filtering, and retain focus when moving rows.
+- Reconcile bound inputs after user edits and apply range limits before setting the value. JSX now accepts `min`, `max`, and `step` on inputs.
+- Settle active resources when the loader independently aborts and stop watchers when their callbacks or cleanup unmount the app.
+
 ## 0.7.0 - 2026-12-12
 
 ### Added
