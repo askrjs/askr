@@ -92,7 +92,10 @@ export function inspectionHits<Row>(
   const layer = (hit: HitRegion<Row>) => cache.layers[hit.markOrdinal ?? 0]?.props;
   const xScale = (hit: HitRegion<Row>) => String(layer(hit)?.xScale ?? "x");
   const shared = (hit: HitRegion<Row>) =>
-    isSharedXMark(hit, mode) && layer(hit)?.orientation !== "horizontal";
+    isSharedXMark(hit, mode) &&
+    layer(hit)?.orientation !== "horizontal" &&
+    // Displaced labels can be inspected directly, but their centers are not data columns.
+    !(hit.mark === "text" && layer(hit)?.placement === "auto");
   if (direct && !shared(direct)) return [direct];
   const area = state.scene.plotArea;
   if (!focused && (x < area.x || x > area.x + area.width || y < area.y || y > area.y + area.height))

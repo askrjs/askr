@@ -2,10 +2,28 @@ import type { AxisProps, ScaleValue } from "../model";
 import type { ResolvedScale, ScaleInput } from "../scales";
 import type { SceneTick } from "../scene-model";
 
-export type MeasureText = (value: string, font?: string | null) => number;
+export interface MeasureText {
+  (value: string, font?: string | null): number;
+  height?(font: string | null): number;
+}
+
+// A mounted canvas resolves relative font sizes to pixels. During server rendering
+// use the CSS defaults for relative units until the browser measures the label.
+function fontPixels(font?: string | null) {
+  const size = font?.match(/([\d.]+)(px|pt|rem|em)\b/i);
+  if (!size) return 12;
+  const unit = size[2]!.toLowerCase();
+  return Number(size[1]) * (unit === "px" ? 1 : unit === "pt" ? 4 / 3 : 16) || 12;
+}
+
+export function textHeight(font: string | null, metrics?: TextMetrics) {
+  const height = (metrics?.fontBoundingBoxAscent ?? 0) + (metrics?.fontBoundingBoxDescent ?? 0);
+  return Math.ceil(Math.max(fontPixels(font) * 1.3, height));
+}
 
 // The server has no canvas. Mounted charts use the actual tick font instead.
-export const estimateText: MeasureText = (value) => Array.from(value).length * 7;
+export const estimateText: MeasureText = (value, font) =>
+  Array.from(value).length * 7 * (font ? fontPixels(font) / 12 : 1);
 
 function timeFormatter(values: readonly ScaleInput[], locale: string, utc: boolean) {
   const first = Number(values[0]);

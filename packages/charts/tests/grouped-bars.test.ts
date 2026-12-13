@@ -96,3 +96,33 @@ describe("grouped bars", () => {
     expect(() => chart(props)).toThrow(TypeError);
   });
 });
+
+it.each(["horizontal", "vertical"])(
+  "anchors automatic labels on the matching %s group",
+  (orientation) => {
+    const horizontal = orientation === "horizontal";
+    const valueAxis = horizontal ? "x" : "y";
+    const scene = chart({ orientation }, [
+      { kind: "Scale", props: { channel: valueAxis, domain: [-10, 24] } },
+      {
+        kind: "Text",
+        props: {
+          x: horizontal ? "orders" : "day",
+          y: horizontal ? "day" : "orders",
+          fill: "channel",
+          text: "orders",
+          placement: "auto",
+        },
+      },
+    ]);
+    const labels = scene.marks.filter((mark) => mark.kind === "text");
+    expect(labels).toHaveLength(rows.length);
+    for (const label of labels) {
+      const bar = scene.marks.find((mark) => mark.key === label.key && mark.kind === "bar");
+      if (bar?.kind !== "bar") throw new Error("Expected matching bar");
+      expect(label.series).toBe(bar.series);
+      if (horizontal) expect(label.y).toBeCloseTo(bar.y + bar.height / 2);
+      else expect(label.x).toBeCloseTo(bar.x + bar.width / 2);
+    }
+  },
+);

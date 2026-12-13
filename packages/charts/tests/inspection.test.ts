@@ -4,7 +4,7 @@ import { filteredHits, hitCenter, inspectionHits } from "../src/controller/selec
 import type { InspectionState } from "../src/controller/state";
 import type { PlotDescriptor } from "../src/descriptors";
 import { bin, count } from "../src/expressions";
-import { createHitIndex, transformHitRegions } from "../src/hit-index";
+import { createHitIndex, projectHitRegions, transformHitRegions } from "../src/hit-index";
 
 function plot<Row>(rows: readonly Row[], descriptors: PlotDescriptor[]): InspectionState<Row> {
   const scene = compilePlotScene({
@@ -28,8 +28,81 @@ function plot<Row>(rows: readonly Row[], descriptors: PlotDescriptor[]): Inspect
 }
 
 const point = { kind: "Point", props: { x: "x", y: "y" } } as const;
+const label = {
+  kind: "Text",
+  props: { ...point.props, text: "label", placement: "auto" },
+} as const;
+const scales = ["x", "y"].map((channel) => ({
+  kind: "Scale" as const,
+  props: { channel, domain: [0, 10] },
+}));
 
 describe("shared value inspection", () => {
+  it("inspects a shifted label directly without snapping unrelated readings to its column", () => {
+    const state = plot(
+      [
+        { x: 0, y: 6, label: "Long warning" },
+        { x: 0.75, y: 1, label: "" },
+      ],
+      [...scales, point, label, { kind: "Tooltip", props: { mode: "x" } }],
+    );
+    const reading = state.scene.hits[1]!;
+    const annotation = state.scene.hits[2]!;
+    const { x, y } = hitCenter(annotation);
+    const pointerY = hitCenter(reading).y;
+    expect(state.hitIndex.query(x, pointerY)).toBe(reading);
+    expect(inspectionHits(state, x, pointerY)).toEqual([reading]);
+    expect(inspectionHits(state, x, y)).toEqual([annotation]);
+    expect(inspectionHits(state, x, y, annotation)).toEqual([annotation]);
+  });
+
+  it("keeps each annotation's alignment and layer when projecting a frame for the same row", () => {
+    const fixed = {
+      kind: "Text",
+      props: { ...point.props, text: "label", y: () => 8, align: "left", baseline: "bottom" },
+    } as const;
+    const { scene } = plot([{ x: 5, y: 5, label: "Reading" }], [...scales, label, point, fixed]);
+    const frame = scene.marks.map((mark) =>
+      mark.kind === "text" ? { ...mark, x: mark.x + 12 } : mark,
+    );
+    const projected = projectHitRegions(scene.hits, frame);
+    const labels = scene.hits.filter((hit) => hit.mark === "text");
+    expect(labels).toHaveLength(2);
+    for (const hit of labels) {
+      const anchor = hitCenter(hit);
+      const moved = projected.find((candidate) => candidate.id === hit.id)!;
+      expect(hitCenter(moved).x).toBeCloseTo(anchor.x + 12);
+      expect(hitCenter(moved).y).toBeCloseTo(anchor.y);
+    }
+    expect(
+      projectHitRegions(
+        scene.hits,
+        frame.filter((mark) => mark.kind !== "text" || mark.align === "left"),
+      ).filter((hit) => hit.mark === "text"),
+    ).toHaveLength(1);
+  });
+
+  it("sizes text hits from the resolved font, including relative CSS units before mount", () => {
+    const rows = [{ x: 5, y: 5, label: "Reading" }];
+    const descriptors = [
+      ...scales,
+      { kind: "Text" as const, props: { ...label.props, font: "bold 1.5rem system-ui" } },
+    ];
+    const { scene } = plot(rows, descriptors);
+    const [estimated] = scene.hits;
+    expect(estimated?.shape).toMatchObject({ kind: "text", height: 32 });
+    const mounted = compilePlotScene({
+      rows,
+      descriptors,
+      rowKey: () => 0,
+      width: 640,
+      height: 320,
+      label: "Measurements",
+      measureText: Object.assign((value: string) => value.length * 10, { height: () => 46 }),
+    });
+    expect(mounted.hits[0]?.shape).toMatchObject({ kind: "text", width: 70, height: 46 });
+  });
+
   it("chooses one timestamp at a midpoint and breaks ties by distance to the pointer", () => {
     const state = plot(
       [

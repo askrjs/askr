@@ -1,5 +1,6 @@
 import type { PlaceLabel } from "../label-layout";
-import { fitLabel, type MeasureText } from "../ticks";
+import { textHitBounds } from "../../hit-index";
+import { fitLabel, textHeight, type MeasureText } from "../ticks";
 import type { ResolvedScale } from "../../scales";
 import type { HitRegion, SceneMark } from "../../scene-model";
 import {
@@ -32,8 +33,7 @@ export function compileTexts<Row>(
   const align = placeLabel ? "center" : toTextAlign(mark.props.align);
   const baseline = placeLabel ? "middle" : toTextBaseline(mark.props.baseline);
   const font = typeof mark.props.font === "string" ? mark.props.font : null;
-  const size = Number(font?.match(/([\d.]+)px/)?.[1]) || 12;
-  const height = Math.ceil(size * 1.3);
+  const height = measure.height?.(font) ?? textHeight(font);
   const widthOf = (label: string) => measure(label, font);
   for (const datum of mark.data) {
     const x = mapped(xScale, datum.x, true);
@@ -44,7 +44,7 @@ export function compileTexts<Row>(
     if (!text) continue;
     const bounds = textHitBounds(x, widthOf(text), align, y, baseline, height);
     const box = placeLabel
-      ? placeLabel(x, y, bounds.width, height)
+      ? placeLabel(x, y, bounds.width, height, datum, mark.props)
       : {
           ...bounds,
           x: Math.max(
@@ -68,6 +68,7 @@ export function compileTexts<Row>(
     hits.push(
       Object.freeze({
         id: `${sceneMark.id}-hit`,
+        markId: sceneMark.id,
         shape: Object.freeze({
           kind: "text",
           ...box,
@@ -85,25 +86,4 @@ export function compileTexts<Row>(
     );
   }
   return { marks, hits };
-}
-
-function textHitBounds(
-  x: number,
-  width: number,
-  align: CanvasTextAlign,
-  y: number,
-  baseline: CanvasTextBaseline,
-  height: number,
-): { x: number; y: number; width: number; height: number } {
-  const left =
-    align === "center" ? x - width / 2 : align === "right" || align === "end" ? x - width : x;
-  const top =
-    baseline === "top" || baseline === "hanging"
-      ? y
-      : baseline === "middle"
-        ? y - height / 2
-        : baseline === "bottom"
-          ? y - height
-          : y - height * 0.8;
-  return { x: left, y: top, width, height };
 }

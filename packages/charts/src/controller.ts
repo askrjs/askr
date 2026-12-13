@@ -1,4 +1,5 @@
 import { compilePlotScene } from "./compiler";
+import { textHeight, type MeasureText } from "./compiler/ticks";
 import type { PlotDescriptor } from "./descriptors";
 import { serializePlotData, serializePlotSvg } from "./export";
 import { createHitIndex, projectHitRegions } from "./hit-index";
@@ -92,10 +93,17 @@ export interface PlotController<Row> {
 
 // Reuse the semantic scene whenever the mounted font fits its layout. A
 // change of font should not force reprocessing every row on a dense plot.
-function labelsFit<Row>(scene: PlotScene<Row>, canvas: HTMLCanvasElement, font: string) {
+function labelsFit<Row>(
+  scene: PlotScene<Row>,
+  canvas: HTMLCanvasElement,
+  font: string,
+  descriptors: readonly PlotDescriptor[],
+) {
   const context = canvas.getContext("2d");
   if (!context?.measureText) return true;
-  if (scene.meterLabel || scene.marks.some((mark) => mark.kind === "text")) return false;
+  // A provisional scene may have suppressed every text label using estimated widths.
+  if (scene.meterLabel || descriptors.some(({ kind, props }) => kind === "Text" && !props.hidden))
+    return false;
   context.font = font;
   for (const axis of scene.axes) {
     const vertical = axis.orientation === "left" || axis.orientation === "right";
@@ -144,7 +152,7 @@ export function createPlotController<Row>(
     config.initialScene !== undefined &&
     Math.abs(config.initialScene.width - initialWidth) <= 1 &&
     Math.abs(config.initialScene.height - initialHeight) <= 1 &&
-    labelsFit(config.initialScene, chromeCanvas, theme.smallFont);
+    labelsFit(config.initialScene, chromeCanvas, theme.smallFont, config.descriptors);
   const initialScene = canReuseInitialScene
     ? config.initialScene!
     : compileRuntimeScene(
@@ -542,6 +550,23 @@ function reportDiagnostics<Row>(state: ControllerState<Row>, enabled: boolean): 
   state.activeDiagnosticSignatures = nextSignatures;
 }
 
+function canvasTextMeasure(context: CanvasRenderingContext2D, font: string): MeasureText {
+  context.font = font;
+  const measure: MeasureText = (value, customFont) => {
+    if (customFont) context.font = customFont;
+    const width = context.measureText(value).width;
+    if (customFont) context.font = font;
+    return width;
+  };
+  measure.height = (customFont) => {
+    if (customFont) context.font = customFont;
+    const height = textHeight(context.font, context.measureText("Mg"));
+    if (customFont) context.font = font;
+    return height;
+  };
+  return measure;
+}
+
 function compileRuntimeScene<Row>(
   config: PlotRuntimeConfig<Row>,
   width: number,
@@ -552,7 +577,6 @@ function compileRuntimeScene<Row>(
   font: string,
 ): PlotScene<Row> {
   const context = canvas.getContext("2d");
-  if (context) context.font = font;
   const rows = rowOverride ?? applyFollowLatest(config.sourceRows, config.props.followLatest);
   return compilePlotScene({
     rows,
@@ -566,14 +590,7 @@ function compileRuntimeScene<Row>(
     summary: config.props.summary,
     meter: config.props.meter,
     locale: config.props.locale,
-    measureText: context?.measureText
-      ? (value, customFont) => {
-          if (customFont) context.font = customFont;
-          const width = context.measureText(value).width;
-          if (customFont) context.font = font;
-          return width;
-        }
-      : undefined,
+    measureText: context?.measureText ? canvasTextMeasure(context, font) : undefined,
   });
 }
 

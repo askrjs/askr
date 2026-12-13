@@ -214,7 +214,6 @@ export function projectHitRegions<Row>(
   marks: readonly SceneMark<Row>[],
 ): readonly HitRegion<Row>[] {
   if (!regions.length || !marks.length) return Object.freeze([]);
-  // The first matching mark wins, even if a later mark has an exact ID.
   // Index backwards so every key resolves to its earliest position.
   const byKind = new Map<
     SceneMark<Row>["kind"],
@@ -244,7 +243,9 @@ export function projectHitRegions<Row>(
     const lookup = byKind.get(region.mark);
     if (!lookup) continue;
     const byId = region.markId === undefined ? undefined : lookup.ids.get(region.markId);
-    const byKey = lookup.keys.get(region.key);
+    // Independent labels for a single row can have different anchors and alignment.
+    const byKey =
+      region.mark === "text" && region.markId != null ? undefined : lookup.keys.get(region.key);
     const mark = marks[Math.min(byId ?? marks.length, byKey ?? marks.length)];
     if (!mark) continue;
     const shape = projectedShape(region, mark, points, lineShapes);
@@ -378,6 +379,27 @@ export function areaHitShape<Row>(mark: SceneAreaMark<Row>, index: number): HitS
   });
 }
 
+export function textHitBounds(
+  x: number,
+  width: number,
+  align: CanvasTextAlign,
+  y: number,
+  baseline: CanvasTextBaseline,
+  height: number,
+) {
+  const left =
+    align === "center" ? x - width / 2 : align === "right" || align === "end" ? x - width : x;
+  const top =
+    baseline === "top" || baseline === "hanging"
+      ? y
+      : baseline === "middle"
+        ? y - height / 2
+        : baseline === "bottom"
+          ? y - height
+          : y - height * 0.8;
+  return { x: left, y: top, width, height };
+}
+
 function projectedShape<Row>(
   region: HitRegion<Row>,
   mark: SceneMark<Row>,
@@ -434,7 +456,10 @@ function projectedShape<Row>(
       const old = region.shape;
       const width = old.kind === "text" ? old.width : Math.max(8, mark.text.length * 7);
       const height = old.kind === "text" ? old.height : 14;
-      return { kind: "text", x: mark.x - width / 2, y: mark.y - height / 2, width, height };
+      return {
+        kind: "text",
+        ...textHitBounds(mark.x, width, mark.align, mark.y, mark.baseline, height),
+      };
     }
   }
 }

@@ -172,7 +172,7 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
     : preparedMarks;
   let placeLabel: PlaceLabel | undefined;
   for (const prepared of layers) {
-    if (automatic(prepared)) placeLabel ??= createLabelLayout(plotArea, hits);
+    if (automatic(prepared)) placeLabel ??= createLabelLayout(plotArea, hits, preparedMarks);
     const rendered = compileMark(prepared, scales, plotArea, order, measure, placeLabel);
     if (prepared.kind === "Line" || prepared.kind === "Point") {
       const name = String(prepared.props.colorScale ?? "color");
