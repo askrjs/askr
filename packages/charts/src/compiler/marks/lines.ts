@@ -10,10 +10,12 @@ import {
   groupBySeries,
   mapped,
   markBase,
+  pointInPlot,
   pointSourceKeys,
   resolveDash,
   hitTitle,
   toCurve,
+  type PreparedDatum,
   type PreparedMark,
 } from "../shared";
 
@@ -29,12 +31,12 @@ export function compileLines<Row>(
   const groups = groupBySeries(mark.data);
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
-  const visibleKeys = new Set<PlotKey>();
+  const visibleKeys: PlotKey[] = [];
   let groupIndex = 0;
   for (const data of groups.values()) {
     const seriesIndex = groupIndex;
     groupIndex += 1;
-    const dataByKey = new Map(data.map((datum) => [datum.key, datum]));
+    const dataByKey = new Map<PlotKey, PreparedDatum<Row>>();
     const rawSegments: ScenePoint[][] = [];
     let currentSegment: ScenePoint[] = [];
     const closeSegment = () => {
@@ -52,6 +54,10 @@ export function compileLines<Row>(
         closeSegment();
         continue;
       }
+      if (pointInPlot(x, y, plotArea)) {
+        dataByKey.set(datum.key, datum);
+        visibleKeys.push(datum.key);
+      }
       currentSegment.push({
         x,
         y,
@@ -65,19 +71,20 @@ export function compileLines<Row>(
         .map((segment) => {
           segment.sort((left, right) => left.x - right.x);
           const clipped = clipPointsToPlotX(segment, plotArea);
-          for (const point of clipped) visibleKeys.add(point.key);
-          return Object.freeze([...downsamplePixelEnvelope(clipped, plotArea.width)]);
+          return downsamplePixelEnvelope(clipped, plotArea.width);
         })
         .filter((segment) => segment.length > 0),
     );
     const points = Object.freeze(segments.flat());
     if (points.length === 0) continue;
-    const first = dataByKey.get(points[0]!.key) ?? data[0]!;
-    const base = markBase(mark, first, "line", marks.length, scales);
+    const observations = points.filter((point) => dataByKey.has(point.key));
+    const first = observations.length ? dataByKey.get(observations[0]!.key) : undefined;
+    const base = markBase(mark, first ?? data[0]!, "line", marks.length, scales);
     const sceneMark = Object.freeze({
       ...base,
+      ...(!first && { row: null, sourceIndex: -1, channels: Object.freeze({}), title: "" }),
       kind: "line" as const,
-      sourceKeys: pointSourceKeys(points),
+      sourceKeys: pointSourceKeys(observations),
       fill: "none",
       segments,
       points,
@@ -92,13 +99,15 @@ export function compileLines<Row>(
     for (const segment of segments) {
       for (let pointIndex = 0; pointIndex < segment.length; pointIndex += 1) {
         const point = segment[pointIndex]!;
-        const datum = dataByKey.get(point.key) ?? first;
+        const datum = dataByKey.get(point.key);
+        if (!datum) continue;
         hits.push(
           Object.freeze({
             id: `${sceneMark.id}-hit-${hits.length}`,
             shape: lineHitShape(segment, pointIndex),
             row: datum.row,
             sourceIndex: datum.sourceIndex,
+            sourceKeys: datum.sourceKeys,
             key: datum.key,
             mark: "line",
             markOrdinal: mark.ordinal,
@@ -111,7 +120,7 @@ export function compileLines<Row>(
       }
     }
   }
-  return { marks, hits, visibleKeys: Object.freeze([...visibleKeys]) };
+  return { marks, hits, visibleKeys: Object.freeze(visibleKeys) };
 }
 
 export function clipPointsToPlotX(
@@ -131,22 +140,29 @@ export function clipPointsToPlotX(
     const start = points[index - 1]!;
     const end = points[index]!;
     if (end.x < left || start.x > right) continue;
-    const clippedStart = start.x < left ? interpolateScenePoint(start, end, left) : start;
-    const clippedEnd = end.x > right ? interpolateScenePoint(start, end, right) : end;
+    const clippedStart = start.x < left ? interpolateScenePoint(start, end, left, start) : start;
+    const clippedEnd = end.x > right ? interpolateScenePoint(start, end, right, end) : end;
     pushUniqueScenePoint(result, clippedStart);
     pushUniqueScenePoint(result, clippedEnd);
   }
   return Object.freeze(result);
 }
 
-function interpolateScenePoint(start: ScenePoint, end: ScenePoint, x: number): ScenePoint {
+function interpolateScenePoint(
+  start: ScenePoint,
+  end: ScenePoint,
+  x: number,
+  outside: ScenePoint,
+): ScenePoint {
+  if (x === start.x) return start;
+  if (x === end.x) return end;
   const amount = end.x === start.x ? 0 : (x - start.x) / (end.x - start.x);
-  const identity = amount < 0.5 ? start : end;
+  // A clipped endpoint completes the path but is not an observation.
   return Object.freeze({
     x,
     y: start.y + (end.y - start.y) * amount,
-    sourceIndex: identity.sourceIndex,
-    key: identity.key,
+    sourceIndex: outside.sourceIndex,
+    key: outside.key,
   });
 }
 

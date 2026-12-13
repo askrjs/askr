@@ -1,4 +1,5 @@
 import { isFiniteNumber } from "../../transforms";
+import type { PlotKey } from "../../model";
 import type { ResolvedScale } from "../../scales";
 import type { HitRegion, SceneMark } from "../../scene-model";
 import {
@@ -6,6 +7,7 @@ import {
   emptyCompiled,
   hitTitle,
   finiteOr,
+  isConstant,
   mapped,
   markBase,
   pointInPlot,
@@ -24,21 +26,34 @@ export function compilePoints<Row>(
   if (!xScale || !yScale) return emptyCompiled<Row>();
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
-  const occupied = mark.data.length > 10_000 ? new Set<number>() : null;
+  // A shared pixel only represents points of the same series and appearance.
+  // Keep variable-size bubbles, dual encodings and density via opacity intact.
+  const dynamic = (channel: unknown) =>
+    channel != null && !isConstant(channel) && !isFiniteNumber(channel);
+  const coalesce =
+    mark.data.length > 10_000 &&
+    !dynamic(mark.props.r) &&
+    !(dynamic(mark.props.fill) && dynamic(mark.props.stroke)) &&
+    finiteOr(mark.props.opacity, 1) >= 1;
+  const occupied = coalesce ? new Set<number>() : null;
+  const visibleKeys: PlotKey[] | undefined = coalesce ? [] : undefined;
   const occupiedColumns = Math.max(1, Math.floor(plotArea.width) + 1);
-  const series = [...new Set(mark.data.map((datum) => datum.series ?? "__default__"))];
-  const cycleShapes = mark.props.shape === undefined && series.length > 1;
-  const shapesBySeries = new Map(
-    series.map((name, index) => [name, SERIES_POINT_SHAPES[index % SERIES_POINT_SHAPES.length]!]),
-  );
+  const series = new Map<string | null, number>();
+  for (const datum of mark.data) {
+    if (!series.has(datum.series)) series.set(datum.series, series.size);
+  }
+  const cycleShapes = mark.props.shape === undefined && series.size > 1;
   for (const datum of mark.data) {
     const x = mapped(xScale, datum.x, true);
     const y = mapped(yScale, datum.y, true);
     if (x == null || y == null || !pointInPlot(x, y, plotArea)) continue;
+    const seriesIndex = series.get(datum.series)!;
     if (occupied) {
+      visibleKeys!.push(datum.key);
       const pixel = Math.floor(x - plotArea.x) + Math.floor(y - plotArea.y) * occupiedColumns;
-      if (occupied.has(pixel)) continue;
-      occupied.add(pixel);
+      const slot = pixel * series.size + seriesIndex;
+      if (occupied.has(slot)) continue;
+      occupied.add(slot);
     }
     const radius = Math.max(
       1,
@@ -51,7 +66,7 @@ export function compilePoints<Row>(
       y,
       radius,
       shape: cycleShapes
-        ? (shapesBySeries.get(datum.series ?? "__default__") ?? "circle")
+        ? SERIES_POINT_SHAPES[seriesIndex % SERIES_POINT_SHAPES.length]!
         : toPointShape(mark.props.shape),
     });
     marks.push(sceneMark);
@@ -66,6 +81,7 @@ export function compilePoints<Row>(
         }),
         row: datum.row,
         sourceIndex: datum.sourceIndex,
+        sourceKeys: datum.sourceKeys,
         key: datum.key,
         mark: "point",
         markOrdinal: mark.ordinal,
@@ -76,5 +92,5 @@ export function compilePoints<Row>(
       }),
     );
   }
-  return { marks, hits };
+  return { marks, hits, visibleKeys };
 }
