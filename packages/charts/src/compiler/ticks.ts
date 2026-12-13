@@ -162,9 +162,12 @@ export function layoutTicks(
   const span = Math.abs(Number(scale.range[scale.range.length - 1]) - Number(scale.range[0]));
   const count = spec.tickCount ?? Math.max(2, Math.round(span / (horizontal ? 80 : 48)));
   const values = tickValues(scale, count, spec.tickCount == null ? samples : undefined);
+  // At high zoom short category names can still fit beside the bars. Let
+  // them use up to half the width before shortening them.
+  const verticalBudget = Math.min(width * 0.52, Math.max(68, width * 0.34 - 12));
   const maxWidth = horizontal
     ? Math.max(24, Math.min(width - 8, span * 0.6))
-    : Math.max(30, Math.floor(width * 0.34) - (spec.label ? 32 : 12));
+    : Math.max(30, Math.floor(verticalBudget) - (spec.label ? 20 : 0));
   const format = spec.tickFormat ?? defaultFormatter(values, locale, scale, maxWidth, measure);
   const candidates: { tick: SceneTick; start: number; end: number }[] = [];
   // Do not measure tens of thousands of categories for a few hundred
@@ -179,9 +182,9 @@ export function layoutTicks(
     const position = mapped + (scale.bandwidth ?? 0) / 2;
     const raw = format(value);
     const rawWidth = measure(raw);
-    const numeric = typeof value === "number";
-    if (numeric && rawWidth > (horizontal ? width - 8 : width * 0.52)) continue;
-    const label = !numeric && rawWidth > maxWidth ? fitLabel(raw, maxWidth, measure) : raw;
+    const categorical = typeof value === "string";
+    if (!categorical && rawWidth > (horizontal ? width - 8 : width * 0.52)) continue;
+    const label = categorical && rawWidth > maxWidth ? fitLabel(raw, maxWidth, measure) : raw;
     if (!label) continue;
     const half = horizontal ? (raw === label ? rawWidth : measure(label)) / 2 : 7;
     const center = horizontal ? Math.max(half + 3, Math.min(width - half - 3, position)) : position;

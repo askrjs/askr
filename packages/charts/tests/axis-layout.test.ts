@@ -94,6 +94,34 @@ describe("chart layout", () => {
     expect(scene.plotArea.x).toBeGreaterThan(110);
     expect(scene.axes[0]?.ticks.map((t) => t.label)).toContain("International");
   });
+
+  it("fits complete interval names alongside bars at high zoom", () => {
+    const labels = ["0–50ms", "51–100ms", "101–200ms", ">200ms"];
+    const scene = plot(
+      labels,
+      [
+        { kind: "Bar", props: { ...line.props, orientation: "horizontal" } },
+        { kind: "Axis", props: { axis: "y" } },
+      ],
+      145,
+    );
+    expect(scene.axes[0]?.ticks.map((t) => t.label)).toEqual(labels);
+    expect(scene.plotArea.width).toBeGreaterThan(45);
+  });
+
+  it("keeps the day visible on a single observation at high zoom", () => {
+    const scene = plot(
+      [new Date(Date.UTC(2026, 0, 15))],
+      [
+        line,
+        point,
+        { kind: "Scale", props: { channel: "x", type: "utc" } },
+        { kind: "Axis", props: { axis: "x", tickFormat: () => "Jan 15" } },
+      ],
+      145,
+    );
+    expect(scene.axes[0]?.ticks.map((t) => t.label)).toEqual(["Jan 15"]);
+  });
 });
 
 it("uses significant digits for very small values without repeating or moving the ticks", () => {
