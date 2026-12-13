@@ -30,16 +30,25 @@ export function compileBars<Row>(
   const value = horizontal ? xScale : yScale;
   const slots = new Map<string, number>();
   if (mark.props.group != null) {
-    // Reserve missing combinations, even when the first category is incomplete.
+    const groups = new Set<string>();
+    for (const { series } of mark.data) {
+      if (series != null) groups.add(series);
+    }
+    // Other layers can add unrelated values to a shared color scale. Only an
+    // explicit domain reserves positions for groups absent from this layer.
     const color = scales[String(mark.props.colorScale ?? "color")];
-    if (color?.type === "ordinal-color" && mark.props.fill === mark.props.group) {
+    if (
+      color?.type === "ordinal-color" &&
+      (mark.props.fill === mark.props.group || mark.props.stroke === mark.props.group)
+    ) {
       for (const value of color.domain) {
         const series = channelSeries(value);
-        if (series != null && !slots.has(series)) slots.set(series, slots.size);
+        if (series != null && (color.explicitOrdinalDomain || groups.has(series)))
+          slots.set(series, slots.size);
       }
     }
-    for (const { series } of mark.data) {
-      if (series != null && !slots.has(series)) slots.set(series, slots.size);
+    for (const series of groups) {
+      if (!slots.has(series)) slots.set(series, slots.size);
     }
   }
   const count = Math.max(1, slots.size);

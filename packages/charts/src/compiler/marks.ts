@@ -12,6 +12,7 @@ import {
   partitionRows,
   readChannel,
   stackValues,
+  transformRowsWithIndices,
   validScaleValue,
 } from "../transforms";
 import {
@@ -149,8 +150,26 @@ export function prepareMark<Row>(
     });
   }
 
-  const applicableTransforms = transformList;
-  const rows = applyRowTransforms(markRows, applicableTransforms);
+  const { rows, indices } = transformRowsWithIndices(markRows, transformList);
+  const sourceIndexAt = (index: number) =>
+    markRows === rootRows ? (indices?.[index] ?? index) : sourceIndexByRow.get(rows[index]!);
+  const sources: AggregateSources = {
+    indexAt: sourceIndexAt,
+    keyAt(index) {
+      const sourceIndex = sourceIndexAt(index);
+      return sourceIndex == null
+        ? safeKey(rows[index]!, index, props.key ?? rowKey)
+        : readRowKey(rootRows[sourceIndex]!, sourceIndex, rowKey);
+    },
+    lineage(contributors) {
+      const keys = new Set<PlotKey>();
+      for (const index of contributors) {
+        const sourceIndex = sourceIndexAt(index);
+        if (sourceIndex != null) keys.add(readRowKey(rootRows[sourceIndex]!, sourceIndex, rowKey));
+      }
+      return Object.freeze([...keys]);
+    },
+  };
   if (
     (kind === "Bar" || kind === "Area") &&
     isChannelExpression(props.x) &&
@@ -161,16 +180,7 @@ export function prepareMark<Row>(
       props,
       ordinal,
       directSourceIdentity: false,
-      data: prepareBinnedData(
-        kind,
-        rows,
-        rootRows,
-        rowKey,
-        sourceIndexByKey,
-        sourceIndexByRow,
-        props,
-        omittedKeys,
-      ),
+      data: prepareBinnedData(kind, rows, sources, sourceIndexByKey, props, omittedKeys),
     });
   }
   if (
@@ -183,16 +193,7 @@ export function prepareMark<Row>(
       props,
       ordinal,
       directSourceIdentity: false,
-      data: prepareAggregatedData(
-        kind,
-        rows,
-        rootRows,
-        rowKey,
-        sourceIndexByKey,
-        sourceIndexByRow,
-        props,
-        omittedKeys,
-      ),
+      data: prepareAggregatedData(kind, rows, sources, sourceIndexByKey, props, omittedKeys),
     });
   }
 
@@ -217,7 +218,7 @@ export function prepareMark<Row>(
   const directSourceRows = rows === rootRows;
   let prepared: PreparedDatum<Row>[] = [];
   rows.forEach((row, index) => {
-    const sourceIndex = directSourceRows ? index : sourceIndexByRow.get(row);
+    const sourceIndex = sourceIndexAt(index);
     const sourceKey =
       sourceIndex === undefined
         ? undefined
@@ -320,13 +321,17 @@ function evaluatedValue<Row>(
   return input == null ? undefined : readChannel<Row>(row, index, input);
 }
 
+interface AggregateSources {
+  indexAt(index: number): number | undefined;
+  keyAt(index: number): PlotKey;
+  lineage(contributors: readonly number[]): readonly PlotKey[];
+}
+
 export function prepareBinnedData<Row>(
   kind: "Area" | "Bar",
   rows: readonly Row[],
-  rootRows: readonly Row[],
-  rowKey: PlotRowKey<Row>,
+  sources: AggregateSources,
   sourceIndexByKey: ReadonlyMap<PlotKey, number>,
-  sourceIndexByRow: ReadonlyMap<Row, number>,
   props: Readonly<Record<string, unknown>>,
   omittedKeys: Set<PlotKey>,
 ): readonly PreparedDatum<Row>[] {
@@ -338,10 +343,7 @@ export function prepareBinnedData<Row>(
   for (let index = 0; index < rawX.length; index += 1) {
     const value = rawX[index];
     const valid = value instanceof Date ? Number.isFinite(value.getTime()) : isFiniteNumber(value);
-    if (!valid)
-      omittedKeys.add(
-        sourceKeyForDatum(rows[index]!, index, rootRows, rowKey, sourceIndexByRow, props.key),
-      );
+    if (!valid) omittedKeys.add(sources.keyAt(index));
   }
   const wasDate = rawX.some((value) => value instanceof Date);
   const bins = createBins(
@@ -357,9 +359,7 @@ export function prepareBinnedData<Row>(
       const row = rows[index]!;
       const { series, rawSeries } = resolveSeries(row, index, props);
       if (props.group != null && series == null) {
-        omittedKeys.add(
-          sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key),
-        );
+        omittedKeys.add(sources.keyAt(index));
         continue;
       }
       const groupKey = compositeIdentity(serializeValue(bin.x0), serializeValue(bin.x1), series);
@@ -377,9 +377,7 @@ export function prepareBinnedData<Row>(
     const contributingIndexSet = new Set(contributingIndices);
     for (const index of group.indices) {
       if (!contributingIndexSet.has(index)) {
-        omittedKeys.add(
-          sourceKeyForDatum(rows[index]!, index, rootRows, rowKey, sourceIndexByRow, props.key),
-        );
+        omittedKeys.add(sources.keyAt(index));
       }
     }
     const rowIndex = contributingIndices[0] ?? group.indices[0]!;
@@ -390,16 +388,8 @@ export function prepareBinnedData<Row>(
       serializeValue(group.bin.x1),
       group.series,
     );
-    const source = sourceIdentity(row, rootRows, rowKey, sourceIndexByRow);
-    const sourceKey = sourceKeyForDatum(
-      row,
-      rowIndex,
-      rootRows,
-      rowKey,
-      sourceIndexByRow,
-      props.key,
-    );
-    const sourceKeys = lineageKeys(rows, contributingIndices, rootRows, rowKey, sourceIndexByRow);
+    const sourceKey = sources.keyAt(rowIndex);
+    const sourceKeys = sources.lineage(contributingIndices);
     const defined = isFiniteNumber(value);
     if (!defined) {
       omittedKeys.add(sourceKey);
@@ -410,7 +400,7 @@ export function prepareBinnedData<Row>(
     result.push(
       Object.freeze({
         row,
-        sourceIndex: source?.sourceIndex ?? sourceIndexByKey.get(sourceKey) ?? -1,
+        sourceIndex: sources.indexAt(rowIndex) ?? sourceIndexByKey.get(sourceKey) ?? -1,
         sourceKeys,
         key,
         defined,
@@ -447,10 +437,8 @@ export function prepareBinnedData<Row>(
 export function prepareAggregatedData<Row>(
   kind: "Area" | "Bar",
   rows: readonly Row[],
-  rootRows: readonly Row[],
-  rowKey: PlotRowKey<Row>,
+  sources: AggregateSources,
   sourceIndexByKey: ReadonlyMap<PlotKey, number>,
-  sourceIndexByRow: ReadonlyMap<Row, number>,
   props: Readonly<Record<string, unknown>>,
   omittedKeys: Set<PlotKey>,
 ): readonly PreparedDatum<Row>[] {
@@ -463,7 +451,7 @@ export function prepareAggregatedData<Row>(
     const x = readChannel<Row>(row, index, props.x);
     const { series, rawSeries } = resolveSeries(row, index, props);
     if (!validScaleValue(x) || (props.group != null && series == null)) {
-      omittedKeys.add(sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key));
+      omittedKeys.add(sources.keyAt(index));
       continue;
     }
     const groupKey = compositeIdentity(serializeValue(x), series);
@@ -478,23 +466,13 @@ export function prepareAggregatedData<Row>(
     const contributingIndexSet = new Set(contributingIndices);
     for (const candidate of group.indices) {
       if (!contributingIndexSet.has(candidate)) {
-        omittedKeys.add(
-          sourceKeyForDatum(
-            rows[candidate]!,
-            candidate,
-            rootRows,
-            rowKey,
-            sourceIndexByRow,
-            props.key,
-          ),
-        );
+        omittedKeys.add(sources.keyAt(candidate));
       }
     }
     const index = contributingIndices[0] ?? group.indices[0]!;
     const row = rows[index]!;
-    const source = sourceIdentity(row, rootRows, rowKey, sourceIndexByRow);
-    const sourceKey = sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key);
-    const sourceKeys = lineageKeys(rows, contributingIndices, rootRows, rowKey, sourceIndexByRow);
+    const sourceKey = sources.keyAt(index);
+    const sourceKeys = sources.lineage(contributingIndices);
     const y = aggregateIndices(rows, group.indices, yExpression);
     const defined = isFiniteNumber(y);
     if (!defined) {
@@ -504,7 +482,7 @@ export function prepareAggregatedData<Row>(
     result.push(
       Object.freeze({
         row,
-        sourceIndex: source?.sourceIndex ?? sourceIndexByKey.get(sourceKey) ?? -1,
+        sourceIndex: sources.indexAt(index) ?? sourceIndexByKey.get(sourceKey) ?? -1,
         sourceKeys,
         key: compositeIdentity(serializeValue(group.x), group.series),
         defined,
@@ -682,40 +660,6 @@ function sourceIdentity<Row>(
         key: readRowKey(rootRows[sourceIndex]!, sourceIndex, rowKey),
         sourceIndex,
       });
-}
-
-function sourceKeyForDatum<Row>(
-  row: Row,
-  index: number,
-  rootRows: readonly Row[],
-  rowKey: PlotRowKey<Row>,
-  sourceIndexByRow: ReadonlyMap<Row, number>,
-  markKey: unknown,
-): PlotKey {
-  return (
-    sourceIdentity(row, rootRows, rowKey, sourceIndexByRow)?.key ??
-    safeKey(row, index, markKey ?? rowKey)
-  );
-}
-
-function lineageKeys<Row>(
-  rows: readonly Row[],
-  indices: readonly number[],
-  rootRows: readonly Row[],
-  rowKey: PlotRowKey<Row>,
-  sourceIndexByRow: ReadonlyMap<Row, number>,
-): readonly PlotKey[] {
-  const result = new Set<PlotKey>();
-  for (const index of indices) {
-    // Repeated observations can share an object and still have distinct row keys.
-    if (rows === rootRows) {
-      result.add(readRowKey(rows[index]!, index, rowKey));
-      continue;
-    }
-    const source = sourceIdentity(rows[index]!, rootRows, rowKey, sourceIndexByRow);
-    if (source) result.add(source.key);
-  }
-  return Object.freeze([...result]);
 }
 
 function resolveSeriesInput(props: Readonly<Record<string, unknown>>): unknown {

@@ -1,5 +1,4 @@
 import type { PlotDescriptor } from "./descriptors";
-import { isChannelExpression } from "./expressions";
 import type {
   AxisProps,
   MeterSemantics,
@@ -335,13 +334,8 @@ function resolvePlotMargins(descriptors: readonly PlotDescriptor[]) {
 
 function requiresSourceRowLookup(descriptor: PlotDescriptor): boolean {
   const props = descriptor.props as Readonly<Record<string, unknown>>;
-  if (props.data != null || props.transform != null) return true;
-  if (descriptor.kind !== "Bar" && descriptor.kind !== "Area") return false;
-  return (
-    (isChannelExpression(props.x) && props.x.kind === "bin") ||
-    (isChannelExpression(props.y) &&
-      (props.y.kind === "count" || props.y.kind === "sum" || props.y.kind === "mean"))
-  );
+  // Filters, sorts and aggregates now carry the original observation index.
+  return props.data != null || (descriptor.kind === "Rect" && props.transform != null);
 }
 
 function buildSourceRowRecords<Row>(

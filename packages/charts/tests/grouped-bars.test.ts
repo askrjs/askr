@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 import { compilePlotScene } from "../src/compiler";
-import { bin, constant, count, normalize, stack, sum } from "../src/expressions";
+import {
+  bin,
+  constant,
+  count,
+  filterRows,
+  normalize,
+  sortRows,
+  stack,
+  sum,
+} from "../src/expressions";
 import type { PlotDescriptor } from "../src/descriptors";
 
 const rows = [
@@ -55,13 +64,71 @@ describe("grouped bars", () => {
     },
   );
 
-  it("uses explicit legend order and reserves absent series", () => {
-    const scene = chart({}, [
-      { kind: "Scale", props: { channel: "color", domain: ["Store", "Wholesale", "Web"] } },
-    ]);
-    const [, store, web] = scene.marks;
+  it.each([{}, { fill: constant("#003456"), stroke: "channel" }])(
+    "uses explicit legend order and reserves absent series with %o",
+    (paint) => {
+      const scene = chart(paint, [
+        { kind: "Scale", props: { channel: "color", domain: ["Store", "Wholesale", "Web"] } },
+      ]);
+      const [, store, web] = scene.marks;
+      if (store?.kind !== "bar" || web?.kind !== "bar") throw new Error("Expected bars");
+      expect(web.x - store.x).toBeCloseTo((2 * scene.scales.x!.bandwidth!) / 3);
+    },
+  );
+
+  it("reserves inferred slots only for groups in the bar layer", () => {
+    const scene = chart({}, [{ kind: "Point", props: { x: "day", y: "orders", fill: "day" } }]);
+    const [, store, web] = scene.marks.filter((mark) => mark.kind === "bar");
     if (store?.kind !== "bar" || web?.kind !== "bar") throw new Error("Expected bars");
-    expect(web.x - store.x).toBeCloseTo((2 * scene.scales.x!.bandwidth!) / 3);
+    expect(scene.legends[0]?.items.map((item) => item.label)).toEqual([
+      "Mon",
+      "Tue",
+      "Web",
+      "Store",
+    ]);
+    expect(store.x - web.x).toBeCloseTo(scene.scales.x!.bandwidth! / 2);
+    expect(web.x).toBeCloseTo(Number(scene.scales.x!.map("Tue")) + 1);
+  });
+
+  it.each([false, true])(
+    "tracks repeated observations through sorting and filtering (binned %s)",
+    (binned) => {
+      const data = [...rows, rows[0]!, rows[0]!];
+      const scene = chart(
+        {
+          x: binned ? bin("orders", { thresholds: 1 }) : "day",
+          y: sum("orders"),
+          transform: [
+            sortRows({ by: (_, index) => index, direction: "descending" }),
+            filterRows((_, index) => index < 2),
+          ],
+        },
+        [],
+        data,
+      );
+      expect(scene.hits).toMatchObject([
+        { channels: { y: 24 }, sourceIndex: 4, sourceKeys: [4, 3] },
+      ]);
+      expect(scene.sourceRowRecords.filter((row) => row.visible).map((row) => row.key)).toEqual([
+        3, 4,
+      ]);
+    },
+  );
+
+  it("keeps the original key of a surviving repeated observation without aggregation", () => {
+    const scene = chart(
+      { transform: filterRows((_, index) => index > 0) },
+      [],
+      [rows[0]!, rows[0]!],
+    );
+    expect(scene.hits).toMatchObject([{ sourceKeys: [1], sourceIndex: 1, key: 1 }]);
+  });
+
+  it("counts each missing observation once even when rows share an object", () => {
+    const missing = { ...rows[0]!, orders: NaN };
+    const scene = chart({ y: sum("orders") }, [], [missing, rows[0]!, missing]);
+    expect(scene.omittedRowCount).toBe(2);
+    expect(scene.hits).toMatchObject([{ sourceKeys: [1] }]);
   });
 
   it("sums repeated values per group, excluding missing keys from lineage", () => {

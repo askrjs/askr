@@ -17,6 +17,8 @@ export interface ResolvedScale {
   readonly clamp: boolean;
   readonly reverse: boolean;
   readonly omittedValueCount: number;
+  /** An ordinal legend can deliberately include categories absent from a layer. */
+  readonly explicitOrdinalDomain?: boolean;
   readonly bandwidth?: number;
   readonly step?: number;
   /** Unbounded coordinate used to measure zoom extents for continuous scales. */
@@ -674,6 +676,7 @@ function createCategoricalScale(
       type,
       domain,
       range: actualRange,
+      explicitOrdinalDomain: options.domain != null,
       clamp: false,
       reverse: options.reverse ?? false,
       omittedValueCount: omitted,
