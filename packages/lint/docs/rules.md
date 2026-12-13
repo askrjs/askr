@@ -16,8 +16,10 @@ warnings. Use `vp lint --format json` for machine-readable diagnostics.
   packages. Color fixtures are exempt in `test/`, `tests/`, and `__tests__/`
   directories and files ending in `.test`, `.tests`, or `.spec` with a supported
   JavaScript or TypeScript extension, including `.mjs`, `.cjs`, `.mts`, and `.cts`.
-  Both `/` and `\\` path separators are recognized. This exemption applies only
-  to color literals: token names, cancellation, and other rules still run in tests.
+  Both `/` and `\\` path separators are recognized. Tests may also name a token
+  as the first argument of `element.style.setProperty()` or
+  `element.style.removeProperty()` to exercise theme overrides. The rule still
+  checks token references in values and other literals. Other rules still run.
 - `askr/stable-render-call` enforces stable top-level calls for state, derived
   values, selectors, resources, lifecycle operations, actions, queries, and
   mutations where the AST establishes a component render context.

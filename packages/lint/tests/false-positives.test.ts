@@ -374,6 +374,27 @@ test.each([
   expect(await findings(rule, { "src/main.tsx": code })).toEqual([]);
 });
 
+test("theme fixtures can set and restore CSS properties without exempting other token uses", async () => {
+  const override = 'document.documentElement.style.setProperty("--ak-space-md", "13px");';
+  const actual = await findings("no-hardcoded-theme-token", {
+    "tests/browser/spacing.spec.ts": `
+      await page.evaluate(() => {
+        ${override}
+        document.documentElement.style.removeProperty("--ak-space-md");
+      });
+    `,
+    "src/spacing.test.ts": override,
+    "src/spacing.ts": override,
+    "tests/value.ts": 'element.style.setProperty("color", "var(--ak-color-text)");',
+    "tests/unrelated.ts": 'settings.setProperty("--ak-space-md", "13px");',
+  });
+  expect(actual.map(({ file }) => file).sort()).toEqual([
+    "src/spacing.ts",
+    "tests/unrelated.ts",
+    "tests/value.ts",
+  ]);
+});
+
 test("SSR accepts guarded and client-owned accesses while reporting an unguarded branch", async () => {
   const actual = await findings("ssr-browser-global", {
     "entry-server.tsx": `
