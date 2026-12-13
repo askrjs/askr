@@ -706,7 +706,8 @@ function createCategoricalScale(
   const paddingOuter = normalizePadding(options.paddingOuter ?? shorthandPadding, Number.MAX_VALUE);
   const denominator = Math.max(1, count - paddingInner + paddingOuter * 2);
   const step = (stop - start) / denominator;
-  const offset = (stop - start - step * (count - paddingInner)) / 2;
+  const unpaddedPoints = type === "point" && paddingOuter === 0 && count > 1;
+  const offset = unpaddedPoints ? 0 : (stop - start - step * (count - paddingInner)) / 2;
   const bandwidth = type === "point" ? 0 : step * (1 - paddingInner);
 
   const scale: ResolvedScale = {
@@ -724,6 +725,8 @@ function createCategoricalScale(
       const index = indexByKey.get(valueKey(value));
       if (index == null) return unknownValue;
       const orderedIndex = reversedRange ? count - 1 - index : index;
+      // Fractional steps can place an endpoint just outside the plot's clipping bounds.
+      if (unpaddedPoints && orderedIndex === count - 1) return stop;
       return start + offset + step * orderedIndex;
     },
     ticks() {
