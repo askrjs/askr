@@ -7,9 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = mkdtempSync(join(tmpdir(), "askr-ci-gate-"));
-const gate = fileURLToPath(
-  new URL("../../.github/actions/require-main-ci/require-main-ci.sh", import.meta.url),
-);
+const gate = fileURLToPath(new URL("../tooling/require-main-ci.sh", import.meta.url));
 const repository = "askrjs/askr";
 const sha = "a".repeat(40);
 const goodRun = {

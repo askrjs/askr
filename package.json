@@ -47,7 +47,7 @@
     "test:types": "npm run test:types --workspace packages --if-present",
     "test:installed": "npm run test:installed --workspace packages --if-present",
     "test:coverage": "npm run test:coverage --workspace packages --if-present",
-    "test:workspace": "npm ls --depth=0 --parseable && node --test tests/*.test.ts tests/actions/*.test.ts",
+    "test:workspace": "npm ls --depth=0 --parseable && node --test tests/*.test.ts",
     "test:packed": "npm run test:packed --workspace packages --if-present",
     "check:windows": "npm run test:unit -w @askrjs/askr && npm run test:unit -w @askrjs/vite -- tests/image-pipeline.test.ts",
     "check:server": "npm run verify -w @askrjs/schema -w @askrjs/server -w @askrjs/node -w @askrjs/testing && npm run verify:node -w @askrjs/auth",
