@@ -51,7 +51,7 @@ import {
 } from "./controller/selection";
 import type { ControllerState, FocusTarget } from "./controller/state";
 import { syncPlotSemantics } from "./controller/semantics";
-import { hideTooltip } from "./controller/tooltip";
+import { hideTooltip, positionTooltip } from "./controller/tooltip";
 import {
   applyCanvasViewTransform,
   clearCanvasTransform,
@@ -624,12 +624,23 @@ export function paintBase<Row>(state: ControllerState<Row>): void {
   if (state.transientView && state.scene.interactions.zoom)
     applyCanvasViewTransform(state, state.transientView, state.scene.interactions.zoom.axes);
   else state.hitIndex = createHitIndex(state.scene.hits, state.scene);
-  const primary = state.hoverCohort[0];
+  reanchorInspection(state);
+}
+
+function reanchorInspection<Row>(state: ControllerState<Row>): void {
+  const previous = state.hoverCohort;
+  const primary = previous[0];
   if (!primary || state.pendingInspectionPoint) return;
-  const final = state.hitIndex.regions.find((hit) => hit.id === primary.id);
-  if (!final) return clearInspection(state);
-  const { x, y } = hitCenter(final);
-  inspectHits(state, inspectionHits(state, x, y, final));
+  const presented = state.hitIndex.regions.find((hit) => hit.id === primary.id);
+  if (!presented) return clearInspection(state);
+  if (state.focusIndex >= 0) state.focusIndex = filteredHits(state).indexOf(presented);
+  const { x, y } = hitCenter(presented);
+  const cohort = inspectionHits(state, x, y, presented);
+  // Frames share the same data. Moving the tooltip should not announce that data again.
+  if (cohort.length === previous.length && cohort.every((hit, i) => hit.id === previous[i]!.id)) {
+    state.hoverCohort = cohort;
+    positionTooltip(state, x, y);
+  } else inspectHits(state, cohort);
 }
 
 function paintBaseScene<Row>(state: ControllerState<Row>, scene: PlotScene<Row>): void {
@@ -699,6 +710,10 @@ function paintKeyedTransitionFrame<Row>(
   state.transitionScene = presentedScene;
   state.hitIndex = createHitIndex(hits, { width: next.width, height: next.height });
   paintBaseScene(state, presentedScene);
+  if (state.hoverCohort.length) {
+    reanchorInspection(state);
+    paintOverlay(state);
+  }
 }
 
 function visibleTransitionMarks<Row>(

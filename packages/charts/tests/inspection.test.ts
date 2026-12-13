@@ -38,6 +38,40 @@ const scales = ["x", "y"].map((channel) => ({
 }));
 
 describe("shared value inspection", () => {
+  it.each(["Bar", "Point", "Line", "Area", "Rule"] as const)(
+    "keeps independent %s layers on the same rows distinct in a projected frame",
+    (kind) => {
+      const { scene } = plot(
+        [
+          { x: 1, y: 2, z: 7 },
+          { x: 9, y: 8, z: 3 },
+        ],
+        [...scales, { kind, props: { x: "x", y: "y" } }, { kind, props: { x: "x", y: "z" } }],
+      );
+      const projected = projectHitRegions(scene.hits, scene.marks);
+      expect(projected).toHaveLength(4);
+      expect(projected.map(hitCenter)).toEqual(scene.hits.map(hitCenter));
+      const firstLayer = scene.marks.slice(0, scene.marks.length / 2);
+      const remaining = projectHitRegions(scene.hits, firstLayer);
+      expect(remaining.map((hit) => hit.markOrdinal)).toEqual([0, 0]);
+    },
+  );
+
+  it("uses the presented geometry only once for a keyboard inspection", () => {
+    const state = plot([{ x: 2, y: 5 }], [...scales, point]);
+    expect(filteredHits(state)).toHaveLength(1);
+    const projected = transformHitRegions(state.scene.hits, {
+      scaleX: 1,
+      scaleY: 1,
+      translateX: 0,
+      translateY: 12,
+    });
+    state.hitIndex = createHitIndex(projected, state.scene);
+    const focused = filteredHits(state)[0]!;
+    const { x, y } = hitCenter(focused);
+    expect(inspectionHits(state, x, y, focused)).toEqual(projected);
+  });
+
   it("inspects a shifted label directly without snapping unrelated readings to its column", () => {
     const state = plot(
       [

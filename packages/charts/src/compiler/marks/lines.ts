@@ -111,6 +111,7 @@ export function compileLines<Row>(
             key: datum.key,
             mark: "line",
             markOrdinal: mark.ordinal,
+            markId: sceneMark.id,
             title: hitTitle(datum),
             channels: datum.values,
             series: datum.series,

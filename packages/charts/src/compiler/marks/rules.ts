@@ -58,6 +58,7 @@ export function compileRules<Row>(
         key: datum.key,
         mark: "rule",
         markOrdinal: mark.ordinal,
+        markId: sceneMark.id,
         title: hitTitle(datum),
         channels: datum.values,
         series: datum.series,

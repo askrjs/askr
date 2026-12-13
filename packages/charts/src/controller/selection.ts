@@ -204,11 +204,12 @@ export function queryVisibleHit<Row>(
 }
 
 export function filteredHits<Row>(state: InspectionState<Row>): readonly HitRegion<Row>[] {
-  const cache = inspectionCache(state, state.scene.hits);
+  const regions = state.hitIndex.regions;
+  const cache = inspectionCache(state, regions);
   if (!cache.keyboard) {
     const seen = new Map<number, Set<PlotKey>>();
     cache.keyboard = Object.freeze(
-      state.scene.hits.filter((hit) => {
+      regions.filter((hit) => {
         if (hit.series && state.hiddenSeries.has(hit.series)) return false;
         if (hit.mark !== "line" && hit.mark !== "area") return true;
         // A clipped run can repeat an endpoint. Inspect its key once in this layer.

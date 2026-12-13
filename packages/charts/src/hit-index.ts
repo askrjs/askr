@@ -218,8 +218,8 @@ export function projectHitRegions<Row>(
   const byKind = new Map<
     SceneMark<Row>["kind"],
     {
-      ids: Map<string, number>;
-      keys: Map<PlotKey, number>;
+      ids: Map<string, SceneMark<Row>>;
+      keys: Map<PlotKey, SceneMark<Row>>;
     }
   >();
   for (let index = marks.length - 1; index >= 0; index--) {
@@ -229,10 +229,10 @@ export function projectHitRegions<Row>(
       lookup = { ids: new Map(), keys: new Map() };
       byKind.set(mark.kind, lookup);
     }
-    lookup.ids.set(mark.id, index);
-    lookup.keys.set(mark.key, index);
+    lookup.ids.set(mark.id, mark);
+    lookup.keys.set(mark.key, mark);
     if (mark.sourceKeys) {
-      for (const key of mark.sourceKeys) lookup.keys.set(key, index);
+      for (const key of mark.sourceKeys) lookup.keys.set(key, mark);
     }
   }
 
@@ -243,10 +243,13 @@ export function projectHitRegions<Row>(
     const lookup = byKind.get(region.mark);
     if (!lookup) continue;
     const byId = region.markId === undefined ? undefined : lookup.ids.get(region.markId);
-    // Independent labels for a single row can have different anchors and alignment.
-    const byKey =
-      region.mark === "text" && region.markId != null ? undefined : lookup.keys.get(region.key);
-    const mark = marks[Math.min(byId ?? marks.length, byKey ?? marks.length)];
+    // A filtered layer must not borrow another layer's mark for the same row.
+    if (region.markId != null && region.markOrdinal != null && !byId) continue;
+    // A path contains several row keys. projectedShape checks the actual point.
+    const mark =
+      byId && (byId.kind === "line" || byId.kind === "area" || byId.key === region.key)
+        ? byId
+        : lookup.keys.get(region.key);
     if (!mark) continue;
     const shape = projectedShape(region, mark, points, lineShapes);
     if (!shape) continue;

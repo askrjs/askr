@@ -75,6 +75,19 @@ describe("tooltip inspection", () => {
     );
   });
 
+  it("distinguishes adjacent large integer readings", () => {
+    const data = rows.map((row, index) => ({ ...row, value: Number.MAX_SAFE_INTEGER - index }));
+    const tooltip = inspect(() => (
+      <Plot.Root data={data} rowKey="id" label="Requests" locale="en-US">
+        <Plot.Point x="timestamp" y="value" />
+        <Plot.Tooltip mode="x" />
+      </Plot.Root>
+    ));
+    expect([...tooltip.querySelectorAll("dd")].map((entry) => entry.textContent)).toEqual(
+      data.map((row) => row.value.toLocaleString("en-US")),
+    );
+  });
+
   it("should present each aligned series once across line and point layers", () => {
     const tooltip = inspect(() => (
       <Plot.Root data={rows} rowKey="id" label="Requests">

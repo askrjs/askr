@@ -114,6 +114,7 @@ export function compileArcs<Row>(
         key: datum.key,
         mark: "arc",
         markOrdinal: mark.ordinal,
+        markId: sceneMark.id,
         title: hitTitle(datum),
         channels: datum.values,
         series: datum.series,

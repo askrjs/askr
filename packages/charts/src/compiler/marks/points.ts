@@ -85,6 +85,7 @@ export function compilePoints<Row>(
         key: datum.key,
         mark: "point",
         markOrdinal: mark.ordinal,
+        markId: sceneMark.id,
         title: hitTitle(datum),
         channels: datum.values,
         series: datum.series,

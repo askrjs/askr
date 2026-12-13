@@ -89,6 +89,38 @@ describe("inspection across controller updates", () => {
     );
   });
 
+  it("keeps keyboard focus on the moving point without repeating the announcement", () => {
+    motion.matches = false;
+    motion.dispatchEvent(new Event("change"));
+    const next = [{ ...rows[0]!, x: 8 }, rows[1]!];
+    const format = vi.fn(() => "Web");
+    const options = config(next);
+    plot.update({
+      ...options,
+      descriptors: options.descriptors.map((descriptor) =>
+        descriptor.kind === "Tooltip" ? { kind: "Tooltip", props: { format } } : descriptor,
+      ),
+    });
+    vi.advanceTimersToNextFrame();
+    key("ArrowRight");
+    const tooltip = host.querySelector<HTMLElement>('[data-slot="plot-tooltip"]')!;
+    const anchor = () => hitCenter(plot.runtimeSnapshot.scene.hits[0]!).x;
+    const initial = anchor();
+    expect(parseFloat(tooltip.style.left)).toBeCloseTo(initial + 12);
+    vi.advanceTimersByTime(48);
+    expect(anchor()).toBeGreaterThan(initial);
+    expect(parseFloat(tooltip.style.left)).toBeCloseTo(anchor() + 12);
+    vi.advanceTimersByTime(500);
+    expect(parseFloat(tooltip.style.left)).toBeCloseTo(anchor() + 12);
+    expect(format).toHaveBeenCalledTimes(1);
+    key("Enter");
+    expect(activate).toHaveBeenCalledWith(
+      next[0],
+      "a",
+      expect.objectContaining({ origin: "keyboard" }),
+    );
+  });
+
   it.each(["legend", "reduced motion", "completion"])(
     "restores final hit positions after %s ends a live transition",
     (cause) => {

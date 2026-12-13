@@ -31,7 +31,7 @@ function formatValue<Row>(value: unknown, cache: InspectionCache<Row>, utc: bool
   if (value == null) return "missing";
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return "missing";
-    cache.numbers ??= new Intl.NumberFormat(cache.locale, { maximumSignificantDigits: 15 });
+    cache.numbers ??= new Intl.NumberFormat(cache.locale, { maximumSignificantDigits: 17 });
     return cache.numbers.format(value);
   }
   return String(value);
@@ -187,6 +187,12 @@ export function updateTooltip<Row>(state: ControllerState<Row>, x: number, y: nu
   tooltip.hidden = false;
   tooltip.dataset.open = "true";
   tooltip.setAttribute("aria-hidden", "false");
+  positionTooltip(state, x, y);
+}
+
+export function positionTooltip<Row>(state: ControllerState<Row>, x: number, y: number): void {
+  const tooltip = state.tooltip;
+  if (!tooltip || tooltip.hidden) return;
   const frame = tooltip.offsetParent instanceof HTMLElement ? tooltip.offsetParent : state.host;
   const frameWidth = frame.clientWidth || state.scene.width;
   const frameHeight = frame.clientHeight || state.scene.height;
