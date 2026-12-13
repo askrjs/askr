@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-12
+
 ### Fixed
 
 - Respect native hiding and disabled links, keep closed overlays out of the tab
@@ -15,10 +17,6 @@
 - Keep server-rendered pages in standards mode when optional tags are omitted.
 - Fix responsive and nested layouts, navbar collapse, vertical input groups,
   RTL switches and sliders, short skeletons and nested preset contrast.
-
-## 0.7.0 - 2026-12-12
-
-- Align the package version with the coordinated Askr release.
 
 ## 0.5.2 - 2026-11-28
 

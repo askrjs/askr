@@ -2,12 +2,6 @@
 
 ## Unreleased
 
-### Fixed
-
-- Keep keyed rows up to date after store edits, preserve record identity across filtering, and retain focus when moving rows.
-- Reconcile bound inputs after user edits and apply range limits before setting the value. JSX now accepts `min`, `max`, and `step` on inputs.
-- Settle active resources when the loader independently aborts and stop watchers when their callbacks or cleanup unmount the app.
-
 ## 0.7.0 - 2026-12-12
 
 ### Added
@@ -17,6 +11,12 @@
 - Accept a caller's `AbortSignal` in `action().submit(input, { signal })`.
 - Signal WebMCP discovery readiness during startup and route changes. Use `waitForWebMcpToolsUntil` for asynchronous setup owned by the application.
 - Inspect native WebMCP form exposure and drive cancellable browser invocations with `webMcpBrowser` from `@askrjs/askr/testing`.
+
+### Fixed
+
+- Keep keyed rows up to date after store edits, preserve record identity across filtering, and retain focus when moving rows.
+- Reconcile bound inputs after user edits and apply range limits before setting the value. JSX now accepts `min`, `max`, and `step` on inputs.
+- Settle active resources when the loader independently aborts and stop watchers when their callbacks or cleanup unmount the app.
 
 ## 0.5.3 - 2026-12-07
 
