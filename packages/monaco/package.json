@@ -55,14 +55,16 @@
     "check": "npm run build && npm run verify",
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
-    "test": "npm run test:unit && npm run test:integration && npm run test:jsdom && npm run test:browser && npm run test:exports",
+    "test": "npm run test:node && npm run test:browser",
+    "test:node": "npm run test:unit && npm run test:integration && npm run test:jsdom && npm run test:exports",
     "test:browser": "playwright test",
     "test:integration": "vp test run tests/integration",
     "test:jsdom": "vp test run -c ../../tooling/components.config.ts --project jsdom",
     "test:types": "tsc -p tsconfig.type-tests.json --noEmit",
     "test:unit": "vp test run -c ../../tooling/components.config.ts --project unit",
     "test:exports": "node tests/package-surface.ts",
-    "verify": "npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check"
+    "verify": "npm run verify:node && npm run test:browser",
+    "verify:node": "npm run lint && npm run typecheck && npm run test:node && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
     "@askrjs/askr": "^0.5.1 || ^0.7.0",

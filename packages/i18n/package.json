@@ -56,7 +56,8 @@
     "prepack": "npm run build",
     "prepublishOnly": "npm run check",
     "test:installed": "node tests/installed-smoke.ts",
-    "verify": "npm run lint && npm run typecheck && npm test && npm run test:installed && npm run test:publint && npm run pack:check"
+    "verify": "npm run verify:node && npm run test:browser",
+    "verify:node": "npm run lint && npm run typecheck && npm run test:unit && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
     "@askrjs/askr": "^0.5.1 || ^0.7.0"

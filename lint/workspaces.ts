@@ -65,16 +65,22 @@ function validateWorkspaces() {
 
 function validateSuites() {
   const scripts: Record<string, string> = read("package.json").scripts;
-  const assigned = Object.entries(scripts)
-    .filter(([key, command]) => key.startsWith("check:") && command.startsWith("npm run verify"))
-    .flatMap(([, command]) => command.split(" -w ").slice(1))
-    .filter((name) => name.startsWith("@askrjs/"));
+  const commands = Object.entries(scripts)
+    .filter(([key]) => key.startsWith("check:"))
+    .flatMap(([, command]) => command.split(" && "));
+  const assigned = (script: string) =>
+    commands
+      .filter((command) => command.startsWith(`npm run ${script} -w `))
+      .flatMap((command) => command.split(" -w ").slice(1))
+      .map((workspace) => workspace.split(" ")[0]);
   const expected = packages.map((dir) => {
     const manifest = read(dir + "/package.json");
     assert.ok(manifest.scripts.verify, dir);
     return manifest.name;
   });
-  assert.deepEqual(assigned.sort(), expected.sort());
+  const split = assigned("verify:node");
+  assert.deepEqual([...assigned("verify"), ...split].sort(), expected.sort());
+  assert.deepEqual(assigned("test:browser").sort(), split.sort());
 }
 
 validateWorkspaces();
