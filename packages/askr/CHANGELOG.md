@@ -4,6 +4,10 @@
 
 ## 0.7.0 - 2026-12-12
 
+### Breaking changes
+
+- Require Node.js 26 or later.
+
 ### Added
 
 - Preview component-owned browser tools in `@askrjs/askr/webmcp` and declarative WebMCP attributes on native forms and `ActionForm`. Forms wait for user submission by default.

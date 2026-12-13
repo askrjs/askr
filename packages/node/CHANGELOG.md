@@ -4,7 +4,8 @@
 
 ## 0.7.0 - 2026-12-12
 
-- Align the package version with the coordinated Askr release.
+- Require Node.js 26 or later.
+- Include Node declarations when importing `@askrjs/node/mcp` on its own, including with TypeScript 7.
 
 ## 0.5.1 - 2026-11-28
 

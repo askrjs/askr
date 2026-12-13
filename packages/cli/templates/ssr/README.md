@@ -4,6 +4,8 @@ An Askr application with server rendering, browser hydration, and a Node product
 
 ## Commands
 
+Use Node.js 26 or later.
+
 ```bash
 npm install
 npm run dev

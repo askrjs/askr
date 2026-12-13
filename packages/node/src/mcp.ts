@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 import type { AuthContext } from "@askrjs/auth";
 import type { McpServer } from "@askrjs/server/mcp";
 import { randomUUID } from "node:crypto";

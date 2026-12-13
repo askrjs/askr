@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import ts from "typescript";
-import { satisfies } from "semver";
+import { minVersion, satisfies } from "semver";
 import { expect, test, vi } from "vite-plus/test";
+import cliManifest from "../package.json" with { type: "json" };
 import { runAddCli } from "../src/bin/add";
 import { runCli } from "../src/bin/cli";
 import { runCreateCli } from "../src/bin/create";
@@ -139,6 +140,19 @@ test.each(["analyze", "check", "doctor", "repair"])(
     expect(errors).toContain(`Unknown command: ${command}`);
   },
 );
+
+test("should reject Node versions below 26 before dispatching a command", async () => {
+  const { io, logs, errors } = createIo();
+  const originalVersion = process.versions.node;
+  try {
+    Object.defineProperty(process.versions, "node", { value: "25.9.0" });
+    expect(await runCli(["--help"], io)).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(logs).toHaveLength(0);
+  } finally {
+    Object.defineProperty(process.versions, "node", { value: originalVersion });
+  }
+});
 
 test("should ensure runCli prints version for short and long flags", async () => {
   const packageJson = JSON.parse(
@@ -553,7 +567,7 @@ test("should ensure runCreateCli scaffolds a function-first full-stack project",
     expect(packageJson).toMatch(/"@askrjs\/schema"/);
     expect(packageJson).toMatch(/"@askrjs\/i18n"/);
     expect(packageJson).toMatch(/"@askrjs\/otel"/);
-    expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/askr"])).toBe(true);
+    expect(minVersion(packageManifest.dependencies["@askrjs/askr"])?.version).toBe("0.5.2");
     expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/themes"])).toBe(true);
     expect(satisfies("0.5.1", packageManifest.dependencies["@askrjs/ui"])).toBe(true);
     expect(satisfies("0.5.1", packageManifest.devDependencies["@askrjs/vite"])).toBe(true);
@@ -589,7 +603,7 @@ test("should ensure templates require the 0.5 platform floor", async () => {
       await fs.readFile(new URL(`../templates/${template}/package.json`, import.meta.url), "utf8"),
     ) as { dependencies: Record<string, string> };
 
-    expect(satisfies("0.5.1", manifest.dependencies["@askrjs/askr"]), template).toBe(true);
+    expect(minVersion(manifest.dependencies["@askrjs/askr"])?.version, template).toBe("0.5.2");
     if (manifest.dependencies["@askrjs/themes"]) {
       expect(satisfies("0.5.1", manifest.dependencies["@askrjs/themes"]), template).toBe(true);
     }
@@ -850,14 +864,34 @@ test("should ensure runAddCli transactionally scaffolds both database dialects",
       };
       expect(definition).toContain(`from '@askrjs/orm/${dialect}'`);
       expect(definition).toContain(`driver: ${dialect}()`);
-      expect(manifest.dependencies["@askrjs/orm"]).toBe(">=0.5.0 <0.6.0");
-      expect(manifest.dependencies.pg).toBe(dialect === "postgres" ? "^8.16.0" : undefined);
+      expect(satisfies("0.5.0", manifest.dependencies["@askrjs/orm"])).toBe(true);
+      expect(satisfies(cliManifest.version, manifest.dependencies["@askrjs/orm"])).toBe(true);
+      for (const [name, peer] of Object.entries({ pg: "^8.23.1", "pg-query-stream": "^4.17.1" })) {
+        if (dialect === "postgres") {
+          expect(satisfies(minVersion(manifest.dependencies[name])!, peer)).toBe(true);
+        } else {
+          expect(manifest.dependencies[name]).toBeUndefined();
+        }
+      }
       await expect(
         fs.access(path.join(tempRoot, "src", "database", "migrations", ".gitkeep")),
       ).resolves.toBeUndefined();
     } finally {
       await fs.rm(tempRoot, { recursive: true, force: true });
     }
+  }
+});
+
+test("should preserve existing ORM and PostgreSQL dependency selections", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-database-existing-"));
+  try {
+    const file = path.join(root, "package.json");
+    const dependencies = { "@askrjs/orm": "~0.7.0", pg: "8.23.1", "pg-query-stream": "4.17.1" };
+    await fs.writeFile(file, JSON.stringify({ name: "database-app", dependencies }));
+    expect(await runAddCli(["database", "postgres", "--cwd", root], createIo().io)).toBe(0);
+    expect(JSON.parse(await fs.readFile(file, "utf8")).dependencies).toEqual(dependencies);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
   }
 });
 
@@ -889,9 +923,8 @@ test("should ensure concurrent database generators report one complete winner", 
     expect(results.sort()).toEqual([0, 1]);
     const definition = await fs.readFile(path.join(tempRoot, "src/database/index.ts"), "utf8");
     expect(definition.includes("sqlite()") || definition.includes("postgres()")).toBe(true);
-    expect(
-      JSON.parse(await fs.readFile(path.join(tempRoot, "package.json"), "utf8")).dependencies,
-    ).toHaveProperty("@askrjs/orm", ">=0.5.0 <0.6.0");
+    const pkg = JSON.parse(await fs.readFile(path.join(tempRoot, "package.json"), "utf8"));
+    expect(satisfies(cliManifest.version, pkg.dependencies["@askrjs/orm"])).toBe(true);
   } finally {
     await fs.rm(tempRoot, { recursive: true, force: true });
   }

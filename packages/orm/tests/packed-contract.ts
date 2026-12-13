@@ -82,7 +82,7 @@ try {
     cwd: consumer,
     stdio: "pipe",
   });
-  // Also qualify the documented optional-peer minimum with a normal install.
+  // Consumers install the two driver peers. The ORM supplies the pool types.
   npm(
     [
       "install",
@@ -94,7 +94,6 @@ try {
       path.join(consumer, packed.filename),
       "pg@8.23.1",
       "pg-query-stream@4.17.1",
-      "@types/pg@8.23.1",
       "@types/node@26.6.12",
     ],
     consumer,
@@ -180,7 +179,7 @@ void [generated, codec, postgresOptions, invalidPool, sqliteOptions];\n`,
       "--project",
       "tsconfig.json",
     ],
-    { cwd: consumer, stdio: "pipe", encoding: "utf8" },
+    { cwd: consumer, stdio: "inherit" },
   );
   const options = {
     strict: true,

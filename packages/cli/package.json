@@ -73,7 +73,6 @@
     "@askrjs/askr": "^0.5.1 || ^0.7.0",
     "@askrjs/fetch": "^0.5.0 || ^0.7.0",
     "@askrjs/schema": "^0.5.0 || ^0.7.0",
-    "@types/js-yaml": "^4.0.9",
     "@types/semver": "^7.8.0"
   },
   "peerDependencies": {
@@ -85,6 +84,6 @@
     }
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   }
 }

@@ -4,8 +4,13 @@
 
 ## 0.7.0 - 2026-12-12
 
+### Breaking changes
+
+- Require Node.js 26 or later.
+
 ### Fixed
 
+- Require Askr `^0.5.2 || ^0.7.0` to preserve `ThemeScope` when rendering deferred content on the server.
 - Respect native hiding and disabled links, keep closed overlays out of the tab
   order, and preserve visible selection cues in forced colors.
 - Keep slotted button types, select values, refs and classes intact. Ignore

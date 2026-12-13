@@ -36,6 +36,41 @@ async function linkPackage(consumerRoot, name) {
   await symlink(target, destination, process.platform === "win32" ? "junction" : "dir");
 }
 
+it("should resolve server types without hoisting transitive dependencies", async () => {
+  const root = await mkdtemp(join(tmpdir(), "askr-vite-server-types-"));
+  temporaryDirectories.push(root);
+  const installed = join(root, "node_modules", "@askrjs", "vite");
+  await mkdir(installed, { recursive: true });
+  await cp(join(repositoryRoot, "dist"), join(installed, "dist"), { recursive: true });
+  const manifest = await readFile(join(repositoryRoot, "package.json"), "utf8");
+  await writeFile(join(installed, "package.json"), manifest);
+  for (const name of Object.keys(JSON.parse(manifest).dependencies)) {
+    if (name.startsWith("@askrjs/")) await linkPackage(installed, name);
+  }
+  await writeFile(
+    join(root, "server.mts"),
+    [
+      'import { createDocumentApp } from "@askrjs/vite/server";',
+      'import app from "virtual:askr-server";',
+      'createDocumentApp(app, "<html></html>");',
+    ].join("\n"),
+  );
+  await exec(
+    process.execPath,
+    [
+      typescriptCli,
+      "--module",
+      "NodeNext",
+      "--target",
+      "ES2022",
+      "--strict",
+      "--noEmit",
+      "server.mts",
+    ],
+    { cwd: root },
+  );
+});
+
 it("should typecheck installed plugins in a Vite+ consumer", async () => {
   const rootDeclaration = await readFile(join(repositoryRoot, "dist", "index.d.ts"), "utf8");
   const serverDeclaration = await readFile(join(repositoryRoot, "dist", "server.d.ts"), "utf8");

@@ -12,7 +12,7 @@ npm install @askrjs/lucide
 ```
 
 Requires `@askrjs/askr` `>=0.5.0 <0.6.0` as a peer dependency.
-The repo toolchain expects Node `24+` for local builds and tests.
+The repo toolchain expects Node `26+` for local builds and tests.
 
 ## Usage
 

@@ -7,7 +7,7 @@ Askr is a TypeScript framework for building interactive web apps.
 One pizza feeds two people. Let's make a page that updates the order as
 more guests join.
 
-With Node.js 24+ installed, run these commands in your terminal.
+With Node.js 26+ installed, run these commands in your terminal.
 
 ```sh
 npx @askrjs/cli create startkit pizza-night

@@ -44,7 +44,7 @@ and hoists repeated static `class`, `className`, and `style` values only from
 actual JSX-runtime props objects. Matching text in strings, template literals,
 comments, and ordinary objects is outside the rewrite boundary.
 
-Responsive images require `sharp@^0.35.3`. Import `image` and `Image` from
+Responsive images require `sharp@^0.35.6`. Import `image` and `Image` from
 `@askrjs/vite/image`; declarations receive configurable widths, AVIF/WebP/source
 formats, quality, and inside/cover fit. Cover requires an aspect ratio. The
 client build must precede direct Node SSR/SSG so its checked image metadata is
@@ -52,28 +52,20 @@ available. See the root README for the complete example and defaults.
 
 ## Peer dependencies
 
-Use Vite+ 0.3.3 and its matching core alias for Askr projects:
+Install Askr (`>=0.5.1 <0.6.0` or `^0.7.0`) and Vite+. The
+[checkout starter](../examples/vite-plus/README.md) pairs Vite+ 1.10.0
+with its matching core alias.
 
-```bash
-npm install --save-dev vite-plus@0.3.3 vite@npm:@voidzero-dev/vite-plus-core@0.3.3 @askrjs/vite
+```sh
 npm install @askrjs/askr
+npm install -D @askrjs/vite
+npm install -D -E vite-plus@1.10.0 vite@npm:@voidzero-dev/vite-plus-core@8.4.2000
 ```
 
 Import `defineConfig` from `vite-plus`, use `vp dev` and `vp build`, and import
-component test APIs from `vite-plus/test` with `vp test`. Vite+ owns the `vite`
-alias; keep the two versions aligned and do not add a separate Vitest runner.
-The plugin retains optional public `vite` and `vite-plus` peers for compatibility.
-
-The installed tests retain plain Vite 8.2.2 as an internal plugin compatibility
-control and Vite+ 1.1.0 as a separate runtime characterization. Neither changes
-the standard Vite+ 0.3.3 toolchain. The
-[checkout starter](../examples/vite-plus/README.md) consumes the packed checkout.
-
-For API mocks, use MSW 2.15.0. The Vite+ 0.3.3 cohort has one known upstream
-optional Vite-alias peer diagnostic; its runtime coverage is not a peer-clean
-claim. MSW 3 remains outside the supported test/mock cohorts. See the
-[root README](../README.md#test-runners-and-api-mocks) for the exact importer
-paths, peer ranges and native/browser qualification boundaries.
+test APIs from `vite-plus/test` with `vp test`. The starter uses MSW 3.0.10.
+See [test runners and API mocks](../README.md#test-runners-and-api-mocks) for
+the worker setup and compatibility checks for older toolchains.
 
 ## See also
 

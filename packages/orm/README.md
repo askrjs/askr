@@ -1,6 +1,6 @@
 # `@askrjs/orm`
 
-SQL-shaped data access for PostgreSQL 16–18 and SQLite on Node 24 or newer.
+SQL-shaped data access for PostgreSQL 16–18 and SQLite on Node 26 or newer.
 
 This package keeps a deliberately narrow surface: it has no identity map, lazy
 loading, relation includes, nested writes, startup migration, or rollback

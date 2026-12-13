@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.7.0 - 2026-12-12
 
-- Align the package version with the coordinated Askr release.
+- Require Node.js 26 or later.
 
 ## 0.5.2 - 2026-11-28
 

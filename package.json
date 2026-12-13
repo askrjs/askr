@@ -84,7 +84,7 @@
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   },
   "packageManager": "npm@12.2.3",
   "allowScripts": {

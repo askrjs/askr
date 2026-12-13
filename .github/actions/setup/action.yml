@@ -7,9 +7,13 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: actions/setup-node@v7.2.0
+      with:
+        node-version: 'lts/*'
+        package-manager-cache: false
     - uses: voidzero-dev/setup-vp@v1.22.1
       with:
-        node-version: '26'
+        node-manager: false
         cache: true
         run-install: false
     - run: npm ci

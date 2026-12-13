@@ -9,7 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.7.0 - 2026-12-12
 
-- Align the package version with the coordinated Askr release.
+### Breaking changes
+
+- Require Node.js 26 or later.
+
+### Fixed
+
+- Declare the server dependency for consumers with isolated package installs.
+  Require Askr 0.5.1 or later in the 0.5 line to match the server peer.
+- Recommend the supported Sharp version when responsive image processing needs it.
 
 ## 0.5.1 - 2026-11-28
 

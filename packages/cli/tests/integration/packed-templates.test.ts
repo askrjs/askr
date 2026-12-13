@@ -124,8 +124,10 @@ test("should ensure packed CLI passes checks for every shipped template", async 
       const manifestPath = path.join(project, "package.json");
       const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as {
         devDependencies?: Record<string, string>;
+        engines: { node: string };
         scripts?: Record<string, string>;
       };
+      expect(manifest.engines.node).toBe(">=26.0.0");
       expect(validRange(manifest.devDependencies?.["@askrjs/lint"] ?? "invalid")).toBeTruthy();
       expect(manifest.scripts?.analyze).toBeUndefined();
       manifest.devDependencies = {

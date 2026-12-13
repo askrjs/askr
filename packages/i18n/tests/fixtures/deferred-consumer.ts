@@ -1,16 +1,24 @@
+/// <reference lib="es2024.promise" />
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { hydrateSPA } from "@askrjs/askr/boot";
 import { createI18n } from "@askrjs/i18n";
 import { jsx } from "@askrjs/askr/jsx-runtime";
-import { createRouteRegistry, route, Resolve, defer, routeData } from "@askrjs/askr/router";
+import {
+  createRouteRegistry,
+  route,
+  Resolve,
+  defer,
+  routeData,
+  type Deferred,
+} from "@askrjs/askr/router";
 import { renderRouteRequest } from "@askrjs/askr/ssr";
 
 const i18n = createI18n("en", {
   en: { greeting: () => "hello" },
   fr: { greeting: () => "bonjour" },
 });
-async function render(locale, pending) {
+async function render(locale: "fr" | "en", pending: Promise<string>) {
   const registry = createRouteRegistry(() =>
     route(
       "/",
@@ -18,7 +26,7 @@ async function render(locale, pending) {
         jsx(i18n.Scope, {
           locale,
           children: jsx(Resolve, {
-            value: routeData().load,
+            value: routeData<{ load: Deferred<string> }>().load,
             pending: "loading",
             children: () => jsx("p", { children: i18n.text("greeting") }),
           }),
@@ -32,10 +40,12 @@ async function render(locale, pending) {
 }
 const immediate = await render("fr", Promise.resolve("done"));
 assert.match(immediate.result.html, /<p>bonjour<\/p>/);
-const deferred = ["fr", "en"].map(() => Promise.withResolvers());
+const locales = ["fr", "en"] as const;
+const deferred = locales.map(() => Promise.withResolvers<string>());
 const [fr, en] = await Promise.all(
-  ["fr", "en"].map(async (locale, i) => {
+  locales.map(async (locale, i) => {
     const { result, registry } = await render(locale, deferred[i].promise);
+    assert.ok(result.stream);
     const reader = result.stream.getReader();
     const shell = new TextDecoder().decode((await reader.read()).value);
     assert.match(shell, /loading/);
@@ -64,7 +74,7 @@ try {
   for (const [index, { reader, shell, registry }, expected] of [
     [1, en, "hello"],
     [0, fr, "bonjour"],
-  ]) {
+  ] as const) {
     deferred[index].resolve("done");
     const decoder = new TextDecoder();
     const patch = decoder.decode((await reader.read()).value);
@@ -75,7 +85,7 @@ try {
     root.innerHTML = shell + patch + hydration;
     document.body.append(root);
     await hydrateSPA({ root, registry, hydrate: { verifyMarkup: true } });
-    assert.equal(root.querySelector("p").textContent, expected);
+    assert.equal(root.querySelector("p")?.textContent, expected);
     assert.equal(root.querySelector("template, askr-resolve"), null);
     root.remove();
   }

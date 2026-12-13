@@ -11,10 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
+- Require Node.js 26 or later for the CLI and all generated projects.
 - Install agent skills with `gh skill install askrjs/askr`. The CLI no longer
   bundles skills or supports `skills install`, `list`, `status`, or `sync`.
   Remove `--no-skills` from create scripts. Scaffolds still recommend skills
   and `askr skills review` remains available offline.
+
+### Fixed
+
+- Keep existing database dependency versions when scaffolding and allow the
+  current ORM release and its PostgreSQL peers in new projects.
+- Require Askr `^0.5.2 || ^0.7.0` in all starters so deferred rendering
+  preserves the active theme and locale.
 
 ## [0.6.0] - 2026-12-07
 

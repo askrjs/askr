@@ -43,9 +43,8 @@ its atomic ownership/locking contract; a shared cookie secret alone is not one.
 
 ## Configure HTTPS and one provider
 
-Use Node **24.21.0** and npm **12.0.1** for the qualified Vite+ toolchain. All
-build, lint, format and unit-test commands use Vite+ 0.3.3. TypeScript compilers,
-native Node serving and Playwright remain their explicit compiler/runtime gates.
+Use Node.js 26 or later and npm 12. Run the Vite+ commands from this workspace
+with the versions in the root lockfile.
 
 ```sh
 cp .env.example .env.local
@@ -236,7 +235,7 @@ drain within owned bounds. Native installed checks use public package export pat
 and module identities, not source aliases. The seven-stage final candidate helper
 also checks ordinary independent install/fresh-ci/lock/SRI/physical graph provenance.
 
-All 54 signed browser cases pass locally on Node 24.21.0/npm 12.0.1. Replay them
+Run the 54 signed browser cases on Node 26 with npm 12. Replay them
 against the exact coordinated candidate graph before release. They establish
 simulated protocol/application evidence. Live service qualification is deferred
 in [Auth #71](https://github.com/askrjs/askr-auth/issues/71).

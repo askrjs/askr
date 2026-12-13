@@ -10,6 +10,8 @@ for Askr apps. It generates project blueprints, recommends skills, and reviews a
 
 ## Install
 
+The CLI and generated projects require Node.js 26 or later.
+
 ```bash
 npm install -g @askrjs/cli
 ```
@@ -72,6 +74,11 @@ tests, and the build. For command replacements and configuring an existing
 project, see the [project validation guide](./docs/guardrails.md).
 
 ## Database tooling
+
+`askr add database sqlite` adds the ORM dependency.
+`askr add database postgres` also adds `pg` and `pg-query-stream`. Both
+commands keep your existing dependency versions. Run `npm install` after
+scaffolding the database.
 
 `askr database ...` is a lazy front end. The CLI resolves
 `@askrjs/orm/tooling` from the target project and delegates the complete

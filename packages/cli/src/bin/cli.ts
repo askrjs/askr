@@ -46,6 +46,11 @@ export async function runCli(
   args: string[] = process.argv.slice(2),
   io: CliIo = console,
 ): Promise<number> {
+  if (Number.parseInt(process.versions.node, 10) < 26) {
+    io.error(`Askr requires Node.js 26 or later. You are using Node.js ${process.versions.node}.`);
+    return 1;
+  }
+
   const command = args[0];
 
   if (command === "--version" || command === "-v") {

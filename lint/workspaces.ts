@@ -1,15 +1,42 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { globSync, readFileSync, readdirSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { join, resolve } from "node:path";
+import { satisfies } from "semver";
+import ts from "typescript";
 
 const root = resolve(import.meta.dirname, "..");
 const read = (file: string) => JSON.parse(readFileSync(join(root, file), "utf8"));
-const { workspaces, private: isPrivate }: { workspaces: string[]; private: boolean } =
-  read("package.json");
+const {
+  workspaces,
+  private: isPrivate,
+  engines,
+}: { workspaces: string[]; private: boolean; engines: { node: string } } = read("package.json");
 const packages = workspaces.filter((dir) => dir.startsWith("packages/"));
+
+// Hoisting can hide missing dependencies in both the emitted JS and public types.
+function validatePublishedImports(dir: string, dependencies: Set<string>) {
+  const cwd = join(root, dir);
+  for (const file of globSync("dist/**/*.{js,mjs,cjs,d.ts,d.mts,d.cts}", { cwd })) {
+    const text = readFileSync(join(cwd, file), "utf8");
+    for (const { fileName } of ts.preProcessFile(text, true, true).importedFiles) {
+      if (fileName.startsWith(".") || fileName.startsWith("#") || isBuiltin(fileName)) continue;
+      const name = fileName.split("/", fileName.startsWith("@") ? 2 : 1).join("/");
+      assert.ok(dependencies.has(name), `${dir}/${file} imports undeclared dependency ${name}`);
+    }
+  }
+}
 
 function validateWorkspaces() {
   assert.equal(isPrivate, true);
+  assert.ok(satisfies(process.versions.node, engines.node), `Use Node ${engines.node}`);
+  for (const dir of [
+    ...workspaces,
+    ...globSync("packages/cli/templates/*", { cwd: root }),
+    "packages/vite/examples/vite-plus",
+  ]) {
+    assert.equal(read(dir + "/package.json").engines?.node, engines.node, dir);
+  }
   const lock = read("package-lock.json").packages;
   for (const base of ["packages", "examples"]) {
     for (const dir of readdirSync(join(root, base), { withFileTypes: true })) {
@@ -23,7 +50,7 @@ function validateWorkspaces() {
       }
     }
   }
-  const built = new Set();
+  const built = new Map<string, string>();
   for (const dir of workspaces) {
     const manifest = read(dir + "/package.json");
     const { name, version } = manifest;
@@ -44,6 +71,15 @@ function validateWorkspaces() {
       for (const tool of ["vite-plus", "vitest", "publint", "@typescript/native"]) {
         assert.equal(manifest.devDependencies?.[tool], undefined, name + " duplicates " + tool);
       }
+      validatePublishedImports(
+        dir,
+        new Set([
+          name,
+          ...Object.keys(manifest.dependencies ?? {}),
+          ...Object.keys(manifest.peerDependencies ?? {}),
+          ...Object.keys(manifest.optionalDependencies ?? {}),
+        ]),
+      );
     } else {
       assert.equal(manifest.private, true, name);
     }
@@ -53,13 +89,18 @@ function validateWorkspaces() {
       "devDependencies",
       "optionalDependencies",
     ]) {
-      for (const dep of Object.keys(manifest[field] ?? {})) {
+      for (const [dep, range] of Object.entries<string>(manifest[field] ?? {})) {
         if (!dep.startsWith("@askrjs/")) continue;
-        assert.ok(built.has(dep), `${dep} must build before ${name}`);
+        const version = built.get(dep);
+        assert.ok(version, `${dep} must build before ${name}`);
+        assert.ok(
+          satisfies(version, range),
+          `${name} requires ${dep}@${range}, workspace has ${version}`,
+        );
         assert.ok(!lock[`${dir}/node_modules/${dep}`], `${name} uses a registry copy of ${dep}`);
       }
     }
-    built.add(name);
+    built.set(name, version);
   }
 }
 

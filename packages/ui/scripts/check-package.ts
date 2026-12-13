@@ -10,19 +10,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { readPackRecord } from '../../../tooling/pack.ts';
+import { minVersion } from 'semver';
+import { packWorkspace } from '../../../tooling/pack.ts';
 
 const root = process.cwd();
 const temporary = mkdtempSync(join(tmpdir(), 'askr-ui-pack-'));
 
 try {
-  const packed = readPackRecord(
-    execFileSync(
-      'npm',
-      ['pack', '--ignore-scripts', '--json', '--pack-destination', temporary],
-      { cwd: root, encoding: 'utf8' }
-    )
-  );
+  const packed = packWorkspace(root, temporary);
   const forbidden =
     /(?:^|\/)(?:node_modules|\.cache|coverage)(?:\/|$)|\.tsbuildinfo$/;
   const files = packed.files.map(({ path }) => path);
@@ -74,17 +69,6 @@ try {
 
   const consumer = join(temporary, 'consumer');
   mkdirSync(consumer);
-  writeFileSync(
-    join(consumer, 'package.json'),
-    JSON.stringify({
-      private: true,
-      type: 'module',
-      dependencies: {
-        '@askrjs/askr': `file:${join(root, '../../node_modules/@askrjs/askr')}`,
-        '@askrjs/ui': `file:${join(temporary, basename(packed.filename))}`,
-      },
-    })
-  );
   const fixtures = [
     'tests/unit/types/0.5.0-retained.type-test.ts',
     'tests/unit/types/0.5.0-removed.type-test.ts',
@@ -104,6 +88,9 @@ try {
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { jsx } from '@askrjs/askr/jsx-runtime';
+import { createRouteRegistry, defer, Resolve, route, routeData } from '@askrjs/askr/router';
+import { renderRouteRequest } from '@askrjs/askr/ssr';
 const require = createRequire(import.meta.url);
 const contract = JSON.parse(readFileSync(new URL('./contract.json', import.meta.url), 'utf8'));
 const privatePaths = JSON.parse(readFileSync(new URL('./private-paths.json', import.meta.url), 'utf8'));
@@ -128,6 +115,25 @@ for (const path of privatePaths) {
   assert.throws(() => require(path), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
 }
 assert.equal(pairs, 254);
+// A deferred child must still see its compound component's context.
+const pending = Promise.withResolvers();
+const registry = createRouteRegistry(() =>
+  route('/', () => jsx(root.Progress, {
+    value: 50,
+    children: jsx(Resolve, {
+      value: routeData().load,
+      pending: 'loading',
+      children: () => jsx(root.ProgressIndicator, {}),
+    }),
+  }), { loader: () => ({ load: defer(pending.promise) }) })
+);
+const result = await renderRouteRequest({ registry, url: '/' });
+assert.equal(result.kind, 'render');
+const reader = result.stream.getReader();
+assert.match(new TextDecoder().decode((await reader.read()).value), /loading/);
+pending.resolve('done');
+assert.match(new TextDecoder().decode((await reader.read()).value), /data-slot="progress-indicator"/);
+await reader.cancel();
 console.log('ESM and native require: 254 retained value/path identities, 54 removed value/path pairs, private paths rejected');
 `
   );
@@ -147,14 +153,9 @@ console.log('ESM and native require: 254 retained value/path identities, 54 remo
       files: fixtures.map((fixture) => basename(fixture)),
     })
   );
-  execFileSync('npm', ['install', '--no-audit', '--no-fund'], {
-    cwd: consumer,
-    stdio: 'inherit',
-  });
-  execFileSync(process.execPath, ['consumer.mjs'], {
-    cwd: consumer,
-    stdio: 'inherit',
-  });
+  const minimum = minVersion(packageJson.peerDependencies['@askrjs/askr']);
+  if (!minimum) throw new Error('Invalid Askr peer dependency range');
+  const current = packWorkspace(join(root, '../askr'), temporary);
   const compiler = join(root, '../../node_modules/@typescript/native/bin/tsc');
   console.log(
     execFileSync(process.execPath, [compiler, '--version'], {
@@ -163,10 +164,35 @@ console.log('ESM and native require: 254 retained value/path identities, 54 remo
       ': ' +
       compiler
   );
-  execFileSync(process.execPath, [compiler, '-p', 'tsconfig.json'], {
-    cwd: consumer,
-    stdio: 'inherit',
-  });
+  const options = { cwd: consumer, stdio: 'inherit' } as const;
+  for (const runtime of [minimum.version, `file:../${current.filename}`]) {
+    console.log(`Checking UI with Askr ${runtime}`);
+    writeFileSync(
+      join(consumer, 'package.json'),
+      JSON.stringify({
+        private: true,
+        type: 'module',
+        dependencies: {
+          '@askrjs/askr': runtime,
+          '@askrjs/ui': `file:../${packed.filename}`,
+        },
+      })
+    );
+    execFileSync(
+      'npm',
+      [
+        'install',
+        '--ignore-scripts',
+        '--no-package-lock',
+        '--no-audit',
+        '--no-fund',
+      ],
+      options
+    );
+    execFileSync(process.execPath, ['consumer.mjs'], options);
+    execFileSync(process.execPath, [compiler, '-p', 'tsconfig.json'], options);
+    rmSync(join(consumer, 'node_modules'), { recursive: true, force: true });
+  }
   console.log(
     `Validated ${files.length} packed files, all recursive export targets, 864 positive/106 negative names, private paths, and isolated ESM/native require identities and declarations under TypeScript 7.`
   );

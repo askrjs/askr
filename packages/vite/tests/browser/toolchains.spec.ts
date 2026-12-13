@@ -25,8 +25,8 @@ const NPM_INSTALL_TIMEOUT = process.platform === "win32" ? 180_000 : 120_000;
 // Windows CI spends about 172 seconds on the packed consumer's install and ci
 // before it can run the remaining toolchain, HMR, image, and build assertions.
 const PACKED_CONSUMER_TEST_TIMEOUT = process.platform === "win32" ? 420_000 : 180_000;
-const ASKR_050_FLOOR = {
-  dependencies: { "@askrjs/askr": "0.5.0", "@askrjs/fetch": "0.5.0" },
+const ASKR_FLOOR = {
+  dependencies: { "@askrjs/askr": "0.5.1", "@askrjs/fetch": "0.5.0" },
   devDependencies: { "@askrjs/node": "0.5.0", "@askrjs/server": "0.5.0" },
 };
 
@@ -415,7 +415,7 @@ async function inspectInstalledToolchain(root, toolchain, stage) {
   }
   expect(packages.vite.version).toBe(toolchain.dependencies.vite.split("@").at(-1));
   expect(packages.msw.version).toBe(toolchain.dependencies.msw);
-  expect(packages["@askrjs/askr"].version).toBe("0.5.0");
+  expect(packages["@askrjs/askr"].version).toBe(ASKR_FLOOR.dependencies["@askrjs/askr"]);
   expect(packages["@askrjs/node"].version).toBe("0.5.0");
   expect(packages["@askrjs/server"].version).toBe("0.5.0");
   await test.info().attach(`installed-toolchain-${stage}.json`, {
@@ -634,10 +634,10 @@ for (const toolchain of matrix) {
         JSON.stringify({
           private: true,
           type: "module",
-          dependencies: ASKR_050_FLOOR.dependencies,
+          dependencies: ASKR_FLOOR.dependencies,
           devDependencies: {
             "@askrjs/vite": tarball,
-            ...ASKR_050_FLOOR.devDependencies,
+            ...ASKR_FLOOR.devDependencies,
             sharp: "0.35.6",
             ...toolchain.dependencies,
           },
@@ -940,10 +940,10 @@ test("MSW 3: Vite+ strict install and plain Vite ordinary ci expose exact upstre
       JSON.stringify({
         private: true,
         type: "module",
-        dependencies: ASKR_050_FLOOR.dependencies,
+        dependencies: ASKR_FLOOR.dependencies,
         devDependencies: {
           "@askrjs/vite": tarball,
-          ...ASKR_050_FLOOR.devDependencies,
+          ...ASKR_FLOOR.devDependencies,
           vite: "npm:@voidzero-dev/vite-plus-core@1.1.0",
           "vite-plus": "1.1.0",
           msw: "3.0.2",
@@ -973,10 +973,10 @@ test("MSW 3: Vite+ strict install and plain Vite ordinary ci expose exact upstre
       JSON.stringify({
         private: true,
         type: "module",
-        dependencies: ASKR_050_FLOOR.dependencies,
+        dependencies: ASKR_FLOOR.dependencies,
         devDependencies: {
           "@askrjs/vite": tarball,
-          ...ASKR_050_FLOOR.devDependencies,
+          ...ASKR_FLOOR.devDependencies,
           vite: "8.2.2",
           vitest: "5.0.3",
           msw: "3.0.3",

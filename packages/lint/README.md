@@ -6,8 +6,10 @@ route definitions and compare files across a workspace.
 
 ## Set up
 
-Add `@askrjs/lint` as a development dependency and include the preset in the
-root `vite.config.ts`.
+The lint plugin uses Vite+ `^1.10.0`. If your project already uses Vite+,
+add `@askrjs/lint` as a development dependency and include the preset in the
+root `vite.config.ts`. The standalone `@askrjs/lint/project` entry also works
+in Node.js tools without Vite+.
 
 ```ts
 import { defineConfig } from "vite-plus";
@@ -59,7 +61,7 @@ using them when `lint.settings.askr` is absent.
 
 ## Development
 
-Use Node.js 24 or later.
+Use Node.js 26 or later.
 
 ```sh
 npm ci

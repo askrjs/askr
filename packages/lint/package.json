@@ -66,9 +66,6 @@
     "minimatch": "^11.0.13",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
-  "devDependencies": {
-    "@types/js-yaml": "^4.0.9"
-  },
   "peerDependencies": {
     "vite-plus": "^1.10.0"
   },
@@ -78,6 +75,6 @@
     }
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   }
 }

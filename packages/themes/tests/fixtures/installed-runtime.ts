@@ -1,7 +1,19 @@
+/// <reference lib="es2024.promise" />
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { jsx } from "@askrjs/askr/jsx-runtime";
+import {
+  createRouteRegistry,
+  defer,
+  Resolve,
+  route,
+  routeData,
+  type Deferred,
+} from "@askrjs/askr/router";
+import { renderRouteRequest } from "@askrjs/askr/ssr";
+import { ThemeScope, theme } from "@askrjs/themes/theme";
 import contract from "./public-surface.json" with { type: "json" };
 
 const installedRoot = dirname(fileURLToPath(import.meta.resolve("@askrjs/themes/package.json")));
@@ -109,6 +121,32 @@ for (const specifier of [
   "@askrjs/themes/src/themes/default/styles/forms/input.css",
 ])
   assert.throws(() => import.meta.resolve(specifier), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
+
+// A deferred child must inherit the enclosing theme even after the shell was flushed.
+const pending = Promise.withResolvers<string>();
+const registry = createRouteRegistry(() =>
+  route(
+    "/",
+    () =>
+      jsx(ThemeScope, {
+        defaultTheme: "dark",
+        children: jsx(Resolve, {
+          value: routeData<{ load: Deferred<string> }>().load,
+          pending: "loading",
+          children: () => jsx("p", { children: theme().theme() }),
+        }),
+      }),
+    { loader: () => ({ load: defer(pending.promise) }) },
+  ),
+);
+const result = await renderRouteRequest({ registry, url: "/" });
+assert.equal(result.kind, "render");
+assert.ok(result.stream);
+const reader = result.stream.getReader();
+assert.match(new TextDecoder().decode((await reader.read()).value), /loading/);
+pending.resolve("done");
+assert.match(new TextDecoder().decode((await reader.read()).value), /<p>dark<\/p>/);
+await reader.cancel();
 
 console.log(
   `Installed Themes: ${Object.keys(manifest.exports).length} exact keys, ${Object.keys(contract.entries).length} ESM namespaces, ${retainedValues} runtime pairs; capability names, CSS imports and closed patterns verified.`,

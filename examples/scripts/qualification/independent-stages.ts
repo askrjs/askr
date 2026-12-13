@@ -246,7 +246,7 @@ if (options.help) {
       env,
     });
     assert.match(version.stdout.trim(), /^\d+\.\d+\.\d+$/);
-    assert.ok(Number(process.versions.node.split(".")[0]) >= 24);
+    assert.ok(Number(process.versions.node.split(".")[0]) >= 26);
     const results = [];
     for (const { stage } of preflight) {
       const first = join(out, "install", stage);

@@ -4,7 +4,13 @@
 
 ## 0.7.0 - 2026-12-12
 
-- Align the package version with the coordinated Askr release.
+### Breaking changes
+
+- Require Node.js 26 or later.
+
+### Fixed
+
+- Require Askr `^0.5.2 || ^0.7.0` to preserve the active locale during deferred server rendering.
 
 ## 0.5.1 - 2026-11-28
 
