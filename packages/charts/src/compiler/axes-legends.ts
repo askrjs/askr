@@ -172,7 +172,6 @@ export function resolveLegends(
   descriptors: readonly PlotDescriptor[],
   scales: Readonly<Record<string, ResolvedScale>>,
   uses: ReadonlyMap<string, ScaleUse>,
-  emptyData: boolean,
   symbols: ReadonlyMap<string, ReadonlyMap<string, LegendSymbol>>,
   locale = "en-US",
 ): SceneLegend[] {
@@ -197,7 +196,8 @@ export function resolveLegends(
     }
     const name = spec.scale ?? "color";
     const scale = scales[name];
-    if (!scale && emptyData && inferred) return [];
+    // No domain to describe when every color value is absent, even if other layers rendered.
+    if (!scale && inferred) return [];
     if (!scale) throw new Error(`Legend references unknown scale ${name}.`);
     if (!isColorScale(scale)) {
       throw new TypeError(`Legend requires a color scale, received ${name}.`);
@@ -215,7 +215,7 @@ export function resolveLegends(
     }
     const continuous = scale.type === "continuous-color";
     const numbers = continuous
-      ? new Intl.NumberFormat(locale, { maximumSignificantDigits: 15 })
+      ? new Intl.NumberFormat(locale, { maximumSignificantDigits: 17 })
       : null;
     const items = scale.domain.map((value) =>
       Object.freeze({

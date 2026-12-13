@@ -25,27 +25,35 @@ export function textHeight(font: string | null, metrics?: TextMetrics) {
 export const estimateText: MeasureText = (value, font) =>
   Array.from(value).length * 7 * (font ? fontPixels(font) / 12 : 1);
 
-function timeFormatter(values: readonly ScaleInput[], locale: string, utc: boolean) {
-  const first = Number(values[0]);
-  const span = Math.abs(Number(values[values.length - 1]) - first);
+function timeFormatter(values: readonly Date[], locale: string, utc: boolean) {
+  // Measure calendar spacing in the displayed zone. Two local midnights can
+  // be 23 hours apart, while two distinct instants can share the same clock time.
+  const clock = (date: Date) => +date - (utc ? 0 : date.getTimezoneOffset() * 60_000);
+  const first = values[0]!;
+  const last = values[values.length - 1]!;
+  const span = Math.abs(clock(last) - clock(first)) || Math.abs(+last - +first);
   let interval = span;
+  let offsetChanges = false;
   for (let i = 1; i < values.length; i++) {
-    interval = Math.min(interval, Math.abs(Number(values[i]) - Number(values[i - 1])));
+    const current = values[i]!;
+    const previous = values[i - 1]!;
+    const elapsed = +current - +previous;
+    const local = clock(current) - clock(previous);
+    if (local !== elapsed) offsetChanges = true;
+    interval = Math.min(interval, Math.abs(local || elapsed));
   }
   const day = 86_400_000;
-  // Use the tick interval for precision. Allow for short days at DST boundaries.
-  const showTime = interval < day - 3_600_000;
+  const showTime = interval < day;
   const monthly =
     interval >= 28 * day &&
-    values.every(
-      (value) => value instanceof Date && (utc ? value.getUTCDate() : value.getDate()) === 1,
-    );
+    values.every((value) => (utc ? value.getUTCDate() : value.getDate()) === 1);
   const showDay = !showTime || span >= day;
   const time = showTime
     ? ({
         hourCycle: "h23",
         hour: "2-digit",
         minute: "2-digit",
+        ...(offsetChanges ? { timeZoneName: "shortOffset" } : {}),
         ...(interval < 60000 ? { second: "2-digit" } : {}),
         ...(interval < 1000 ? { fractionalSecondDigits: 3 } : {}),
       } as const)
@@ -58,23 +66,36 @@ function timeFormatter(values: readonly ScaleInput[], locale: string, utc: boole
   });
 }
 
-function defaultFormatter(values: readonly ScaleInput[], locale: string, scale: ResolvedScale) {
+function defaultFormatter(
+  values: readonly ScaleInput[],
+  locale: string,
+  scale: ResolvedScale,
+  maxWidth: number,
+  measure: MeasureText,
+) {
   const dates = values.filter((value): value is Date => value instanceof Date);
   const dateFormat = dates.length ? timeFormatter(dates, locale, scale.type === "utc") : undefined;
   let numbers: Intl.NumberFormat | undefined;
   let scientific: Intl.NumberFormat | undefined;
+  let ungrouped: Intl.NumberFormat | undefined;
   return (value: ScaleValue) => {
     if (value instanceof Date) return dateFormat!.format(value);
     if (typeof value !== "number") return value;
-    if (value !== 0 && (Math.abs(value) < 1e-4 || Math.abs(value) >= 1e9)) {
-      scientific ??= new Intl.NumberFormat(locale, {
-        notation: "scientific",
-        maximumSignificantDigits: 15,
-      });
-      return scientific.format(value);
-    }
-    numbers ??= new Intl.NumberFormat(locale, { maximumSignificantDigits: 15 });
-    return numbers.format(value);
+    // A clipped number loses its magnitude or its distinguishing digits.
+    // Keep the full value, trying a shorter exact representation if necessary.
+    const options = { maximumSignificantDigits: 17 };
+    numbers ??= new Intl.NumberFormat(locale, options);
+    const standard = numbers.format(value);
+    if (
+      (value === 0 || (Math.abs(value) >= 1e-4 && Math.abs(value) < 1e9)) &&
+      measure(standard) <= maxWidth
+    )
+      return standard;
+    scientific ??= new Intl.NumberFormat(locale, { ...options, notation: "scientific" });
+    ungrouped ??= new Intl.NumberFormat(locale, { ...options, useGrouping: false });
+    const plain = ungrouped.format(value);
+    const exponent = scientific.format(value);
+    return measure(exponent) < measure(plain) ? exponent : plain;
   };
 }
 
@@ -141,10 +162,10 @@ export function layoutTicks(
   const span = Math.abs(Number(scale.range[scale.range.length - 1]) - Number(scale.range[0]));
   const count = spec.tickCount ?? Math.max(2, Math.round(span / (horizontal ? 80 : 48)));
   const values = tickValues(scale, count, spec.tickCount == null ? samples : undefined);
-  const format = spec.tickFormat ?? defaultFormatter(values, locale, scale);
   const maxWidth = horizontal
     ? Math.max(24, Math.min(width - 8, span * 0.6))
     : Math.max(30, Math.floor(width * 0.34) - (spec.label ? 32 : 12));
+  const format = spec.tickFormat ?? defaultFormatter(values, locale, scale, maxWidth, measure);
   const candidates: { tick: SceneTick; start: number; end: number }[] = [];
   // Do not measure tens of thousands of categories for a few hundred
   // pixels. Explicit formatters can intentionally hide arbitrary categories.
@@ -158,7 +179,9 @@ export function layoutTicks(
     const position = mapped + (scale.bandwidth ?? 0) / 2;
     const raw = format(value);
     const rawWidth = measure(raw);
-    const label = rawWidth > maxWidth ? fitLabel(raw, maxWidth, measure) : raw;
+    const numeric = !spec.tickFormat && typeof value === "number";
+    if (numeric && rawWidth > (horizontal ? width - 8 : width * 0.52)) continue;
+    const label = !numeric && rawWidth > maxWidth ? fitLabel(raw, maxWidth, measure) : raw;
     if (!label) continue;
     const half = horizontal ? (raw === label ? rawWidth : measure(label)) / 2 : 7;
     const center = horizontal ? Math.max(half + 3, Math.min(width - half - 3, position)) : position;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { compilePlotScene } from "../src/compiler";
 import type { PlotDescriptor } from "../src/descriptors";
 
@@ -130,6 +130,28 @@ it("keeps time labels distinct for two observations within the same month", () =
   expect(new Set(scene.axes[0]!.ticks.map((t) => t.label)).size).toBe(2);
 });
 
+it("distinguishes sparse UTC observations 23 hours apart on the same day", () => {
+  const dates = [0, 23].map((hour) => new Date(Date.UTC(2026, 3, 1, hour)));
+  const scene = plot(dates, [line, { kind: "Scale", props: { channel: "x", type: "utc" } }]);
+  expect(scene.axes[0]!.ticks.map((tick) => tick.label)).toEqual(["00:00", "23:00"]);
+});
+
+it("keeps daily labels across spring forward and distinguishes the repeated local hour", () => {
+  vi.stubEnv("TZ", "America/New_York");
+  try {
+    const days = [8, 9].map((day) => new Date(2026, 2, day));
+    const daily = plot(days, [line]).axes[0]!.ticks;
+    expect(daily.map((tick) => tick.label)).toEqual(["Mar 8", "Mar 9"]);
+    const hours = [5, 6].map((hour) => new Date(Date.UTC(2026, 10, 1, hour, 30)));
+    const repeated = plot(hours, [line]).axes[0]!.ticks;
+    expect(repeated).toHaveLength(2);
+    expect(repeated.every((tick) => tick.label.includes("01:30"))).toBe(true);
+    expect(repeated[0]!.label).not.toBe(repeated[1]!.label);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("keeps the line, markers, and matching legend encodings consistent", () => {
   const scene = plot([1, 2, 3], [line, point]);
   expect(scene.marks[1]!.fill).toBe(scene.marks[0]!.stroke);
@@ -180,4 +202,43 @@ it("keeps edge annotations and their hit boxes inside the plotting area", () => 
     expect(shape.x + shape.width).toBeLessThanOrEqual(scene.plotArea.x + scene.plotArea.width);
     expect(shape.y + shape.height).toBeLessThanOrEqual(scene.plotArea.y + scene.plotArea.height);
   }
+});
+
+it.each([
+  [10_000_001, 10_000_005, 220],
+  [1_000_000_001, 1_000_000_005, 320],
+  [1_000_000_000_000_001, 1_000_000_000_000_005, 600],
+  [1.200001, 1.200007, 220],
+])("keeps quantitative ticks recoverable for a narrow range starting at %s", (low, high, width) => {
+  const scene = compilePlotScene({
+    rows: [
+      { x: 1, y: low },
+      { x: 2, y: high },
+    ],
+    rowKey: "x",
+    label: "Signals",
+    width,
+    height: 260,
+    descriptors: [line, { kind: "Axis", props: { axis: "y", label: "Signal" } }],
+  });
+  const ticks = scene.axes[0]!.ticks;
+  expect(ticks.length).toBeGreaterThan(1);
+  for (const tick of ticks) {
+    expect(Number(tick.label.replace(/,/g, ""))).toBe(tick.value);
+    expect(tick.label.length * 7 + 32).toBeLessThanOrEqual(scene.plotArea.x);
+  }
+  expect(scene.plotArea.width).toBeGreaterThan(width / 4);
+});
+
+it("keeps uncolored layers when all the measured cells are missing", () => {
+  const scene = plot(
+    ["A", "B"],
+    [
+      { kind: "Cell", props: { x: "x", y: "y", value: () => null } },
+      { kind: "Point", props: { x: "x", y: "y" } },
+      { kind: "Legend", props: {} },
+    ],
+  );
+  expect(scene.legends).toEqual([]);
+  expect(scene.marks.map((mark) => mark.kind)).toEqual(["point", "point"]);
 });

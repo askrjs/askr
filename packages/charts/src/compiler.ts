@@ -194,7 +194,12 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
     } else {
       for (const hit of rendered.hits) visibleKeys.add(hit.key);
     }
-    if (exportRowsByKey) {
+  }
+
+  // Descriptor order determines row order and channel precedence in the data
+  // table and exports, even when an annotation must be drawn last.
+  if (exportRowsByKey) {
+    for (const prepared of preparedMarks) {
       for (const datum of prepared.data) {
         const existing = exportRowsByKey.get(datum.key);
         if (existing) {
@@ -238,7 +243,6 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
     options.descriptors,
     scales,
     scaleUses,
-    marks.length === 0,
     legendSymbols,
     options.locale,
   );
