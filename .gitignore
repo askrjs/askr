@@ -35,6 +35,7 @@ test-output.txt
 !.env.example
 *.log
 logs/
+!/examples/destroyer/src/features/logs/
 *.pid
 report.*.json
 .vscode/

@@ -5,6 +5,16 @@
   container: home-layout / inline-size;
 }
 
+.home-coverage-summary {
+  align-items: center;
+  gap: var(--ak-space-md);
+}
+
+.home-coverage-value {
+  align-items: baseline;
+  gap: var(--ak-space-sm);
+}
+
 @container home-layout (max-width: 20rem) {
   .home-layout [data-slot="card"] {
     --ak-card-inset: var(--ak-space-md);
@@ -32,9 +42,8 @@
   min-inline-size: 0;
 }
 
-.log-detail-popover {
-  max-block-size: var(--ak-overlay-available-height);
-  overflow: auto;
+.docs-sidebar-brand {
+  margin-inline-start: calc(1px - var(--ak-space-sm));
 }
 
 .metrics-charts {

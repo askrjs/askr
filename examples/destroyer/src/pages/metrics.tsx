@@ -1,4 +1,4 @@
-import { constant, createPlot } from "@askrjs/charts";
+import { createPlot } from "@askrjs/charts";
 import { derive } from "@askrjs/askr";
 import { createQuery } from "@askrjs/askr/data";
 import { Link, currentAuth } from "@askrjs/askr/router";
@@ -394,7 +394,6 @@ export function MetricsPage() {
                       y="successRate"
                       text={(row) => `${row.successRate.toFixed(2)}%`}
                       placement="auto"
-                      fill={constant("var(--ak-chart-text)")}
                     />
                   ) : null}
                   <ReliabilityPlot.Tooltip {...metricTooltip} />

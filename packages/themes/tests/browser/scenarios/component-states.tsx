@@ -61,6 +61,20 @@ export function persistentOverlays(root: HTMLElement) {
   ));
 }
 
+export function tallPopover(root: HTMLElement) {
+  return mountRoute(root, "/tall-popover", () => (
+    <Popover>
+      <PopoverTrigger>Show details</PopoverTrigger>
+      <PopoverContent>
+        {Array.from({ length: 24 }, (_, index) => (
+          <div>Event {index + 1}</div>
+        ))}
+        <Button>Last action</Button>
+      </PopoverContent>
+    </Popover>
+  ));
+}
+
 export function presetPopovers(root: HTMLElement) {
   return mountRoute(root, "/preset-popovers", () => (
     <>

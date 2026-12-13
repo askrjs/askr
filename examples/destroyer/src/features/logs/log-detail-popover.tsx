@@ -22,7 +22,6 @@ export function LogDetailPopover({ entry }: { entry: LogEntry }) {
       </Button>
       <PopoverPortal>
         <PopoverContent
-          class="log-detail-popover"
           aria-label="Log event details"
           side="left"
           align="start"

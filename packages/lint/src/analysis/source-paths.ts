@@ -1,4 +1,4 @@
-/** Color fixtures may own literals; this classification does not skip other rules. */
+/** Identify test sources without excluding them from project analysis. */
 export function isTestSourcePath(fileName: string): boolean {
   const normalized = fileName.replaceAll("\\", "/");
   return (

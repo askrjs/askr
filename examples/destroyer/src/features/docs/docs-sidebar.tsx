@@ -72,7 +72,7 @@ export function DocsSidebar({
           justify="between"
           gap="sm"
         >
-          <Brand style={{ marginInlineStart: "calc(1px - var(--ak-space-sm))" }}>
+          <Brand class="docs-sidebar-brand">
             <BrandMark aria-hidden="true">
               <BoxIcon size={16} />
             </BrandMark>

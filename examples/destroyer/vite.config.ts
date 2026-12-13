@@ -1,4 +1,5 @@
 import { defineConfig } from "vite-plus";
+import { askrLint } from "@askrjs/lint";
 import { askr } from "@askrjs/vite";
 import { askrServer } from "@askrjs/vite/server";
 
@@ -12,7 +13,7 @@ export default defineConfig({
     port: 5173,
     allowedHosts: ["127.0.0.1", "localhost", "[::1]"],
   },
-  lint: { ignorePatterns: ["dist/**", "node_modules/**", "coverage/**"] },
+  lint: askrLint,
   test: {
     exclude: [
       "tests/browser/**",

@@ -5124,6 +5124,18 @@ function packageName(manifest: Record<string, unknown>): string {
   return typeof manifest.name === "string" ? manifest.name : "";
 }
 
+function isStyleOverrideName(node: ts.Node): boolean {
+  const call = node.parent;
+  if (!ts.isCallExpression(call) || call.arguments[0] !== node) return false;
+  const method = call.expression;
+  return (
+    ts.isPropertyAccessExpression(method) &&
+    (method.name.text === "setProperty" || method.name.text === "removeProperty") &&
+    ts.isPropertyAccessExpression(method.expression) &&
+    method.expression.name.text === "style"
+  );
+}
+
 const hardcodedThemeTokenRule: AnalyzeRule = {
   id: "askr/no-hardcoded-theme-token",
   category: "correctness",
@@ -5136,13 +5148,16 @@ const hardcodedThemeTokenRule: AnalyzeRule = {
     const diagnostics: AnalyzeDiagnostic[] = [];
     const color = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\([^)]*\))$/i;
     for (const sourceFile of context.sourceFiles) {
-      const checkColors = !mayHardcodeColors && !isTestSourcePath(sourceFile.fileName);
+      const isTest = isTestSourcePath(workspaceRelativeFile(context, sourceFile.fileName));
+      const checkColors = !mayHardcodeColors && !isTest;
       const checkTokens = !ownsThemeTokens && sourceFile.text.includes("--ak-");
       if (!checkColors && !checkTokens) continue;
       visit(sourceFile, (node) => {
         const text = runtimeLiteralText(node);
         if (text === null) return;
         if (checkTokens && /--ak-[a-z0-9_][\w-]*/i.test(text.replace(/`[^`]*`/g, ""))) {
+          // Tests can vary a CSS custom property to verify that the UI responds to it.
+          if (isTest && isStyleOverrideName(node)) return;
           diagnostics.push(
             diagnostic(
               context,

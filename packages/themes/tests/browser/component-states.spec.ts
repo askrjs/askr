@@ -58,6 +58,25 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   });
 }
 
+test("a tall popover fits the viewport and scrolls to its last action", async ({
+  page,
+  render,
+}) => {
+  await page.setViewportSize({ width: 320, height: 360 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await render("tallPopover");
+  const trigger = page.getByRole("button", { name: "Show details" });
+  await trigger.click();
+  const popover = page.getByRole("dialog");
+  await expect(popover).toBeInViewport({ ratio: 1 });
+  const action = popover.getByRole("button", { name: "Last action" });
+  await action.focus();
+  await expect(action).toBeInViewport({ ratio: 1 });
+  expect(await popover.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
 test("forced colors distinguish checked and pressed controls", async ({
   render,
   page,

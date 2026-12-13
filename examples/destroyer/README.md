@@ -34,6 +34,10 @@ Destroyer installs ranged releases from the npm registry for `@askrjs/askr`, aut
 node, schema, server, themes, UI, and the Vite integration. It has no sibling aliases, `file:`
 dependencies, local package declarations, or consumer-owned compatibility wrappers.
 
+Destroyer uses the full-stack starter's `askrLint` preset from `@askrjs/lint`.
+Run `npm run lint` here to check the application, tests, scripts, and configuration.
+Warnings fail the check.
+
 ## Commands
 
 ```sh
