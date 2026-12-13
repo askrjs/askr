@@ -1,4 +1,5 @@
-import type { HitRegion, HitShape, SceneMark } from "./scene-model";
+import type { PlotKey } from "./model";
+import type { HitRegion, HitShape, SceneMark, ScenePoint } from "./scene-model";
 
 export interface HitIndex<Row> {
   readonly size: number;
@@ -210,17 +211,40 @@ export function projectHitRegions<Row>(
   regions: readonly HitRegion<Row>[],
   marks: readonly SceneMark<Row>[],
 ): readonly HitRegion<Row>[] {
+  if (!regions.length || !marks.length) return Object.freeze([]);
+  // The first matching mark wins, even if a later mark has an exact ID.
+  // Index backwards so every key resolves to its earliest position.
+  const byKind = new Map<
+    SceneMark<Row>["kind"],
+    {
+      ids: Map<string, number>;
+      keys: Map<PlotKey, number>;
+    }
+  >();
+  for (let index = marks.length - 1; index >= 0; index--) {
+    const mark = marks[index]!;
+    let lookup = byKind.get(mark.kind);
+    if (!lookup) {
+      lookup = { ids: new Map(), keys: new Map() };
+      byKind.set(mark.kind, lookup);
+    }
+    lookup.ids.set(mark.id, index);
+    lookup.keys.set(mark.key, index);
+    if (mark.sourceKeys) {
+      for (const key of mark.sourceKeys) lookup.keys.set(key, index);
+    }
+  }
+
+  const points = new Map<readonly ScenePoint[], Map<PlotKey, number>>();
   const projected: HitRegion<Row>[] = [];
   for (const region of regions) {
-    const mark = marks.find(
-      (candidate) =>
-        candidate.kind === region.mark &&
-        (candidate.id === region.markId ||
-          candidate.key === region.key ||
-          (candidate.sourceKeys ?? []).includes(region.key)),
-    );
+    const lookup = byKind.get(region.mark);
+    if (!lookup) continue;
+    const byId = region.markId === undefined ? undefined : lookup.ids.get(region.markId);
+    const byKey = lookup.keys.get(region.key);
+    const mark = marks[Math.min(byId ?? marks.length, byKey ?? marks.length)];
     if (!mark) continue;
-    const shape = projectedShape(region, mark);
+    const shape = projectedShape(region, mark, points);
     if (!shape) continue;
     projected.push(Object.freeze({ ...region, markId: mark.id, shape: Object.freeze(shape) }));
   }
@@ -304,7 +328,25 @@ function transformShape(
   }
 }
 
-function projectedShape<Row>(region: HitRegion<Row>, mark: SceneMark<Row>): HitShape | null {
+function pointIndex(
+  cache: Map<readonly ScenePoint[], Map<PlotKey, number>>,
+  points: readonly ScenePoint[],
+  key: PlotKey,
+): number {
+  let indices = cache.get(points);
+  if (!indices) {
+    indices = new Map();
+    for (let i = points.length - 1; i >= 0; i--) indices.set(points[i]!.key, i);
+    cache.set(points, indices);
+  }
+  return indices.get(key) ?? -1;
+}
+
+function projectedShape<Row>(
+  region: HitRegion<Row>,
+  mark: SceneMark<Row>,
+  points: Map<readonly ScenePoint[], Map<PlotKey, number>>,
+): HitShape | null {
   switch (mark.kind) {
     case "bar":
     case "cell":
@@ -332,7 +374,7 @@ function projectedShape<Row>(region: HitRegion<Row>, mark: SceneMark<Row>): HitS
         tolerance: Math.max(5, mark.strokeWidth / 2),
       };
     case "line": {
-      const index = mark.points.findIndex((candidate) => candidate.key === region.key);
+      const index = pointIndex(points, mark.points, region.key);
       const point = mark.points[index];
       if (!point) return null;
       const previous = mark.points[index - 1];
@@ -344,7 +386,7 @@ function projectedShape<Row>(region: HitRegion<Row>, mark: SceneMark<Row>): HitS
       };
     }
     case "area": {
-      const index = mark.points.findIndex((candidate) => candidate.key === region.key);
+      const index = pointIndex(points, mark.points, region.key);
       const point = mark.points[index];
       const baseline = mark.baseline[index];
       return point && baseline

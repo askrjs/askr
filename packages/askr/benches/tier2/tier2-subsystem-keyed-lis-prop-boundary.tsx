@@ -51,11 +51,21 @@ const keyedLisBenchOptions = extendBenchOptions(tier2BenchOptions, {
 
 const noop = () => undefined;
 
-function TableShell({ rows }: { rows: readonly RowData[] }) {
+function TableShell({
+  rows,
+  memoize,
+}: {
+  rows: readonly RowData[] | (() => readonly RowData[]);
+  memoize?: boolean;
+}) {
   return (
     <table class="table table-hover table-striped test-data">
       <tbody>
-        <For each={rows} by={(item) => item.id}>
+        <For
+          each={rows}
+          by={(item) => item.id}
+          rowDeps={memoize ? [] : undefined}
+        >
           {(item) => (
             <BenchmarkRow
               item={item}
@@ -151,4 +161,50 @@ describe('tier2 subsystem keyed lis prop boundary', () => {
       }
     );
   });
+});
+
+describe('tier2 one changed row through a component boundary', () => {
+  const rows = buildRows(5_000);
+  const updated = rows.slice();
+  updated[2500] = { ...rows[2500], label: 'Updated' };
+
+  for (const mode of ['inline', 'rowDeps', 'getter'] as const) {
+    const name = 'change one label in 5,000 rows with ' + mode;
+    test(name, async ({ bench }) => {
+      const { container, cleanup } = createTestContainer();
+      let data!: State<readonly RowData[]>;
+      function App() {
+        data = state<readonly RowData[]>(rows);
+        return (
+          <TableShell
+            rows={mode === 'getter' ? data : data()}
+            memoize={mode === 'rowDeps'}
+          />
+        );
+      }
+      const toggle = createRowToggle(rows, updated, 'initial');
+      const change = () => {
+        data.set(toggle.next());
+        flushScheduler();
+      };
+      try {
+        createIsland({ root: container, component: App });
+        flushScheduler();
+        const row = container.querySelectorAll('tr')[2500];
+        assertToggleMutationGuard(container, change, change, {
+          label: name,
+          afterForward() {
+            expect(row.textContent).toContain('Updated');
+          },
+          afterBackward() {
+            expect(row.textContent).toContain(rows[2500].label);
+          },
+        });
+        expect(container.querySelectorAll('tr')[2500]).toBe(row);
+        await runBench(bench, name, change, tier2BenchOptions);
+      } finally {
+        cleanup();
+      }
+    });
+  }
 });

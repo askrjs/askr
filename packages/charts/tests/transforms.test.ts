@@ -331,3 +331,70 @@ describe("hierarchy partitioning", () => {
     ).toThrow(/children must be an array/i);
   });
 });
+
+it("should bound source reads for overlapping windows while ignoring missing values", () => {
+  const raw = Array.from({ length: 256 }, (_, i) => (i % 7 === 0 ? null : (i % 11) - 5));
+  for (const operation of ["mean", "sum", "min", "max"] as const) {
+    let reads = 0;
+    const source = new Proxy(raw, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const actual = movingWindowValues(source, { window: 64, operation });
+    expect(actual).toEqual(
+      raw.map((_, i) => {
+        const values = raw.slice(Math.max(0, i - 63), i + 1).filter((value) => value !== null);
+        if (!values.length) return null;
+        if (operation === "min") return Math.min(...values);
+        if (operation === "max") return Math.max(...values);
+        const sum = values.reduce((a, b) => a + b, 0);
+        return operation === "sum" ? sum : sum / values.length;
+      }),
+    );
+    expect(reads).toBeLessThanOrEqual(3 * raw.length);
+  }
+});
+
+it("should recover small values and finite windows as large terms expire", () => {
+  const huge = Number.MAX_VALUE;
+  expect(
+    movingWindowValues([1e20, 1, 2, null, undefined, NaN, 3], { window: 2, operation: "sum" }),
+  ).toEqual([1e20, 1e20, 3, 2, null, null, 3]);
+  expect(
+    movingWindowValues([huge, huge, 1, 2], { window: 2.9, operation: "sum", partial: false }),
+  ).toEqual([null, Infinity, huge, 3]);
+});
+
+it("should not carry rounding errors from expired values across unrelated windows", () => {
+  const input = [1e80, 1e40, 1, 2, 3, 4, 5];
+  expect(movingWindowValues(input, { window: 3, operation: "sum" }).slice(-3)).toEqual([6, 9, 12]);
+  expect(movingWindowValues(input, { window: 3 }).slice(-3)).toEqual([2, 3, 4]);
+});
+
+it("should bound reads even when repeated large values overflow the window", () => {
+  const input = Array<number>(256).fill(Number.MAX_VALUE).concat(Array<number>(64).fill(1));
+  let reads = 0;
+  const values = new Proxy(input, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const sums = movingWindowValues(values, { window: 64, operation: "sum" });
+  expect(sums[255]).toBe(Infinity);
+  expect(sums[sums.length - 1]).toBe(64);
+  expect(reads).toBeLessThanOrEqual(values.length * 3);
+});
+
+it("should preserve finite answers for overlapping sums near both numeric limits", () => {
+  const large = Number.MAX_VALUE;
+  const tiny = Number.MIN_VALUE;
+  const sums = movingWindowValues([0, -large, large, large, 0, tiny, tiny, tiny, tiny], {
+    window: 4,
+    operation: "sum",
+  });
+  expect(sums[4]).toBe(large);
+  expect(sums[sums.length - 1]).toBe(tiny * 4);
+});

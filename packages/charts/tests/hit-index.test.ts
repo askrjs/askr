@@ -291,3 +291,77 @@ describe("spatial hit index", () => {
     expect(performance.now() - started).toBeLessThan(750);
   });
 });
+
+it("should project a frame with bounded mark lookups and preserve the first matching mark", () => {
+  let reads = 0;
+  const hits = Array.from({ length: 100 }, (_, i) =>
+    region(String(i), { kind: "circle", x: 0, y: 0, radius: 1 }),
+  );
+  const marks: SceneMark<Row>[] = hits.map((hit, i) => ({
+    kind: "point" as const,
+    id: "mark-" + i,
+    get key() {
+      reads++;
+      return hit.key;
+    },
+    sourceIndex: i,
+    row: hit.row,
+    fill: "blue",
+    stroke: "none",
+    opacity: 1,
+    title: hit.title,
+    series: null,
+    channels: {},
+    x: i,
+    y: 5,
+    radius: 8,
+    shape: "circle" as const,
+  }));
+  const projected = projectHitRegions([...hits, { ...hits[0]!, markId: "mark-5" }], marks);
+  expect(projected.map((hit) => hit.markId)).toEqual([...marks.map((mark) => mark.id), "mark-0"]);
+  expect(reads).toBeLessThanOrEqual(3 * marks.length);
+});
+
+it("should index line and area points once and keep the first point for duplicate keys", () => {
+  for (const kind of ["line", "area"] as const) {
+    let reads = 0;
+    const hits = Array.from({ length: 100 }, (_, i) => ({
+      ...region(String(i), { kind: "circle", x: 0, y: 0, radius: 1 }),
+      mark: kind,
+    }));
+    const points = hits.map((hit, i) => ({
+      get key() {
+        reads++;
+        return hit.key;
+      },
+      sourceIndex: i,
+      x: i,
+      y: i,
+    }));
+    points.push({ key: "0", sourceIndex: 100, x: 100, y: 100 });
+    const mark: SceneMark<Row> = {
+      ...(kind === "line"
+        ? { kind, segments: [points], strokeWidth: 1, dash: [] }
+        : { kind, baseline: points }),
+      id: "series",
+      key: "line",
+      sourceKeys: hits.map((hit) => hit.key),
+      sourceIndex: 0,
+      row: null,
+      fill: "blue",
+      stroke: "none",
+      opacity: 1,
+      title: "series",
+      series: null,
+      channels: {},
+      points,
+      curve: "linear",
+    };
+    const projected = projectHitRegions(hits, [mark]);
+    expect(projected).toHaveLength(hits.length);
+    expect(projected[0]?.shape).toMatchObject({
+      points: expect.arrayContaining([expect.objectContaining({ y: 0 })]),
+    });
+    expect(reads).toBeLessThanOrEqual(points.length * 2);
+  }
+});

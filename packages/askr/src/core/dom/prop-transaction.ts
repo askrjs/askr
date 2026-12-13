@@ -203,7 +203,7 @@ export function writeBooleanControl(
 ): void {
   const { el, tag } = node;
   pass.op(() => {
-    recordBooleanControlUndo(pass, node, key);
+    if (!recordBooleanControlUndo(pass, node, key, value)) return;
     try {
       applyScalarPropValue(el, key, value, tag, previous);
     } catch (error) {
@@ -227,25 +227,26 @@ export function recordInputValueUndo(pass: Pass, node: HostNode): void {
 export function recordBooleanControlUndo(
   pass: Pass,
   node: HostNode,
-  key: 'checked' | 'selected'
-): void {
+  key: 'checked' | 'selected',
+  value: unknown
+): boolean {
   const control = node.el as HTMLInputElement & HTMLOptionElement;
-  const [beforeValue, beforeAttribute, radioPeers] = snapshot(
-    () =>
-      [
-        control[key],
-        node.el.getAttribute(key),
-        key === 'checked'
-          ? captureRadioPeerState(control as HTMLInputElement)
-          : [],
-      ] as const
+  // Check at commit time. A user or another radio may have changed the live
+  // property even if this render supplied the same value as the last one.
+  const [beforeValue, beforeAttribute] = snapshot(
+    () => [control[key], node.el.getAttribute(key)] as const
   );
+  const next = Boolean(value);
+  if (beforeValue === next && (beforeAttribute !== null) === next) return false;
+  const radioPeers =
+    key === 'checked' ? snapshot(() => captureRadioPeerState(control)) : [];
   pass.onReversibleCommit(() => {
     if (beforeAttribute === null) node.el.removeAttribute(key);
     else node.el.setAttribute(key, beforeAttribute);
     control[key] = beforeValue;
     for (const [peer, checked] of radioPeers) peer.checked = checked;
   });
+  return true;
 }
 
 /** Checking one radio mutates every same-group peer, including uncontrolled inputs. */

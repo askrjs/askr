@@ -430,34 +430,82 @@ export function movingWindowValues(
   const partial = options.partial !== false;
   const result: (number | null)[] = Array.from({ length: values.length }, () => null);
 
-  for (let index = 0; index < values.length; index += 1) {
-    const start = Math.max(0, index - window + 1);
-    if (!partial && index - start + 1 < window) {
-      result[index] = null;
-      continue;
+  if (operation === "min" || operation === "max") {
+    // Keep only candidates that can win a later window, in winning order.
+    // Strict comparisons retain the first equal value (including signed zero).
+    const queue: { index: number; value: number }[] = [];
+    let head = 0;
+    for (let index = 0; index < values.length; index++) {
+      if (head < queue.length && queue[head]!.index <= index - window) head++;
+      if (head >= window) {
+        queue.splice(0, head);
+        head = 0;
+      }
+      const value = values[index];
+      if (isFiniteNumber(value)) {
+        while (queue.length > head) {
+          const last = queue[queue.length - 1]!.value;
+          if (operation === "min" ? last <= value : last >= value) break;
+          queue.pop();
+        }
+        queue.push({ index, value });
+      }
+      if (partial || index + 1 >= window) result[index] = queue[head]?.value ?? null;
     }
-    let sum = 0;
-    let count = 0;
-    let min = Number.POSITIVE_INFINITY;
-    let max = Number.NEGATIVE_INFINITY;
-    for (let cursor = start; cursor <= index; cursor += 1) {
-      const value = values[cursor];
-      if (!isFiniteNumber(value)) continue;
-      sum += value;
-      count += 1;
-      if (value < min) min = value;
-      if (value > max) max = value;
+    return Object.freeze(result);
+  }
+
+  // A window spans a suffix of the preceding block and a prefix of this
+  // block. Build each suffix once, without subtracting expired samples. This
+  // keeps roundoff from leaking across windows and bounds reads even on overflow.
+  const size = Math.min(window, Math.max(0, values.length - window));
+  const suffixSum = new Float64Array(size);
+  const suffixError = new Float64Array(size);
+  const suffixCount = new Uint32Array(size);
+
+  // Leave enough headroom to add up to an array's worth of finite values.
+  // A power of two scales exactly except at the subnormal boundary. Keep
+  // both that residue and the compensated summation error in original units.
+  const scale = 2 ** 32;
+  let sum = 0;
+  let error = 0;
+  let count = 0;
+  function add(value: number | null | undefined) {
+    if (!isFiniteNumber(value)) return;
+    const scaled = value / scale;
+    const next = sum + scaled;
+    const lost = Math.abs(sum) >= Math.abs(scaled) ? sum - next + scaled : scaled - next + sum;
+    error += lost * scale + (value - scaled * scale);
+    sum = next;
+    count++;
+  }
+
+  for (let start = 0; start < values.length; start += window) {
+    if (start > 0) {
+      sum = error = count = 0;
+      // At offset i the first i+1 samples of the old block have expired.
+      // The last suffix is always empty.
+      for (let i = window - 2; i >= 0; i--) {
+        add(values[start - window + i + 1]);
+        if (i >= size) continue;
+        suffixSum[i] = sum;
+        suffixError[i] = error;
+        suffixCount[i] = count;
+      }
     }
-    result[index] =
-      count === 0
-        ? null
-        : operation === "sum"
-          ? sum
-          : operation === "min"
-            ? min
-            : operation === "max"
-              ? max
-              : sum / count;
+    sum = error = count = 0;
+    const end = Math.min(start + window, values.length);
+    for (let index = start; index < end; index++) {
+      add(values[index]);
+      if (!partial && index + 1 < window) continue;
+      const offset = index - start;
+      const samples = count + (start ? suffixCount[offset]! : 0);
+      if (!samples) continue;
+      const total = start
+        ? (sum + suffixSum[offset]!) * scale + (error + suffixError[offset]!)
+        : sum * scale + error;
+      result[index] = operation === "sum" ? total : total / samples;
+    }
   }
 
   return Object.freeze(result);

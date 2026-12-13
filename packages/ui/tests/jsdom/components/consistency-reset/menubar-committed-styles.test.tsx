@@ -1,3 +1,4 @@
+import { stylesheetText } from '../../../style-rules';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { state } from '@askrjs/askr';
 import { flush, render, type RenderResult } from '@askrjs/askr/testing';
@@ -56,6 +57,6 @@ it('should publish menubar structural styles only after a successful commit', ()
   flush();
   expect(view.container.textContent).toBe('File');
   expect(
-    document.head.querySelector('[data-askr-dynamic-styles]')?.textContent
+    stylesheetText(document.head.querySelector('[data-askr-dynamic-styles]'))
   ).toContain('[data-askr-menubar-root="true"]');
 });

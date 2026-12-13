@@ -143,6 +143,7 @@ type ForKeying<T, K extends string | number> =
   | { by?: never; byIndex: true };
 
 type ForRowProps<T> = {
+  rowDeps?: readonly unknown[];
   fallback?: Renderable;
   children: (item: T, index: () => number) => Renderable;
 };
@@ -151,6 +152,31 @@ export type ForProps<T, K extends string | number = string | number> = {
   each: ForEachSource<T>;
 } & ForRowProps<T> &
   ForKeying<T, K>;
+
+interface RowCallback<T> {
+  deps: readonly unknown[];
+  render: ForRowProps<T>['children'];
+}
+
+function rowCallback<T>(
+  props: ForRowProps<T>,
+  previous?: RowCallback<T>
+): RowCallback<T> | undefined {
+  const deps = props.rowDeps;
+  if (deps === undefined) return undefined;
+  // Compare the dense snapshot so a hole in the new list reads as undefined.
+  if (
+    previous &&
+    previous.deps.length === deps.length &&
+    previous.deps.every((value, i) => Object.is(value, deps[i]))
+  ) {
+    return previous;
+  }
+  // A dependency change must invalidate retained rows even if the parent
+  // passes the same function instance. Keep one renderer per dependency list.
+  const render = props.children;
+  return { deps: [...deps], render: (item, index) => render(item, index) };
+}
 
 interface RowRecord {
   readonly index: Signal<number>;
@@ -358,17 +384,27 @@ export function For<T, K extends string | number = string | number>(
     throw new Error('[Askr] <For> accepts `by` or `byIndex`, not both.');
   }
   const instance = currentComponent();
-  const rows = instance
-    ? hookSlot(instance, 'for', () => new Map<unknown, RowRecord>())
-    : new Map<unknown, RowRecord>();
+  const slot = instance
+    ? hookSlot(instance, 'for', () => ({
+        rows: new Map<unknown, RowRecord>(),
+        callback: undefined as RowCallback<T> | undefined,
+      }))
+    : undefined;
+  const rows = slot?.rows ?? new Map<unknown, RowRecord>();
   const items = resolve(props.each) ?? [];
   if (items.length === 0) {
-    if (instance) onCommit(instance, () => rows.clear());
+    if (instance && slot)
+      onCommit(instance, () => {
+        rows.clear();
+        slot.callback = undefined;
+      });
     return isPresent(props.fallback)
       ? branch('for:fallback', props.fallback)
       : null;
   }
 
+  const callback = rowCallback(props, slot?.callback);
+  const render = callback?.render ?? props.children;
   const output: JSXElement[] = [];
   const live = new Set<unknown>();
   for (let index = 0; index < items.length; index++) {
@@ -395,17 +431,12 @@ export function For<T, K extends string | number = string | number>(
       row.writeItem(item);
     }
     live.add(key);
-    output.push(
-      element(
-        ForRow,
-        { item, row, render: props.children },
-        key as string | number
-      )
-    );
+    output.push(element(ForRow, { item, row, render }, key as string | number));
   }
 
-  if (instance) {
+  if (instance && slot) {
     onCommit(instance, () => {
+      slot.callback = callback;
       for (const key of rows.keys()) if (!live.has(key)) rows.delete(key);
     });
   }

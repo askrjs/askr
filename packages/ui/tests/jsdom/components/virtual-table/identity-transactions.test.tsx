@@ -1,3 +1,4 @@
+import { stylesheetText } from '../../../style-rules';
 import { resolveVirtualRange } from '../../../../src/components/_internal/virtualization';
 import { syncVirtualTableRows } from '../../../../src/components/virtual-table/virtualization-orchestration';
 import { renderToStringSync } from '@askrjs/askr/ssr';
@@ -770,7 +771,7 @@ for (const phase of ['render', 'structural'] as const) {
       const styles = [
         ...document.querySelectorAll('style[data-askr-dynamic-styles]'),
       ]
-        .map((style) => style.textContent)
+        .map(stylesheetText)
         .join('\n');
       expect(styles).not.toContain(
         `data-askr-virtual-${kind}-row-height="731"`
@@ -855,7 +856,7 @@ it('should validate prepared dynamic CSS synchronously and publish the captured 
   const styles = [
     ...document.querySelectorAll('style[data-askr-dynamic-styles]'),
   ]
-    .map((style) => style.textContent)
+    .map(stylesheetText)
     .join('\n');
   expect(styles).toContain('[data-prepared-rule="captured"] { height: 29px; }');
   expect(styles).not.toContain(

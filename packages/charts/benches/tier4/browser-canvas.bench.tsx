@@ -82,3 +82,33 @@ describe("tier4 Chromium Canvas 2D acceptance", () => {
     }).run(paintOptions);
   });
 });
+
+describe("tier4 mounted scatter hit projection", () => {
+  for (const [count, mode] of [
+    [5000, "keyed"],
+    [5001, "single"],
+  ] as const) {
+    const rows = sourceRows100k.slice(0, count);
+    const name = "mount " + count + " points with tooltips and " + mode + " animation";
+    test(name, async ({ bench }) => {
+      await bench(name, () => {
+        const start = performance.now();
+        const root = mountPlot(
+          <BenchmarkPlot.Root data={rows} rowKey="id" label="latency" width={800} height={400}>
+            <BenchmarkPlot.Point x="time" y="value" r={2} />
+            <BenchmarkPlot.Tooltip />
+          </BenchmarkPlot.Root>,
+        );
+        measuredMountMilliseconds = performance.now() - start;
+        try {
+          const frame = root.querySelector<HTMLElement>('[data-slot="plot-frame"]');
+          if (frame?.dataset.markCount !== String(count) || frame.dataset.animationMode !== mode) {
+            throw new Error("Expected " + count + " scatter marks with " + mode + " animation.");
+          }
+        } finally {
+          unmountPlot(root);
+        }
+      }).run({ ...mountOptions, iterations: 12, warmupIterations: 3 });
+    });
+  }
+});

@@ -1,7 +1,9 @@
 import { describe, test } from "vite-plus/test";
+import { projectHitRegions } from "../../src/hit-index";
 import { compilePlotScene } from "../../src/compiler";
 import {
   compileLineScene,
+  compileMixedScene,
   mixedDescriptors,
   sourceRows10k,
   sourceRows100k,
@@ -39,4 +41,23 @@ describe("tier2 immutable scene compiler", () => {
       );
     }).run(regularOptions);
   });
+});
+
+describe("tier2 animated hit geometry", () => {
+  const rows = sourceRows10k.slice(0, 5000);
+  for (const [kind, scene] of [
+    ["line", compileLineScene(rows)],
+    ["mixed", compileMixedScene(rows)],
+  ] as const) {
+    const name = "project " + kind + " hits for 5,000 rows";
+    test(name, async ({ bench }) => {
+      const projected = projectHitRegions(scene.hits, scene.marks);
+      if (!projected.length || projected.length !== scene.hits.length) {
+        throw new Error("Expected every visible hit region to have projected geometry.");
+      }
+      await bench(name, () => {
+        consume(projectHitRegions(scene.hits, scene.marks));
+      }).run(regularOptions);
+    });
+  }
 });

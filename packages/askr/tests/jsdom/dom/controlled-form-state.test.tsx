@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { state } from '../../../src';
 import { For, Show } from '../../../src/control';
 import { createIsland } from '../../../test-utils/render/create-island';
@@ -523,3 +523,43 @@ describe('controlled form state', () => {
     }
   });
 });
+
+it.each(['static', 'bound'])(
+  'should skip form scans for unchanged %s radios and repair user changes',
+  (mode) => {
+    const { container, cleanup } = createTestContainer();
+    let change!: (value: number) => void;
+    const App = () => {
+      const tick = state(0);
+      change = tick.set;
+      return (
+        <form data-tick={tick()}>
+          {Array.from({ length: 40 }, (_, i) => (
+            <input
+              key={i}
+              type="radio"
+              name={'group-' + Math.floor(i / 2)}
+              checked={mode === 'bound' ? () => i % 2 === 0 : i % 2 === 0}
+            />
+          ))}
+        </form>
+      );
+    };
+    try {
+      createIsland({ root: container, component: App });
+      const form = container.querySelector('form')!;
+      const inputs = form.querySelectorAll('input');
+      const reads = vi.spyOn(form, 'elements', 'get');
+      change(1);
+      flushScheduler();
+      expect(reads).not.toHaveBeenCalled();
+      inputs[1].checked = true;
+      change(2);
+      flushScheduler();
+      expect(inputs[0].checked).toBe(true);
+      expect(inputs[1].checked).toBe(false);
+    } finally {
+      cleanup();
+    }
+  }
+);

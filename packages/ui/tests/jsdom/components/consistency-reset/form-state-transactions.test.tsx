@@ -1,3 +1,4 @@
+import { stylesheetText } from '../../../style-rules';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { state } from '@askrjs/askr';
 import { flush, render, type RenderResult } from '@askrjs/askr/testing';
@@ -361,6 +362,12 @@ describe('form primitives committed state', () => {
     ).toBe('21');
   });
 
+  const progressStyles = () =>
+    Array.from(
+      document.head.querySelectorAll('style[data-askr-dynamic-styles]'),
+      stylesheetText
+    ).join('\n');
+
   it.each([
     ['linear', Progress, ProgressIndicator],
     ['circular', ProgressCircle, ProgressCircleIndicator],
@@ -380,10 +387,10 @@ describe('form primitives committed state', () => {
       });
       await settle();
       const beforeHTML = view.container.innerHTML;
-      const beforeCSS = document.head.textContent;
+      const beforeCSS = progressStyles();
       rejectInsertion(view.container, () => rejected.set(true));
       expect(view.container.innerHTML).toBe(beforeHTML);
-      expect(document.head.textContent).toBe(beforeCSS);
+      expect(progressStyles()).toBe(beforeCSS);
       rejected.set(false);
       await settle();
       rejected.set(true);
@@ -393,9 +400,7 @@ describe('form primitives committed state', () => {
           .querySelector('[role="progressbar"]')!
           .getAttribute('aria-valuenow')
       ).toBe('80');
-      expect(document.head.textContent).toContain(
-        '--ak-progress-percentage: 80%'
-      );
+      expect(progressStyles()).toContain('--ak-progress-percentage: 80%');
     }
   );
 
@@ -410,15 +415,15 @@ describe('form primitives committed state', () => {
       );
     });
     await settle();
-    expect(document.head.textContent).toContain('progress-old-identity');
+    expect(progressStyles()).toContain('progress-old-identity');
     id.set('new-identity');
     await settle();
-    expect(document.head.textContent).not.toContain('progress-old-identity');
-    expect(document.head.textContent).toContain('progress-new-identity');
+    expect(progressStyles()).not.toContain('progress-old-identity');
+    expect(progressStyles()).toContain('progress-new-identity');
     view.unmount();
     views.splice(views.indexOf(view), 1);
     await settle();
-    expect(document.head.textContent).not.toContain('progress-new-identity');
+    expect(progressStyles()).not.toContain('progress-new-identity');
   });
 
   it('should reset an externally associated uncontrolled native checkbox', async () => {

@@ -1,3 +1,4 @@
+import { stylesheetText } from '../../../../style-rules';
 import {
   dynamicAttributeSelector,
   removeDynamicStyleRule,
@@ -49,12 +50,12 @@ export function boundedCacheFull() {
           );
         }
 
-        return (
+        return stylesheetText(
           Array.from(
             document.querySelectorAll<HTMLStyleElement>(
               'style[data-askr-dynamic-styles]'
             )
-          ).find((style) => style.nonce === nonce)?.textContent ?? null
+          ).find((style) => style.nonce === nonce)
         );
       } finally {
         for (const target of targets) target.remove();
@@ -89,9 +90,9 @@ export function refSwapThenUnmount() {
         target.remove();
         removeDynamicStyleRuleWhenUnused(key, selector);
         await settleMicrotask();
-        const rulesAfterUnmount =
+        const rulesAfterUnmount = stylesheetText(
           document.querySelector('style[data-askr-dynamic-styles]')
-            ?.textContent ?? '';
+        );
 
         return { afterSet, afterRefSwap, rulesAfterUnmount };
       } finally {
@@ -147,8 +148,9 @@ export function nonceRegistries() {
       );
       const hasFirst = styles.some((style) => style.nonce === first);
       const hasSecond = styles.some((style) => style.nonce === second);
-      const firstRules =
-        styles.find((style) => style.nonce === first)?.textContent ?? null;
+      const firstRules = stylesheetText(
+        styles.find((style) => style.nonce === first)
+      );
 
       removeDynamicStyleRule('nonce:first');
       removeDynamicStyleRule('nonce:second');

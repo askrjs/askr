@@ -1452,7 +1452,7 @@
       "For: {\n    <T, K extends string | number = string | number>(props: ForGetterProps<T, K>): JSXElement;\n    <T, K extends string | number = string | number>(props: ForProps<T, K>): JSXElement;\n}"
     ],
     "ForBaseProps": [
-      "type ForBaseProps<T> = {\n    each: ForEachSource<T>;\n    fallback?: BoundaryChild;\n    children: (item: T, index: () => number) => VNode;\n};"
+      "type ForBaseProps<T> = {\n    each: ForEachSource<T>;\n    rowDeps?: readonly unknown[];\n    fallback?: BoundaryChild;\n    children: (item: T, index: () => number) => VNode;\n};"
     ],
     "forbidden": ["declare function forbidden(): AccessDenyDecision;"],
     "ForbiddenLayoutOnlyProps": [

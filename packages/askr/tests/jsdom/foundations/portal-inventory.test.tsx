@@ -1,4 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vite-plus/test';
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  vi,
+} from 'vite-plus/test';
 import {
   DefaultPortal,
   _resetDefaultPortal,
@@ -79,4 +86,37 @@ describe('DefaultPortal inventory', () => {
     flushScheduler();
     expect(container.textContent).toContain('Toast');
   });
+});
+
+it('should order a batch of writers at the host without repeatedly comparing mounted siblings', () => {
+  const { container, cleanup } = createTestContainer();
+  const compare = vi.spyOn(Element.prototype, 'compareDocumentPosition');
+  const ids = Array.from({ length: 50 }, (_, i) => i);
+  const Writer = ({ id }: { id: number }) =>
+    DefaultPortal.render({ children: <b>{id}</b> });
+  try {
+    createIsland({
+      root: container,
+      component: () => (
+        <main>
+          {ids.map((id) => (
+            <section key={id}>
+              <Writer id={id} />
+            </section>
+          ))}
+          <DefaultPortal />
+        </main>
+      ),
+    });
+    flushScheduler();
+    expect(
+      Array.from(container.querySelectorAll('b'), (el) =>
+        Number(el.textContent)
+      )
+    ).toEqual(ids);
+    expect(compare.mock.calls.length).toBeLessThan(ids.length * 4);
+  } finally {
+    compare.mockRestore();
+    cleanup();
+  }
 });

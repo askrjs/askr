@@ -14,6 +14,7 @@ import {
 import type { JSXElement } from '@askrjs/askr/foundations';
 
 const keyedForProps: ForProps<number> = {
+  rowDeps: [1, 'prefix'] as const,
   each: [1, 2, 3],
   by: (item) => item,
   fallback: <span>empty</span>,
