@@ -168,8 +168,8 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
       }
     }
     order += rendered.marks.length + rendered.hits.length;
-    marks.push(...rendered.marks);
-    hits.push(...rendered.hits);
+    for (const mark of rendered.marks) marks.push(mark);
+    for (const hit of rendered.hits) hits.push(hit);
     if (rendered.visibleKeys) {
       for (const key of rendered.visibleKeys) visibleKeys.add(key);
     } else {

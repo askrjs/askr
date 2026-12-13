@@ -187,6 +187,8 @@ export function prepareMark<Row>(
   const evaluate = (input: unknown) =>
     requiresSequenceEvaluation(input) ? evaluateChannel(rows, input) : null;
   const fillInput = props.fill ?? props.category;
+  const seriesInput = resolveSeriesInput(props);
+  const seriesNames = new Map<string, string>();
   const evaluated = {
     x: evaluate(props.x),
     x2: evaluate(props.x2),
@@ -221,6 +223,14 @@ export function prepareMark<Row>(
     const fillValue = evaluatedValue(row, index, fillInput, evaluated.fill);
     const strokeValue = evaluatedValue(row, index, props.stroke, evaluated.stroke);
     const titleValue = evaluatedValue(row, index, props.title, evaluated.title);
+    const seriesValue =
+      seriesInput == null
+        ? null
+        : seriesInput === fillInput
+          ? fillValue
+          : seriesInput === props.stroke
+            ? strokeValue
+            : readChannel<Row>(row, index, seriesInput);
     const datum = {
       row,
       sourceIndex: sourceIndex ?? sourceIndexByKey.get(key) ?? -1,
@@ -236,7 +246,7 @@ export function prepareMark<Row>(
       strokeValue,
       titleValue,
       textValue: evaluatedValue(row, index, props.text, evaluated.text),
-      series: resolveSeries(row, index, props),
+      series: seriesName(seriesValue, seriesNames),
       defined:
         kind === "Line"
           ? props.defined == null ||
@@ -663,16 +673,35 @@ function lineageKeys<Row>(
   return Object.freeze([...result]);
 }
 
+function resolveSeriesInput(props: Readonly<Record<string, unknown>>): unknown {
+  const stackInput = props.stack === true || props.stack === false ? undefined : props.stack;
+  return [stackInput, props.fill, props.category, props.stroke].find(
+    (candidate) => candidate != null && !isConstant(candidate),
+  );
+}
+
+function seriesName(value: unknown, names: Map<string, string>): string | null {
+  if (typeof value !== "string") return channelSeries(value);
+  const cached = names.get(value);
+  if (cached != null) return cached;
+  const name = channelSeries(value)!;
+  names.set(value, name);
+  return name;
+}
+
 function resolveSeries<Row>(
   row: Row,
   index: number,
   props: Readonly<Record<string, unknown>>,
 ): string | null {
-  const stackInput = props.stack === true || props.stack === false ? undefined : props.stack;
-  const candidates = [stackInput, props.fill, props.category, props.stroke];
-  const input = candidates.find((candidate) => candidate != null && !isConstant(candidate));
+  const input = resolveSeriesInput(props);
   if (input == null) return null;
   return channelSeries(readChannel<Row>(row, index, input));
+}
+
+function addPosition(use: ScaleUse, start: unknown, end: unknown): void {
+  if (start != null) use.values.push(start);
+  if (end != null) use.values.push(end);
 }
 
 export function collectScaleUses<Row>(
@@ -715,11 +744,12 @@ export function collectScaleUses<Row>(
       if (isFiniteNumber(mark.props.min)) xUse.values.push(mark.props.min);
       if (isFiniteNumber(mark.props.max)) xUse.values.push(mark.props.max);
       for (const datum of mark.data) {
-        xUse.values.push(
+        addPosition(
+          xUse,
           boundMeterValue(datum.stack0 ?? 0, mark.props),
           boundMeterValue(datum.stack1 ?? datum.y, mark.props),
         );
-        yUse.values.push(datum.bin0 ?? datum.x, datum.bin1);
+        addPosition(yUse, datum.bin0 ?? datum.x, datum.bin1);
       }
     } else {
       const xUse = get(xName, "x");
@@ -736,12 +766,13 @@ export function collectScaleUses<Row>(
       }
       for (const datum of mark.data) {
         if (datum.defined === false) {
-          if (validScaleValue(datum.x)) xUse.values.push(datum.bin0 ?? datum.x, datum.bin1);
+          if (validScaleValue(datum.x)) addPosition(xUse, datum.bin0 ?? datum.x, datum.bin1);
           if (mark.kind === "Cell" && validScaleValue(datum.y)) yUse.values.push(datum.y);
           continue;
         }
-        xUse.values.push(datum.bin0 ?? datum.x, datum.bin1 ?? datum.x2);
-        yUse.values.push(
+        addPosition(xUse, datum.bin0 ?? datum.x, datum.bin1 ?? datum.x2);
+        addPosition(
+          yUse,
           mark.kind === "Bar"
             ? boundMeterValue(datum.stack0 ?? datum.y, mark.props)
             : (datum.stack0 ?? datum.y),
@@ -752,25 +783,16 @@ export function collectScaleUses<Row>(
       }
     }
 
-    const colorValues: unknown[] = [];
+    const useFill = !isConstant(mark.props.fill);
+    const useStroke = !isConstant(mark.props.stroke);
+    let colorUse: ScaleUse | undefined;
     for (const datum of mark.data) {
       if (datum.defined === false) continue;
-      if (!isConstant(mark.props.fill)) {
-        if (datum.fillValue != null) colorValues.push(datum.fillValue);
-        else if (mark.kind === "Cell" && datum.value != null) colorValues.push(datum.value);
-      }
-      if (!isConstant(mark.props.stroke) && datum.strokeValue != null) {
-        colorValues.push(datum.strokeValue);
-      }
+      const fill = datum.fillValue ?? (mark.kind === "Cell" ? datum.value : undefined);
+      if (useFill && fill != null) (colorUse ??= get(colorName, "color")).values.push(fill);
+      if (useStroke && datum.strokeValue != null)
+        (colorUse ??= get(colorName, "color")).values.push(datum.strokeValue);
     }
-    if (colorValues.length > 0) get(colorName, "color").values.push(...colorValues);
-  }
-  for (const use of uses.values()) {
-    use.values.splice(
-      0,
-      use.values.length,
-      ...use.values.filter((value) => value !== undefined && value !== null),
-    );
   }
   return uses;
 }
@@ -797,6 +819,7 @@ export function collectInvalidLogSourceKeys<Row>(
     if (mark.kind === "Arc") continue;
     const xName = String(mark.props.xScale ?? "x");
     const yName = String(mark.props.yScale ?? "y");
+    if (scales[xName]?.type !== "log" && scales[yName]?.type !== "log") continue;
     const horizontal = mark.kind === "Bar" && mark.props.orientation === "horizontal";
     for (const datum of mark.data) {
       if (datum.defined === false) continue;
