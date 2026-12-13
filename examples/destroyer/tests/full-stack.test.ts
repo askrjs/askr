@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createApp } from "../src/server/app";
+import type { OperationsMetrics } from "../src/server/contracts";
 import { createDependencies } from "../src/server/dependencies";
 
 const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
@@ -103,7 +104,10 @@ describe("Destroyer full stack", () => {
     });
 
     const metrics = await request("/api/operations/metrics");
-    expect(await metrics.json()).toMatchObject({ requests: 420 });
+    const data = (await metrics.json()) as OperationsMetrics;
+    expect(data.requests).toBe(420);
+    expect(data.serviceMix.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100);
+    expect(data.latencyBands.reduce((sum, row) => sum + row.requests, 0)).toBe(data.requests);
 
     const first = await request("/api/operations/logs?limit=12");
     const firstPage = (await first.json()) as {

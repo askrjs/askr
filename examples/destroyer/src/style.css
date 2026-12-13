@@ -37,6 +37,16 @@
   overflow: auto;
 }
 
+.metrics-charts {
+  container: metrics-charts / inline-size;
+}
+
+@container metrics-charts (max-width: 24rem) {
+  .metrics-charts [data-slot="card"] {
+    --ak-card-inset: var(--ak-space-sm);
+  }
+}
+
 .metrics-plot {
   --ak-chart-height: 18rem;
 
