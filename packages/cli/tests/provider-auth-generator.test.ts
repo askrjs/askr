@@ -183,7 +183,7 @@ test("adds a second provider beside the first without replacing application cust
   expect(files["src/entry-server.tsx"]).toContain("Application-owned customization remains");
 });
 
-test("requires explicit valid origins and refuses unknown providers or SSG without writing", async () => {
+test("requires explicit valid origins and refuses unknown providers without writing", async () => {
   const root = await scaffold();
   const before = await contents(root);
   for (const args of [
@@ -198,14 +198,21 @@ test("requires explicit valid origins and refuses unknown providers or SSG witho
     expect(output.errors.join("\n")).toMatch(/origin|provider/i);
     expect(await contents(root)).toEqual(before);
   }
-  const ssg = await scaffold("ssg");
-  const staticBefore = await contents(ssg);
-  const output = capture();
+});
+
+test.each(["minimal", "ssg"])("refuses provider auth for %s without writing", async (template) => {
+  const root = await scaffold(template);
+  const before = await contents(root);
+  const origin = ["--origin", "https://app.example"];
+  const target = path.join(root, "another-app");
   expect(
-    await runAddCli(["auth", "google", "--cwd", ssg, "--origin", "https://app.example"], output.io),
+    await runCreateCli(
+      [template, "another-app", "--dir", target, "--no-install", "--auth", "google", ...origin],
+      capture().io,
+    ),
   ).toBe(1);
-  expect(output.errors.join("\n")).toMatch(/server|SSR|SSG/);
-  expect(await contents(ssg)).toEqual(staticBefore);
+  expect(await runAddCli(["auth", "google", "--cwd", root, ...origin], capture().io)).toBe(1);
+  expect(await contents(root)).toEqual(before);
 });
 
 test("guards generated-file ownership and rolls back a failed shared-file transaction", async () => {

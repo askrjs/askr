@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 import { findTemplateDir } from "../template-path";
-import { planProviderAuth, providerAuthSelection } from "../generate/auth";
+import { planProviderAuth, providerAuthSelection, providerAuthTemplate } from "../generate/auth";
 import { writeFileChanges } from "../file-changes";
 import { isDirectExecution } from "./is-direct-execution";
 import {
@@ -45,11 +45,12 @@ async function publishProject(stage: string, target: string): Promise<void> {
 }
 
 const TEMPLATE_LABELS = {
-  "full-stack": "Full-stack",
+  startkit: "StartKit",
+  minimal: "Minimal",
   spa: "SPA",
   ssr: "SSR",
   ssg: "SSG",
-  startkit: "StartKit",
+  "full-stack": "Full-stack",
 } as const;
 
 type TemplateType = keyof typeof TEMPLATE_LABELS;
@@ -97,8 +98,9 @@ interface Blueprint {
   guardrails: string[];
 }
 
-const TEMPLATE_TYPES = new Set<TemplateType>(["startkit", "spa", "ssr", "ssg", "full-stack"]);
-const TEMPLATE_ORDER: TemplateType[] = ["startkit", "spa", "ssr", "ssg", "full-stack"];
+const TEMPLATE_ORDER = Object.keys(TEMPLATE_LABELS) as TemplateType[];
+const DEFAULT_TEMPLATE_REASON =
+  "No stronger prompt signal was detected, so the CLI defaulted to the full app startkit.";
 const PROMPT_STOP_WORDS = new Set([
   "a",
   "an",
@@ -131,19 +133,26 @@ const TEMPLATE_DEFAULT_CAPABILITIES: Record<TemplateType, Capability[]> = {
     "query-mutation",
     "design-system",
   ],
+  minimal: ["routing-layouts"],
   spa: ["routing-layouts", "dashboard-charts", "agent-workflows", "design-system"],
   ssr: ["routing-layouts", "ssr-ssg", "query-mutation", "design-system"],
   ssg: ["routing-layouts", "ssr-ssg", "design-system"],
   startkit: ["routing-layouts", "auth-access", "forms-tables-crud", "design-system"],
 };
-const TEMPLATE_PROMPT_RULES: Array<{
-  template: TemplateType;
-  reason: string;
-  terms: string[];
-  weight: number;
-}> = [
+const TEMPLATE_PROMPT_RULES: Record<
+  TemplateType,
   {
-    template: "full-stack",
+    reason: string;
+    terms: string[];
+    weight: number;
+  }
+> = {
+  minimal: {
+    reason: "Prompt asks for a small example to learn Askr.",
+    terms: ["hello world", "learn askr", "minimal counter", "minimal app"],
+    weight: 2,
+  },
+  "full-stack": {
     reason: "Prompt requires server APIs, authenticated actions, and request-time rendering.",
     terms: [
       "api and ssr",
@@ -155,8 +164,7 @@ const TEMPLATE_PROMPT_RULES: Array<{
     ],
     weight: 6,
   },
-  {
-    template: "ssg",
+  ssg: {
     reason: "Prompt emphasizes static content or documentation publishing.",
     terms: [
       "blog",
@@ -170,8 +178,7 @@ const TEMPLATE_PROMPT_RULES: Array<{
     ],
     weight: 4,
   },
-  {
-    template: "ssr",
+  ssr: {
     reason: "Prompt emphasizes server rendering or request-time HTML.",
     terms: [
       "edge render",
@@ -184,8 +191,7 @@ const TEMPLATE_PROMPT_RULES: Array<{
     ],
     weight: 4,
   },
-  {
-    template: "spa",
+  spa: {
     reason: "Prompt emphasizes interactive workflows, control planes, or agent operations.",
     terms: [
       "agent",
@@ -201,8 +207,7 @@ const TEMPLATE_PROMPT_RULES: Array<{
     ],
     weight: 3,
   },
-  {
-    template: "startkit",
+  startkit: {
     reason: "Prompt emphasizes auth, workspace, or back-office product surfaces.",
     terms: [
       "account",
@@ -217,7 +222,7 @@ const TEMPLATE_PROMPT_RULES: Array<{
     ],
     weight: 3,
   },
-];
+};
 const CAPABILITY_RULES: Array<{ capability: Capability; terms: string[] }> = [
   {
     capability: "agent-workflows",
@@ -357,6 +362,7 @@ const TEMPLATE_INSPECT_PATHS: Record<TemplateType, string[]> = {
     "src/server/entry-server.ts",
     "server.ts",
   ],
+  minimal: ["AGENTS.md", "src/main.tsx", "src/pages/home.tsx", "tests/counter.test.ts"],
   spa: [
     "AGENTS.md",
     "src/main.tsx",
@@ -403,6 +409,7 @@ const TEMPLATE_GOLDEN_EXAMPLES: Record<TemplateType, string[]> = {
     "src/server/action-registry.ts",
     "src/server/app.ts",
   ],
+  minimal: ["src/pages/home.tsx", "tests/counter.test.ts"],
   spa: [
     "src/pages/public/home.tsx",
     "src/pages/auth/login.tsx",
@@ -426,7 +433,7 @@ const BLUEPRINT_GUARDRAILS = [
 ];
 
 function isTemplateType(value: string): value is TemplateType {
-  return TEMPLATE_TYPES.has(value as TemplateType);
+  return Object.hasOwn(TEMPLATE_LABELS, value);
 }
 
 function helpText(): string {
@@ -438,7 +445,7 @@ function helpText(): string {
     "  askr create --prompt <text> [name] [--no-install]",
     "",
     "Templates:",
-    "  startkit, spa, ssr, ssg, full-stack",
+    `  ${TEMPLATE_ORDER.join(", ")}`,
     "",
     "Options:",
     "  --prompt <text>  Score prompt keywords to select a template and emit a builder blueprint",
@@ -452,7 +459,7 @@ function helpText(): string {
     "Examples:",
     "  askr create startkit my-app",
     "  askr create full-stack my-app",
-    "  askr create startkit acme-dashboard",
+    "  askr create minimal my-counter",
     '  askr create --prompt "Agent workflow console with approvals and analytics"',
   ].join("\n");
 }
@@ -622,58 +629,29 @@ function scoreTerms(text: string, terms: string[]): string[] {
   });
 }
 
-function inferTemplateFromPrompt(promptText: string): {
+interface PromptSelection {
   matchedTerms: string[];
   reason: string;
   templateType: TemplateType;
-} {
-  const normalizedPrompt = promptText.toLowerCase();
-  const templateScores: Record<TemplateType, number> = {
-    "full-stack": 0,
-    startkit: 1,
-    spa: 0,
-    ssr: 0,
-    ssg: 0,
-  };
-  const templateMatches: Record<TemplateType, string[]> = {
-    "full-stack": [],
-    startkit: [],
-    spa: [],
-    ssr: [],
-    ssg: [],
-  };
-  const templateReasons: Record<TemplateType, string> = {
-    "full-stack": "Prompt requires server APIs, authenticated actions, and request-time rendering.",
-    startkit:
-      "No stronger prompt signal was detected, so the CLI defaulted to the full app startkit.",
-    spa: "Prompt emphasizes interactive workflows, control planes, or agent operations.",
-    ssr: "Prompt emphasizes server rendering or request-time HTML.",
-    ssg: "Prompt emphasizes static content or documentation publishing.",
-  };
+}
 
-  for (const rule of TEMPLATE_PROMPT_RULES) {
-    const matches = scoreTerms(normalizedPrompt, rule.terms);
-    if (matches.length === 0) {
-      continue;
-    }
-
-    templateScores[rule.template] += matches.length * rule.weight;
-    templateMatches[rule.template].push(...matches);
-    templateReasons[rule.template] = rule.reason;
-  }
-
-  let selectedTemplate = TEMPLATE_ORDER[0];
-  for (const templateType of TEMPLATE_ORDER.slice(1)) {
-    if (templateScores[templateType] > templateScores[selectedTemplate]) {
-      selectedTemplate = templateType;
+function inferTemplateFromPrompt(promptText: string): PromptSelection {
+  let selection: PromptSelection = {
+    templateType: "startkit",
+    matchedTerms: [],
+    reason: DEFAULT_TEMPLATE_REASON,
+  };
+  let bestScore = 1;
+  for (const templateType of TEMPLATE_ORDER) {
+    const { terms, weight, reason } = TEMPLATE_PROMPT_RULES[templateType];
+    const matchedTerms = scoreTerms(promptText, terms);
+    const score = matchedTerms.length * weight + (templateType === "startkit" ? 1 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      selection = { templateType, matchedTerms, reason };
     }
   }
-
-  return {
-    matchedTerms: [...new Set(templateMatches[selectedTemplate])],
-    reason: templateReasons[selectedTemplate],
-    templateType: selectedTemplate,
-  };
+  return selection;
 }
 
 function deriveAppNameFromPrompt(promptText: string): string {
@@ -925,8 +903,7 @@ export async function runCreateCli(
   let name = "";
   let templateSelection: TemplateSelection = {
     mode: "default",
-    reason:
-      "No stronger prompt signal was detected, so the CLI defaulted to the full app startkit.",
+    reason: DEFAULT_TEMPLATE_REASON,
   };
   const explicitTemplate = parsed.positional.length > 0 && isTemplateType(parsed.positional[0]);
 
@@ -960,11 +937,11 @@ export async function runCreateCli(
 
   if (!name) {
     if (!explicitTemplate) {
-      io.log("Available templates: startkit, spa, ssr, ssg, full-stack");
+      io.log(`Available templates: ${TEMPLATE_ORDER.join(", ")}`);
       io.log("");
 
       const selectedTemplate =
-        (await prompt("Template type (startkit/spa/ssr/ssg/full-stack) [startkit]: ")).trim() ||
+        (await prompt(`Template type (${TEMPLATE_ORDER.join("/")}) [startkit]: `)).trim() ||
         "startkit";
       if (!isTemplateType(selectedTemplate)) {
         io.error("Invalid template type");
@@ -1001,8 +978,7 @@ export async function runCreateCli(
   try {
     if (parsed.auth) {
       providerAuthSelection(parsed.auth, parsed.origins);
-      if (templateType === "ssg")
-        throw new Error("Provider auth requires an SSR session server; SSG is unsupported.");
+      providerAuthTemplate(templateType);
     } else if (parsed.origins.length > 0)
       throw new Error("--origin requires an explicit --auth provider.");
   } catch (error) {
@@ -1083,40 +1059,21 @@ export async function runCreateCli(
   }
 
   const pm = detectPm();
-  if (!parsed.install) {
-    try {
-      await publishProject(stagingTarget, target);
-    } catch (error) {
+  if (parsed.install) {
+    io.log(`Installing dependencies with ${pm}...`);
+    io.log("");
+    const result = spawnSync(pm, ["install"], {
+      cwd: stagingTarget,
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
+
+    if (result.status !== 0) {
       await fs.rm(stagingTarget, { recursive: true, force: true });
-      io.error("Failed to publish generated project");
-      io.error(error instanceof Error ? error.message : String(error));
+      io.error(`Dependency installation with ${pm} failed; no project files were published.`);
+      if (result.error) io.error(result.error.message);
       return 1;
     }
-    io.log("Skipping dependency installation (--no-install)");
-    io.log("");
-    io.log("Next steps:");
-    io.log(`  cd ${name}`);
-    io.log("  review .askr/builder-brief.md");
-    io.log("  Optional agent skills: gh skill install askrjs/askr");
-    io.log(`  ${pm} install`);
-    io.log(`  ${pm} run dev`);
-    return 0;
-  }
-
-  io.log(`Installing dependencies with ${pm}...`);
-  io.log("");
-
-  const result = spawnSync(pm, ["install"], {
-    cwd: stagingTarget,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-  });
-
-  if (result.status !== 0) {
-    await fs.rm(stagingTarget, { recursive: true, force: true });
-    io.error(`Dependency installation with ${pm} failed; no project files were published.`);
-    if (result.error) io.error(result.error.message);
-    return 1;
   }
 
   try {
@@ -1128,13 +1085,21 @@ export async function runCreateCli(
     return 1;
   }
 
-  io.log("");
-  io.log(`Success! Created ${name}`);
+  if (parsed.install) {
+    io.log("");
+    io.log(`Success! Created ${name}`);
+  } else {
+    io.log("Skipping dependency installation (--no-install)");
+  }
   io.log("");
   io.log("Next steps:");
-  io.log(`  cd ${name}`);
-  io.log("  review .askr/builder-brief.md");
-  io.log("  Optional agent skills: gh skill install askrjs/askr");
+  io.log(`  cd ${parsed.targetDir || name}`);
+  if (templateType !== "minimal") {
+    io.log("  review .askr/builder-brief.md");
+    io.log("  Optional agent skills: gh skill install askrjs/askr");
+  }
+  if (!parsed.install) io.log(`  ${pm} install`);
+  if (templateType === "minimal") io.log(`  ${pm} run check`);
   io.log(`  ${pm} run dev`);
   return 0;
 }
