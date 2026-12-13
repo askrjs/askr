@@ -21,11 +21,15 @@ The unified CLI for the Askr platform.
 
 ## Quick start
 
+Try a counter with one route and one test.
+
 ```bash
 npm install -g @askrjs/cli
-askr create startkit my-app
-cd my-app
+askr create minimal my-counter
+cd my-counter
+npm run check
 npm run dev
 ```
 
+For the default product starter, run `askr create startkit my-app`.
 Choose agent skills with `gh skill install askrjs/askr`.

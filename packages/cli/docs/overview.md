@@ -58,6 +58,7 @@ askr upgrade --force            # Apply dist-tag targets without peer checks
 
 | Template     | Description                                                        |
 | ------------ | ------------------------------------------------------------------ |
+| `minimal`    | One-page counter with state, one route, and an interaction test    |
 | `spa`        | Client-rendered app with router support                            |
 | `ssr`        | Server-rendered app scaffold                                       |
 | `ssg`        | Static generation scaffold with `ssg.config.ts`                    |
@@ -65,6 +66,7 @@ askr upgrade --force            # Apply dist-tag targets without peer checks
 | `startkit`   | Full application starter: dashboards, auth screens, full structure |
 
 ```bash
+askr create minimal my-counter
 askr create startkit my-app
 askr create spa my-dashboard
 askr create full-stack my-platform

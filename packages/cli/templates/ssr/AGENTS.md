@@ -27,6 +27,8 @@ npm run fmt
 
 Use askr-ui primitives for interactive controls, `--ak-*` theme tokens for styling, and preserve the shared server/browser route registry.
 
+Use `onClick` on native `<button>` elements and `onPress` on `<Button>` from `@askrjs/ui`. Both handle mouse, touch, and keyboard activation.
+
 ## Recovery and completion
 
 - Run `vp lint --fix` to apply safe source fixes.

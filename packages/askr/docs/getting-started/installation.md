@@ -5,7 +5,11 @@
 - Node.js 26+
 - npm, or another package manager that installs from the npm registry
 
-## Install package
+For a new project, the [Quick Start](quick-start.md) shows how to generate
+a one-page counter with `minimal` or a workspace with the default StartKit
+template. The CLI installs dependencies and configures TypeScript and Vite.
+
+## Install the package in an existing project
 
 ```bash
 npm install @askrjs/askr

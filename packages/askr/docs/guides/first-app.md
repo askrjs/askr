@@ -2,8 +2,10 @@
 
 A concise walkthrough for building a small Askr application from scratch.
 
-For a shorter setup path, use the [quick start](../getting-started/quick-start.md).
-For a generated starter, use `npx @askrjs/cli create startkit my-app`.
+To try one route and a counter first, follow the
+[minimal quick start](../getting-started/quick-start.md). For a complete
+workspace, use the default StartKit template with
+`npx @askrjs/cli create startkit my-app`.
 
 ## What You Will Build
 
@@ -52,6 +54,9 @@ export function TaskList() {
   );
 }
 ```
+
+The native **Add task** button uses `onClick`. If you switch to `Button`
+from `@askrjs/ui`, use `<Button onPress={addTask}>Add task</Button>`.
 
 ## 3. Add Routes
 

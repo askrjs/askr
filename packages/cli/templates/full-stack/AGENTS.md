@@ -8,6 +8,7 @@ This project is the progressive full-stack stage of an Askr application.
 - Authorize every page action through the matched `route(..., { actions })` declaration.
 - Keep `index.html` as the only document source. Preserve exactly one `<!--askr-head-->` and one `<!--askr-app-->` marker.
 - Use native forms first; enhanced submission must preserve the same validation and authorization behavior.
+- Use `onClick` on native `<button>` elements and `onPress` on `<Button>` from `@askrjs/ui`. Both handle mouse, touch, and keyboard activation.
 - Never log cookies, authorization values, tokens, form fields, request bodies, or personal data.
 
 ## Recovery and completion

@@ -24,7 +24,7 @@ npm run fmt        # Vite+ format
 ## Architecture
 
 - **Framework:** Askr - actor-backed, fine-grained reactive UI. No virtual DOM.
-- **Components:** askr-ui headless components (Button, Accordion, Toggle, Input, etc.). Props use `onPress` (not `onClick`), `asChild` for polymorphism, `data-slot` attributes for styling hooks.
+- **Components:** askr-ui headless components (Button, Accordion, Toggle, Input, etc.). Use `asChild` for polymorphism and `data-slot` attributes for styling hooks.
 - **Styling:** askr-themes CSS via `[data-slot]` selectors. Keep `src/styles.css` as a thin entrypoint and organize styles in `src/styles/*` using layers (reset/tokens/theme/layout/components).
 - **Routing:** `src/router.tsx` creates the registry; `src/routes/` composes `group()` and `route()` declarations. Use `currentRoute()` inside components and navigate with `<Link href="...">`.
 - **State:** Prefer `const [value, setValue] = state(initial)`. Read with `value()`, update with `setValue(...)`. `derive()` for computed values. `resource()` for async data.
@@ -95,7 +95,8 @@ tests/               # Vitest tests
 
 - TypeScript strict mode, ESM-only
 - JSX import source: `@askrjs/askr`
-- Use askr-ui components instead of raw HTML for interactive elements
+- Prefer `@askrjs/ui` components for interactive elements.
+- Use `onClick` on native `<button>` elements and `onPress` on `<Button>` from `@askrjs/ui`. Both handle mouse, touch, and keyboard activation.
 - Prefer composed components from `src/components/*` for app surfaces like panels, headers, tables, and empty states
 - Style with tokens; avoid hardcoded non-theme colors in component classes
 - Keep spacing on a strict rhythm: 4/8/16/24/32/48

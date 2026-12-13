@@ -251,6 +251,57 @@ test("should ensure runCreateCli preserves a file that occupies the requested ta
   }
 });
 
+test.each([
+  ["SSR", "ssr"],
+  ["a dashboard", "spa"],
+  ["auth", "startkit"],
+])("keeps %s requirements when learning prompts overlap", async (requirement, template) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-learning-"));
+  try {
+    const { io, errors } = createIo();
+    const prompt = `Learn Askr with a minimal app with ${requirement}`;
+    expect(
+      await runCreateCli(["demo", "--prompt", prompt, "--dir", root, "--no-install"], io),
+      errors.join("\n"),
+    ).toBe(0);
+    const blueprint = JSON.parse(
+      await fs.readFile(path.join(root, ".askr/blueprint.json"), "utf8"),
+    );
+    expect(blueprint.template).toBe(template);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  { args: ["minimal", "my-counter"], mode: "explicit" },
+  { args: ["my-counter", "--prompt", "Build a minimal counter"], mode: "prompt" },
+])("creates a minimal counter with $mode selection", async ({ args, mode }) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-counter-"));
+  try {
+    const { io, errors } = createIo();
+    expect(
+      await runCreateCli([...args, "--dir", root, "--no-install"], io),
+      errors.join("\n"),
+    ).toBe(0);
+    const manifest = JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8"));
+    expect(manifest.name).toBe("my-counter");
+    expect(manifest.private).toBe(true);
+    expect(Object.keys(manifest.dependencies)).toEqual(["@askrjs/askr"]);
+    const blueprint = JSON.parse(
+      await fs.readFile(path.join(root, ".askr/blueprint.json"), "utf8"),
+    );
+    expect(blueprint).toMatchObject({
+      appName: "my-counter",
+      template: "minimal",
+      templateSelection: { mode },
+      capabilities: ["routing-layouts"],
+    });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("should ensure runCreateCli scaffolds SPA with the route-first themed app shell", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-"));
   const previousCwd = process.cwd();
@@ -598,7 +649,7 @@ test("should ensure runCreateCli scaffolds a function-first full-stack project",
 });
 
 test("should ensure templates require the 0.5 platform floor", async () => {
-  for (const template of ["full-stack", "spa", "ssr", "ssg", "startkit"]) {
+  for (const template of ["full-stack", "minimal", "spa", "ssr", "ssg", "startkit"]) {
     const manifest = JSON.parse(
       await fs.readFile(new URL(`../templates/${template}/package.json`, import.meta.url), "utf8"),
     ) as { dependencies: Record<string, string> };

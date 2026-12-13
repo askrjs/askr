@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { validRange } from "semver";
 import { expect, test } from "vite-plus/test";
 
+import cliManifest from "../../package.json" with { type: "json" };
 import { runOwnedCommand } from "../helpers/owned-command";
 
 interface PackagingContext {
@@ -14,7 +15,7 @@ interface PackagingContext {
   nextCommand: number;
 }
 const repository = fileURLToPath(new URL("../../", import.meta.url));
-const allTemplates = ["full-stack", "spa", "ssr", "ssg", "startkit"];
+const allTemplates = ["full-stack", "minimal", "spa", "ssr", "ssg", "startkit"];
 
 async function run(
   command: string,
@@ -86,9 +87,8 @@ test("should ensure packed CLI passes checks for every shipped template", async 
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-packed-templates-"));
   const context: PackagingContext = {
     evidence: await fs.mkdtemp(path.join(os.tmpdir(), "askr-packed-templates-evidence-")),
-    // Observed cold installs take up to 106s. Five ordinary consumer installs
-    // and checks get 580s, leaving 20s for owned cancellation before Vitest's bound.
-    signal: AbortSignal.any([signal, AbortSignal.timeout(580_000)]),
+    // Allow for cold installs (up to 106s each) and leave 20s for owned cancellation.
+    signal: AbortSignal.any([signal, AbortSignal.timeout(700_000)]),
     nextCommand: 0,
   };
   console.info(`Packed template command evidence: ${context.evidence}`);
@@ -101,6 +101,13 @@ test("should ensure packed CLI passes checks for every shipped template", async 
     );
     const archive = path.join(root, packed.trim().split(/\r?\n/).at(-1)!);
 
+    // Keep the CLI outside the projects so its dependencies cannot mask missing ones.
+    const tools = path.join(root, "tools");
+    await fs.mkdir(tools);
+    await fs.writeFile(path.join(tools, "package.json"), '{"private":true}\n');
+    await run("npm", ["install", "--no-audit", "--no-fund", archive], tools, context);
+    const cli = path.join(tools, "node_modules", cliManifest.name, cliManifest.bin.askr);
+
     for (const template of selected) {
       console.info(`Checking packed template: ${template}`);
       const fixtureRoot = path.join(root, template);
@@ -108,32 +115,23 @@ test("should ensure packed CLI passes checks for every shipped template", async 
       await fs.mkdir(fixtureRoot, { recursive: true });
       await run(
         process.execPath,
-        [
-          path.join(repository, "dist", "cli.js"),
-          "create",
-          template,
-          `fixture-${template}`,
-          "--dir",
-          project,
-          "--no-install",
-        ],
+        [cli, "create", template, `fixture-${template}`, "--dir", project, "--no-install"],
         fixtureRoot,
         context,
       );
 
       const manifestPath = path.join(project, "package.json");
       const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as {
-        devDependencies?: Record<string, string>;
+        devDependencies: Record<string, string>;
         engines: { node: string };
         scripts?: Record<string, string>;
       };
       expect(manifest.engines.node).toBe(">=26.0.0");
-      expect(validRange(manifest.devDependencies?.["@askrjs/lint"] ?? "invalid")).toBeTruthy();
+      expect(validRange(manifest.devDependencies["@askrjs/lint"] ?? "invalid")).toBeTruthy();
       expect(manifest.scripts?.analyze).toBeUndefined();
-      manifest.devDependencies = {
-        ...manifest.devDependencies,
-        "@askrjs/cli": `file:${archive}`,
-      };
+      if (manifest.devDependencies["@askrjs/cli"]) {
+        manifest.devDependencies["@askrjs/cli"] = `file:${archive}`;
+      }
       if (process.env.ASKR_LINT_TARBALL) {
         manifest.devDependencies["@askrjs/lint"] =
           `file:${path.resolve(process.env.ASKR_LINT_TARBALL)}`;
@@ -172,4 +170,4 @@ test("should ensure packed CLI passes checks for every shipped template", async 
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
-}, 600_000);
+}, 720_000);

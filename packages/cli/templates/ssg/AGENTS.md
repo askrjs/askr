@@ -23,7 +23,7 @@ npm run fmt        # vite-plus format
 - **Pages:** `src/pages/home.tsx`, `src/pages/about.tsx`, `src/pages/content.tsx`, and `src/pages/example.tsx` form the sample site.
 - **Shell:** `src/app.tsx` owns the nav and page frame.
 - **Theme primitives:** the starter composes `Header`, `Nav`, `NavLink`, `Container`, `Section`, `Stack`, `Box`, and `Block` from `@askrjs/themes` instead of hand-rolling shell/layout wrappers.
-- **Components:** askr-ui headless components. Props use `onPress` (not `onClick`) and `asChild` for polymorphism.
+- **Components:** askr-ui headless components. Use `asChild` for polymorphism.
 - **Styling:** askr-themes CSS via public classes and `data-slot` selectors. Theme import lives in `src/styles.css`.
 - **Routing:** keep `pageRegistry` in `src/routes.tsx` as the single route source of truth for both dev and SSG.
 - **State:** `const [value, setValue] = state(initial)` and `derive()`. Keep starter routes synchronously prerenderable; if you add async data back, provide an SSR-safe strategy before expecting SSG to render it.
@@ -51,6 +51,7 @@ tests/                 # Vitest tests
 - Pass the shared registry through `ssg.config.ts` instead of maintaining a second hand-written route list
 - Keep SSG execution behind `askr ssg`; do not add a parallel project-local generator
 - Use askr-ui components for interactive elements and askr-themes layout/shell primitives for structure
+- Use `onClick` on native `<button>` elements and `onPress` on `<Button>` from `@askrjs/ui`. Both handle mouse, touch, and keyboard activation.
 - Style with `--ak-*` tokens
 - Keep SSG routes synchronous at render time unless you intentionally wire SSR data into generation
 

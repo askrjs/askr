@@ -5,7 +5,18 @@ import { findTemplateDir } from "../template-path";
 
 const PROVIDERS = ["auth0", "microsoft", "google", "apple"] as const;
 type Provider = (typeof PROVIDERS)[number];
-type Template = "ssr" | "spa" | "startkit" | "full-stack";
+const AUTH_TEMPLATES = ["ssr", "spa", "startkit", "full-stack"] as const;
+type Template = (typeof AUTH_TEMPLATES)[number];
+
+export function providerAuthTemplate(value: unknown): Template {
+  const template = AUTH_TEMPLATES.find((name) => name === value);
+  if (!template) {
+    throw new Error(
+      `Provider auth requires a session server. Choose one of ${AUTH_TEMPLATES.join(", ")}.`,
+    );
+  }
+  return template;
+}
 
 const providerNames: Record<Provider, string> = {
   auth0: "Auth0",
@@ -268,16 +279,10 @@ export async function planProviderAuth(
       "Provider auth supports known `askr create` starters; review custom project wiring manually.",
     );
   const blueprint: unknown = JSON.parse(blueprintText);
-  if (
-    !object(blueprint) ||
-    typeof blueprint.appName !== "string" ||
-    !["ssr", "spa", "startkit", "full-stack"].includes(String(blueprint.template))
-  ) {
-    throw new Error(
-      "Provider auth requires an SSR-capable known starter; SSG has no session server.",
-    );
+  if (!object(blueprint) || typeof blueprint.appName !== "string") {
+    throw new Error("Provider auth requires a valid Askr project blueprint.");
   }
-  const template = blueprint.template as Template;
+  const template = providerAuthTemplate(blueprint.template);
   const stateText = await readOwned(root, ".askr/auth.json");
   const previous = stateText === null ? null : readState(stateText, template);
   const state: AuthState = {

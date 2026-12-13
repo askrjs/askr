@@ -11,10 +11,10 @@ askr create --prompt <text> [name] [--no-install]
 
 ## Arguments
 
-| Argument   | Description                                                       |
-| ---------- | ----------------------------------------------------------------- |
-| `template` | Template to use: `spa`, `ssr`, `ssg`, `full-stack`, or `startkit` |
-| `name`     | Output directory name for the new project                         |
+| Argument   | Description                                                                  |
+| ---------- | ---------------------------------------------------------------------------- |
+| `template` | Choose `minimal`, `spa`, `ssr`, `ssg`, `full-stack`, or `startkit` (default) |
+| `name`     | Project name and default output directory                                    |
 
 If `name` is omitted while `--prompt` is present, the CLI derives a deterministic
 slug from the prompt.
@@ -34,10 +34,9 @@ package name. npm, pnpm, Yarn, and Bun are detected from the invoking package
 manager. Scaffolding and optional installation happen in a sibling staging
 directory; the destination is replaced only after every requested step passes.
 
-If you omit the template or name, the CLI falls back to an interactive prompt.
-The default template is `startkit`. Every template configures the Askr lint
-preset. Run `vp lint` for source diagnostics or `vp run check` for lint,
-type checking, tests, and build.
+Run `askr create` to choose interactively. With just a name, `askr create my-app`
+uses StartKit. Every template includes the Askr lint preset. Run `npm run check`
+to lint, typecheck, test, and build.
 
 When you pass `--prompt`, the CLI selects a template deterministically, writes
 `.askr/blueprint.json` and `.askr/builder-brief.md`, and recommends optional [agent skills](./skills.md).
@@ -57,18 +56,32 @@ askr create --prompt "Agent workflow console with approvals and analytics"
 
 ## Templates
 
+### `minimal`
+
+Learn the state and routing model with one page, one route, and one test.
+The only runtime dependency is `@askrjs/askr`.
+
+```bash
+askr create minimal my-counter
+cd my-counter
+npm run check
+npm run dev
+```
+
+`src/main.tsx` registers `Home` at `/` and calls `createSPA`. In
+`src/pages/home.tsx`, change the increment from one to two. Run `npm test`
+to see how `tests/counter.test.ts` checks the result of clicking the button.
+
+The native `<button>` listens for the DOM `click` event with `onClick`.
+If you add `Button` from `@askrjs/ui`, its `onPress` prop handles mouse,
+touch, and keyboard activation.
+
 ### `spa`
 
 Client-rendered SPA with router support. Use this for standard interactive applications.
 
 ```bash
 askr create spa my-app
-```
-
-If you omit the template, you still get `startkit` by default:
-
-```bash
-askr create my-app
 ```
 
 ### `ssr`

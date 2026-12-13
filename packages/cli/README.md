@@ -18,12 +18,21 @@ npm install -g @askrjs/cli
 
 ## Quick Start
 
+To learn how state and routing work, start with the one-page counter.
+
 ```bash
-npm install -g @askrjs/cli
-askr create startkit my-app
-cd my-app
+askr create minimal my-counter
+cd my-counter
+npm run check
 npm run dev
 ```
+
+Click **Count: 0** and follow the update in `src/pages/home.tsx`. The native
+`<button>` uses `onClick`. If you add `Button` from `@askrjs/ui`, use `onPress`
+for mouse, touch, and keyboard activation.
+
+For a workspace with navigation, authentication, and sample data, run
+`askr create startkit my-app`. This is also the default for `askr create my-app`.
 
 Prompt-first scaffolding is also supported:
 
@@ -34,8 +43,9 @@ askr create --prompt "Agent workflow console with approvals and analytics"
 The CLI uses deterministic weighted keyword matching to select a template,
 prints the matched terms and selection reason, writes `.askr/blueprint.json`
 and `.askr/builder-brief.md`, and recommends relevant skills. Full-stack terms have weight 6, SSR and
-SSG terms weight 4, SPA and startkit terms weight 3, and startkit has a
-one-point default. An explicit positional template overrides prompt-based
+SSG terms weight 4, SPA and StartKit terms weight 3, and minimal terms
+such as `learn Askr` and `minimal counter` weight 2. StartKit has a one-point
+default. An explicit positional template overrides prompt-based
 template selection, while the prompt can still supply an inferred app name.
 
 ## Commands
@@ -197,8 +207,9 @@ for installation, migration and local review commands.
 
 ## Templates
 
-Supported templates for `create`:
+See [create](docs/create.md) for examples of each template.
 
+- `minimal`
 - `spa`
 - `ssr`
 - `ssg`

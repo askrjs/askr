@@ -29,6 +29,7 @@ function printHelp(io: CliIo = console): void {
   io.log("  --version, -v  Print CLI version");
   io.log("");
   io.log("Examples:");
+  io.log("  askr create minimal my-counter");
   io.log("  askr create startkit my-app");
   io.log('  askr create --prompt "Agent workflow console with approvals"');
   io.log("  askr add page audit-log");
