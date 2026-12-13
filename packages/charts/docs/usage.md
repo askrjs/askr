@@ -253,7 +253,7 @@ single visual treatment is more appropriate.
 </GaugePlot.Root>
 ```
 
-`Line.defined` starts a new path run after every false row, so Canvas painting, hit regions,
+Missing measurements split line and area runs. `Line.defined` can also start a new run after a false row. Canvas painting, hit regions,
 downsampling, and SVG export all preserve the same discontinuities. `Arc.padAngle` separates
 adjacent sectors and `Arc.cornerRadius` rounds their radial corners.
 
@@ -262,6 +262,8 @@ adjacent sectors and `Arc.cornerRadius` rounds their radial corners.
 ```tsx
 <HeatPlot.Cell x="day" y="hour" value="requests" inset={1} />
 ```
+
+Cells with a missing measurement leave an empty slot on the grid. The color legend shows the continuous range, including intermediate stops.
 
 ### Timeline
 
@@ -299,6 +301,8 @@ See [mark-families.tsx](../examples/mark-families.tsx) for one typed source file
 <RequestPlot.Zoom axes="xy" wheel pinch pan min={1} max={64} />
 <RequestPlot.Brush axis="x" modifier="shift" />
 ```
+
+Tooltip channels can name plotted channels or source fields. A plotted channel takes precedence when both names match. For aggregates, request the computed channels (for example, `x0`, `x1`, and `y` for a histogram). A bin has no single representative source value.
 
 Wheel and pinch zoom the enabled axes. Primary drag pans when enabled. Shift-drag brushing avoids taking ordinary drag gestures from the page. Arrow keys inspect marks; Enter or Space activates the focused mark; plus and minus zoom; Home resets the view; and Shift plus an arrow pans. With brushing enabled, Shift+Space toggles the focused row in the selection. Keyboard inspection reads the same hit records as pointer inspection.
 

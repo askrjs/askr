@@ -1,8 +1,15 @@
 import type { PlotDescriptor } from "../descriptors";
 import type { PlotView, ScaleProps } from "../model";
-import { createScale, inferScaleType, type ResolvedScale, type ScaleInput } from "../scales";
+import {
+  DEFAULT_CONTINUOUS_COLORS,
+  createScale,
+  inferScaleType,
+  type ResolvedScale,
+  type ScaleInput,
+} from "../scales";
 import { isFiniteNumber } from "../transforms";
-import { SERIES_COLORS, validPaintScaleValue, type ScaleUse } from "./shared";
+import { SERIES_COLORS, validPaintScaleValue, type PreparedMark, type ScaleUse } from "./shared";
+import { BAR_EDGE_INSET } from "./marks/bars";
 import { validDate, validTemporalScaleValue } from "./marks";
 
 export const SCALE_TYPES: ReadonlySet<string> = new Set([
@@ -22,12 +29,32 @@ export function isColorScale(scale: ResolvedScale): boolean {
   return scale.type === "ordinal-color" || scale.type === "continuous-color";
 }
 
-export function resolveScales(
-  descriptors: readonly PlotDescriptor[],
-  uses: ReadonlyMap<string, ScaleUse>,
-  plotArea: { x: number; y: number; width: number; height: number },
-  view: PlotView | undefined,
-): Record<string, ResolvedScale> {
+// Reserve space for marks that straddle a coordinate. Keep the domain (and
+// therefore inversion and inspection) in the original data units.
+export function markInsets<Row>(marks: readonly PreparedMark<Row>[]) {
+  const insets = new Map<string, number>();
+  const reserve = (name: string, size: number) =>
+    insets.set(name, Math.max(insets.get(name) ?? 0, size));
+  for (const mark of marks) {
+    const x = String(mark.props.xScale ?? "x");
+    const y = String(mark.props.yScale ?? "y");
+    if (mark.kind === "Bar" && mark.data[0]?.bin0 == null) {
+      reserve(mark.props.orientation === "horizontal" ? y : x, BAR_EDGE_INSET);
+    } else if (mark.kind === "Point") {
+      let radius = isFiniteNumber(mark.props.r) ? mark.props.r : 3.5;
+      for (const datum of mark.data)
+        if (isFiniteNumber(datum.radius)) radius = Math.max(radius, datum.radius);
+      reserve(x, radius + 1);
+      reserve(y, radius + 1);
+    } else if (mark.kind === "Line" || mark.kind === "Rule") {
+      const half = (isFiniteNumber(mark.props.strokeWidth) ? mark.props.strokeWidth : 2) / 2;
+      reserve(y, half);
+    }
+  }
+  return insets;
+}
+
+export function scaleSpecs(descriptors: readonly PlotDescriptor[]) {
   const explicit = new Map<string, ScaleProps>();
   for (const descriptor of descriptors) {
     if (descriptor.kind !== "Scale") continue;
@@ -42,6 +69,18 @@ export function resolveScales(
     if (explicit.has(name)) throw new Error(`Duplicate scale ${name}.`);
     explicit.set(name, props);
   }
+  return explicit;
+}
+
+export function resolveScales(
+  explicit: ReadonlyMap<string, ScaleProps>,
+  uses: ReadonlyMap<string, ScaleUse>,
+  plotArea: { x: number; y: number; width: number; height: number },
+  view: PlotView | undefined,
+  insets: ReadonlyMap<string, number>,
+  pass: "vertical" | "horizontal",
+): Record<string, ResolvedScale> {
+  const horizontal = pass === "horizontal";
   const names = new Set([...uses.keys(), ...explicit.keys()]);
   const result: Record<string, ResolvedScale> = {};
   for (const name of names) {
@@ -52,6 +91,7 @@ export function resolveScales(
       band: false,
       includeZero: false,
     };
+    if ((use.channel === "x") !== horizontal) continue;
     const props = explicit.get(name) ?? {};
     if (props.channel != null && props.channel !== use.channel) {
       throw new Error(
@@ -89,14 +129,23 @@ export function resolveScales(
         domain = [Math.min(0, minimum), Math.max(0, maximum)];
       }
     }
+    const size = horizontal ? plotArea.width : plotArea.height;
+    const inset =
+      type === "band" || addressedView || props.domain
+        ? 0
+        : Math.min(size / 5, insets.get(name) ?? 0);
+    // Keep a zero baseline flush when no mark is centered on zero.
+    const flushZero = use.includeZero && domain && !use.values.includes(0);
+    const startInset = flushZero && domain?.[props.reverse ? 1 : 0] === 0 ? 0 : inset;
+    const endInset = flushZero && domain?.[props.reverse ? 0 : 1] === 0 ? 0 : inset;
     const range = props.range
       ? [...props.range]
       : use.channel === "x"
-        ? [plotArea.x, plotArea.x + plotArea.width]
+        ? [plotArea.x + startInset, plotArea.x + plotArea.width - endInset]
         : use.channel === "y"
-          ? [plotArea.y + plotArea.height, plotArea.y]
+          ? [plotArea.y + plotArea.height - startInset, plotArea.y + endInset]
           : type === "continuous-color"
-            ? ["#eff6ff", "#2563eb"]
+            ? DEFAULT_CONTINUOUS_COLORS
             : SERIES_COLORS;
     result[name] = createScale({
       ...props,

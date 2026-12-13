@@ -1,7 +1,14 @@
 import { isFiniteNumber } from "../../transforms";
 import type { ResolvedScale } from "../../scales";
 import type { HitRegion, SceneMark } from "../../scene-model";
-import { clampRadius, emptyCompiled, finiteOr, markBase, type PreparedMark } from "../shared";
+import {
+  clampRadius,
+  emptyCompiled,
+  finiteOr,
+  hitTitle,
+  markBase,
+  type PreparedMark,
+} from "../shared";
 
 export function compileArcs<Row>(
   mark: PreparedMark<Row>,
@@ -64,12 +71,14 @@ export function compileArcs<Row>(
           outerRadius,
           startAngle: sceneMark.startAngle,
           endAngle: sceneMark.endAngle,
+          cornerRadius: sceneMark.cornerRadius,
         }),
         row: datum.row,
         sourceIndex: datum.sourceIndex,
         key: datum.key,
         mark: "arc",
-        title: sceneMark.title,
+        markOrdinal: mark.ordinal,
+        title: hitTitle(datum),
         channels: datum.values,
         series: datum.series,
         order: startOrder + hits.length,

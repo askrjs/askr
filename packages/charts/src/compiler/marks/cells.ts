@@ -23,6 +23,7 @@ export function compileCells<Row>(
   const hits: HitRegion<Row>[] = [];
   const inset = Math.max(0, finiteOr(mark.props.inset, 1));
   for (const datum of mark.data) {
+    if (datum.defined === false) continue;
     const x = mapped(xScale, datum.x, false);
     const y = mapped(yScale, datum.y, false);
     if (x == null || y == null) continue;
@@ -38,7 +39,7 @@ export function compileCells<Row>(
     if (!intersectsPlot(sceneMark.x, sceneMark.y, sceneMark.width, sceneMark.height, plotArea))
       continue;
     marks.push(sceneMark);
-    hits.push(rectHit(sceneMark, datum, startOrder + hits.length));
+    hits.push(rectHit(sceneMark, datum, mark.ordinal, startOrder + hits.length));
   }
   return { marks, hits };
 }

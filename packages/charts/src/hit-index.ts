@@ -1,8 +1,9 @@
 import type { PlotKey } from "./model";
-import type { HitRegion, HitShape, SceneMark, ScenePoint } from "./scene-model";
+import type { HitRegion, HitShape, SceneAreaMark, SceneMark, ScenePoint } from "./scene-model";
 
 export interface HitIndex<Row> {
   readonly size: number;
+  readonly regions: readonly HitRegion<Row>[];
   readonly cellSize: number;
   query(x: number, y: number): HitRegion<Row> | null;
   queryAll(x: number, y: number): readonly HitRegion<Row>[];
@@ -92,6 +93,7 @@ export function createHitIndex<Row>(
 
   return Object.freeze({
     size: regions.length,
+    regions,
     cellSize,
     query(x: number, y: number) {
       return queryAll(x, y)[0] ?? null;
@@ -236,6 +238,7 @@ export function projectHitRegions<Row>(
   }
 
   const points = new Map<readonly ScenePoint[], Map<PlotKey, number>>();
+  const lineShapes = new Map<SceneMark<Row>, Map<PlotKey, HitShape>>();
   const projected: HitRegion<Row>[] = [];
   for (const region of regions) {
     const lookup = byKind.get(region.mark);
@@ -244,7 +247,7 @@ export function projectHitRegions<Row>(
     const byKey = lookup.keys.get(region.key);
     const mark = marks[Math.min(byId ?? marks.length, byKey ?? marks.length)];
     if (!mark) continue;
-    const shape = projectedShape(region, mark, points);
+    const shape = projectedShape(region, mark, points, lineShapes);
     if (!shape) continue;
     projected.push(Object.freeze({ ...region, markId: mark.id, shape: Object.freeze(shape) }));
   }
@@ -342,10 +345,44 @@ function pointIndex(
   return indices.get(key) ?? -1;
 }
 
+/** Each point owns half the segment on either side, bounded by its continuous run. */
+export function lineHitShape(segment: readonly ScenePoint[], index: number): HitShape {
+  const point = segment[index]!;
+  const midpoint = (neighbor?: ScenePoint) =>
+    neighbor ? { x: (neighbor.x + point.x) / 2, y: (neighbor.y + point.y) / 2 } : point;
+  return Object.freeze({
+    kind: "polyline",
+    points: Object.freeze([midpoint(segment[index - 1]), point, midpoint(segment[index + 1])]),
+    tolerance: 5,
+  });
+}
+
+export function areaHitShape<Row>(mark: SceneAreaMark<Row>, index: number): HitShape {
+  const { points, baseline, curve } = mark;
+  const point = points[index]!;
+  const bottom = baseline[index]!;
+  const edge = (center: ScenePoint, neighbor: ScenePoint | undefined, offset: number) => ({
+    x: neighbor ? (center.x + neighbor.x) / 2 : center.x + offset,
+    y: neighbor && curve !== "step" ? (center.y + neighbor.y) / 2 : center.y,
+  });
+  return Object.freeze({
+    kind: "polygon",
+    points: Object.freeze([
+      edge(point, points[index - 1], -4),
+      point,
+      edge(point, points[index + 1], 4),
+      edge(bottom, baseline[index + 1], 4),
+      bottom,
+      edge(bottom, baseline[index - 1], -4),
+    ]),
+  });
+}
+
 function projectedShape<Row>(
   region: HitRegion<Row>,
   mark: SceneMark<Row>,
   points: Map<readonly ScenePoint[], Map<PlotKey, number>>,
+  lineShapes: Map<SceneMark<Row>, Map<PlotKey, HitShape>>,
 ): HitShape | null {
   switch (mark.kind) {
     case "bar":
@@ -363,6 +400,7 @@ function projectedShape<Row>(
         outerRadius: mark.outerRadius,
         startAngle: mark.startAngle,
         endAngle: mark.endAngle,
+        cornerRadius: mark.cornerRadius,
       };
     case "rule":
       return {
@@ -374,32 +412,23 @@ function projectedShape<Row>(
         tolerance: Math.max(5, mark.strokeWidth / 2),
       };
     case "line": {
-      const index = pointIndex(points, mark.points, region.key);
-      const point = mark.points[index];
-      if (!point) return null;
-      const previous = mark.points[index - 1];
-      const next = mark.points[index + 1];
-      return {
-        kind: "polyline",
-        points: [previous ?? point, point, next ?? point],
-        tolerance: 5,
-      };
+      let indexed = lineShapes.get(mark);
+      if (!indexed) {
+        indexed = new Map();
+        for (const segment of mark.segments) {
+          for (let index = 0; index < segment.length; index++) {
+            const point = segment[index]!;
+            const key = point.key;
+            if (!indexed.has(key)) indexed.set(key, lineHitShape(segment, index));
+          }
+        }
+        lineShapes.set(mark, indexed);
+      }
+      return indexed.get(region.key) ?? null;
     }
     case "area": {
       const index = pointIndex(points, mark.points, region.key);
-      const point = mark.points[index];
-      const baseline = mark.baseline[index];
-      return point && baseline
-        ? {
-            kind: "polygon",
-            points: [
-              { x: point.x - 4, y: point.y },
-              { x: point.x + 4, y: point.y },
-              { x: point.x + 4, y: baseline.y },
-              { x: point.x - 4, y: baseline.y },
-            ],
-          }
-        : null;
+      return mark.points[index] && mark.baseline[index] ? areaHitShape(mark, index) : null;
     }
     case "text": {
       const old = region.shape;

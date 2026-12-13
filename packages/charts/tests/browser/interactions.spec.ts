@@ -86,7 +86,7 @@ test.describe("plot interactions and live rows", () => {
       await harness.flushPaint();
       const hover = {
         hidden: tooltip.hidden,
-        text: tooltip.textContent,
+        values: [...tooltip.querySelectorAll("dd")].map((entry) => entry.textContent),
         open: tooltip.dataset.open,
         ariaHidden: tooltip.getAttribute("aria-hidden"),
         plainSvg: api.exportSvg(),
@@ -229,7 +229,7 @@ test.describe("plot interactions and live rows", () => {
     });
 
     expect(result.hover.hidden).toBe(false);
-    expect(result.hover.text).toContain("y: 4");
+    expect(result.hover.values).toEqual(["4"]);
     expect(result.hover.open).toBe("true");
     expect(result.hover.ariaHidden).toBe("false");
     expect(result.hover.plainSvg).not.toContain("data-plot-overlays");

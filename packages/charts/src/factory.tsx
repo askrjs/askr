@@ -10,7 +10,7 @@ import {
 import { collectPlotDescriptors, createDescriptorComponent } from "./descriptors";
 import type { FollowLatest, PlotFactory, PlotKey, RootProps } from "./model";
 import { trimPlotRows } from "./rows";
-import type { PlotScene, SceneExportRow, SceneLegend } from "./scene-model";
+import type { PlotScene, SceneExportRow, SceneLegend, SceneLegendItem } from "./scene-model";
 
 interface RootHolder<Row> {
   config: PlotRuntimeConfig<Row> | null;
@@ -209,61 +209,63 @@ function renderRoot<Row>(
         {renderLegendRegion(semanticScene.legends, "bottom", props.label, holder)}
       </div>
 
-      <p id={summaryId} data-slot="plot-summary" className="ak-plot-summary">
-        {semanticScene.summary}
-      </p>
-      <p
-        id={instructionsId}
-        data-slot="plot-instructions"
-        data-plot-visually-hidden="true"
-        className="ak-plot-instructions ak-plot-sr-only"
-      >
-        {plotInstructions(semanticScene, Boolean(props.onActivate))}
-      </p>
-      {props.followLatest ? (
-        <p
-          data-slot="plot-live-status"
-          data-following="true"
-          className="ak-plot-live-status"
-          aria-live="polite"
-        >
-          Following the latest rows.
-        </p>
-      ) : null}
-
-      <div data-slot="plot-controls" className="ak-plot-controls">
-        {semanticScene.interactions.zoom ? (
+      <div className="ak-plot-footer">
+        <div className="ak-plot-notes">
+          <p id={summaryId} data-slot="plot-summary" className="ak-plot-summary">
+            {semanticScene.summary}
+          </p>
+          <p
+            id={instructionsId}
+            data-slot="plot-instructions"
+            data-plot-visually-hidden="true"
+            className="ak-plot-instructions ak-plot-sr-only"
+          >
+            {plotInstructions(semanticScene, Boolean(props.onActivate))}
+          </p>
+          {props.followLatest ? (
+            <p
+              data-slot="plot-live-status"
+              data-following="true"
+              className="ak-plot-live-status"
+              aria-live="polite"
+            >
+              Following the latest rows.
+            </p>
+          ) : null}
+        </div>
+        <div data-slot="plot-controls" className="ak-plot-controls">
+          {semanticScene.interactions.zoom ? (
+            <button
+              type="button"
+              data-slot="plot-control"
+              className="ak-plot-control"
+              onClick={() => holder.controller?.resetView()}
+            >
+              Reset view
+            </button>
+          ) : null}
+          {props.followLatest ? (
+            <button
+              type="button"
+              data-slot="plot-control"
+              className="ak-plot-control"
+              onClick={() => holder.controller?.resumeLive()}
+            >
+              Resume live
+            </button>
+          ) : null}
           <button
             type="button"
-            data-slot="plot-control"
-            className="ak-plot-control"
-            onClick={() => holder.controller?.resetView()}
+            data-slot="plot-data-toggle"
+            className="ak-plot-control ak-plot-data-toggle"
+            aria-expanded={tableOpen()}
+            aria-controls={`${slug}-data`}
+            onClick={() => tableOpen.set((open) => !open)}
           >
-            Reset view
+            {tableOpen() ? "Hide data" : "View data"}
           </button>
-        ) : null}
-        {props.followLatest ? (
-          <button
-            type="button"
-            data-slot="plot-control"
-            className="ak-plot-control"
-            onClick={() => holder.controller?.resumeLive()}
-          >
-            Resume live
-          </button>
-        ) : null}
-        <button
-          type="button"
-          data-slot="plot-data-toggle"
-          className="ak-plot-control ak-plot-data-toggle"
-          aria-expanded={tableOpen()}
-          aria-controls={`${slug}-data`}
-          onClick={() => tableOpen.set((open) => !open)}
-        >
-          {tableOpen() ? "Hide data" : "View data"}
-        </button>
+        </div>
       </div>
-
       {tableOpen() ? (
         <div id={`${slug}-data`} data-slot="plot-data-panel" className="ak-plot-data-panel">
           <table data-slot="plot-data-table" className="ak-plot-data-table">
@@ -380,6 +382,24 @@ function validateRootProps<Row>(props: RootProps<Row>): void {
   }
 }
 
+function legendSymbol(item: SceneLegendItem) {
+  const line = item.dash
+    ? item.dash.some((length) => length > 0)
+      ? "dashed"
+      : "solid"
+    : undefined;
+  return (
+    <span
+      data-slot="plot-legend-swatch"
+      className="ak-plot-legend-swatch"
+      style={{ "--ak-chart-series-color": item.color }}
+      data-line={line}
+      data-shape={item.shape}
+      aria-hidden="true"
+    />
+  );
+}
+
 function renderLegendRegion<Row>(
   legends: readonly SceneLegend[],
   position: SceneLegend["position"],
@@ -406,40 +426,47 @@ function renderLegendRegion<Row>(
               {legend.label}
             </p>
           ) : null}
-          <ul data-slot="plot-legend-list" className="ak-plot-legend-list">
-            {legend.items.map((item) => (
-              <li key={item.value}>
-                {legend.interactive ? (
-                  <button
-                    type="button"
-                    data-slot="plot-legend-item"
-                    data-plot-series={item.value}
-                    className="ak-plot-legend-item"
-                    aria-pressed="true"
-                    onClick={() => holder.controller?.toggleSeries(item.value)}
-                  >
-                    <span
-                      data-slot="plot-legend-swatch"
-                      className="ak-plot-legend-swatch"
-                      style={{ "--ak-chart-series-color": item.color }}
-                      aria-hidden="true"
-                    />
-                    {item.label}
-                  </button>
-                ) : (
-                  <span data-slot="plot-legend-item" className="ak-plot-legend-item">
-                    <span
-                      data-slot="plot-legend-swatch"
-                      className="ak-plot-legend-swatch"
-                      style={{ "--ak-chart-series-color": item.color }}
-                      aria-hidden="true"
-                    />
-                    {item.label}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
+          {legend.ramp ? (
+            <div data-slot="plot-legend-range" className="ak-plot-legend-range">
+              <span>{legend.items[0]?.label}</span>
+              <span
+                aria-hidden="true"
+                className="ak-plot-legend-ramp"
+                style={{
+                  background:
+                    legend.ramp.length > 1
+                      ? `linear-gradient(to right, ${legend.ramp.join(", ")})`
+                      : legend.ramp[0],
+                }}
+              />
+              <span>{legend.items[1]?.label}</span>
+            </div>
+          ) : (
+            <ul data-slot="plot-legend-list" className="ak-plot-legend-list">
+              {legend.items.map((item) => (
+                <li key={item.value}>
+                  {legend.interactive ? (
+                    <button
+                      type="button"
+                      data-slot="plot-legend-item"
+                      data-plot-series={item.value}
+                      className="ak-plot-legend-item"
+                      aria-pressed="true"
+                      onClick={() => holder.controller?.toggleSeries(item.value)}
+                    >
+                      {legendSymbol(item)}
+                      {item.label}
+                    </button>
+                  ) : (
+                    <span data-slot="plot-legend-item" className="ak-plot-legend-item">
+                      {legendSymbol(item)}
+                      {item.label}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ))}
     </div>

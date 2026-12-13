@@ -17,22 +17,33 @@ type LiveRow = {
 
 const LivePlot = createPlot<LiveRow>();
 
-const initialRows: readonly LiveRow[] = [
-  {
-    id: "sample-1",
-    timestamp: new Date("2026-07-17T12:00:00Z"),
-    latencyMs: 124,
-    service: "api",
-  },
-  {
-    id: "sample-2",
-    timestamp: new Date("2026-07-17T12:01:00Z"),
-    latencyMs: 158,
-    service: "worker",
-  },
-];
+const start = Date.parse("2026-07-17T12:00:00Z");
+const interval = 15_000;
+const windowMs = 5 * 60_000;
 
-let nextSample = initialRows.length + 1;
+// Advance a simulated clock, keeping both services aligned at every timestamp.
+function sample(index: number): LiveRow[] {
+  const timestamp = new Date(start + index * interval);
+  const traffic = Math.sin(index / 2) * 16 + Math.sin(index / 5) * 24;
+  return [
+    {
+      id: `api-${index}`,
+      timestamp,
+      latencyMs: Math.round(108 + traffic + ((index * 13) % 21)),
+      service: "api",
+    },
+    {
+      id: `worker-${index}`,
+      timestamp,
+      latencyMs: Math.round(162 + traffic + ((index * 7) % 29)),
+      service: "worker",
+    },
+  ];
+}
+
+const initialRows = Array.from({ length: windowMs / interval + 1 }, (_, index) =>
+  sample(index),
+).flat();
 
 function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
@@ -50,19 +61,18 @@ export function LiveInteractionsExport() {
   const [api, setApi] = state<PlotApi<LiveRow> | null>(null);
 
   const appendSample = () => {
-    const sample = nextSample++;
-    const next: LiveRow = {
-      id: `sample-${sample}`,
-      timestamp: new Date(),
-      latencyMs: 110 + ((sample * 29) % 120),
-      service: sample % 2 === 0 ? "api" : "worker",
-    };
-    setRows((current) =>
-      trimPlotRows(appendPlotRows(current, next), {
-        durationMs: 5 * 60_000,
-        field: "timestamp",
-      }),
-    );
+    const current = rows();
+    const last = current[current.length - 1]!.timestamp;
+    const index = (last.getTime() - start) / interval + 1;
+    const next = trimPlotRows(appendPlotRows(current, sample(index)), {
+      durationMs: windowMs,
+      field: "timestamp",
+    });
+    const retained = new Set(next.map(({ id }) => id));
+    setSelection({
+      keys: selection().keys.filter((key) => typeof key === "string" && retained.has(key)),
+    });
+    setRows(next);
   };
 
   const exportPng = async () => {
@@ -91,18 +101,24 @@ export function LiveInteractionsExport() {
         data={rows}
         rowKey="id"
         label="Live service latency"
-        title="Live latency"
-        description="Pan or zoom to pause follow-latest; resume it explicitly."
+        title="Live service latency"
+        headingLevel={3}
+        description="Simulated readings every 15 seconds over a five-minute window."
+        summary="Select points to export them. Pan or zoom to pause the live view."
         view={view()}
         onViewChange={(next) => setView(next)}
         selection={selection()}
         onSelectionChange={(next) => setSelection(next)}
-        followLatest={{ durationMs: 5 * 60_000, field: "timestamp" }}
-        onApiChange={(next) => setApi(next)}
+        followLatest={{ durationMs: windowMs, field: "timestamp" }}
+        onApiChange={setApi}
       >
+        <LivePlot.Scale channel="x" type="time" />
+        <LivePlot.Scale channel="y" domain={[40, 240]} />
+        <LivePlot.Axis axis="x" label="Local time" />
+        <LivePlot.Axis axis="y" grid label="Latency (ms)" />
         <LivePlot.Line x="timestamp" y="latencyMs" stroke="service" />
-        <LivePlot.Point x="timestamp" y="latencyMs" fill="service" />
-        <LivePlot.Legend interactive label="Service" />
+        <LivePlot.Point x="timestamp" y="latencyMs" fill="service" stroke="service" r={2.5} />
+        <LivePlot.Legend interactive />
         <LivePlot.Tooltip mode="x" channels={["timestamp", "latencyMs", "service"]} />
         <LivePlot.Crosshair axes="xy" />
         <LivePlot.Select mode="toggle" />
@@ -110,23 +126,22 @@ export function LiveInteractionsExport() {
         <LivePlot.Brush axis="x" modifier="shift" />
       </LivePlot.Root>
 
-      <div>
-        <button type="button" onClick={appendSample}>
+      <div className="ak-plot-controls">
+        <button className="ak-plot-control" type="button" onClick={appendSample}>
           Add sample
         </button>
-        <button type="button" onClick={() => api()?.resumeLive()}>
-          Resume live
-        </button>
-        <button type="button" onClick={() => api()?.resetView()}>
-          Reset view
-        </button>
-        <button type="button" onClick={exportPng}>
+        <button className="ak-plot-control" type="button" disabled={!api()} onClick={exportPng}>
           Export PNG
         </button>
-        <button type="button" onClick={exportSvg}>
+        <button className="ak-plot-control" type="button" disabled={!api()} onClick={exportSvg}>
           Export SVG
         </button>
-        <button type="button" onClick={exportSelected}>
+        <button
+          className="ak-plot-control"
+          type="button"
+          disabled={!api() || selection().keys.length === 0}
+          onClick={exportSelected}
+        >
           Export selected CSV
         </button>
       </div>

@@ -58,7 +58,11 @@ export function segmentedLinePath(
   segments: readonly (readonly Pick<ScenePoint, "x" | "y">[])[],
   curve: "linear" | "step" | "monotone" = "linear",
 ): string {
-  return segments.map((segment) => linePath(segment, curve)).join("");
+  // A move or a zero-length stroke paints nothing in some Canvas engines.
+  // Give a solitary observation a subpixel stroke so the round caps show it.
+  return segments
+    .map((segment) => linePath(segment, curve) + (segment.length === 1 ? "h0.01" : ""))
+    .join("");
 }
 
 function monotonePath(points: readonly Pick<ScenePoint, "x" | "y">[]): string {

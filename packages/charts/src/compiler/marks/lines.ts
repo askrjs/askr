@@ -1,3 +1,4 @@
+import { lineHitShape } from "../../hit-index";
 import { downsamplePixelEnvelope } from "../../paths";
 import type { ResolvedScale } from "../../scales";
 import type { PlotKey } from "../../model";
@@ -11,7 +12,7 @@ import {
   markBase,
   pointSourceKeys,
   resolveDash,
-  titleFor,
+  hitTitle,
   toCurve,
   type PreparedMark,
 } from "../shared";
@@ -88,34 +89,26 @@ export function compileLines<Row>(
           : resolveDash(mark.props.dash, "Line"),
     });
     marks.push(sceneMark);
-    for (let pointIndex = 0; pointIndex < points.length; pointIndex += 1) {
-      const point = points[pointIndex]!;
-      const datum = dataByKey.get(point.key) ?? first;
-      const previous = points[pointIndex - 1];
-      const next = points[pointIndex + 1];
-      const polyline = [
-        previous ? { x: (previous.x + point.x) / 2, y: (previous.y + point.y) / 2 } : point,
-        point,
-        next ? { x: (next.x + point.x) / 2, y: (next.y + point.y) / 2 } : point,
-      ];
-      hits.push(
-        Object.freeze({
-          id: `${sceneMark.id}-hit-${hits.length}`,
-          shape: Object.freeze({
-            kind: "polyline",
-            points: Object.freeze(polyline),
-            tolerance: 5,
+    for (const segment of segments) {
+      for (let pointIndex = 0; pointIndex < segment.length; pointIndex += 1) {
+        const point = segment[pointIndex]!;
+        const datum = dataByKey.get(point.key) ?? first;
+        hits.push(
+          Object.freeze({
+            id: `${sceneMark.id}-hit-${hits.length}`,
+            shape: lineHitShape(segment, pointIndex),
+            row: datum.row,
+            sourceIndex: datum.sourceIndex,
+            key: datum.key,
+            mark: "line",
+            markOrdinal: mark.ordinal,
+            title: hitTitle(datum),
+            channels: datum.values,
+            series: datum.series,
+            order: startOrder + hits.length,
           }),
-          row: datum.row,
-          sourceIndex: datum.sourceIndex,
-          key: datum.key,
-          mark: "line",
-          title: titleFor(datum),
-          channels: datum.values,
-          series: datum.series,
-          order: startOrder + hits.length,
-        }),
-      );
+        );
+      }
     }
   }
   return { marks, hits, visibleKeys: Object.freeze([...visibleKeys]) };

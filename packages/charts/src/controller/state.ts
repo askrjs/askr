@@ -31,7 +31,6 @@ export interface ControllerState<Row> {
   hiddenSeries: Set<string>;
   focusIndex: number;
   focusKeyToRestore: PlotKey | null;
-  hover: HitRegion<Row> | null;
   hoverCohort: readonly HitRegion<Row>[];
   drag: DragState | null;
   pointers: Map<number, { x: number; y: number }>;

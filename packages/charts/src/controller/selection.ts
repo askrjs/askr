@@ -6,7 +6,8 @@ import type {
   PlotSelection,
 } from "../model";
 import type { HitRegion } from "../scene-model";
-import { paintBase, paintOverlay, prefersReducedMotion, transitionDurationMs } from "../controller";
+import { paintBase, paintOverlay } from "../controller";
+import { hideTooltip, updateTooltip } from "./tooltip";
 import type { ControllerState } from "./state";
 
 export function setSelection<Row>(state: ControllerState<Row>, keys: Set<PlotKey>): void {
@@ -41,134 +42,102 @@ export function readKeySafe<Row>(row: Row, index: number, rowKey: PlotRowKey<Row
   return typeof value === "string" || typeof value === "number" ? value : index;
 }
 
-export function updateTooltip<Row>(state: ControllerState<Row>, x: number, y: number): void {
-  const tooltip = state.tooltip;
-  if (!tooltip || !state.scene.interactions.tooltip || !state.hover) {
-    hideTooltip(state);
-    return;
-  }
-  const channels = state.scene.interactions.tooltipChannels;
-  const record = tooltipRecord(state.hover, channels);
-  const formatted = state.scene.interactions.tooltipFormat?.(Object.freeze(record));
-  if (state.tooltipHideTimer != null) clearTimeout(state.tooltipHideTimer);
-  state.tooltipHideTimer = null;
-  tooltip.hidden = false;
-  tooltip.dataset.open = "true";
-  tooltip.setAttribute("aria-hidden", "false");
-  if (formatted != null) {
-    tooltip.textContent = formatted;
-  } else {
-    const heading = document.createElement("strong");
-    heading.className = "ak-plot-tooltip-heading";
-    heading.dataset.slot = "plot-tooltip-heading";
-    heading.textContent = state.hover.title;
-    const rows = document.createElement("dl");
-    rows.className = "ak-plot-tooltip-values";
-    rows.dataset.slot = "plot-tooltip-values";
-    const cohort = state.hoverCohort.length > 0 ? state.hoverCohort : [state.hover];
-    for (const hit of cohort) {
-      const values = tooltipRecord(hit, channels);
-      const entries = Object.entries(values);
-      for (const [channel, value] of entries) {
-        const term = document.createElement("dt");
-        const detail = document.createElement("dd");
-        term.textContent = hit.series ? `${hit.series} · ${channel}: ` : `${channel}: `;
-        detail.textContent = formatTooltipValue(value, state.config.props.locale);
-        rows.append(term, detail);
-      }
-    }
-    tooltip.replaceChildren(heading, rows);
-  }
-  const frame = tooltip.offsetParent instanceof HTMLElement ? tooltip.offsetParent : state.host;
-  const frameWidth = frame.clientWidth || state.scene.width;
-  const frameHeight = frame.clientHeight || state.scene.height;
-  const tooltipWidth = tooltip.offsetWidth;
-  const tooltipHeight = tooltip.offsetHeight;
-  const left = Math.max(8, Math.min(frameWidth - tooltipWidth - 8, x - tooltipWidth / 2));
-  const above = y - tooltipHeight - 8 >= 8;
-  const top = above ? y - tooltipHeight - 8 : Math.min(frameHeight - tooltipHeight - 8, y + 8);
-  tooltip.style.transform = "none";
-  tooltip.style.left = `${Math.max(8, left)}px`;
-  tooltip.style.top = `${Math.max(8, top)}px`;
+export function clearInspection<Row>(state: ControllerState<Row>): void {
+  state.pendingInspectionPoint = null;
+  state.focusIndex = -1;
+  state.hoverCohort = [];
+  state.host.dataset.cursor = "default";
+  hideTooltip(state);
 }
 
-export function tooltipRecord<Row>(
-  hit: HitRegion<Row>,
-  channels: readonly string[] | null | undefined,
-): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(hit.channels).filter(
-      ([channel]) => channels == null || channels.includes(channel),
-    ),
-  );
+export function inspectHits<Row>(
+  state: ControllerState<Row>,
+  cohort: readonly HitRegion<Row>[],
+): void {
+  state.pendingInspectionPoint = null;
+  const primary = cohort[0];
+  if (!primary) {
+    clearInspection(state);
+    return;
+  }
+  const previous = state.hoverCohort;
+  state.hoverCohort = cohort;
+  if (previous.length === cohort.length && previous.every((hit, index) => hit === cohort[index]))
+    return;
+  const center = hitCenter(primary);
+  updateTooltip(state, center.x, center.y);
 }
 
 export function announceFocusedHit<Row>(
   state: ControllerState<Row>,
   hit: HitRegion<Row> | null,
 ): void {
-  state.hover = hit;
-  if (!hit) {
-    hideTooltip(state);
-    return;
-  }
+  state.host.dataset.cursor = "default";
+  if (!hit) return clearInspection(state);
   const center = hitCenter(hit);
-  updateTooltip(state, center.x, center.y);
-}
-
-export function hideTooltip<Row>(state: ControllerState<Row>): void {
-  if (!state.tooltip) return;
-  state.tooltip.removeAttribute("data-open");
-  state.tooltip.setAttribute("aria-hidden", "true");
-  if (state.tooltip.hidden) return;
-  if (state.tooltipHideTimer != null) clearTimeout(state.tooltipHideTimer);
-  const tooltip = state.tooltip;
-  state.tooltipHideTimer = setTimeout(
-    () => {
-      tooltip.hidden = true;
-      state.tooltipHideTimer = null;
-    },
-    prefersReducedMotion(state) ? 0 : transitionDurationMs(state.host),
-  );
-}
-
-export function formatTooltipValue(value: unknown, locale?: string): string {
-  if (value instanceof Date)
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-      value,
-    );
-  if (value == null) return "missing";
-  if (typeof value === "number" && !Number.isFinite(value)) return "missing";
-  if (typeof value === "number") return new Intl.NumberFormat(locale).format(value);
-  return String(value);
+  inspectHits(state, inspectionHits(state, center.x, center.y, hit));
 }
 
 export function inspectionHits<Row>(
   state: ControllerState<Row>,
   x: number,
   y: number,
+  focused?: HitRegion<Row>,
 ): readonly HitRegion<Row>[] {
-  const direct = queryVisibleHit(state, x, y);
+  const direct = focused ?? queryVisibleHit(state, x, y);
   const mode = state.scene.interactions.tooltipMode;
-  if (mode === "mark" || (mode === "auto" && direct && !isSharedXMark(direct))) {
-    return Object.freeze(direct ? [direct] : []);
-  }
+  if (mode === "mark" || (direct && !isSharedXMark(direct, mode))) return direct ? [direct] : [];
   const area = state.scene.plotArea;
-  if (x < area.x || x > area.x + area.width || y < area.y || y > area.y + area.height) {
-    return Object.freeze([]);
+  if (!focused && (x < area.x || x > area.x + area.width || y < area.y || y > area.y + area.height))
+    return [];
+  // Select one actual column. A midpoint tie must never combine two different timestamps.
+  let primary = focused;
+  let bestDx = Number.POSITIVE_INFINITY;
+  let bestDy = Number.POSITIVE_INFINITY;
+  const regions = state.hitIndex.regions;
+  if (!focused) {
+    for (const hit of regions) {
+      if (!isSharedXMark(hit, mode) || (hit.series && state.hiddenSeries.has(hit.series))) continue;
+      const center = hitCenter(hit);
+      const dx = Math.abs(center.x - x);
+      const dy = Math.abs(center.y - y);
+      if (dx < bestDx || (dx === bestDx && dy < bestDy)) {
+        primary = hit;
+        bestDx = dx;
+        bestDy = dy;
+      }
+    }
   }
-  const candidates = filteredHits(state).filter(isSharedXMark);
-  if (candidates.length === 0) return Object.freeze(direct ? [direct] : []);
-  let nearestX = Number.POSITIVE_INFINITY;
-  for (const hit of candidates) nearestX = Math.min(nearestX, Math.abs(hitCenter(hit).x - x));
-  const cohort = candidates
-    .filter((hit) => Math.abs(Math.abs(hitCenter(hit).x - x) - nearestX) <= 0.75)
-    .sort((left, right) => Math.abs(hitCenter(left).y - y) - Math.abs(hitCenter(right).y - y));
-  return Object.freeze(cohort);
+  if (!primary) return [];
+  const column = hitCenter(primary).x;
+  const cohort = [primary];
+  for (const hit of regions) {
+    if (
+      hit === primary ||
+      !isSharedXMark(hit, mode) ||
+      (hit.series && state.hiddenSeries.has(hit.series))
+    )
+      continue;
+    if (Math.abs(hitCenter(hit).x - column) < 1e-6 && sameX(primary, hit)) cohort.push(hit);
+  }
+  return cohort;
 }
 
-export function isSharedXMark<Row>(hit: HitRegion<Row>): boolean {
-  return hit.mark !== "arc" && hit.mark !== "rect";
+function sameX<Row>(a: HitRegion<Row>, b: HitRegion<Row>): boolean {
+  const equal = (left: unknown, right: unknown) =>
+    left instanceof Date && right instanceof Date
+      ? left.getTime() === right.getTime()
+      : left === right;
+  return (
+    equal(a.channels.x, b.channels.x) &&
+    equal(a.channels.x0, b.channels.x0) &&
+    equal(a.channels.x1, b.channels.x1)
+  );
+}
+
+function isSharedXMark<Row>(hit: HitRegion<Row>, mode: "auto" | "x" | "mark"): boolean {
+  if (mode === "x") return hit.mark !== "arc" && hit.mark !== "rect";
+  return hit.mark === "line" || hit.mark === "area" || hit.mark === "bar" || hit.mark === "point";
 }
 
 export function queryVisibleHit<Row>(
@@ -199,11 +168,9 @@ export function hitCenter<Row>(hit: HitRegion<Row>): { x: number; y: number } {
   if (shape.kind === "circle") return { x: shape.x, y: shape.y };
   if (shape.kind === "line") return { x: (shape.x1 + shape.x2) / 2, y: (shape.y1 + shape.y2) / 2 };
   if (shape.kind === "polyline" || shape.kind === "polygon") {
-    const count = Math.max(1, shape.points.length);
-    return {
-      x: shape.points.reduce((sum, point) => sum + point.x, 0) / count,
-      y: shape.points.reduce((sum, point) => sum + point.y, 0) / count,
-    };
+    // lineHitShape and areaHitShape place the datum between its neighboring midpoints.
+    const point = shape.points[1] ?? shape.points[0];
+    return point ? { x: point.x, y: point.y } : { x: 0, y: 0 };
   }
   if (shape.kind === "text") return { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
   const angle = (shape.startAngle + shape.endAngle) / 2;

@@ -4,6 +4,7 @@ import type { HitRegion, SceneMark } from "../../scene-model";
 import {
   SERIES_POINT_SHAPES,
   emptyCompiled,
+  hitTitle,
   finiteOr,
   mapped,
   markBase,
@@ -67,7 +68,8 @@ export function compilePoints<Row>(
         sourceIndex: datum.sourceIndex,
         key: datum.key,
         mark: "point",
-        title: sceneMark.title,
+        markOrdinal: mark.ordinal,
+        title: hitTitle(datum),
         channels: datum.values,
         series: datum.series,
         order: startOrder + hits.length,

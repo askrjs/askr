@@ -5,12 +5,15 @@ import { readRowKey } from "./rows";
 import type {
   HitRegion,
   PlotScene,
+  SceneAxis,
   SceneDiagnostic,
   SceneExportRow,
   SceneMark,
+  LegendSymbol,
 } from "./scene-model";
 import {
-  resolveAxes,
+  resolveAxis,
+  resolveAxisSpecs,
   resolveGrids,
   resolveInteractions,
   resolveLegends,
@@ -21,7 +24,8 @@ import {
   compileMark,
   prepareMark,
 } from "./compiler/marks";
-import { resolveScales } from "./compiler/scales";
+import { estimateText, type MeasureText } from "./compiler/ticks";
+import { markInsets, resolveScales, scaleSpecs } from "./compiler/scales";
 import { MARK_KINDS } from "./compiler/shared";
 
 export interface CompilePlotOptions<Row> {
@@ -35,6 +39,7 @@ export interface CompilePlotOptions<Row> {
   readonly view?: PlotView;
   readonly summary?: string | ((context: PlotSummaryContext<Row>) => string);
   readonly locale?: string;
+  readonly measureText?: MeasureText;
 }
 
 export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotScene<Row> {
@@ -56,22 +61,6 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
     }
   }
   const cartesian = markDescriptors.some((descriptor) => descriptor.kind !== "Arc");
-  const margins = resolvePlotMargins(options.descriptors);
-  const plotArea = Object.freeze(
-    cartesian
-      ? {
-          x: margins.left,
-          y: margins.top,
-          width: Math.max(1, width - margins.left - margins.right),
-          height: Math.max(1, height - margins.top - margins.bottom),
-        }
-      : {
-          x: 12,
-          y: 12,
-          width: Math.max(1, width - 24),
-          height: Math.max(1, height - 24),
-        },
-  );
   const omittedKeys = new Set<PlotKey>();
   const invalidLogKeys = new Set<PlotKey>();
   const preparedMarks = markDescriptors.map((descriptor, ordinal) =>
@@ -85,10 +74,64 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
       omittedKeys,
     ),
   );
+  // A point on a line and an area under it represent the same measure.
+  // Color them consistently without changing mark identity or render order.
+  for (const [index, mark] of preparedMarks.entries()) {
+    if (!["Line", "Point", "Area"].includes(mark.kind)) continue;
+    const sibling = preparedMarks.find(
+      (other) =>
+        ["Line", "Point", "Area"].includes(other.kind) &&
+        ["data", "x", "y", "xScale", "yScale", "transform"].every(
+          (key) => other.props[key] === mark.props[key],
+        ),
+    );
+    if (sibling && sibling !== mark)
+      preparedMarks[index] = { ...mark, colorIndex: sibling.ordinal };
+  }
   const scaleUses = collectScaleUses(preparedMarks);
-  const scales = resolveScales(options.descriptors, scaleUses, plotArea, options.view);
+  const insets = markInsets(preparedMarks);
+  const measure = options.measureText ?? estimateText;
+  const axes: SceneAxis[] = [];
+  const specs = resolveAxisSpecs(options.descriptors, scaleUses, cartesian);
+  const margins = cartesian
+    ? resolvePlotMargins(options.descriptors)
+    : { top: 12, bottom: 12, left: 12, right: 12 };
+  const area = {
+    x: 0,
+    y: margins.top,
+    width,
+    height: Math.max(1, height - margins.top - margins.bottom),
+  };
+  // Vertical scales depend only on height. Measure their labels before
+  // allocating the horizontal ranges, so formatters only run once per tick.
+  const explicit = scaleSpecs(options.descriptors);
+  const scales = resolveScales(explicit, scaleUses, area, options.view, insets, "vertical");
+  for (const spec of specs) {
+    if (spec.horizontal) continue;
+    const axis = resolveAxis(spec, scales, scaleUses, width, measure, options.locale);
+    axes[spec.index] = axis;
+    const side = axis.orientation === "left" ? "left" : "right";
+    for (const tick of axis.ticks) {
+      margins[side] = Math.max(
+        margins[side],
+        Math.ceil(measure(tick.label)) + (axis.label ? 32 : 12),
+      );
+    }
+  }
+  const plotArea = Object.freeze({
+    ...area,
+    x: margins.left,
+    width: Math.max(1, width - margins.left - margins.right),
+  });
+  Object.assign(
+    scales,
+    resolveScales(explicit, scaleUses, plotArea, options.view, insets, "horizontal"),
+  );
+  for (const spec of specs) {
+    if (spec.horizontal)
+      axes[spec.index] = resolveAxis(spec, scales, scaleUses, width, measure, options.locale);
+  }
   collectInvalidLogSourceKeys(preparedMarks, scales, invalidLogKeys);
-  const axes = resolveAxes(options.descriptors, scales, scaleUses, cartesian, options.locale);
   const grids = resolveGrids(options.descriptors, scales, scaleUses, axes, plotArea);
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
@@ -108,9 +151,22 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
         }
       >();
   let order = 0;
+  const legendSymbols = new Map<string, Map<string, LegendSymbol>>();
 
   for (const prepared of preparedMarks) {
-    const rendered = compileMark(prepared, scales, plotArea, order);
+    const rendered = compileMark(prepared, scales, plotArea, order, measure);
+    if (prepared.kind === "Line" || prepared.kind === "Point") {
+      const name = String(prepared.props.colorScale ?? "color");
+      const symbols = legendSymbols.get(name) ?? new Map<string, LegendSymbol>();
+      legendSymbols.set(name, symbols);
+      for (const mark of rendered.marks) {
+        if (!mark.series) continue;
+        const symbol = symbols.get(mark.series) ?? {};
+        if (mark.kind === "line" && !symbol.dash) symbol.dash = mark.dash;
+        if (mark.kind === "point" && !symbol.shape) symbol.shape = mark.shape;
+        symbols.set(mark.series, symbol);
+      }
+    }
     order += rendered.marks.length + rendered.hits.length;
     marks.push(...rendered.marks);
     hits.push(...rendered.hits);
@@ -159,7 +215,14 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
     ? exportRows
     : buildSourceRowRecords(sourceRows, options.rowKey, exportRows);
 
-  const legends = resolveLegends(options.descriptors, scales, scaleUses, sourceRows.length === 0);
+  const legends = resolveLegends(
+    options.descriptors,
+    scales,
+    scaleUses,
+    marks.length === 0,
+    legendSymbols,
+    options.locale,
+  );
   const interactions = resolveInteractions(options.descriptors, marks.length > 0);
   const scaleDiagnostics = Object.values(scales)
     .filter((scale) => scale.omittedValueCount > 0)
@@ -234,9 +297,13 @@ function resolvePlotMargins(descriptors: readonly PlotDescriptor[]) {
   const axes = descriptors
     .filter((descriptor) => descriptor.kind === "Axis")
     .map((descriptor) => descriptor.props as AxisProps);
-  const top = axes.some((axis) => axis.orient === "top" && axis.label != null) ? 44 : 18;
+  const topAxis = axes.find((axis) => axis.orient === "top");
+  const top = topAxis ? (topAxis.label ? 44 : 28) : 18;
   const right = axes.some((axis) => axis.orient === "right" && axis.label != null) ? 56 : 20;
-  return Object.freeze({ top, right, bottom: 44, left: 56 });
+  const bottom = axes.some((axis) => axis.label && (axis.orient === "bottom" || !axis.orient))
+    ? 44
+    : 30;
+  return { top, right, bottom, left: 56 };
 }
 
 function requiresSourceRowLookup(descriptor: PlotDescriptor): boolean {

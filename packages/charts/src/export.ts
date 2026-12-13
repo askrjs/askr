@@ -129,7 +129,7 @@ export function serializePlotSvg<Row>(
         const anchor = "middle";
         content.push(
           `<path fill="none" d="M${formatNumber(tick.position)},${formatNumber(edge)}v${formatNumber(direction * 4)}"/>`,
-          `<text stroke="none" text-anchor="${anchor}" x="${formatNumber(tick.position)}" y="${formatNumber(edge + direction * 14)}">${escapeXml(tick.label)}</text>`,
+          `<text stroke="none" text-anchor="${anchor}" x="${formatNumber(tick.position + (tick.labelOffset ?? 0))}" y="${formatNumber(edge + direction * 14)}">${escapeXml(tick.label)}</text>`,
         );
       } else {
         const direction = axis.orientation === "left" ? -1 : 1;
@@ -149,10 +149,7 @@ export function serializePlotSvg<Row>(
           `<text stroke="none" text-anchor="middle" dominant-baseline="middle" x="${formatNumber(scene.plotArea.x + scene.plotArea.width / 2)}" y="${formatNumber(y)}">${escapeXml(axis.label)}</text>`,
         );
       } else {
-        const x =
-          axis.orientation === "left"
-            ? Math.max(8, scene.plotArea.x - 43)
-            : Math.min(scene.width - 8, scene.plotArea.x + scene.plotArea.width + 43);
+        const x = axis.orientation === "left" ? 13 : scene.width - 13;
         const y = scene.plotArea.y + scene.plotArea.height / 2;
         content.push(
           `<text stroke="none" text-anchor="middle" dominant-baseline="middle" transform="translate(${formatNumber(x)} ${formatNumber(y)}) rotate(${axis.orientation === "left" ? -90 : 90})">${escapeXml(axis.label)}</text>`,

@@ -1,7 +1,9 @@
+import { fitLabel, type MeasureText } from "../ticks";
 import type { ResolvedScale } from "../../scales";
 import type { HitRegion, SceneMark } from "../../scene-model";
 import {
   emptyCompiled,
+  hitTitle,
   mapped,
   markBase,
   pointInPlot,
@@ -15,6 +17,7 @@ export function compileTexts<Row>(
   scales: Readonly<Record<string, ResolvedScale>>,
   plotArea: { x: number; y: number; width: number; height: number },
   startOrder: number,
+  measure: MeasureText,
 ) {
   const xScale = scales[String(mark.props.xScale ?? "x")];
   const yScale = scales[String(mark.props.yScale ?? "y")];
@@ -25,16 +28,31 @@ export function compileTexts<Row>(
     const x = mapped(xScale, datum.x, true);
     const y = mapped(yScale, datum.y, true);
     if (x == null || y == null || !pointInPlot(x, y, plotArea)) continue;
-    const text = String(datum.textValue ?? "");
+    const align = toTextAlign(mark.props.align);
+    const baseline = toTextBaseline(mark.props.baseline);
+    const font = typeof mark.props.font === "string" ? mark.props.font : null;
+    const widthOf = (label: string) => measure(label, font);
+    const text = fitLabel(String(datum.textValue ?? ""), plotArea.width - 2, widthOf);
+    if (!text) continue;
+    const bounds = textHitBounds(x, widthOf(text), align, y, baseline);
+    // Keep the annotation and its hit region inside the same clipping window.
+    const left = Math.max(
+      plotArea.x + 1,
+      Math.min(bounds.x, plotArea.x + plotArea.width - bounds.width - 1),
+    );
+    const top = Math.max(
+      plotArea.y,
+      Math.min(bounds.y, plotArea.y + plotArea.height - bounds.height),
+    );
     const sceneMark = Object.freeze({
       ...markBase(mark, datum, "text", marks.length, scales),
       kind: "text" as const,
-      x,
-      y,
+      x: x + left - bounds.x,
+      y: y + top - bounds.y,
       text,
-      align: toTextAlign(mark.props.align),
-      baseline: toTextBaseline(mark.props.baseline),
-      font: typeof mark.props.font === "string" ? mark.props.font : null,
+      align,
+      baseline,
+      font,
     });
     marks.push(sceneMark);
     hits.push(
@@ -42,28 +60,16 @@ export function compileTexts<Row>(
         id: `${sceneMark.id}-hit`,
         shape: Object.freeze({
           kind: "text",
-          x: textHitBounds(x, text, toTextAlign(mark.props.align)).x,
-          y: textHitBounds(
-            x,
-            text,
-            toTextAlign(mark.props.align),
-            y,
-            toTextBaseline(mark.props.baseline),
-          ).y,
-          width: textHitBounds(x, text, toTextAlign(mark.props.align)).width,
-          height: textHitBounds(
-            x,
-            text,
-            toTextAlign(mark.props.align),
-            y,
-            toTextBaseline(mark.props.baseline),
-          ).height,
+          ...bounds,
+          x: left,
+          y: top,
         }),
         row: datum.row,
         sourceIndex: datum.sourceIndex,
         key: datum.key,
         mark: "text",
-        title: sceneMark.title,
+        markOrdinal: mark.ordinal,
+        title: hitTitle(datum),
         channels: datum.values,
         series: datum.series,
         order: startOrder + hits.length,
@@ -75,16 +81,15 @@ export function compileTexts<Row>(
 
 function textHitBounds(
   x: number,
-  text: string,
+  width: number,
   align: CanvasTextAlign,
   y = 0,
   baseline: CanvasTextBaseline = "alphabetic",
 ): { x: number; y: number; width: number; height: number } {
-  const width = Math.max(8, text.length * 7);
   const left =
     align === "center" ? x - width / 2 : align === "right" || align === "end" ? x - width : x;
   const top =
-    baseline === "top"
+    baseline === "top" || baseline === "hanging"
       ? y
       : baseline === "middle"
         ? y - 8

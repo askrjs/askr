@@ -40,12 +40,14 @@ import {
 } from "./controller/pointer";
 import {
   filteredHits,
-  hideTooltip,
+  clearInspection,
+  announceFocusedHit,
   hitCenter,
   retainSelection,
   selectionKeys,
 } from "./controller/selection";
 import type { ControllerState } from "./controller/state";
+import { hideTooltip } from "./controller/tooltip";
 import {
   clearCanvasTransform,
   copyPlotView,
@@ -88,6 +90,38 @@ export interface PlotController<Row> {
   readonly runtimeSnapshot: PlotRuntimeSnapshot<Row>;
 }
 
+// Reuse the semantic scene whenever the mounted font fits its layout. A
+// change of font should not force reprocessing every row on a dense plot.
+function labelsFit<Row>(scene: PlotScene<Row>, canvas: HTMLCanvasElement, font: string) {
+  const context = canvas.getContext("2d");
+  if (!context?.measureText) return true;
+  if (scene.marks.some((mark) => mark.kind === "text")) return false;
+  context.font = font;
+  for (const axis of scene.axes) {
+    const vertical = axis.orientation === "left" || axis.orientation === "right";
+    const margin =
+      axis.orientation === "left"
+        ? scene.plotArea.x
+        : scene.width - scene.plotArea.x - scene.plotArea.width;
+    let previous: number | undefined;
+    let previousWidth = 0;
+    for (const tick of axis.ticks) {
+      const width = context.measureText(tick.label).width;
+      if (vertical) {
+        if (width + (axis.label ? 32 : 12) > margin) return false;
+        continue;
+      }
+      const center = tick.position + (tick.labelOffset ?? 0);
+      if (center - width / 2 < 2 || center + width / 2 > scene.width - 2) return false;
+      if (previous !== undefined && Math.abs(center - previous) < (previousWidth + width) / 2 + 10)
+        return false;
+      previous = center;
+      previousWidth = width;
+    }
+  }
+  return true;
+}
+
 export function createPlotController<Row>(
   host: HTMLElement,
   config: PlotRuntimeConfig<Row>,
@@ -103,12 +137,14 @@ export function createPlotController<Row>(
     : undefined;
   const snapshotView =
     runtimeSnapshot && config.props.view === undefined ? runtimeSnapshot.internalView : undefined;
+  const theme = resolvePlotTheme(host);
   const canReuseInitialScene =
     snapshotRows === undefined &&
     snapshotView === undefined &&
     config.initialScene !== undefined &&
     Math.abs(config.initialScene.width - initialWidth) <= 1 &&
-    Math.abs(config.initialScene.height - initialHeight) <= 1;
+    Math.abs(config.initialScene.height - initialHeight) <= 1 &&
+    labelsFit(config.initialScene, chromeCanvas, theme.smallFont);
   const initialScene = canReuseInitialScene
     ? config.initialScene!
     : compileRuntimeScene(
@@ -117,6 +153,8 @@ export function createPlotController<Row>(
         initialHeight,
         snapshotRows,
         config.props.view ?? snapshotView ?? config.props.defaultView,
+        chromeCanvas,
+        theme.smallFont,
       );
   const state = {} as ControllerState<Row>;
   const api = createApi(state);
@@ -133,7 +171,7 @@ export function createPlotController<Row>(
       width: initialScene.width,
       height: initialScene.height,
     }),
-    theme: resolvePlotTheme(host),
+    theme,
     internalView: runtimeSnapshot?.internalView ?? config.props.defaultView,
     internalSelection: new Set(
       runtimeSnapshot?.internalSelection ?? config.props.defaultSelection?.keys ?? [],
@@ -141,7 +179,6 @@ export function createPlotController<Row>(
     hiddenSeries: new Set<string>(runtimeSnapshot?.hiddenSeries ?? []),
     focusIndex: -1,
     focusKeyToRestore: runtimeSnapshot?.focusedKey ?? null,
-    hover: null,
     hoverCohort: Object.freeze([]),
     drag: null,
     pointers: new Map<number, { x: number; y: number }>(),
@@ -218,8 +255,10 @@ export function createPlotController<Row>(
     toggleSeries(series: string) {
       if (state.hiddenSeries.has(series)) state.hiddenSeries.delete(series);
       else state.hiddenSeries.add(series);
+      clearInspection(state);
       updateLegendButtons(state);
       paintBase(state);
+      paintOverlay(state);
     },
     resetView() {
       resetViewportView(state);
@@ -278,6 +317,11 @@ function bindController<Row>(state: ControllerState<Row>): void {
   listen(state, overlay, "pointerleave", (event) => onPointerLeave(state, event as PointerEvent));
   listen(state, overlay, "click", (event) => onClick(state, event as MouseEvent));
   listen(state, state.host, "keydown", (event) => onKeyDown(state, event as KeyboardEvent));
+  listen(state, state.host, "focusout", () => {
+    if (state.focusIndex < 0) return;
+    clearInspection(state);
+    paintOverlay(state);
+  });
   const wheel = (event: WheelEvent) => onWheel(state, event);
   overlay.addEventListener("wheel", wheel, { passive: false });
   state.cleanups.push(() => overlay.removeEventListener("wheel", wheel));
@@ -317,7 +361,12 @@ function bindController<Row>(state: ControllerState<Row>): void {
 
   if (typeof MutationObserver !== "undefined") {
     const observer = new MutationObserver(() => {
+      const font = state.theme.smallFont;
       state.theme = resolvePlotTheme(state.host);
+      if (font !== state.theme.smallFont) {
+        scheduleCompile(state);
+        return;
+      }
       paintBase(state);
       paintOverlay(state);
     });
@@ -344,11 +393,13 @@ function bindController<Row>(state: ControllerState<Row>): void {
 
   const fonts = typeof document !== "undefined" ? document.fonts : undefined;
   if (fonts?.ready) {
+    const loading = fonts.status === "loading";
     let active = true;
     void fonts.ready.then(() => {
       if (active && !state.destroyed) {
         state.theme = resolvePlotTheme(state.host);
-        if (!sceneTransitionIsActive(state)) paintBase(state);
+        if (loading) scheduleCompile(state);
+        else if (!sceneTransitionIsActive(state)) paintBase(state);
       }
     });
     state.cleanups.push(() => {
@@ -387,17 +438,23 @@ function compileAndPaint<Row>(state: ControllerState<Row>): void {
     height,
     state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
     view,
+    state.chromeCanvas,
+    state.theme.smallFont,
   );
   // Full bounds are data-derived metadata, not persisted render state. Rebuild
   // them from the current source snapshot so append/reset flows can reach new
   // extrema after an earlier zoom.
-  const fullScene = compileRuntimeScene(
-    state.config,
-    width,
-    height,
-    state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
-    undefined,
-  );
+  const fullScene = !view
+    ? scene
+    : compileRuntimeScene(
+        state.config,
+        width,
+        height,
+        state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
+        undefined,
+        state.chromeCanvas,
+        state.theme.smallFont,
+      );
   state.fullView = currentDomainView(fullScene);
   installSceneAndPaint(state, scene, width, height, animateDataUpdate);
 }
@@ -421,6 +478,9 @@ function installSceneAndPaint<Row>(
   state.focusIndex =
     focusedKey == null ? -1 : filteredHits(state).findIndex((hit) => hit.key === focusedKey);
   state.focusKeyToRestore = null;
+  if (state.focusIndex >= 0)
+    announceFocusedHit(state, filteredHits(state)[state.focusIndex] ?? null);
+  else if (state.hoverCohort.length > 0) clearInspection(state);
   if (state.internalSelection.size > 0 || (state.config.props.selection?.keys.length ?? 0) > 0) {
     retainSelection(state);
   }
@@ -486,7 +546,11 @@ function compileRuntimeScene<Row>(
   height: number,
   rowOverride: readonly Row[] | undefined,
   view: PlotView | undefined,
+  canvas: HTMLCanvasElement,
+  font: string,
 ): PlotScene<Row> {
+  const context = canvas.getContext("2d");
+  if (context) context.font = font;
   const rows = rowOverride ?? applyFollowLatest(config.sourceRows, config.props.followLatest);
   return compilePlotScene({
     rows,
@@ -499,6 +563,14 @@ function compileRuntimeScene<Row>(
     view,
     summary: config.props.summary,
     locale: config.props.locale,
+    measureText: context?.measureText
+      ? (value, customFont) => {
+          if (customFont) context.font = customFont;
+          const width = context.measureText(value).width;
+          if (customFont) context.font = font;
+          return width;
+        }
+      : undefined,
   });
 }
 
@@ -680,10 +752,11 @@ export function paintOverlay<Row>(state: ControllerState<Row>): void {
 }
 
 function interactionOverlayState<Row>(state: ControllerState<Row>): PlotInteractionOverlayState {
+  const primary = state.hoverCohort[0];
   const crosshair =
-    state.hover && state.scene.interactions.crosshair
+    primary && state.scene.interactions.crosshair
       ? {
-          ...hitCenter(state.hover),
+          ...hitCenter(primary),
           axes: state.scene.interactions.crosshair,
         }
       : null;
@@ -696,12 +769,16 @@ function interactionOverlayState<Row>(state: ControllerState<Row>): PlotInteract
           y1: state.drag.currentY,
         }
       : null;
-  const focused = filteredHits(state)[state.focusIndex];
+  const focused = state.focusIndex >= 0 ? primary : null;
   return {
     clip: state.scene.plotArea,
     crosshair,
     brush,
-    hover: state.hoverCohort.map((hit) => hit.shape),
+    hover: state.hoverCohort.map((hit) =>
+      hit.mark === "line" || hit.mark === "area"
+        ? { kind: "circle" as const, ...hitCenter(hit), radius: 2 }
+        : hit.shape,
+    ),
     focus: focused ? { ...hitCenter(focused), radius: 6 } : null,
   };
 }
@@ -753,6 +830,8 @@ function exportScene<Row>(state: ControllerState<Row>, view: "current" | "full" 
       state.scene.height,
       state.config.sourceRows,
       undefined,
+      state.chromeCanvas,
+      state.theme.smallFont,
     );
   }
   if (!state.transientView) return state.transitionScene ?? state.scene;
@@ -762,6 +841,8 @@ function exportScene<Row>(state: ControllerState<Row>, view: "current" | "full" 
     state.scene.height,
     state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
     state.transientView,
+    state.chromeCanvas,
+    state.theme.smallFont,
   );
 }
 

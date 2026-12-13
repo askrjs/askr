@@ -42,7 +42,7 @@ type TimeInterval = {
   duration: number;
 };
 
-const DEFAULT_ORDINAL_COLORS = [
+export const DEFAULT_ORDINAL_COLORS = Object.freeze([
   "#2563eb",
   "#bb8800",
   "#dd0044",
@@ -53,9 +53,15 @@ const DEFAULT_ORDINAL_COLORS = [
   "#5599cc",
   "#bb00bb",
   "#9900ff",
-] as const;
+] as const);
 
-const DEFAULT_CONTINUOUS_COLORS = ["#eff6ff", "#2563eb"] as const;
+export const DEFAULT_CONTINUOUS_COLORS = Object.freeze([
+  "#e4effb",
+  "#a9cff3",
+  "#639de7",
+  "#3563c9",
+  "#203784",
+] as const);
 
 const TIME_INTERVALS: readonly TimeInterval[] = [
   { unit: "millisecond", step: 1, duration: 1 },
@@ -322,7 +328,7 @@ function tickStep(start: number, stop: number, count: number): number {
 function roundTick(value: number, step: number): number {
   if (!Number.isFinite(value) || step === 0) return value;
   const precision = Math.max(0, -Math.floor(Math.log10(Math.abs(step))) + 2);
-  return Number(value.toFixed(Math.min(15, precision)));
+  return precision > 15 ? Number(value.toPrecision(15)) : Number(value.toFixed(precision));
 }
 
 function numericTicks(start: number, stop: number, count = 5): readonly number[] {
@@ -337,6 +343,9 @@ function numericTicks(start: number, stop: number, count = 5): readonly number[]
 
   const first = Math.ceil(minimum / step - 1e-12);
   const last = Math.floor(maximum / step + 1e-12);
+  // Beyond this point incrementing the tick index may not advance it.
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last))
+    return Object.freeze([start, stop]);
   const ticks: number[] = [];
   for (let index = first; index <= last; index += 1) {
     ticks.push(roundTick(index * step, step));

@@ -77,14 +77,11 @@ function catalogCase(entry: VisualCatalogCase): VisualCatalogCase {
 export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
   catalogCase({
     id: "mark-families",
-    title: "Mark families and operational recipes",
+    title: "Launch performance",
     recipes: Object.freeze([
       "line",
       "area",
-      "vertical-bars",
       "horizontal-bars",
-      "scatter",
-      "bubble",
       "donut",
       "gauge",
       "heatmap",
@@ -94,6 +91,9 @@ export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
     ]),
     primitives: Object.freeze([
       "Root",
+      "Scale",
+      "Axis",
+      "Crosshair",
       "Bar",
       "Line",
       "Area",
@@ -106,14 +106,15 @@ export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
       "Legend",
       "Tooltip",
     ]),
-    scales: Object.freeze(["band", "linear", "time", "ordinal-color", "continuous-color"]),
+    scales: Object.freeze(["band", "linear", "ordinal-color", "continuous-color"]),
     render: MarkFamilies,
   }),
   catalogCase({
     id: "recipe-coverage",
-    title: "Grouped, stacked, compact, nonlinear, and color recipes",
+    title: "Sales and fulfillment",
     recipes: Object.freeze([
       "sparkline",
+      "vertical-bars",
       "grouped-bars",
       "stacked-bars",
       "scatter",
@@ -124,31 +125,20 @@ export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
       "Root",
       "Scale",
       "Axis",
-      "Grid",
       "Bar",
       "Line",
       "Area",
       "Point",
       "Arc",
-      "Cell",
       "Legend",
       "Tooltip",
     ]),
-    scales: Object.freeze([
-      "band",
-      "point",
-      "linear",
-      "power",
-      "log",
-      "symlog",
-      "ordinal-color",
-      "continuous-color",
-    ]),
+    scales: Object.freeze(["band", "point", "linear", "power", "log", "symlog", "ordinal-color"]),
     render: CatalogRecipes,
   }),
   catalogCase({
     id: "histogram-trend",
-    title: "Histogram, trend, and dual axes",
+    title: "Request volume and latency",
     recipes: Object.freeze(["histogram-trend", "mixed-dual-axis"]),
     primitives: Object.freeze([
       "Root",
@@ -157,18 +147,21 @@ export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
       "Grid",
       "Bar",
       "Line",
+      "Crosshair",
       "Legend",
       "Tooltip",
     ]),
-    scales: Object.freeze(["utc", "linear", "symlog", "ordinal-color"]),
+    scales: Object.freeze(["utc", "linear", "ordinal-color"]),
     render: MixedHistogramTrend,
   }),
   catalogCase({
     id: "live-interactions",
-    title: "Live data, inspection, selection, gestures, and export",
+    title: "Live monitoring",
     recipes: Object.freeze(["live-data"]),
     primitives: Object.freeze([
       "Root",
+      "Scale",
+      "Axis",
       "Line",
       "Point",
       "Legend",
@@ -178,7 +171,7 @@ export const visualCatalog: readonly VisualCatalogCase[] = Object.freeze([
       "Zoom",
       "Brush",
     ]),
-    scales: Object.freeze(["time", "linear"]),
+    scales: Object.freeze(["time", "linear", "ordinal-color"]),
     render: LiveInteractionsExport,
   }),
 ]);
@@ -188,10 +181,8 @@ export function VisualCatalog() {
     <main className="ak-visual-lab" data-slot="visual-catalog" data-testid="visual-catalog">
       <header className="ak-visual-lab-header">
         <p className="ak-visual-lab-kicker">@askrjs/charts</p>
-        <h1>Visual acceptance lab</h1>
-        <p>
-          Persistent, package-owned coverage for primitives, recipes, themes, and responsive frames.
-        </p>
+        <h1>Checkout operations</h1>
+        <p>Explore a simulated store launch, from the first orders to the traffic peak.</p>
       </header>
       {visualCatalog.map((entry) => (
         <section
