@@ -265,6 +265,7 @@ export function prepareMark<Row>(
             evaluatedValue(row, index, props.defined, evaluated.defined) === true
           : undefined,
       values: Object.freeze({
+        ...(props.group != null && { group: seriesValue }),
         x,
         x2,
         y,
@@ -349,12 +350,12 @@ export function prepareBinnedData<Row>(
   );
   const groups = new Map<
     string,
-    { bin: (typeof bins)[number]; series: string | null; indices: number[] }
+    { bin: (typeof bins)[number]; series: string | null; rawSeries: unknown; indices: number[] }
   >();
   for (const bin of bins) {
     for (const index of bin.indices) {
       const row = rows[index]!;
-      const series = resolveSeries(row, index, props);
+      const { series, rawSeries } = resolveSeries(row, index, props);
       if (props.group != null && series == null) {
         omittedKeys.add(
           sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key),
@@ -362,7 +363,7 @@ export function prepareBinnedData<Row>(
         continue;
       }
       const groupKey = compositeIdentity(serializeValue(bin.x0), serializeValue(bin.x1), series);
-      const group = groups.get(groupKey) ?? { bin, series, indices: [] };
+      const group = groups.get(groupKey) ?? { bin, series, rawSeries, indices: [] };
       group.indices.push(index);
       groups.set(groupKey, group);
     }
@@ -419,11 +420,20 @@ export function prepareBinnedData<Row>(
         y: value,
         bin0: x0,
         bin1: x1,
-        fillValue: readChannel<Row>(row, rowIndex, props.fill ?? props.category),
+        fillValue:
+          props.group != null && props.fill === props.group
+            ? group.rawSeries
+            : readChannel<Row>(row, rowIndex, props.fill ?? props.category),
         strokeValue: readChannel<Row>(row, rowIndex, props.stroke),
         titleValue: readChannel<Row>(row, rowIndex, props.title),
         series: group.series,
-        values: Object.freeze({ x0, x1, y: value, series: group.series }),
+        values: Object.freeze({
+          x0,
+          x1,
+          y: value,
+          series: group.series,
+          ...(props.group != null && { group: group.rawSeries }),
+        }),
       }),
     );
   }
@@ -444,17 +454,20 @@ export function prepareAggregatedData<Row>(
   props: Readonly<Record<string, unknown>>,
   omittedKeys: Set<PlotKey>,
 ): readonly PreparedDatum<Row>[] {
-  const groups = new Map<string, { x: unknown; series: string | null; indices: number[] }>();
+  const groups = new Map<
+    string,
+    { x: unknown; series: string | null; rawSeries: unknown; indices: number[] }
+  >();
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
     const x = readChannel<Row>(row, index, props.x);
-    const series = resolveSeries(row, index, props);
+    const { series, rawSeries } = resolveSeries(row, index, props);
     if (!validScaleValue(x) || (props.group != null && series == null)) {
       omittedKeys.add(sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key));
       continue;
     }
     const groupKey = compositeIdentity(serializeValue(x), series);
-    const group = groups.get(groupKey) ?? { x, series, indices: [] };
+    const group = groups.get(groupKey) ?? { x, series, rawSeries, indices: [] };
     group.indices.push(index);
     groups.set(groupKey, group);
   }
@@ -497,11 +510,19 @@ export function prepareAggregatedData<Row>(
         defined,
         x: group.x,
         y,
-        fillValue: readChannel<Row>(row, index, props.fill ?? props.category),
+        fillValue:
+          props.group != null && props.fill === props.group
+            ? group.rawSeries
+            : readChannel<Row>(row, index, props.fill ?? props.category),
         strokeValue: readChannel<Row>(row, index, props.stroke),
         titleValue: readChannel<Row>(row, index, props.title),
         series: group.series,
-        values: Object.freeze({ x: group.x, y, series: group.series }),
+        values: Object.freeze({
+          x: group.x,
+          y,
+          series: group.series,
+          ...(props.group != null && { group: group.rawSeries }),
+        }),
       }),
     );
   }
@@ -713,14 +734,10 @@ function seriesName(value: unknown, names: Map<string, string>): string | null {
   return name;
 }
 
-function resolveSeries<Row>(
-  row: Row,
-  index: number,
-  props: Readonly<Record<string, unknown>>,
-): string | null {
+function resolveSeries<Row>(row: Row, index: number, props: Readonly<Record<string, unknown>>) {
   const input = resolveSeriesInput(props);
-  if (input == null) return null;
-  return channelSeries(readChannel<Row>(row, index, input));
+  const rawSeries = input == null ? null : readChannel<Row>(row, index, input);
+  return { rawSeries, series: channelSeries(rawSeries) };
 }
 
 function addPosition(use: ScaleUse, start: unknown, end: unknown): void {

@@ -253,6 +253,7 @@ export function createPlotController<Row>(
       destroyController(state);
     },
     toggleSeries(series: string) {
+      state.hiddenSeries = new Set(state.hiddenSeries);
       if (state.hiddenSeries.has(series)) state.hiddenSeries.delete(series);
       else state.hiddenSeries.add(series);
       clearInspection(state);
@@ -318,6 +319,7 @@ function bindController<Row>(state: ControllerState<Row>): void {
   listen(state, overlay, "click", (event) => onClick(state, event as MouseEvent));
   listen(state, state.host, "keydown", (event) => onKeyDown(state, event as KeyboardEvent));
   listen(state, state.host, "focusout", () => {
+    state.pendingInspectionPoint = null;
     if (state.focusIndex < 0) return;
     clearInspection(state);
     paintOverlay(state);

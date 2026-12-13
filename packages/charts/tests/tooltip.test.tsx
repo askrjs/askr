@@ -1,7 +1,7 @@
 import { cleanupApp, createIsland } from "@askrjs/askr/boot";
 import type { JSXElement } from "@askrjs/askr/jsx-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { createPlot, sum } from "../src";
+import { constant, createPlot, sum } from "../src";
 
 const rows = [
   { id: "a", timestamp: new Date("2026-07-17T12:00:00Z"), latencyMs: 120, outcome: "ok", value: 0 },
@@ -52,6 +52,29 @@ describe("tooltip inspection", () => {
     expect(tooltip.textContent).toBe("ok / 120 / 0 / 120");
   });
 
+  it("keeps keyboard focus when an older pointer frame arrives before activation", async () => {
+    const activate = vi.fn();
+    const tooltip = inspect(() => (
+      <Plot.Root data={rows} rowKey="id" label="Requests" onActivate={activate}>
+        <Plot.Point x="timestamp" y="latencyMs" />
+        <Plot.Tooltip mode="mark" />
+      </Plot.Root>
+    ));
+    const overlay = container.querySelector('[data-slot="plot-canvas-overlay"]')!;
+    const graphic = container.querySelector('[data-slot="plot-graphic"]')!;
+    overlay.dispatchEvent(new MouseEvent("pointermove"));
+    graphic.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(tooltip.dataset.open).toBe("true");
+    expect(tooltip.querySelector("dd")?.textContent).toBe("180");
+    graphic.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(activate).toHaveBeenCalledWith(
+      rows[1],
+      "b",
+      expect.objectContaining({ origin: "keyboard" }),
+    );
+  });
+
   it("should present each aligned series once across line and point layers", () => {
     const tooltip = inspect(() => (
       <Plot.Root data={rows} rowKey="id" label="Requests">
@@ -78,6 +101,27 @@ describe("tooltip inspection", () => {
     ));
     expect([...tooltip.querySelectorAll("dd")].map((entry) => entry.textContent)).toEqual(["120"]);
     expect(tooltip.textContent).toContain("ok");
+  });
+
+  it.each([true, false])("labels grouped bars once with constant fill %s", (solid) => {
+    const tooltip = inspect(() => (
+      <Plot.Root data={rows} rowKey="id" label="Requests">
+        <Plot.Bar
+          x="timestamp"
+          y={sum("latencyMs")}
+          group="outcome"
+          fill={solid ? constant("#003456") : undefined}
+        />
+        <Plot.Tooltip mode="x" />
+      </Plot.Root>
+    ));
+    expect([...tooltip.querySelectorAll("dd")].map((entry) => entry.textContent)).toEqual([
+      "120",
+      "180",
+    ]);
+    const labels = tooltip.querySelectorAll("dt");
+    expect(labels[0]?.textContent).toContain("ok");
+    expect(labels[1]?.textContent).toContain("timeout");
   });
 
   it("should keep a heatmap inspection on the selected cell", () => {

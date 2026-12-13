@@ -256,7 +256,8 @@ export function onClick<Row>(state: ControllerState<Row>, event: MouseEvent): vo
 }
 
 export function onKeyDown<Row>(state: ControllerState<Row>, event: KeyboardEvent): void {
-  const hits = filteredHits(state);
+  // Do not let an older pointer frame overwrite a keyboard interaction.
+  state.pendingInspectionPoint = null;
   const zoom = state.scene.interactions.zoom;
   if (zoom && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_")) {
     event.preventDefault();
@@ -281,22 +282,24 @@ export function onKeyDown<Row>(state: ControllerState<Row>, event: KeyboardEvent
     panWithKeyboard(state, event.key);
   } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
     event.preventDefault();
+    const hits = filteredHits(state);
     state.focusIndex = hits.length === 0 ? -1 : (state.focusIndex + 1 + hits.length) % hits.length;
     announceFocusedHit(state, hits[state.focusIndex] ?? null);
     paintOverlay(state);
   } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
     event.preventDefault();
+    const hits = filteredHits(state);
     state.focusIndex = state.focusIndex <= 0 ? hits.length - 1 : state.focusIndex - 1;
     announceFocusedHit(state, hits[state.focusIndex] ?? null);
     paintOverlay(state);
   } else if (event.shiftKey && event.key === " " && state.scene.interactions.brush) {
-    const hit = hits[state.focusIndex];
+    const hit = state.focusIndex < 0 ? undefined : state.hoverCohort[0];
     if (hit) {
       event.preventDefault();
       toggleFocusedSelection(state, hit);
     }
   } else if (event.key === "Enter" || event.key === " ") {
-    const hit = hits[state.focusIndex];
+    const hit = state.focusIndex < 0 ? undefined : state.hoverCohort[0];
     if (hit) {
       event.preventDefault();
       activateHit(state, hit, "keyboard");

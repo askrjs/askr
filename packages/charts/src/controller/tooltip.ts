@@ -1,30 +1,38 @@
-import { MARK_KINDS } from "../compiler/shared";
 import { isChannelExpression } from "../expressions";
 import type { HitRegion } from "../scene-model";
 import { prefersReducedMotion, transitionDurationMs } from "../controller";
-import type { ControllerState } from "./state";
+import { inspectionCache, type InspectionCache, type ControllerState } from "./state";
 
 type RecordValues = Readonly<Record<string, unknown>>;
 
-function formatValue(value: unknown, locale?: string, utc = false): string {
+function formatValue<Row>(value: unknown, cache: InspectionCache<Row>, utc: boolean): string {
   if (value instanceof Date) {
     if (!Number.isFinite(value.getTime())) return "missing";
-    const date = new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      ...(value.getSeconds() || value.getMilliseconds() ? { second: "2-digit" as const } : {}),
-      ...(value.getMilliseconds() ? { fractionalSecondDigits: 3 } : {}),
-      timeZone: utc ? "UTC" : undefined,
-    }).format(value);
+    const dates = (cache.dates ??= new Map<string, Intl.DateTimeFormat>());
+    const key =
+      (utc ? "utc" : "local") + (value.getMilliseconds() ? "ms" : value.getSeconds() ? "s" : "m");
+    let formatter = dates.get(key);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat(cache.locale, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        ...(value.getSeconds() || value.getMilliseconds() ? { second: "2-digit" as const } : {}),
+        ...(value.getMilliseconds() ? { fractionalSecondDigits: 3 } : {}),
+        timeZone: utc ? "UTC" : undefined,
+      });
+      dates.set(key, formatter);
+    }
+    const date = formatter.format(value);
     return utc ? date + " UTC" : date;
   }
   if (value == null) return "missing";
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return "missing";
-    return new Intl.NumberFormat(locale, { maximumSignificantDigits: 15 }).format(value);
+    cache.numbers ??= new Intl.NumberFormat(cache.locale, { maximumSignificantDigits: 15 });
+    return cache.numbers.format(value);
   }
   return String(value);
 }
@@ -74,19 +82,18 @@ function renderContent<Row>(
   primary: HitRegion<Row>,
 ) {
   const { tooltipChannels, tooltipFormat } = state.scene.interactions;
-  const layers = state.config.descriptors.filter(
-    ({ kind, props }) => MARK_KINDS.has(kind) && !props.hidden,
-  );
-  const layer = (hit: HitRegion<Row>) => layers[hit.markOrdinal ?? 0]?.props ?? {};
+  const cache = inspectionCache(state, state.hitIndex.regions);
+  const layer = (hit: HitRegion<Row>) => cache.layers[hit.markOrdinal ?? 0]?.props ?? {};
   if (tooltipFormat) {
     tooltip.textContent = tooltipFormat(tooltipRecord(primary, tooltipChannels, layer(primary)));
     return;
   }
 
-  const locale = state.config.props.locale;
   const { x, x0, x1 } = primary.channels;
   const props = layer(primary);
-  const scaleName = String(props.xScale ?? "x");
+  const scaleName = String(
+    props.orientation === "horizontal" ? (props.yScale ?? "y") : (props.xScale ?? "x"),
+  );
   const utc = state.scene.scales[scaleName]?.type === "utc";
   const axisLabel = state.scene.axes.find((axis) => axis.scale === scaleName)?.label;
   const xName =
@@ -94,7 +101,7 @@ function renderContent<Row>(
       ? (axisLabel || labelFor("x", props.x)) + " "
       : "";
   const bin = x0 != null && x1 != null;
-  const formatX = (value: unknown) => formatValue(value, locale, utc);
+  const formatX = (value: unknown) => formatValue(value, cache, utc);
   const heading = document.createElement("strong");
   heading.className = "ak-plot-tooltip-heading";
   heading.dataset.slot = "plot-tooltip-heading";
@@ -112,10 +119,15 @@ function renderContent<Row>(
       state.scene.legends
         .find((legend) => legend.scale === (inputs.colorScale ?? "color"))
         ?.items.find((item) => item.value === hit.series);
+    const seriesLabel = series
+      ? series.label
+      : hit.channels.group != null
+        ? formatValue(hit.channels.group, cache, utc)
+        : undefined;
     const aggregate = isAggregate(inputs);
     const record = tooltipRecord(hit, tooltipChannels, inputs);
     const values = Object.entries(aggregate && !Object.keys(record).length ? hit.channels : record);
-    const colorField = inputs.fill ?? inputs.category ?? inputs.stroke;
+    const colorField = inputs.group ?? inputs.fill ?? inputs.category ?? inputs.stroke;
     for (const [name, value] of values) {
       if (value === undefined || (!tooltipChannels && value == null)) continue;
       if (name === "series" && value === hit.series) continue;
@@ -126,15 +138,16 @@ function renderContent<Row>(
       )
         continue;
       if (primary.title && (name === inputs.title || value === primary.title)) continue;
-      if (series && name === colorField && values.length > 1) continue;
+      const seriesField = name === colorField || (inputs.group != null && name === "group");
+      if (seriesLabel && seriesField && values.length > 1) continue;
       const metric = labelFor(name, inputs[name]);
       const label =
-        series && series.label !== heading.textContent && name !== colorField
+        seriesLabel && seriesLabel !== heading.textContent && !seriesField
           ? metric === "Value"
-            ? series.label
-            : series.label + " · " + metric
+            ? seriesLabel
+            : seriesLabel + " · " + metric
           : metric;
-      const detail = formatValue(value, locale, utc);
+      const detail = formatValue(value, cache, utc);
       // A point over a line can encode the same measurement. Keep its series label once.
       const identity = JSON.stringify([hit.key, metric, detail]);
       const previous = details.get(identity);

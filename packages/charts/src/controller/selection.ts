@@ -8,7 +8,7 @@ import type {
 import type { HitRegion } from "../scene-model";
 import { paintBase, paintOverlay } from "../controller";
 import { hideTooltip, updateTooltip } from "./tooltip";
-import type { ControllerState } from "./state";
+import { inspectionCache, type ControllerState, type InspectionState } from "./state";
 
 export function setSelection<Row>(state: ControllerState<Row>, keys: Set<PlotKey>): void {
   const selection: PlotSelection = Object.freeze({ keys: Object.freeze([...keys]) });
@@ -79,48 +79,96 @@ export function announceFocusedHit<Row>(
 }
 
 export function inspectionHits<Row>(
-  state: ControllerState<Row>,
+  state: InspectionState<Row>,
   x: number,
   y: number,
   focused?: HitRegion<Row>,
 ): readonly HitRegion<Row>[] {
   const direct = focused ?? queryVisibleHit(state, x, y);
   const mode = state.scene.interactions.tooltipMode;
-  if (mode === "mark" || (direct && !isSharedXMark(direct, mode))) return direct ? [direct] : [];
+  if (mode === "mark") return direct ? [direct] : [];
+  const regions = state.hitIndex.regions;
+  const cache = inspectionCache(state, regions);
+  const layer = (hit: HitRegion<Row>) => cache.layers[hit.markOrdinal ?? 0]?.props;
+  const xScale = (hit: HitRegion<Row>) => String(layer(hit)?.xScale ?? "x");
+  const shared = (hit: HitRegion<Row>) =>
+    isSharedXMark(hit, mode) && layer(hit)?.orientation !== "horizontal";
+  if (direct && !shared(direct)) return [direct];
   const area = state.scene.plotArea;
   if (!focused && (x < area.x || x > area.x + area.width || y < area.y || y > area.y + area.height))
     return [];
-  // Select one actual column. A midpoint tie must never combine two different timestamps.
-  let primary = focused;
-  let bestDx = Number.POSITIVE_INFINITY;
-  let bestDy = Number.POSITIVE_INFINITY;
-  const regions = state.hitIndex.regions;
-  if (!focused) {
+
+  // Index only visible anchors, once for each presented geometry and legend selection.
+  if (!cache.columns) {
+    const columns = [];
+    // Grouped bars share a category or bin while occupying distinct pixel columns.
+    for (const { kind, props } of cache.layers) {
+      if (kind !== "Bar" || props.group == null || props.orientation === "horizontal") continue;
+      (cache.grouped ??= new Map()).set(String(props.xScale ?? "x"), new Map());
+    }
     for (const hit of regions) {
-      if (!isSharedXMark(hit, mode) || (hit.series && state.hiddenSeries.has(hit.series))) continue;
-      const center = hitCenter(hit);
-      const dx = Math.abs(center.x - x);
-      const dy = Math.abs(center.y - y);
-      if (dx < bestDx || (dx === bestDx && dy < bestDy)) {
-        primary = hit;
-        bestDx = dx;
-        bestDy = dy;
+      if (!shared(hit) || (hit.series && state.hiddenSeries.has(hit.series))) continue;
+      columns.push({ ...hitCenter(hit), hit });
+      const groups = cache.grouped?.get(xScale(hit));
+      if (groups) {
+        const key = categoryKey(hit);
+        const group = groups.get(key);
+        if (group) group.push(hit);
+        else groups.set(key, [hit]);
+      }
+    }
+    cache.columns = columns.sort((a, b) => a.x - b.x);
+  }
+  const columns = cache.columns;
+  const lowerBound = (target: number) => {
+    let low = 0,
+      high = columns.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (columns[middle]!.x < target) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+
+  // Only the two columns bordering the pointer can be nearest. At the midpoint
+  // prefer the closest y and keep the winning column's other series separate.
+  let primary =
+    focused ?? (direct?.mark === "bar" && layer(direct)?.group != null ? direct : undefined);
+  if (!primary) {
+    const next = lowerBound(x);
+    const left = columns[next - 1]?.x ?? -Infinity;
+    const right = columns[next]?.x ?? Infinity;
+    const distance = Math.min(x - left, right - x);
+    let bestY = Infinity;
+    for (let i = lowerBound(x - distance - 1e-6); i < columns.length; i++) {
+      const entry = columns[i]!;
+      if (entry.x > x + distance + 1e-6) break;
+      const dy = Math.abs(entry.y - y);
+      if (dy < bestY || (dy === bestY && entry.hit === direct)) {
+        primary = entry.hit;
+        bestY = dy;
       }
     }
   }
   if (!primary) return [];
+  const scale = xScale(primary);
+  const group = cache.grouped?.get(scale)?.get(categoryKey(primary));
+  if (group) return [primary, ...group.filter((hit) => hit !== primary && sameX(primary, hit))];
   const column = hitCenter(primary).x;
   const cohort = [primary];
-  for (const hit of regions) {
-    if (
-      hit === primary ||
-      !isSharedXMark(hit, mode) ||
-      (hit.series && state.hiddenSeries.has(hit.series))
-    )
-      continue;
-    if (Math.abs(hitCenter(hit).x - column) < 1e-6 && sameX(primary, hit)) cohort.push(hit);
+  for (let i = lowerBound(column - 1e-6); i < columns.length; i++) {
+    const entry = columns[i]!;
+    if (entry.x > column + 1e-6) break;
+    const hit = entry.hit;
+    if (hit !== primary && xScale(hit) === scale && sameX(primary, hit)) cohort.push(hit);
   }
   return cohort;
+}
+
+function categoryKey<Row>(hit: HitRegion<Row>): unknown {
+  const value = hit.channels.x ?? hit.channels.x0;
+  return value instanceof Date ? value.getTime() : value;
 }
 
 function sameX<Row>(a: HitRegion<Row>, b: HitRegion<Row>): boolean {
@@ -141,7 +189,7 @@ function isSharedXMark<Row>(hit: HitRegion<Row>, mode: "auto" | "x" | "mark"): b
 }
 
 export function queryVisibleHit<Row>(
-  state: ControllerState<Row>,
+  state: InspectionState<Row>,
   x: number,
   y: number,
 ): HitRegion<Row> | null {
@@ -152,14 +200,28 @@ export function queryVisibleHit<Row>(
   );
 }
 
-export function filteredHits<Row>(state: ControllerState<Row>): readonly HitRegion<Row>[] {
-  const unique = new Map<string, HitRegion<Row>>();
-  for (const hit of state.scene.hits) {
-    if (hit.series && state.hiddenSeries.has(hit.series)) continue;
-    const identity = `${hit.markId ?? hit.id.replace(/-hit(?:-\d+)?$/, "")}:${String(hit.key)}`;
-    if (!unique.has(identity)) unique.set(identity, hit);
+export function filteredHits<Row>(state: InspectionState<Row>): readonly HitRegion<Row>[] {
+  const cache = inspectionCache(state, state.scene.hits);
+  if (!cache.keyboard) {
+    const seen = new Map<number, Set<PlotKey>>();
+    cache.keyboard = Object.freeze(
+      state.scene.hits.filter((hit) => {
+        if (hit.series && state.hiddenSeries.has(hit.series)) return false;
+        if (hit.mark !== "line" && hit.mark !== "area") return true;
+        // A clipped run can repeat an endpoint. Inspect its key once in this layer.
+        const ordinal = hit.markOrdinal ?? 0;
+        let keys = seen.get(ordinal);
+        if (!keys) {
+          keys = new Set();
+          seen.set(ordinal, keys);
+        }
+        if (keys.has(hit.key)) return false;
+        keys.add(hit.key);
+        return true;
+      }),
+    );
   }
-  return Object.freeze([...unique.values()]);
+  return cache.keyboard;
 }
 
 export function hitCenter<Row>(hit: HitRegion<Row>): { x: number; y: number } {
