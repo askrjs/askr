@@ -388,6 +388,8 @@ export interface BarProps<Row> extends CartesianMarkProps<Row> {
   x: BinnedScaleChannelInput<Row>;
   y: AggregatedNumericChannelInput<Row>;
   orientation?: "vertical" | "horizontal";
+  /** Reserve a side-by-side position and color for each series within every category. */
+  group?: CategoricalField<Row> | RowAccessor<Row, PlotScalar>;
   stack?: CategoricalField<Row> | RowAccessor<Row, PlotScalar> | boolean;
   normalize?: boolean;
   radius?: number;

@@ -48,6 +48,7 @@ export interface ScaleUse {
   readonly channel: "x" | "y" | "color";
   readonly values: unknown[];
   band: boolean;
+  ordinal?: boolean;
   includeZero: boolean;
 }
 

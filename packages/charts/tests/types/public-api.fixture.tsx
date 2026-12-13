@@ -47,6 +47,7 @@ const validPlot = (
     <Latency.Bar
       x={bin("latency", { thresholds: 20 })}
       y={count()}
+      group="outcome"
       fill="outcome"
       transform={filterRows<LatencyRow>((row) => row.active)}
     />

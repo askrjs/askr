@@ -48,7 +48,18 @@ export function prepareMark<Row>(
   omittedKeys: Set<PlotKey>,
 ): PreparedMark<Row> {
   const kind = descriptor.kind as MarkKind;
-  const props = descriptor.props;
+  let props = descriptor.props;
+  if (kind === "Bar" && props.group != null) {
+    const operation = isChannelExpression(props.y) ? props.y.kind : null;
+    if (props.stack || props.normalize || operation === "stack" || operation === "normalize") {
+      throw new TypeError("Grouped bars cannot also be stacked or normalized.");
+    }
+    for (const paint of [props.fill, props.stroke]) {
+      if (paint != null && paint !== props.group && !isConstant(paint))
+        throw new TypeError("Grouped bars require a constant color or the group channel.");
+    }
+    props = { ...props, fill: props.fill ?? props.group };
+  }
   const dataSource = props.data;
   const markRows = Array.isArray(dataSource)
     ? (dataSource as readonly Row[])
@@ -343,6 +354,12 @@ export function prepareBinnedData<Row>(
     for (const index of bin.indices) {
       const row = rows[index]!;
       const series = resolveSeries(row, index, props);
+      if (props.group != null && series == null) {
+        omittedKeys.add(
+          sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key),
+        );
+        continue;
+      }
       const groupKey = compositeIdentity(serializeValue(bin.x0), serializeValue(bin.x1), series);
       const group = groups.get(groupKey) ?? { bin, series, indices: [] };
       group.indices.push(index);
@@ -430,11 +447,11 @@ export function prepareAggregatedData<Row>(
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
     const x = readChannel<Row>(row, index, props.x);
-    if (!validScaleValue(x)) {
+    const series = resolveSeries(row, index, props);
+    if (!validScaleValue(x) || (props.group != null && series == null)) {
       omittedKeys.add(sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key));
       continue;
     }
-    const series = resolveSeries(row, index, props);
     const groupKey = compositeIdentity(serializeValue(x), series);
     const group = groups.get(groupKey) ?? { x, series, indices: [] };
     group.indices.push(index);
@@ -588,6 +605,7 @@ function requiredChannelsValid<Row>(
     const bounded = isFiniteNumber(props.min) && isFiniteNumber(props.max) && props.max > props.min;
     return isFiniteNumber(datum.value) && (bounded || datum.value >= 0);
   }
+  if (kind === "Bar" && props.group != null && datum.series == null) return false;
   if (kind === "Text")
     return validScaleValue(datum.x) && validScaleValue(datum.y) && validTextValue(datum.textValue);
   if (kind === "Area") {
@@ -667,6 +685,11 @@ function lineageKeys<Row>(
 ): readonly PlotKey[] {
   const result = new Set<PlotKey>();
   for (const index of indices) {
+    // Repeated observations can share an object and still have distinct row keys.
+    if (rows === rootRows) {
+      result.add(readRowKey(rows[index]!, index, rowKey));
+      continue;
+    }
     const source = sourceIdentity(rows[index]!, rootRows, rowKey, sourceIndexByRow);
     if (source) result.add(source.key);
   }
@@ -675,7 +698,7 @@ function lineageKeys<Row>(
 
 function resolveSeriesInput(props: Readonly<Record<string, unknown>>): unknown {
   const stackInput = props.stack === true || props.stack === false ? undefined : props.stack;
-  return [stackInput, props.fill, props.category, props.stroke].find(
+  return [props.group, stackInput, props.fill, props.category, props.stroke].find(
     (candidate) => candidate != null && !isConstant(candidate),
   );
 }
@@ -793,6 +816,7 @@ export function collectScaleUses<Row>(
       if (useStroke && datum.strokeValue != null)
         (colorUse ??= get(colorName, "color")).values.push(datum.strokeValue);
     }
+    if (colorUse && mark.props.group != null) colorUse.ordinal = true;
   }
   return uses;
 }

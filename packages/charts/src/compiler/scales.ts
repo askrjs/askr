@@ -98,7 +98,8 @@ export function resolveScales(
         `Scale ${name} is declared for ${props.channel} but used for ${use.channel}.`,
       );
     }
-    let type = props.type ?? inferScaleType(use.values, use.channel);
+    let type =
+      props.type ?? (use.ordinal ? "ordinal-color" : inferScaleType(use.values, use.channel));
     if (props.type == null && (type === "band" || type === "point") && use.channel !== "color") {
       type = use.band ? "band" : "point";
     }

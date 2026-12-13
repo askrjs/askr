@@ -95,6 +95,12 @@ Mounted plots always respond to their container. `width` is the SSR and initial-
 - Stable row keys drive selection retention, transitions, and live updates.
 - Use `constant("...")` for a literal string channel. Bare strings identify row fields.
 
+Use `<Plot.Bar x="day" y="orders" group="channel" />` to compare series side by side.
+The group supplies the default color and legend. Each day reserves the same position
+for every channel, even when a measurement is missing. Use an ordinal color domain
+to set the order, and `sum("orders")` for repeated observations per day and channel.
+Grouping and stacking are mutually exclusive.
+
 ## Migration from the old catalog
 
 There are no compatibility wrappers in 0.1.

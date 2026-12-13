@@ -2,6 +2,7 @@ import type { ResolvedScale } from "../../scales";
 import type { HitRegion, SceneMark } from "../../scene-model";
 import {
   boundMeterValue,
+  channelSeries,
   emptyCompiled,
   finiteOr,
   intersectsPlot,
@@ -27,7 +28,22 @@ export function compileBars<Row>(
   const hits: HitRegion<Row>[] = [];
   const category = horizontal ? yScale : xScale;
   const value = horizontal ? xScale : yScale;
-  const inset = Math.max(0, finiteOr(mark.props.inset, horizontal ? 0 : 1));
+  const slots = new Map<string, number>();
+  if (mark.props.group != null) {
+    // Reserve missing combinations, even when the first category is incomplete.
+    const color = scales[String(mark.props.colorScale ?? "color")];
+    if (color?.type === "ordinal-color" && mark.props.fill === mark.props.group) {
+      for (const value of color.domain) {
+        const series = channelSeries(value);
+        if (series != null && !slots.has(series)) slots.set(series, slots.size);
+      }
+    }
+    for (const { series } of mark.data) {
+      if (series != null && !slots.has(series)) slots.set(series, slots.size);
+    }
+  }
+  const count = Math.max(1, slots.size);
+  const inset = Math.max(0, finiteOr(mark.props.inset, horizontal && count === 1 ? 0 : 1));
   const thickness =
     category.type === "band"
       ? category.bandwidth!
@@ -41,8 +57,10 @@ export function compileBars<Row>(
     const value1 = mapped(value, boundMeterValue(datum.stack1 ?? datum.y, mark.props));
     if (start == null || (datum.bin1 != null && end == null) || value0 == null || value1 == null)
       continue;
-    const center = end == null ? start : (start + end) / 2;
-    const span = end == null ? thickness : Math.abs(end - start);
+    const midpoint = end == null ? start : (start + end) / 2;
+    const span = (end == null ? thickness : Math.abs(end - start)) / count;
+    const slot = datum.series == null ? 0 : (slots.get(datum.series) ?? 0);
+    const center = midpoint + (slot - (count - 1) / 2) * span;
     const size = Math.min(span, Math.max(1, span - 2 * inset));
     const x = horizontal ? Math.min(value0, value1) : center - size / 2;
     const y = horizontal ? center - size / 2 : Math.min(value0, value1);
