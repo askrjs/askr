@@ -3,10 +3,18 @@ import { watch } from '@askrjs/askr/resources';
 
 type StyleValue = number | string | null | undefined;
 
-const MAX_DYNAMIC_RULES = 512;
+const SWEEP_THRESHOLD = 512;
+type DynamicRule = {
+  key: string;
+  rule: string;
+  selector: string;
+  index: number;
+};
 type Registry = {
   element: HTMLStyleElement;
-  rules: Map<string, { rule: string; selector: string }>;
+  rules: Map<string, DynamicRule>;
+  order: DynamicRule[];
+  sweepIndex: number;
 };
 const registries = new WeakMap<Document, Map<string, Registry>>();
 
@@ -43,18 +51,53 @@ function getRegistry(
   created.setAttribute('data-askr-dynamic-styles', 'true');
   if (nonce !== undefined) created.nonce = nonce;
   (targetDocument.head ?? targetDocument.documentElement).appendChild(created);
-  const registry = {
+  const registry: Registry = {
     element: created,
-    rules: new Map<string, { rule: string; selector: string }>(),
+    rules: new Map(),
+    order: [],
+    sweepIndex: 0,
   };
   documentRegistries.set(key, registry);
   return registry;
 }
 
-function syncRegistry(registry: Registry) {
-  registry.element.textContent = Array.from(registry.rules.values())
+function syncDetachedSheet(registry: Registry) {
+  registry.element.textContent = registry.order
     .map(({ rule }) => rule)
     .join('\n');
+}
+
+function deleteRule(registry: Registry, key: string, entry: DynamicRule) {
+  const sheet = registry.element.sheet;
+  sheet?.deleteRule(entry.index);
+  registry.rules.delete(key);
+  registry.order.splice(entry.index, 1);
+  if (registry.sweepIndex > entry.index) registry.sweepIndex--;
+  for (let i = entry.index; i < registry.order.length; i++) {
+    registry.order[i]!.index = i;
+  }
+  if (!sheet) syncDetachedSheet(registry);
+}
+
+function hasTarget(doc: Document, selector: string) {
+  // Progress and overlays commonly target a single, unescaped id.
+  const id = /^\[id="([A-Za-z0-9_:-]+)"\]$/.exec(selector);
+  return id
+    ? doc.getElementById(id[1]!) !== null
+    : doc.querySelector(selector) !== null;
+}
+
+// Advance faster than new entries arrive so we revisit earlier rules even
+// during continuous growth. Ordinary unmounts release their own rules.
+function sweepUnusedRule(registry: Registry) {
+  for (let probe = 0; probe < 2; probe++) {
+    if (registry.sweepIndex >= registry.order.length) registry.sweepIndex = 0;
+    const candidate = registry.order[registry.sweepIndex++]!;
+    if (!hasTarget(registry.element.ownerDocument, candidate.selector)) {
+      deleteRule(registry, candidate.key, candidate);
+      return;
+    }
+  }
 }
 
 function buildDynamicStyleRule(
@@ -128,19 +171,23 @@ function publishSerializedRule(
 
   const registry = getRegistry(nonce, targetDocument);
   if (!registry) return;
-  if (registry.rules.get(key)?.rule === rule && registry.element.isConnected) {
-    return;
+  const previous = registry.rules.get(key);
+  if (previous?.rule === rule) return;
+  if (!previous && registry.rules.size >= SWEEP_THRESHOLD) {
+    sweepUnusedRule(registry);
   }
 
-  if (!registry.rules.has(key) && registry.rules.size >= MAX_DYNAMIC_RULES) {
-    for (const [candidateKey, candidate] of registry.rules) {
-      if (targetDocument.querySelector(candidate.selector)) continue;
-      registry.rules.delete(candidateKey);
-      break;
-    }
+  const index = previous?.index ?? registry.order.length;
+  const sheet = registry.element.sheet;
+  if (sheet) {
+    // Insert first so a rejected replacement leaves the original intact.
+    sheet.insertRule(rule, index);
+    if (previous) sheet.deleteRule(index + 1);
   }
-  registry.rules.set(key, { rule, selector });
-  syncRegistry(registry);
+  const entry = { key, rule, selector, index };
+  registry.rules.set(key, entry);
+  registry.order[index] = entry;
+  if (!sheet) syncDetachedSheet(registry);
 }
 
 /** Publish validated browser or server CSS immediately. */
@@ -212,12 +259,12 @@ export function removeDynamicStyleRule(key: string, ownerDocument?: Document) {
   const documentRegistries = registries.get(targetDocument);
   if (!documentRegistries) return;
   for (const [nonce, registry] of documentRegistries) {
-    if (!registry.rules.delete(key)) continue;
+    const entry = registry.rules.get(key);
+    if (!entry) continue;
+    deleteRule(registry, key, entry);
     if (registry.rules.size === 0) {
       registry.element.remove();
       documentRegistries.delete(nonce);
-    } else {
-      syncRegistry(registry);
     }
   }
 }
@@ -230,7 +277,7 @@ export function removeDynamicStyleRuleWhenUnused(
   const removeIfUnused = () => {
     const targetDocument =
       ownerDocument ?? (typeof document === 'undefined' ? undefined : document);
-    if (!targetDocument || !targetDocument.querySelector(selector)) {
+    if (!targetDocument || !hasTarget(targetDocument, selector)) {
       removeDynamicStyleRule(key, ownerDocument);
     }
   };

@@ -1,3 +1,4 @@
+import { stylesheetText } from '../../../style-rules';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { state } from '@askrjs/askr';
 import { flush, render, type RenderResult } from '@askrjs/askr/testing';
@@ -171,7 +172,7 @@ it('should retain committed backdrop CSS after a rejected dialog ID and open upd
   await settle();
   const styles = () =>
     [...document.querySelectorAll('style[data-askr-dynamic-styles]')]
-      .map((node) => node.textContent)
+      .map(stylesheetText)
       .join('\n');
   const before = styles();
   const failure = new Error('forced structural failure');

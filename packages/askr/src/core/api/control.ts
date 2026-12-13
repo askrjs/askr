@@ -143,6 +143,7 @@ type ForKeying<T, K extends string | number> =
   | { by?: never; byIndex: true };
 
 type ForRowProps<T> = {
+  rowDeps?: readonly unknown[];
   fallback?: Renderable;
   children: (item: T, index: () => number) => Renderable;
 };
@@ -358,17 +359,41 @@ export function For<T, K extends string | number = string | number>(
     throw new Error('[Askr] <For> accepts `by` or `byIndex`, not both.');
   }
   const instance = currentComponent();
-  const rows = instance
-    ? hookSlot(instance, 'for', () => new Map<unknown, RowRecord>())
-    : new Map<unknown, RowRecord>();
+  type Callback = {
+    deps: readonly unknown[];
+    render: ForRowProps<T>['children'];
+  };
+  const slot = instance
+    ? hookSlot(instance, 'for', () => ({
+        rows: new Map<unknown, RowRecord>(),
+        callback: undefined as Callback | undefined,
+      }))
+    : undefined;
+  const rows = slot?.rows ?? new Map<unknown, RowRecord>();
   const items = resolve(props.each) ?? [];
   if (items.length === 0) {
-    if (instance) onCommit(instance, () => rows.clear());
+    if (instance && slot)
+      onCommit(instance, () => {
+        rows.clear();
+        slot.callback = undefined;
+      });
     return isPresent(props.fallback)
       ? branch('for:fallback', props.fallback)
       : null;
   }
 
+  const deps = props.rowDeps;
+  const previous = slot?.callback;
+  // Only reuse a closure when the caller explicitly described its captures.
+  const callback =
+    deps === undefined
+      ? undefined
+      : previous &&
+          previous.deps.length === deps.length &&
+          deps.every((value, i) => Object.is(value, previous.deps[i]))
+        ? previous
+        : { deps: [...deps], render: props.children };
+  const render = callback?.render ?? props.children;
   const output: JSXElement[] = [];
   const live = new Set<unknown>();
   for (let index = 0; index < items.length; index++) {
@@ -395,17 +420,12 @@ export function For<T, K extends string | number = string | number>(
       row.writeItem(item);
     }
     live.add(key);
-    output.push(
-      element(
-        ForRow,
-        { item, row, render: props.children },
-        key as string | number
-      )
-    );
+    output.push(element(ForRow, { item, row, render }, key as string | number));
   }
 
-  if (instance) {
+  if (instance && slot) {
     onCommit(instance, () => {
+      slot.callback = callback;
       for (const key of rows.keys()) if (!live.has(key)) rows.delete(key);
     });
   }

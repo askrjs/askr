@@ -391,15 +391,8 @@ class QueryCollectionCell<
     this.queue.length = 0;
   }
 
-  private isCellUsed(cell: QueryCell<TResult>): boolean {
-    for (const record of this.records.values()) {
-      if (record.cell === cell) return true;
-    }
-    return false;
-  }
-
   private cancelIfUnused(cell: QueryCell<TResult>): void {
-    if (this.isCellUsed(cell)) return;
+    if (this.registeredCells.has(cell)) return;
     const task = this.tasks.get(cell);
     if (!task || task.state === 'cancelled' || task.state === 'done') return;
 
@@ -416,7 +409,7 @@ class QueryCollectionCell<
     ) {
       void cell.invalidate();
     }
-    this.pump();
+    // The caller pumps after cancelling the entire detached batch.
   }
 
   private schedule(

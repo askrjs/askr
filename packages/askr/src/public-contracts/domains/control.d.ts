@@ -21,9 +21,15 @@ type BoundaryChild = RenderableChild;
 
 type ForBaseProps<T> = {
   each: ForEachSource<T>;
+  /**
+   * Reuse the row callback while all listed parent captures are Object.is equal.
+   * Include every changing capture, including callbacks. Use [] only when none
+   * change. Item, index and reactive reads inside a row stay live.
+   */
+  rowDeps?: readonly unknown[];
   fallback?: BoundaryChild;
   /**
-   * Row renderer. Existing rows rerun with the latest callback when the parent
+   * Row renderer. By default rows rerun with the latest callback when the parent
    * rerenders, and a reactive read in the callback subscribes that row. Prefer
    * `selector()` or thunk props so only the affected rows or props update.
    */

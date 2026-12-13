@@ -21,29 +21,54 @@ const DEFERRED_PAYLOAD = '__askr_deferred__';
 const SSR_STYLE_REGISTRY_ATTR = 'data-askr-style-registry';
 
 export function applyDeferredStreamPatches(rootElement: Element): void {
-  const patches = Array.from(
-    rootElement.querySelectorAll<HTMLTemplateElement>(
-      'template[data-askr-deferred-patch]'
-    )
+  const patches = rootElement.querySelectorAll<HTMLTemplateElement>(
+    'template[data-askr-deferred-patch]'
   );
+  if (!patches.length) return;
+
+  const boundaries = new Map<string, Element[]>();
+  const scripts = new Map<string, Element[]>();
+  function indexTargets(parent: ParentNode) {
+    for (const element of parent.querySelectorAll(
+      'askr-resolve[data-askr-deferred],script[data-askr-deferred-apply]'
+    )) {
+      const script = element.localName === 'script';
+      const id = element.getAttribute(
+        script ? 'data-askr-deferred-apply' : 'data-askr-deferred'
+      );
+      if (!id) continue;
+      const index = script ? scripts : boundaries;
+      const matches = index.get(id);
+      if (matches) matches.push(element);
+      else index.set(id, [element]);
+    }
+  }
+
+  indexTargets(rootElement);
   for (const template of patches) {
     const id = template.getAttribute('data-askr-deferred-patch');
     if (!id) continue;
-    const boundary = Array.from(
-      rootElement.querySelectorAll<HTMLElement>(
-        'askr-resolve[data-askr-deferred]'
-      )
-    ).find((candidate) => candidate.getAttribute('data-askr-deferred') === id);
-    if (boundary) boundary.replaceWith(template.content.cloneNode(true));
-    template.remove();
-    for (const script of Array.from(
-      rootElement.querySelectorAll<HTMLScriptElement>(
-        'script[data-askr-deferred-apply]'
-      )
-    )) {
-      if (script.getAttribute('data-askr-deferred-apply') === id)
-        script.remove();
+    // Replacing a fallback can detach earlier candidates or introduce a new
+    // nested target before an existing one. Preserve the first live match.
+    let boundary: Element | undefined;
+    for (const candidate of boundaries.get(id) ?? []) {
+      if (!rootElement.contains(candidate)) continue;
+      if (
+        !boundary ||
+        boundary.compareDocumentPosition(candidate) &
+          Node.DOCUMENT_POSITION_PRECEDING
+      ) {
+        boundary = candidate;
+      }
     }
+    if (boundary) {
+      const content = template.content.cloneNode(true) as DocumentFragment;
+      if (content.firstElementChild) indexTargets(content);
+      boundary.replaceWith(content);
+    }
+    template.remove();
+    for (const script of scripts.get(id) ?? []) script.remove();
+    scripts.delete(id);
   }
 }
 

@@ -430,34 +430,67 @@ export function movingWindowValues(
   const partial = options.partial !== false;
   const result: (number | null)[] = Array.from({ length: values.length }, () => null);
 
-  for (let index = 0; index < values.length; index += 1) {
-    const start = Math.max(0, index - window + 1);
-    if (!partial && index - start + 1 < window) {
-      result[index] = null;
-      continue;
+  if (operation === "min" || operation === "max") {
+    // Keep only candidates that can win a later window, in winning order.
+    // Strict comparisons retain the first equal value (including signed zero).
+    const queue: { index: number; value: number }[] = [];
+    let head = 0;
+    for (let index = 0; index < values.length; index++) {
+      if (head < queue.length && queue[head]!.index <= index - window) head++;
+      if (head >= window) {
+        queue.splice(0, head);
+        head = 0;
+      }
+      const value = values[index];
+      if (isFiniteNumber(value)) {
+        while (queue.length > head) {
+          const last = queue[queue.length - 1]!.value;
+          if (operation === "min" ? last <= value : last >= value) break;
+          queue.pop();
+        }
+        queue.push({ index, value });
+      }
+      if (partial || index + 1 >= window) result[index] = queue[head]?.value ?? null;
     }
-    let sum = 0;
-    let count = 0;
-    let min = Number.POSITIVE_INFINITY;
-    let max = Number.NEGATIVE_INFINITY;
-    for (let cursor = start; cursor <= index; cursor += 1) {
-      const value = values[cursor];
-      if (!isFiniteNumber(value)) continue;
-      sum += value;
-      count += 1;
-      if (value < min) min = value;
-      if (value > max) max = value;
+    return Object.freeze(result);
+  }
+
+  let sum = 0;
+  let correction = 0;
+  let count = 0;
+  // Compensate additions and removals so small values survive the departure
+  // of a much larger value. Overflow requires rebuilding the next window.
+  function add(value: number) {
+    const next = sum + value;
+    correction += Math.abs(sum) >= Math.abs(value) ? sum - next + value : value - next + sum;
+    sum = next;
+  }
+  for (let index = 0; index < values.length; index++) {
+    if (index >= window) {
+      const outgoing = values[index - window];
+      if (isFiniteNumber(outgoing)) {
+        count--;
+        add(-outgoing);
+      }
+      if (count === 0 || !Number.isFinite(sum) || !Number.isFinite(correction)) {
+        sum = correction = 0;
+        if (count) {
+          for (let i = index - window + 1; i < index; i++) {
+            const retained = values[i];
+            if (isFiniteNumber(retained)) add(retained);
+          }
+        }
+      }
     }
-    result[index] =
-      count === 0
-        ? null
-        : operation === "sum"
-          ? sum
-          : operation === "min"
-            ? min
-            : operation === "max"
-              ? max
-              : sum / count;
+    const incoming = values[index];
+    if (isFiniteNumber(incoming)) {
+      count++;
+      add(incoming);
+    }
+    if (count && (partial || index + 1 >= window)) {
+      const total = Number.isFinite(sum) ? sum + correction : sum;
+      result[index] = operation === "sum" ? total : total / count;
+    }
   }
 
   return Object.freeze(result);

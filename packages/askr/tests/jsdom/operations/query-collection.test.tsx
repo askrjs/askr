@@ -949,3 +949,43 @@ describe('query collections', () => {
     }
   });
 });
+
+it('should cancel the whole detached retry batch before filling a free slot', async () => {
+  const runtime = createDataRuntime();
+  const started: string[] = [];
+  const query = defineQuery({
+    key: (id: string) => id,
+    fetch: (id) => {
+      started.push(id);
+      return new Promise<{ id: string }>(() => {});
+    },
+  });
+  for (const id of ['a', 'b', 'c']) runtime.queryData.set(id, { id });
+  let change!: (ids: string[]) => void;
+  let collection!: QueryCollection<string, { id: string }>;
+  const App = () => {
+    const ids = state(['a', 'b']);
+    change = ids.set;
+    const base = { runtime, query, key: (id: string) => id, concurrency: 1 };
+    collection = createQueryCollection({ ...base, inputs: ids });
+    // Another reader keeps the backing cells live after the first collection drops them.
+    createQueryCollection({ ...base, inputs: () => ['a', 'b'] });
+    return <span>{collection.entries.length}</span>;
+  };
+  const { container, cleanup } = createTestContainer();
+  try {
+    createIsland({ root: container, component: App });
+    flushScheduler();
+    const first = collection.retry('a');
+    const queued = collection.retry('b');
+    flushScheduler();
+    expect(started).toEqual(['a']);
+    change(['c']);
+    flushScheduler();
+    await Promise.all([first, queued]);
+    expect(started).toEqual(['a']);
+    expect(collection.get('c')?.query.data?.id).toBe('c');
+  } finally {
+    cleanup();
+  }
+});

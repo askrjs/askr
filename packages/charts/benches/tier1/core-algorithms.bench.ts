@@ -73,3 +73,17 @@ describe("tier1 DOM-free algorithm hot paths", () => {
     }).run(shortOptions);
   });
 });
+
+describe("tier1 overlapping windows", () => {
+  const values = sourceRows100k.map((row) => row.value);
+  for (const operation of ["mean", "max"] as const) {
+    for (const window of [64, 1000]) {
+      const name = "moving " + operation + " over 100k values with window " + window;
+      test(name, async ({ bench }) => {
+        await bench(name, () => {
+          consume(movingWindowValues(values, { window, operation }));
+        }).run(shortOptions);
+      });
+    }
+  }
+});

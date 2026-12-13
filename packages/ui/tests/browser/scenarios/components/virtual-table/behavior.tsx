@@ -1,3 +1,4 @@
+import { stylesheetText } from '../../../../style-rules';
 import { createIsland } from '@askrjs/askr/boot';
 import {
   VirtualList,
@@ -63,7 +64,7 @@ function dynamicStyles(): string {
       'style[data-askr-dynamic-styles]'
     )
   )
-    .map((style) => style.textContent ?? '')
+    .map(stylesheetText)
     .join('\n');
 }
 
@@ -103,7 +104,9 @@ export async function layoutRuleRelease(root: HTMLElement) {
       ).some(
         (style) =>
           style.nonce === nonce &&
-          style.textContent?.includes('data-askr-virtual-table-row-height="43"')
+          stylesheetText(style).includes(
+            'data-askr-virtual-table-row-height="43"'
+          )
       ),
     }),
     unmounted: async () => {

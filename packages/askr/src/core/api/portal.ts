@@ -36,8 +36,8 @@ interface Write {
 }
 
 export interface PortalChannel {
-  /** Ordered, independently owned writers targeting this channel. */
-  readonly writes: Signal<readonly Write[]>;
+  /** The host orders writers by their current source position when it renders. */
+  readonly writes: Signal<Set<Write>>;
   /**
    * Explicit hosts currently mounted, or discarded by an ErrorBoundary
    * fallback that has not recovered; the automatic host yields to them.
@@ -57,12 +57,12 @@ function createWrite(owner: Owner | null, children: unknown): Write {
 
 export function createPortalChannel(): PortalChannel {
   return {
-    writes: new Signal<readonly Write[]>([]),
+    writes: new Signal(new Set<Write>()),
     explicitHosts: new Signal(0),
   };
 }
 
-function renderWrite(writes: readonly Write[]): JSXElement[] {
+function renderWrite(writes: ReadonlySet<Write>): JSXElement[] {
   return [...writes].sort(compareWrites).map(
     (write) =>
       ({
@@ -151,8 +151,10 @@ function writeChannel(channel: PortalChannel, children: unknown): void {
 const writers = new WeakMap<Owner, Map<PortalChannel, Write>>();
 const imperativeWriters = new WeakMap<PortalChannel, Write>();
 function addWrite(channel: PortalChannel, write: Write): void {
-  if (channel.writes.peek().some((item) => item === write)) return;
-  channel.writes.write([...channel.writes.peek(), write].sort(compareWrites));
+  const writes = channel.writes.peek();
+  if (writes.has(write)) return;
+  writes.add(write);
+  channel.writes.write(writes, true);
 }
 
 function compareWrites(left: Write, right: Write): number {
@@ -192,7 +194,12 @@ function sourcePosition(
   while (node?.parent) {
     const parent = node.parent;
     if ('children' in parent && Array.isArray(parent.children)) {
-      path.unshift(parent.children.indexOf(node));
+      const index = node.index;
+      path.unshift(
+        index !== undefined && parent.children[index] === node
+          ? index
+          : parent.children.indexOf(node)
+      );
     }
     if ('el' in parent && parent.el instanceof Element) {
       return { container: parent.el, path };
@@ -203,6 +210,7 @@ function sourcePosition(
 }
 
 interface RenderTreeNode {
+  readonly index?: number;
   readonly parent?: RenderTreeNode | null;
   readonly children?: readonly RenderTreeNode[];
   readonly el?: Element;
@@ -210,8 +218,7 @@ interface RenderTreeNode {
 
 function removeWrite(channel: PortalChannel, write: Write): void {
   const writes = channel.writes.peek();
-  if (!writes.includes(write)) return;
-  channel.writes.write(writes.filter((item) => item !== write));
+  if (writes.delete(write)) channel.writes.write(writes, true);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+import { stylesheetText } from '../../../../style-rules';
 import { CspNonceScope, state } from '@askrjs/askr';
 import {
   VirtualList,
@@ -50,15 +51,14 @@ export async function layoutRulesRelease(root: HTMLElement) {
   await flushUpdates();
 
   return {
-    dynamicStyles: () =>
-      dynamicStyleElements()
-        .map((style) => style.textContent ?? '')
-        .join('\n'),
+    dynamicStyles: () => dynamicStyleElements().map(stylesheetText).join('\n'),
     hasNoncedRowHeightRule: () =>
       dynamicStyleElements().some(
         (style) =>
           style.nonce === NONCE &&
-          style.textContent?.includes('data-askr-virtual-list-row-height="37"')
+          stylesheetText(style).includes(
+            'data-askr-virtual-list-row-height="37"'
+          )
       ),
     /** Unmounts and waits one microtask, as the original test did. */
     unmount: async () => {

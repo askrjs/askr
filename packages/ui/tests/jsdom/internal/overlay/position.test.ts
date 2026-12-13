@@ -1,3 +1,4 @@
+import { stylesheetText } from '../../../style-rules';
 import { describe, expect, it } from 'vite-plus/test';
 import { createOverlayIdentity } from '../../../../src/components/_internal/overlay/z-index';
 import { registerOverlayNode } from '../../../../src/components/_internal/overlay/portal';
@@ -18,7 +19,7 @@ describe('overlay positioning', () => {
     primeOverlayPosition(identity, domId, 1500);
 
     const styleRules = Array.from(document.head.querySelectorAll('style'))
-      .map((el) => el.textContent ?? '')
+      .map(stylesheetText)
       .join('\n');
     expect(styleRules).toContain('position: fixed');
 

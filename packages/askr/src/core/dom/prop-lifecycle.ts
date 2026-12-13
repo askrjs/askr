@@ -131,7 +131,19 @@ export function bind(
           pass.onReversibleCommit(propertyUndo);
         }
         try {
-          applyScalarPropValue(el, key, value, tag, last);
+          if (
+            !installing ||
+            fresh ||
+            !isBooleanControl(tag, key) ||
+            recordBooleanControlUndo(
+              pass,
+              node,
+              key as 'checked' | 'selected',
+              value
+            )
+          ) {
+            applyScalarPropValue(el, key, value, tag, last);
+          }
         } catch (error) {
           if (propertyUndo && (fresh || !installing)) {
             try {
@@ -190,8 +202,6 @@ export function bind(
         recordAttributeUndo(pass, el, getRenderedAttributeName(el, key));
       } else if (isInputValue(tag, key)) {
         recordInputValueUndo(pass, node);
-      } else if (isBooleanControl(tag, key)) {
-        recordBooleanControlUndo(pass, node, key as 'checked' | 'selected');
       }
     }
     try {
