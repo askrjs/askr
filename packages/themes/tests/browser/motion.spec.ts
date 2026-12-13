@@ -324,3 +324,23 @@ test("a descendant loop and an unrelated finite effect cannot retain an exiting 
   await page.getByText("Change").evaluate((el) => (el as HTMLElement).click());
   await expect(article).toHaveCount(0, { timeout: 2000 });
 });
+
+test("disabling motion stops an in-progress keyed move", async ({ page, render }) => {
+  await render("collection");
+  await expect(page.locator("li[data-motion-phase=open]")).toHaveCount(3);
+  const result = await page.evaluate(async () => {
+    const row = document.querySelectorAll("li")[2];
+    const click = (label: string) =>
+      Array.from(document.querySelectorAll("button"))
+        .find((el) => el.textContent === label)!
+        .click();
+    click("Edit");
+    await new Promise(requestAnimationFrame);
+    const moves = row.getAnimations().filter((effect) => !("transitionProperty" in effect));
+    for (const effect of moves) effect.pause();
+    click("Disable");
+    await new Promise(requestAnimationFrame);
+    return moves.map((effect) => effect.playState);
+  });
+  expect(result).toEqual(["idle"]);
+});

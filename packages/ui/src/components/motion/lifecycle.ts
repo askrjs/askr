@@ -1,6 +1,7 @@
 import { getSignal, state } from '@askrjs/askr';
 import { watch } from '@askrjs/askr/resources';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
+import { cancelMove } from './layout';
 import { readMotion } from './scope';
 import { milliseconds, motionStyle, reduced } from './timing';
 
@@ -141,6 +142,7 @@ export function motionSurface(
   const mounted = open || forceMount || exiting;
   watch([() => open, () => motion], ([, preset], { previous }) => {
     if (previous && previous[0] === open && preset !== 'none') return;
+    if (preset === 'none' && surface.node) cancelMove(surface.node);
     surface.stop?.(preset === 'none');
     surface.active = open || exiting;
     if (!surface.active) {

@@ -1,6 +1,10 @@
 import { milliseconds, reduced } from './timing';
 
 const moves = new WeakMap<HTMLElement, Animation>();
+export function cancelMove(node: HTMLElement) {
+  moves.get(node)?.cancel();
+}
+
 export function measure(nodes: Iterable<HTMLElement>) {
   const boxes = new Map<HTMLElement, DOMRect>();
   for (const node of nodes) boxes.set(node, node.getBoundingClientRect());
@@ -13,7 +17,7 @@ export function move(boxes: Map<HTMLElement, DOMRect>, signal: AbortSignal) {
   const nodes = [...boxes.keys()].filter(
     (node) => node.isConnected && !node.inert
   );
-  for (const node of boxes.keys()) moves.get(node)?.cancel();
+  for (const node of boxes.keys()) cancelMove(node);
   const targets = measure(nodes);
   const first = nodes[0];
   if (!first || !first.animate) return;

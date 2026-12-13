@@ -130,6 +130,7 @@ export function ThemeScope(props: ThemeScopeProps): JSX.Element {
   const themeState = state<ThemeName>(defaultTheme);
   const localResolvedSystemTheme = state<"light" | "dark">("light");
   const lifecycle = state<{
+    motionRoot?: Element;
     binding?: ThemeBinding;
     pending?: { storageKey: string; choice: ThemeName };
   }>({})();
@@ -160,8 +161,13 @@ export function ThemeScope(props: ThemeScopeProps): JSX.Element {
   const bindScope = (element: HTMLElement | null) => {
     if (!element || scopeSignal.aborted) return;
     const root = themeRoot(element);
-    if (scopeDepth === 0)
-      bindRootMotion("host" in root ? root.host : root.documentElement, scopeSignal, props.motion);
+    if (scopeDepth === 0) {
+      const target = "host" in root ? root.host : root.documentElement;
+      if (lifecycle.motionRoot && lifecycle.motionRoot !== target)
+        bindRootMotion(lifecycle.motionRoot, scopeSignal);
+      lifecycle.motionRoot = target;
+      bindRootMotion(target, scopeSignal, props.motion);
+    }
     const coordinator = getThemeCoordinator(root);
     const previous = lifecycle.binding;
     if (previous?.coordinator === coordinator && previous.storageKey === storageKey) return;
@@ -172,6 +178,8 @@ export function ThemeScope(props: ThemeScopeProps): JSX.Element {
       scopeSignal.addEventListener(
         "abort",
         () => {
+          if (lifecycle.motionRoot) bindRootMotion(lifecycle.motionRoot, scopeSignal);
+          lifecycle.motionRoot = undefined;
           lifecycle.binding?.dispose();
           lifecycle.binding = undefined;
         },
@@ -591,15 +599,6 @@ function bindRootMotion(target: Element, owner: AbortSignal, motion?: MotionPres
   if (!motion) {
     if (owners.delete(owner)) apply();
     return;
-  }
-  if (!owners.has(owner)) {
-    owner.addEventListener(
-      "abort",
-      () => {
-        if (owners.delete(owner)) apply();
-      },
-      { once: true },
-    );
   }
   if (owners.get(owner) !== motion) {
     owners.set(owner, motion);

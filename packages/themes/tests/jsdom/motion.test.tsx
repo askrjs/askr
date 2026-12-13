@@ -1,3 +1,4 @@
+import { ThemeScope } from "../../src/theme";
 import { cleanupApp, hydrateSPA } from "@askrjs/askr/boot";
 import { createRouteRegistry, route } from "@askrjs/askr/router";
 import { renderToString } from "@askrjs/askr/ssr";
@@ -40,5 +41,30 @@ it("hydrates a closed force-mounted surface without a flash and preserves keyed 
   } finally {
     cleanupApp(root);
     root.remove();
+  }
+});
+
+it("restores the document preset when the hydrated scope unmounts", async () => {
+  const registry = createRouteRegistry(() =>
+    route("/", () => (
+      <ThemeScope motion="expressive">
+        <main>Page</main>
+      </ThemeScope>
+    )),
+  );
+  window.history.replaceState({}, "", "/");
+  const root = document.createElement("div");
+  root.innerHTML = renderToString({ url: "/", registry, document: ({ appHtml }) => appHtml });
+  document.body.append(root);
+  const html = document.documentElement;
+  html.dataset.akMotion = "subtle";
+  try {
+    await hydrateSPA({ root, registry, hydrate: { verifyMarkup: true } });
+    expect(html.dataset.akMotion).toBe("expressive");
+    cleanupApp(root);
+    expect(html.dataset.akMotion).toBe("subtle");
+  } finally {
+    root.remove();
+    delete html.dataset.akMotion;
   }
 });
