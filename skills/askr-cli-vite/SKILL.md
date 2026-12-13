@@ -38,8 +38,9 @@ override aligned. Ordinary Vite projects can keep their existing host.
 
 ## Scaffold deliberately
 
-- `askr create spa my-app` for a minimal browser app. Choose `startkit`
-  for a product shell with example flows.
+- Run `askr create minimal my-counter` to learn state and routing with one test.
+- Choose `spa` for a browser app with a dashboard or `startkit` for the
+  default product shell with example flows.
 - Choose `ssr` for request-time HTML, `full-stack` for pages and an API,
   or `ssg` for build-time HTML.
 - Use `--no-install` to inspect a scaffold before installing. Compare

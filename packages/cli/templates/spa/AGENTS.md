@@ -57,6 +57,7 @@ tests/
 - Keep business logic out of `src/pages`.
 - Use `Link` and `navigate` from `@askrjs/askr/router`.
 - Use headless `@askrjs/ui/*` for behavior primitives and `@askrjs/themes/*` for composed visual surfaces.
+- Use `onClick` on native `<button>` elements and `onPress` on `<Button>` from `@askrjs/ui`. Both handle mouse, touch, and keyboard activation.
 - Avoid hardcoded color systems, custom component catalogs, and React habits like effect-driven data loading.
 
 ## Recovery and completion

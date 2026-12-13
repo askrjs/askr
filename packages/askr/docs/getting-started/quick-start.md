@@ -1,15 +1,42 @@
 # Quick Start
 
-This guide gets a small Askr app running with state and routing.
+## Run the counter
 
-If you want a generated starter instead of building the example by hand, use the [CLI docs](https://github.com/askrjs/askr-cli/tree/main/docs/README.md) and scaffold a project with `askr-cli create`.
+To learn how state and routing work, start with `minimal`. With Node.js 26+
+and npm installed, run the following commands.
 
-## Prerequisites
+```sh
+npx @askrjs/cli create minimal my-counter
+cd my-counter
+npm run dev
+```
 
-- [Installation](installation.md)
-- [CLI docs](https://github.com/askrjs/askr-cli/tree/main/docs/README.md)
+Open the local URL printed by the dev server. Click **Count: 0** to see
+**Count: 1**. You can also focus the button and press Space.
 
-## 1) Create a component
+- `src/main.tsx` starts the app and maps `/` to `Home`.
+- `src/pages/home.tsx` defines `Home` and updates the count.
+- `tests/counter.test.ts` checks that the count changes.
+
+From a second terminal, run `npm run check` inside `my-counter` to lint,
+typecheck, test, and build the app.
+
+For a workspace with navigation, a sign-in page, and sample data, use
+`npx @askrjs/cli create startkit my-app`. StartKit is the
+[default template](../../../cli/docs/create.md).
+
+## Button events
+
+Use `onClick` on a native HTML `<button>`. The browser fires a `click` for
+mouse, touch, and keyboard activation. The `<Button>` component from
+`@askrjs/ui` handles those interactions through its `onPress` prop.
+
+## Build the counter by hand
+
+The following examples start from a [manual installation](installation.md).
+The generated app already has a router.
+
+### 1) Create a component
 
 ```tsx
 import { state } from '@askrjs/askr';
@@ -30,7 +57,7 @@ component re-renders when it changes. A function child such as
 `{() => count()}` instead creates a binding that updates its DOM node without
 re-running the surrounding component.
 
-## 2) Mount an island
+### 2) Mount an island
 
 Use islands for a single mounted component (no router).
 
@@ -44,7 +71,7 @@ createIsland({
 });
 ```
 
-## 3) Optional: add SPA routing
+### 3) Optional: add SPA routing
 
 Use router subpath APIs when you need navigation.
 
@@ -78,7 +105,7 @@ await createSPA({
 
 `createSPA()` already mounts the current browser URL when it matches one of the provided routes. Use `navigate(path)` later for user-driven transitions.
 
-## 4) Async data pattern
+### 4) Async data pattern
 
 Components render synchronously. Data a page needs before it renders belongs
 in a route `loader`, read with `routeData()`; see the

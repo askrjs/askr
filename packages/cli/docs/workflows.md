@@ -159,7 +159,16 @@ npm run dev
 
 Choose optional skills with `gh skill install askrjs/askr`.
 
-## Start a minimal SPA
+## Learn state and routing with a counter
+
+```bash
+askr create minimal my-counter
+cd my-counter
+npm run check
+npm run dev
+```
+
+## Start an SPA with a dashboard
 
 ```bash
 askr create spa my-spa

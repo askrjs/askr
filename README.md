@@ -2,12 +2,32 @@
 
 Askr is a TypeScript framework for building interactive web apps.
 
+## Try the counter
+
+With Node.js 26+ installed, use the `minimal` template to explore one page,
+one route, and one test.
+
+```sh
+npx @askrjs/cli create minimal my-counter
+cd my-counter
+npm run dev
+```
+
+Open the local URL and click **Count: 0**. See how `src/pages/home.tsx`
+updates the count. From a second terminal, run `npm run check` inside
+`my-counter` to lint, typecheck, test, and build the app.
+
+The counter uses `onClick` on a native `<button>`. The `<Button>` component
+from `@askrjs/ui` uses `onPress`. Both handle mouse, touch, and keyboard
+activation.
+
 ## Build a pizza calculator
 
 One pizza feeds two people. Let's make a page that updates the order as
 more guests join.
 
-With Node.js 26+ installed, run these commands in your terminal.
+Start a separate project with StartKit, the default template. It includes
+styles, navigation, and a workspace with sample data.
 
 ```sh
 npx @askrjs/cli create startkit pizza-night
