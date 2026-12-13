@@ -72,30 +72,31 @@ test.describe("chart accessibility defaults", () => {
     }
   });
 
-  test("should keep every default series pair distinguishable under red-green color blindness", async ({
-    page,
-  }) => {
-    const palette = await resolveTokens(
+  for (const theme of THEMES)
+    test(`should keep every ${theme} series pair distinguishable under red-green color blindness`, async ({
       page,
-      undefined,
-      Array.from({ length: 10 }, (_, index) => `--ak-chart-series-${index + 1}`),
-    );
+    }) => {
+      const palette = await resolveTokens(
+        page,
+        theme,
+        Array.from({ length: 10 }, (_, index) => `--ak-chart-series-${index + 1}`),
+      );
 
-    for (const simulation of [PROTANOPIA, DEUTERANOPIA] as const) {
-      for (let first = 0; first < palette.length; first += 1) {
-        for (let second = first + 1; second < palette.length; second += 1) {
-          const distance = colorDistance(
-            simulateColorBlindness(palette[first]!, simulation),
-            simulateColorBlindness(palette[second]!, simulation),
-          );
-          expect(
-            distance,
-            `series ${first + 1} and ${second + 1} have simulated distance ${distance.toFixed(1)}`,
-          ).toBeGreaterThanOrEqual(55);
+      for (const simulation of [PROTANOPIA, DEUTERANOPIA] as const) {
+        for (let first = 0; first < palette.length; first += 1) {
+          for (let second = first + 1; second < palette.length; second += 1) {
+            const distance = colorDistance(
+              simulateColorBlindness(palette[first]!, simulation),
+              simulateColorBlindness(palette[second]!, simulation),
+            );
+            expect(
+              distance,
+              `series ${first + 1} and ${second + 1} have simulated distance ${distance.toFixed(1)}`,
+            ).toBeGreaterThanOrEqual(55);
+          }
         }
       }
-    }
-  });
+    });
 });
 
 function simulateColorBlindness(color: Channels, matrix: ColorMatrix): Channels {

@@ -1,4 +1,4 @@
-import { createPlot } from "@askrjs/charts";
+import { constant, createPlot } from "@askrjs/charts";
 import { derive } from "@askrjs/askr";
 import { createQuery } from "@askrjs/askr/data";
 import { Link, currentAuth } from "@askrjs/askr/router";
@@ -6,7 +6,6 @@ import {
   ActivityIcon,
   AlertTriangleIcon,
   ChartBarIcon,
-  ChartColumnIncreasingIcon,
   ChartLineIcon,
   FileCode2Icon,
 } from "@askrjs/lucide";
@@ -31,8 +30,7 @@ import {
   StatValue,
 } from "@askrjs/themes/components";
 import {
-  formatDay,
-  formatPercent,
+  reliabilityDomain,
   type ReliabilityRow,
   type ResponseDistributionRow,
   type RouteWorkloadRow,
@@ -45,6 +43,11 @@ const ResponseDistributionPlot = createPlot<ResponseDistributionRow>();
 const RouteWorkloadPlot = createPlot<RouteWorkloadRow>();
 const SubsystemMixPlot = createPlot<SubsystemMixRow>();
 const ReliabilityPlot = createPlot<ReliabilityRow>();
+const metricTooltip = {
+  channels: ["description"],
+  format: (record: Readonly<Record<string, unknown>>) => String(record.description),
+};
+const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 function OperationsHealthBadge({ principalId }: { principalId: string }) {
   const summary = operationsSummaryData(principalId);
@@ -70,13 +73,13 @@ export function MetricsPage() {
       id: row.id,
       latencyBand: row.label,
       requests: row.requests,
-      description: `${row.requests} persisted requests in ${row.label}.`,
+      description: `${row.label} · ${row.requests} ${row.requests === 1 ? "request" : "requests"}`,
     })),
   );
   const routeWorkload = derive<readonly RouteWorkloadRow[]>(() =>
     (metrics.data?.routeWorkload ?? []).map((row) => ({
       ...row,
-      description: `${row.requests} persisted requests for ${row.route}.`,
+      description: `${row.route} · ${row.requests} ${row.requests === 1 ? "request" : "requests"}`,
     })),
   );
   const subsystemMix = derive<readonly SubsystemMixRow[]>(() =>
@@ -84,7 +87,7 @@ export function MetricsPage() {
       id: row.id,
       subsystem: row.service,
       share: row.share,
-      description: `${row.service} handled ${row.share.toFixed(1)}% of persisted requests.`,
+      description: `${row.service} · ${row.share.toFixed(1)}% of requests`,
     })),
   );
   const reliabilityTrend = derive<readonly ReliabilityRow[]>(() =>
@@ -92,9 +95,11 @@ export function MetricsPage() {
       id: row.id,
       observedAt: new Date(row.observedAt),
       successRate: row.successRate,
-      description: `${row.id} success rate: ${row.successRate.toFixed(2)}%.`,
+      description: `${row.successRate.toFixed(2)}% of requests succeeded on ${row.id}.`,
     })),
   );
+  const dailyRates = reliabilityTrend();
+  const singleDay = dailyRates.length === 1 ? dailyRates[0] : undefined;
   return (
     <Page>
       <PageHeader
@@ -245,6 +250,7 @@ export function MetricsPage() {
         <>
           <Grid
             as="section"
+            class="metrics-charts"
             columns={{ base: 1, xl: "minmax(0, 1.45fr) minmax(18rem, 0.8fr)" }}
             gap="lg"
           >
@@ -255,7 +261,7 @@ export function MetricsPage() {
                   Requests by latency band across persisted log history.
                 </CardDescription>
                 <CardAction>
-                  <ChartColumnIncreasingIcon size={18} aria-hidden="true" />
+                  <ChartBarIcon size={18} aria-hidden="true" />
                 </CardAction>
               </CardHeader>
               <CardContent>
@@ -266,9 +272,15 @@ export function MetricsPage() {
                   label="Response latency distribution"
                   summary="Request counts grouped into latency bands from persisted operational events."
                 >
-                  <ResponseDistributionPlot.Bar x="latencyBand" y="requests" title="description" />
-                  <ResponseDistributionPlot.Axis axis="y" label="Requests" />
-                  <ResponseDistributionPlot.Tooltip />
+                  <ResponseDistributionPlot.Bar
+                    x="latencyBand"
+                    y="requests"
+                    orientation="horizontal"
+                    title="description"
+                  />
+                  <ResponseDistributionPlot.Axis axis="y" />
+                  <ResponseDistributionPlot.Axis axis="x" label="Requests" grid />
+                  <ResponseDistributionPlot.Tooltip {...metricTooltip} />
                 </ResponseDistributionPlot.Root>
               </CardContent>
             </Card>
@@ -289,7 +301,7 @@ export function MetricsPage() {
                   data={subsystemMix()}
                   rowKey="id"
                   label="Subsystem event mix"
-                  summary="Relative share of persisted operational events for the six busiest services."
+                  summary="Share of all requests for the six busiest services and the remaining services combined."
                 >
                   <SubsystemMixPlot.Arc
                     value="share"
@@ -299,13 +311,13 @@ export function MetricsPage() {
                     innerRadius={0.58}
                   />
                   <SubsystemMixPlot.Legend label="Subsystem" interactive />
-                  <SubsystemMixPlot.Tooltip />
+                  <SubsystemMixPlot.Tooltip {...metricTooltip} />
                 </SubsystemMixPlot.Root>
               </CardContent>
             </Card>
           </Grid>
 
-          <Grid as="section" columns={{ base: 1, xl: 2 }} gap="lg">
+          <Grid as="section" class="metrics-charts" columns={{ base: 1, xl: 2 }} gap="lg">
             <Card>
               <CardHeader>
                 <CardTitle>Route workload</CardTitle>
@@ -330,7 +342,7 @@ export function MetricsPage() {
                     orientation="horizontal"
                     title="description"
                   />
-                  <RouteWorkloadPlot.Tooltip />
+                  <RouteWorkloadPlot.Tooltip {...metricTooltip} />
                 </RouteWorkloadPlot.Root>
               </CardContent>
             </Card>
@@ -348,22 +360,26 @@ export function MetricsPage() {
               <CardContent>
                 <ReliabilityPlot.Root
                   class="metrics-plot"
-                  data={reliabilityTrend()}
+                  data={dailyRates}
                   rowKey="id"
-                  label="Weekly reliability"
-                  summary="Daily success rate calculated from persisted error and request events."
+                  label="Daily reliability"
+                  summary={
+                    singleDay?.description ??
+                    "Daily success rate calculated from persisted error and request events."
+                  }
                 >
+                  <ReliabilityPlot.Scale channel="x" type="utc" />
                   <ReliabilityPlot.Scale
                     channel="y"
                     type="linear"
-                    domain={[99.5, 100]}
+                    domain={reliabilityDomain(dailyRates)}
                     nice={false}
                   />
-                  <ReliabilityPlot.Axis axis="x" tickFormat={formatDay} />
                   <ReliabilityPlot.Axis
-                    axis="y"
-                    tickFormat={(value) => formatPercent(Number(value))}
+                    axis="x"
+                    tickFormat={singleDay ? (value) => day.format(Number(value)) : undefined}
                   />
+                  <ReliabilityPlot.Axis axis="y" tickFormat={(value) => `${value}%`} />
                   <ReliabilityPlot.Grid axis="y" />
                   <ReliabilityPlot.Line
                     x="observedAt"
@@ -372,7 +388,16 @@ export function MetricsPage() {
                     strokeWidth={2}
                   />
                   <ReliabilityPlot.Point x="observedAt" y="successRate" title="description" r={4} />
-                  <ReliabilityPlot.Tooltip />
+                  {singleDay ? (
+                    <ReliabilityPlot.Text
+                      x="observedAt"
+                      y="successRate"
+                      text={(row) => `${row.successRate.toFixed(2)}%`}
+                      placement="auto"
+                      fill={constant("var(--ak-chart-text)")}
+                    />
+                  ) : null}
+                  <ReliabilityPlot.Tooltip {...metricTooltip} />
                   <ReliabilityPlot.Crosshair axes="x" />
                 </ReliabilityPlot.Root>
               </CardContent>

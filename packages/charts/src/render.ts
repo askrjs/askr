@@ -1,4 +1,5 @@
 import { arcPath, areaPath, roundedRectPath, segmentedLinePath } from "./paths";
+import { DEFAULT_ORDINAL_COLORS } from "./scales";
 import type { PlotKey } from "./model";
 import type { HitShape, PlotScene, SceneMark } from "./scene-model";
 
@@ -29,18 +30,7 @@ export const defaultPlotTheme: PlotTheme = Object.freeze({
   selection: "rgba(37, 99, 235, 0.16)",
   selectionBorder: "#2563eb",
   crosshair: "rgba(63, 63, 70, 0.68)",
-  series: Object.freeze([
-    "#2563eb",
-    "#7c3aed",
-    "#059669",
-    "#d97706",
-    "#dc2626",
-    "#0891b2",
-    "#be185d",
-    "#ea580c",
-    "#0f766e",
-    "#4f46e5",
-  ]),
+  series: DEFAULT_ORDINAL_COLORS,
   font: "12px system-ui, sans-serif",
   smallFont: "11px system-ui, sans-serif",
 });
@@ -121,7 +111,7 @@ export function renderPlotScene<Row>(
   } = {},
 ): void {
   renderPlotChrome(context, scene, theme, options.background);
-  renderPlotMarks(context, scene, theme, options);
+  renderPlotMarks(context, scene, theme, { ...options, clear: false });
 }
 
 export function renderPlotChrome<Row>(
@@ -148,13 +138,14 @@ export function renderPlotMarks<Row>(
   scene: PlotScene<Row>,
   theme: PlotTheme,
   options: {
+    clear?: boolean;
     hiddenSeries?: ReadonlySet<string>;
     selectedKeys?: ReadonlySet<PlotKey>;
   } = {},
 ): void {
   context.save();
   context.setTransform(scene.pixelRatio, 0, 0, scene.pixelRatio, 0, 0);
-  context.clearRect(0, 0, scene.width, scene.height);
+  if (options.clear !== false) context.clearRect(0, 0, scene.width, scene.height);
   context.save();
   context.beginPath();
   context.rect(scene.plotArea.x, scene.plotArea.y, scene.plotArea.width, scene.plotArea.height);
@@ -168,6 +159,14 @@ export function renderPlotMarks<Row>(
         (mark.sourceKeys ?? []).some((key) => options.selectedKeys?.has(key)))
     )
       drawSelectedMark(context, mark, theme);
+  }
+  if (scene.meterLabel) {
+    const { x, y, text, font } = scene.meterLabel;
+    context.font = font;
+    context.fillStyle = theme.text;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(text, x, y);
   }
   context.restore();
   context.restore();
@@ -231,7 +230,7 @@ function drawAxes<Row>(context: CanvasRenderingContext2D, scene: PlotScene<Row>,
         context.stroke();
         context.textAlign = "center";
         context.textBaseline = axis.orientation === "top" ? "bottom" : "top";
-        context.fillText(tick.label, tick.position, edge + direction * 7);
+        context.fillText(tick.label, tick.position + (tick.labelOffset ?? 0), edge + direction * 7);
       } else {
         const direction = axis.orientation === "left" ? -1 : 1;
         context.moveTo(edge, tick.position);
@@ -263,10 +262,7 @@ function drawAxisLabel<Row>(
         : Math.min(scene.height - 8, scene.plotArea.y + scene.plotArea.height + 30);
     context.fillText(label, scene.plotArea.x + scene.plotArea.width / 2, y);
   } else {
-    const x =
-      orientation === "left"
-        ? Math.max(8, scene.plotArea.x - 43)
-        : Math.min(scene.width - 8, scene.plotArea.x + scene.plotArea.width + 43);
+    const x = orientation === "left" ? 13 : scene.width - 13;
     const y = scene.plotArea.y + scene.plotArea.height / 2;
     context.translate(x, y);
     context.rotate(orientation === "left" ? -Math.PI / 2 : Math.PI / 2);
@@ -476,16 +472,12 @@ function drawHitOutline(context: CanvasRenderingContext2D, shape: HitShape): voi
       context.moveTo(shape.x1, shape.y1);
       context.lineTo(shape.x2, shape.y2);
       break;
-    case "arc":
-      context.arc(
-        shape.cx,
-        shape.cy,
-        (shape.innerRadius + shape.outerRadius) / 2,
-        shape.startAngle,
-        shape.endAngle,
-        shape.endAngle < shape.startAngle,
-      );
-      break;
+    case "arc": {
+      const path = new Path2D(arcPath(shape));
+      context.fill(path);
+      context.stroke(path);
+      return;
+    }
     case "polyline":
     case "polygon":
       shape.points.forEach((point, index) => {

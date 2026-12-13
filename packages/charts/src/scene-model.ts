@@ -120,6 +120,7 @@ export type HitShape =
       readonly outerRadius: number;
       readonly startAngle: number;
       readonly endAngle: number;
+      readonly cornerRadius?: number;
     }
   | {
       readonly kind: "line";
@@ -131,11 +132,13 @@ export type HitShape =
     }
   | {
       readonly kind: "polyline";
+      readonly anchorIndex?: number;
       readonly points: readonly { readonly x: number; readonly y: number }[];
       readonly tolerance: number;
     }
   | {
       readonly kind: "polygon";
+      readonly anchorIndex?: number;
       readonly points: readonly { readonly x: number; readonly y: number }[];
     }
   | {
@@ -154,6 +157,8 @@ export interface HitRegion<Row> {
   readonly key: PlotKey;
   readonly sourceKeys?: readonly PlotKey[];
   readonly markId?: string;
+  /** Index among visible mark descriptors, shared by all rows of the same layer. */
+  readonly markOrdinal?: number;
   readonly mark: SceneMark<Row>["kind"];
   readonly title: string;
   readonly channels: Readonly<Record<string, unknown>>;
@@ -164,6 +169,7 @@ export interface HitRegion<Row> {
 export interface SceneTick {
   readonly value: ScaleValue;
   readonly position: number;
+  readonly labelOffset?: number;
   readonly label: string;
 }
 
@@ -183,7 +189,12 @@ export interface SceneGrid {
   readonly positions: readonly number[];
 }
 
-export interface SceneLegendItem {
+export interface LegendSymbol {
+  shape?: ScenePointMark<unknown>["shape"];
+  dash?: readonly number[];
+}
+
+export interface SceneLegendItem extends Readonly<LegendSymbol> {
   readonly value: string;
   readonly label: string;
   readonly color: string;
@@ -195,6 +206,7 @@ export interface SceneLegend {
   readonly interactive: boolean;
   readonly position: "top" | "right" | "bottom" | "left";
   readonly items: readonly SceneLegendItem[];
+  readonly ramp?: readonly string[];
 }
 
 export interface SceneInteractions {
@@ -254,6 +266,8 @@ export interface PlotScene<Row> {
   readonly scales: Readonly<Record<string, ResolvedScale>>;
   readonly axes: readonly SceneAxis[];
   readonly grids: readonly SceneGrid[];
+  /** Decorative meter readout, never a separate datum or inspection target. */
+  readonly meterLabel?: Readonly<{ x: number; y: number; text: string; font: string }>;
   readonly marks: readonly SceneMark<Row>[];
   readonly hits: readonly HitRegion<Row>[];
   readonly legends: readonly SceneLegend[];

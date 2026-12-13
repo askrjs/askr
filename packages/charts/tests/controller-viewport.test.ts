@@ -1,7 +1,28 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { clampViewDomain, isContinuousScale, zoomScale } from "../src/controller/viewport";
+import { compilePlotScene } from "../src/compiler";
+import {
+  clampViewDomain,
+  currentDomainView,
+  isContinuousScale,
+  zoomScale,
+} from "../src/controller/viewport";
 import { createScale } from "../src/scales";
+
+it("keeps all categories when reapplying the continuous viewport to a named scale", () => {
+  const options = {
+    rows: ["A", "B", "C", "D"].map((day, i) => ({ day, y: i + 1 })),
+    rowKey: "day" as const,
+    label: "Orders",
+    width: 500,
+    height: 320,
+    descriptors: [{ kind: "Bar" as const, props: { x: "day", y: "y", xScale: "days" } }],
+  };
+  const scene = compilePlotScene(options);
+  const replay = compilePlotScene({ ...options, view: currentDomainView(scene) });
+  expect(replay.scales.days?.domain).toEqual(scene.scales.days?.domain);
+  expect(replay.hits.map((hit) => hit.key)).toEqual(["A", "B", "C", "D"]);
+});
 
 describe("controller/viewport clampViewDomain", () => {
   it("should leave the domain untouched when there is no full-extent bound", () => {

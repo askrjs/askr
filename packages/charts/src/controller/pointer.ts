@@ -3,12 +3,12 @@ import {
   activateHit,
   announceFocusedHit,
   filteredHits,
-  hideTooltip,
+  clearInspection,
   inspectionHits,
   queryVisibleHit,
   setSelection,
   toggleFocusedSelection,
-  updateTooltip,
+  inspectHits,
 } from "./selection";
 import type { ControllerState, DragState } from "./state";
 import {
@@ -51,6 +51,10 @@ export function onPointerMove<Row>(state: ControllerState<Row>, event: PointerEv
   }
 
   if (state.drag) {
+    if (state.hoverCohort.length > 0 || state.pendingInspectionPoint) {
+      clearInspection(state);
+      paintOverlay(state);
+    }
     state.drag.currentX = point.x;
     state.drag.currentY = point.y;
     state.drag.moved ||= Math.hypot(point.x - state.drag.startX, point.y - state.drag.startY) > 3;
@@ -77,14 +81,14 @@ export function schedulePointerInspection<Row>(
     state.pendingInspectionPoint = null;
     if (!pending || state.destroyed) return;
     const cohort = inspectionHits(state, pending.x, pending.y);
-    state.hoverCohort = cohort;
-    state.hover = cohort[0] ?? null;
-    state.host.dataset.cursor = state.hover
-      ? state.config.props.onActivate || state.scene.interactions.select
-        ? "action"
-        : "inspect"
-      : "default";
-    updateTooltip(state, pending.x, pending.y);
+    state.focusIndex = -1;
+    inspectHits(state, cohort);
+    state.host.dataset.cursor =
+      cohort.length > 0
+        ? state.config.props.onActivate || state.scene.interactions.select
+          ? "action"
+          : "inspect"
+        : "default";
     paintOverlay(state);
   };
   state.inspectionFrameHandle =
@@ -215,11 +219,10 @@ export function onPointerLeave<Row>(state: ControllerState<Row>, event: PointerE
     state.host.closest<HTMLElement>('[data-slot="plot-root"]')?.removeAttribute("data-panning");
     if (state.transientView) commitTransientView(state);
   }
+  state.pendingInspectionPoint = null;
   if (!state.drag) {
-    state.hover = null;
-    state.hoverCohort = Object.freeze([]);
-    state.host.dataset.cursor = "default";
-    hideTooltip(state);
+    if (state.focusIndex >= 0) return;
+    clearInspection(state);
     paintOverlay(state);
   }
 }
@@ -229,6 +232,8 @@ export function onWheel<Row>(state: ControllerState<Row>, event: WheelEvent): vo
   const point = eventPoint(state.overlayCanvas, event);
   if (!pointInPlotArea(state.scene, point)) return;
   event.preventDefault();
+  clearInspection(state);
+  paintOverlay(state);
   const modeMultiplier =
     event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? state.scene.height : 1;
   const factor = Math.exp(Math.max(-1, Math.min(1, event.deltaY * modeMultiplier * 0.002)));
@@ -242,12 +247,17 @@ export function onClick<Row>(state: ControllerState<Row>, event: MouseEvent): vo
   }
   const point = eventPoint(state.overlayCanvas, event);
   const hit = queryVisibleHit(state, point.x, point.y);
-  if (hit) activateHit(state, hit, "pointer");
-  else if (state.scene.interactions.select) setSelection(state, new Set());
+  if (hit) {
+    state.focusIndex = -1;
+    inspectHits(state, inspectionHits(state, point.x, point.y, hit));
+    paintOverlay(state);
+    activateHit(state, hit, "pointer");
+  } else if (state.scene.interactions.select) setSelection(state, new Set());
 }
 
 export function onKeyDown<Row>(state: ControllerState<Row>, event: KeyboardEvent): void {
-  const hits = filteredHits(state);
+  // Do not let an older pointer frame overwrite a keyboard interaction.
+  state.pendingInspectionPoint = null;
   const zoom = state.scene.interactions.zoom;
   if (zoom && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_")) {
     event.preventDefault();
@@ -272,32 +282,31 @@ export function onKeyDown<Row>(state: ControllerState<Row>, event: KeyboardEvent
     panWithKeyboard(state, event.key);
   } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
     event.preventDefault();
+    const hits = filteredHits(state);
     state.focusIndex = hits.length === 0 ? -1 : (state.focusIndex + 1 + hits.length) % hits.length;
     announceFocusedHit(state, hits[state.focusIndex] ?? null);
     paintOverlay(state);
   } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
     event.preventDefault();
-    state.focusIndex = hits.length === 0 ? -1 : (state.focusIndex - 1 + hits.length) % hits.length;
+    const hits = filteredHits(state);
+    state.focusIndex = state.focusIndex <= 0 ? hits.length - 1 : state.focusIndex - 1;
     announceFocusedHit(state, hits[state.focusIndex] ?? null);
     paintOverlay(state);
   } else if (event.shiftKey && event.key === " " && state.scene.interactions.brush) {
-    const hit = hits[state.focusIndex];
+    const hit = state.focusIndex < 0 ? undefined : state.hoverCohort[0];
     if (hit) {
       event.preventDefault();
       toggleFocusedSelection(state, hit);
     }
   } else if (event.key === "Enter" || event.key === " ") {
-    const hit = hits[state.focusIndex];
+    const hit = state.focusIndex < 0 ? undefined : state.hoverCohort[0];
     if (hit) {
       event.preventDefault();
       activateHit(state, hit, "keyboard");
     }
   } else if (event.key === "Escape") {
-    state.focusIndex = -1;
-    state.hover = null;
-    state.hoverCohort = Object.freeze([]);
+    clearInspection(state);
     if (state.scene.interactions.select) setSelection(state, new Set());
-    hideTooltip(state);
     paintOverlay(state);
   } else if (zoom && event.key === "Home") {
     event.preventDefault();

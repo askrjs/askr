@@ -1,4 +1,5 @@
 import { compilePlotScene } from "./compiler";
+import { textHeight, type MeasureText } from "./compiler/ticks";
 import type { PlotDescriptor } from "./descriptors";
 import { serializePlotData, serializePlotSvg } from "./export";
 import { createHitIndex, projectHitRegions } from "./hit-index";
@@ -40,13 +41,19 @@ import {
 } from "./controller/pointer";
 import {
   filteredHits,
-  hideTooltip,
+  clearInspection,
+  announceFocusedHit,
   hitCenter,
+  inspectionHits,
+  inspectHits,
   retainSelection,
   selectionKeys,
 } from "./controller/selection";
-import type { ControllerState } from "./controller/state";
+import type { ControllerState, FocusTarget } from "./controller/state";
+import { syncPlotSemantics } from "./controller/semantics";
+import { hideTooltip, positionTooltip } from "./controller/tooltip";
 import {
+  applyCanvasViewTransform,
   clearCanvasTransform,
   copyPlotView,
   currentDomainView,
@@ -72,7 +79,7 @@ export interface PlotRuntimeSnapshot<Row> {
   readonly internalView: PlotView | undefined;
   readonly internalSelection: readonly PlotKey[];
   readonly hiddenSeries: readonly string[];
-  readonly focusedKey: PlotKey | null;
+  readonly focus: FocusTarget | null;
   readonly followPaused: boolean;
   readonly frozenFollowRows: readonly Row[] | null;
   readonly fullView: PlotView;
@@ -86,6 +93,45 @@ export interface PlotController<Row> {
   resumeLive(): void;
   readonly scene: PlotScene<Row>;
   readonly runtimeSnapshot: PlotRuntimeSnapshot<Row>;
+}
+
+// Reuse the semantic scene whenever the mounted font fits its layout. A
+// change of font should not force reprocessing every row on a dense plot.
+function labelsFit<Row>(
+  scene: PlotScene<Row>,
+  canvas: HTMLCanvasElement,
+  font: string,
+  descriptors: readonly PlotDescriptor[],
+) {
+  const context = canvas.getContext("2d");
+  if (!context?.measureText) return true;
+  // A provisional scene may have suppressed every text label using estimated widths.
+  if (scene.meterLabel || descriptors.some(({ kind, props }) => kind === "Text" && !props.hidden))
+    return false;
+  context.font = font;
+  for (const axis of scene.axes) {
+    const vertical = axis.orientation === "left" || axis.orientation === "right";
+    const margin =
+      axis.orientation === "left"
+        ? scene.plotArea.x
+        : scene.width - scene.plotArea.x - scene.plotArea.width;
+    let previous: number | undefined;
+    let previousWidth = 0;
+    for (const tick of axis.ticks) {
+      const width = context.measureText(tick.label).width;
+      if (vertical) {
+        if (width + (axis.label ? 32 : 12) > margin) return false;
+        continue;
+      }
+      const center = tick.position + (tick.labelOffset ?? 0);
+      if (center - width / 2 < 2 || center + width / 2 > scene.width - 2) return false;
+      if (previous !== undefined && Math.abs(center - previous) < (previousWidth + width) / 2 + 10)
+        return false;
+      previous = center;
+      previousWidth = width;
+    }
+  }
+  return true;
 }
 
 export function createPlotController<Row>(
@@ -103,12 +149,14 @@ export function createPlotController<Row>(
     : undefined;
   const snapshotView =
     runtimeSnapshot && config.props.view === undefined ? runtimeSnapshot.internalView : undefined;
+  const theme = resolvePlotTheme(host);
   const canReuseInitialScene =
     snapshotRows === undefined &&
     snapshotView === undefined &&
     config.initialScene !== undefined &&
     Math.abs(config.initialScene.width - initialWidth) <= 1 &&
-    Math.abs(config.initialScene.height - initialHeight) <= 1;
+    Math.abs(config.initialScene.height - initialHeight) <= 1 &&
+    labelsFit(config.initialScene, chromeCanvas, theme.smallFont, config.descriptors);
   const initialScene = canReuseInitialScene
     ? config.initialScene!
     : compileRuntimeScene(
@@ -117,6 +165,8 @@ export function createPlotController<Row>(
         initialHeight,
         snapshotRows,
         config.props.view ?? snapshotView ?? config.props.defaultView,
+        chromeCanvas,
+        theme.smallFont,
       );
   const state = {} as ControllerState<Row>;
   const api = createApi(state);
@@ -133,15 +183,14 @@ export function createPlotController<Row>(
       width: initialScene.width,
       height: initialScene.height,
     }),
-    theme: resolvePlotTheme(host),
+    theme,
     internalView: runtimeSnapshot?.internalView ?? config.props.defaultView,
     internalSelection: new Set(
       runtimeSnapshot?.internalSelection ?? config.props.defaultSelection?.keys ?? [],
     ),
     hiddenSeries: new Set<string>(runtimeSnapshot?.hiddenSeries ?? []),
     focusIndex: -1,
-    focusKeyToRestore: runtimeSnapshot?.focusedKey ?? null,
-    hover: null,
+    focusToRestore: runtimeSnapshot?.focus ?? null,
     hoverCohort: Object.freeze([]),
     drag: null,
     pointers: new Map<number, { x: number; y: number }>(),
@@ -216,10 +265,13 @@ export function createPlotController<Row>(
       destroyController(state);
     },
     toggleSeries(series: string) {
+      state.hiddenSeries = new Set(state.hiddenSeries);
       if (state.hiddenSeries.has(series)) state.hiddenSeries.delete(series);
       else state.hiddenSeries.add(series);
+      clearInspection(state);
       updateLegendButtons(state);
       paintBase(state);
+      paintOverlay(state);
     },
     resetView() {
       resetViewportView(state);
@@ -278,6 +330,12 @@ function bindController<Row>(state: ControllerState<Row>): void {
   listen(state, overlay, "pointerleave", (event) => onPointerLeave(state, event as PointerEvent));
   listen(state, overlay, "click", (event) => onClick(state, event as MouseEvent));
   listen(state, state.host, "keydown", (event) => onKeyDown(state, event as KeyboardEvent));
+  listen(state, state.host, "focusout", () => {
+    state.pendingInspectionPoint = null;
+    if (state.focusIndex < 0) return;
+    clearInspection(state);
+    paintOverlay(state);
+  });
   const wheel = (event: WheelEvent) => onWheel(state, event);
   overlay.addEventListener("wheel", wheel, { passive: false });
   state.cleanups.push(() => overlay.removeEventListener("wheel", wheel));
@@ -317,7 +375,12 @@ function bindController<Row>(state: ControllerState<Row>): void {
 
   if (typeof MutationObserver !== "undefined") {
     const observer = new MutationObserver(() => {
+      const font = state.theme.smallFont;
       state.theme = resolvePlotTheme(state.host);
+      if (font !== state.theme.smallFont) {
+        scheduleCompile(state);
+        return;
+      }
       paintBase(state);
       paintOverlay(state);
     });
@@ -344,11 +407,13 @@ function bindController<Row>(state: ControllerState<Row>): void {
 
   const fonts = typeof document !== "undefined" ? document.fonts : undefined;
   if (fonts?.ready) {
+    const loading = fonts.status === "loading";
     let active = true;
     void fonts.ready.then(() => {
       if (active && !state.destroyed) {
         state.theme = resolvePlotTheme(state.host);
-        if (!sceneTransitionIsActive(state)) paintBase(state);
+        if (loading) scheduleCompile(state);
+        else if (!sceneTransitionIsActive(state)) paintBase(state);
       }
     });
     state.cleanups.push(() => {
@@ -361,9 +426,8 @@ function bindController<Row>(state: ControllerState<Row>): void {
     const update = () => {
       state.host.setAttribute("data-reduced-motion", media.matches ? "true" : "false");
       if (media.matches && state.hasPaintedScene) {
-        cancelSceneTransition(state);
-        setTransitionMode(state, "none");
-        paintBaseScene(state, state.scene);
+        paintBase(state);
+        paintOverlay(state);
       }
     };
     update();
@@ -387,17 +451,23 @@ function compileAndPaint<Row>(state: ControllerState<Row>): void {
     height,
     state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
     view,
+    state.chromeCanvas,
+    state.theme.smallFont,
   );
   // Full bounds are data-derived metadata, not persisted render state. Rebuild
   // them from the current source snapshot so append/reset flows can reach new
   // extrema after an earlier zoom.
-  const fullScene = compileRuntimeScene(
-    state.config,
-    width,
-    height,
-    state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
-    undefined,
-  );
+  const fullScene = !view
+    ? scene
+    : compileRuntimeScene(
+        state.config,
+        width,
+        height,
+        state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
+        undefined,
+        state.chromeCanvas,
+        state.theme.smallFont,
+      );
   state.fullView = currentDomainView(fullScene);
   installSceneAndPaint(state, scene, width, height, animateDataUpdate);
 }
@@ -412,15 +482,20 @@ function installSceneAndPaint<Row>(
 ): void {
   const previousPaintedScene = previousSceneOverride ?? state.transitionScene ?? state.scene;
   const wasPainted = state.hasPaintedScene;
-  const focusedKey =
-    state.focusKeyToRestore ??
-    (state.focusIndex >= 0 ? (filteredHits(state)[state.focusIndex]?.key ?? null) : null);
+  const focus = state.focusToRestore ?? focusedTarget(state);
   cancelSceneTransition(state);
   state.scene = scene;
   state.hitIndex = createHitIndex(scene.hits, { width, height });
-  state.focusIndex =
-    focusedKey == null ? -1 : filteredHits(state).findIndex((hit) => hit.key === focusedKey);
-  state.focusKeyToRestore = null;
+  state.focusIndex = focus
+    ? filteredHits(state).findIndex(
+        (hit) =>
+          hit.key === focus.key && hit.mark === focus.mark && hit.markOrdinal === focus.markOrdinal,
+      )
+    : -1;
+  state.focusToRestore = null;
+  if (state.focusIndex >= 0)
+    announceFocusedHit(state, filteredHits(state)[state.focusIndex] ?? null);
+  else if (state.hoverCohort.length > 0) clearInspection(state);
   if (state.internalSelection.size > 0 || (state.config.props.selection?.keys.length ?? 0) > 0) {
     retainSelection(state);
   }
@@ -438,6 +513,7 @@ function installSceneAndPaint<Row>(
   state.transientView = null;
   clearCanvasTransform(state);
   state.host.setAttribute("data-mark-count", String(state.scene.marks.length));
+  syncPlotSemantics(state.host, state.scene, state.config.props);
   const transitionMode =
     animateDataUpdate || !wasPainted
       ? resolveSceneTransitionMode(
@@ -480,13 +556,33 @@ function reportDiagnostics<Row>(state: ControllerState<Row>, enabled: boolean): 
   state.activeDiagnosticSignatures = nextSignatures;
 }
 
+function canvasTextMeasure(context: CanvasRenderingContext2D, font: string): MeasureText {
+  context.font = font;
+  const measure: MeasureText = (value, customFont) => {
+    if (customFont) context.font = customFont;
+    const width = context.measureText(value).width;
+    if (customFont) context.font = font;
+    return width;
+  };
+  measure.height = (customFont) => {
+    if (customFont) context.font = customFont;
+    const height = textHeight(context.font, context.measureText("Mg"));
+    if (customFont) context.font = font;
+    return height;
+  };
+  return measure;
+}
+
 function compileRuntimeScene<Row>(
   config: PlotRuntimeConfig<Row>,
   width: number,
   height: number,
   rowOverride: readonly Row[] | undefined,
   view: PlotView | undefined,
+  canvas: HTMLCanvasElement,
+  font: string,
 ): PlotScene<Row> {
+  const context = canvas.getContext("2d");
   const rows = rowOverride ?? applyFollowLatest(config.sourceRows, config.props.followLatest);
   return compilePlotScene({
     rows,
@@ -498,7 +594,9 @@ function compileRuntimeScene<Row>(
     pixelRatio: devicePixelRatioValue(),
     view,
     summary: config.props.summary,
+    meter: config.props.meter,
     locale: config.props.locale,
+    measureText: context?.measureText ? canvasTextMeasure(context, font) : undefined,
   });
 }
 
@@ -516,9 +614,33 @@ function applyFollowLatest<Row>(
 }
 
 export function paintBase<Row>(state: ControllerState<Row>): void {
+  const projected = state.transitionScene != null;
   cancelSceneTransition(state);
   setTransitionMode(state, "none");
   paintBaseScene(state, state.scene);
+  if (!projected) return;
+  // A keyed frame installs different geometry. Keep the hit index and any
+  // open inspection in sync when a repaint settles the transition early.
+  if (state.transientView && state.scene.interactions.zoom)
+    applyCanvasViewTransform(state, state.transientView, state.scene.interactions.zoom.axes);
+  else state.hitIndex = createHitIndex(state.scene.hits, state.scene);
+  reanchorInspection(state);
+}
+
+function reanchorInspection<Row>(state: ControllerState<Row>): void {
+  const previous = state.hoverCohort;
+  const primary = previous[0];
+  if (!primary || state.pendingInspectionPoint) return;
+  const presented = state.hitIndex.regions.find((hit) => hit.id === primary.id);
+  if (!presented) return clearInspection(state);
+  if (state.focusIndex >= 0) state.focusIndex = filteredHits(state).indexOf(presented);
+  const { x, y } = hitCenter(presented);
+  const cohort = inspectionHits(state, x, y, presented);
+  // Frames share the same data. Moving the tooltip should not announce that data again.
+  if (cohort.length === previous.length && cohort.every((hit, i) => hit.id === previous[i]!.id)) {
+    state.hoverCohort = cohort;
+    positionTooltip(state, x, y);
+  } else inspectHits(state, cohort);
 }
 
 function paintBaseScene<Row>(state: ControllerState<Row>, scene: PlotScene<Row>): void {
@@ -559,20 +681,15 @@ function startKeyedSceneTransition<Row>(
   const step = (timestamp: number) => {
     if (state.destroyed) return;
     const linearProgress = Math.max(0, Math.min(1, (timestamp - startedAt) / duration));
-    const easedProgress = transitionEasing(state.host, linearProgress);
-    paintKeyedTransitionFrame(state, next, previousMarks, nextMarks, easedProgress);
-    if (linearProgress < 1) {
-      state.transitionFrameHandle = requestAnimationFrame(step);
+    if (linearProgress >= 1 || state.transientView) {
+      state.transitionFrameHandle = null;
+      paintBase(state);
+      paintOverlay(state);
       return;
     }
-    state.transitionFrameHandle = null;
-    state.transitionScene = null;
-    setTransitionMode(state, "none");
-    state.hitIndex = createHitIndex(state.scene.hits, {
-      width: state.scene.width,
-      height: state.scene.height,
-    });
-    state.host.removeAttribute("data-animation-running");
+    const easedProgress = transitionEasing(state.host, linearProgress);
+    paintKeyedTransitionFrame(state, next, previousMarks, nextMarks, easedProgress);
+    state.transitionFrameHandle = requestAnimationFrame(step);
   };
   state.transitionFrameHandle = requestAnimationFrame(step);
 }
@@ -593,6 +710,10 @@ function paintKeyedTransitionFrame<Row>(
   state.transitionScene = presentedScene;
   state.hitIndex = createHitIndex(hits, { width: next.width, height: next.height });
   paintBaseScene(state, presentedScene);
+  if (state.hoverCohort.length) {
+    reanchorInspection(state);
+    paintOverlay(state);
+  }
 }
 
 function visibleTransitionMarks<Row>(
@@ -680,10 +801,11 @@ export function paintOverlay<Row>(state: ControllerState<Row>): void {
 }
 
 function interactionOverlayState<Row>(state: ControllerState<Row>): PlotInteractionOverlayState {
+  const primary = state.hoverCohort[0];
   const crosshair =
-    state.hover && state.scene.interactions.crosshair
+    primary && state.scene.interactions.crosshair
       ? {
-          ...hitCenter(state.hover),
+          ...hitCenter(primary),
           axes: state.scene.interactions.crosshair,
         }
       : null;
@@ -696,25 +818,32 @@ function interactionOverlayState<Row>(state: ControllerState<Row>): PlotInteract
           y1: state.drag.currentY,
         }
       : null;
-  const focused = filteredHits(state)[state.focusIndex];
+  const focused = state.focusIndex >= 0 ? primary : null;
   return {
     clip: state.scene.plotArea,
     crosshair,
     brush,
-    hover: state.hoverCohort.map((hit) => hit.shape),
+    hover: state.hoverCohort.map((hit) =>
+      hit.mark === "line" || hit.mark === "area"
+        ? { kind: "circle" as const, ...hitCenter(hit), radius: 2 }
+        : hit.shape,
+    ),
     focus: focused ? { ...hitCenter(focused), radius: 6 } : null,
   };
 }
 
+function focusedTarget<Row>(state: ControllerState<Row>): FocusTarget | null {
+  const hit = state.focusIndex < 0 ? undefined : state.hoverCohort[0];
+  return hit ? Object.freeze({ key: hit.key, mark: hit.mark, markOrdinal: hit.markOrdinal }) : null;
+}
+
 function snapshotRuntime<Row>(state: ControllerState<Row>): PlotRuntimeSnapshot<Row> {
-  const focusedKey =
-    state.focusIndex >= 0 ? (filteredHits(state)[state.focusIndex]?.key ?? null) : null;
   return Object.freeze({
     scene: state.transitionScene ?? state.scene,
     internalView: copyPlotView(state.internalView),
     internalSelection: Object.freeze([...state.internalSelection]),
     hiddenSeries: Object.freeze([...state.hiddenSeries]),
-    focusedKey,
+    focus: focusedTarget(state),
     followPaused: state.followPaused,
     frozenFollowRows: state.frozenFollowRows ? Object.freeze([...state.frozenFollowRows]) : null,
     fullView: copyPlotView(state.fullView) ?? Object.freeze({}),
@@ -753,6 +882,8 @@ function exportScene<Row>(state: ControllerState<Row>, view: "current" | "full" 
       state.scene.height,
       state.config.sourceRows,
       undefined,
+      state.chromeCanvas,
+      state.theme.smallFont,
     );
   }
   if (!state.transientView) return state.transitionScene ?? state.scene;
@@ -762,6 +893,8 @@ function exportScene<Row>(state: ControllerState<Row>, view: "current" | "full" 
     state.scene.height,
     state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
     state.transientView,
+    state.chromeCanvas,
+    state.theme.smallFont,
   );
 }
 

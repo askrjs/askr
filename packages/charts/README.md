@@ -5,7 +5,7 @@
 
 Typed Canvas 2D plots for Askr applications, with the same immutable scene available for SVG and data export.
 
-Version 0.1 is a clean break from the old CSS-first chart catalog. JavaScript comes from `@askrjs/charts`; structural and theme-token styles come from `@askrjs/charts/styles`. There are no component, core, default, per-chart CSS, template, or generator compatibility entrypoints.
+Explore the [interactive catalog](./examples/catalog.tsx) locally with `npm run dev:visual` from the charts package after building the workspace. The examples follow a simulated checkout launch through orders, demand, latency, and live monitoring.
 
 ## Install
 
@@ -48,8 +48,9 @@ export function RevenueTrend() {
       rowKey="id"
       label="Daily revenue"
       title="Revenue"
-      description="Actual revenue and target for the current week."
+      description="Bars show daily revenue. The line shows the target."
     >
+      <RevenuePlot.Scale channel="x" type="utc" />
       <RevenuePlot.Bar x="day" y="revenue" />
       <RevenuePlot.Line x="day" y="target" />
       <RevenuePlot.Point x="day" y="target" />
@@ -76,7 +77,8 @@ Useful defaults are inferred from channels and mark context:
 - `Date` values use local-time scales
 - categorical positions use band or point scales
 - categorical colors use ordinal scales; numeric colors use continuous scales
-- Cartesian marks receive default axes and tooltip behavior
+- Cartesian marks receive default axes and tooltip behavior. Inferred numeric y axes on line, point, area and vertical bar plots include a grid.
+- A line and points sharing the same measure use one default series color. Continuous color legends show the scale as a gradient.
 
 Add explicit scale, axis, grid, legend, or tooltip children when the composition needs different behavior. Named scales support mixed plots and dual axes.
 
@@ -92,6 +94,18 @@ Mounted plots always respond to their container. `width` is the SSR and initial-
 - `diagnostics` opts into omitted-value warnings, and `summary` receives `omittedRowCount` for accessible reporting.
 - Stable row keys drive selection retention, transitions, and live updates.
 - Use `constant("...")` for a literal string channel. Bare strings identify row fields.
+
+Use `<Plot.Bar x="day" y="orders" group="channel" />` to compare series side by side.
+The group supplies the default color and legend. Each day reserves the same position
+for every channel, even when a measurement is missing. Use an ordinal color domain
+to set the order, and `sum("orders")` for repeated observations per day and channel.
+Grouping and stacking are mutually exclusive.
+
+Use `<Plot.Text x="day" y="orders" text="label" placement="auto" />` to annotate
+a peak or endpoint. Put the most important labels first. The layout tries nearby
+positions after plotting the data and fixed labels. A label that cannot fit stays
+out of the drawing and hit index. Its underlying observation is still available
+on the other layers. The default `placement="fixed"` respects `align` and `baseline`.
 
 ## Migration from the old catalog
 

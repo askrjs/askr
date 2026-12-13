@@ -129,10 +129,19 @@ export function applyRowTransforms<Row>(
   rows: readonly Row[],
   transforms: RowTransform<Row> | readonly RowTransform<Row>[] | undefined,
 ): readonly Row[] {
-  if (!transforms) return rows;
+  return transformRowsWithIndices(rows, transforms).rows;
+}
+
+// A row object can occur more than once. Order the input indices so each
+// observation keeps its identity while accessors see the current row order.
+export function transformRowsWithIndices<Row>(
+  rows: readonly Row[],
+  transforms: RowTransform<Row> | readonly RowTransform<Row>[] | undefined,
+): { rows: readonly Row[]; indices?: readonly number[] } {
+  if (!transforms) return { rows };
   const list = Array.isArray(transforms) ? transforms : [transforms];
-  if (list.length === 0) return rows;
-  let result = [...rows];
+  if (list.length === 0) return { rows };
+  let indices = rows.map((_, index) => index);
 
   for (const descriptor of list) {
     if (!isRowTransform<Row>(descriptor)) {
@@ -143,25 +152,21 @@ export function applyRowTransforms<Row>(
         row: Readonly<Row>,
         index: number,
       ) => boolean;
-      result = result.filter(predicate);
+      indices = indices.filter((original, index) => predicate(rows[original]!, index));
     } else if (descriptor.kind === "sort") {
       const by = descriptor.options.by;
       const direction = descriptor.options.direction === "descending" ? -1 : 1;
-      result = result
-        .map((row, index) => ({
-          row,
-          index,
-          value: readChannel<Row>(row, index, by),
+      indices = indices
+        .map((original, index) => ({
+          original,
+          value: readChannel<Row>(rows[original]!, index, by),
         }))
-        .sort((left, right) => {
-          const order = compareValues(left.value, right.value);
-          return order === 0 ? left.index - right.index : order * direction;
-        })
-        .map(({ row }) => row);
+        .sort((left, right) => compareValues(left.value, right.value) * direction)
+        .map(({ original }) => original);
     }
   }
 
-  return Object.freeze(result);
+  return { rows: Object.freeze(indices.map((index) => rows[index]!)), indices };
 }
 
 function compareValues(left: unknown, right: unknown): number {

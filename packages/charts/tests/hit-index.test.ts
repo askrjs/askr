@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { compilePlotScene } from "../src/compiler";
 import { createHitIndex, projectHitRegions, transformHitRegions } from "../src/hit-index";
 import type { HitRegion, HitShape, SceneMark } from "../src/scene-model";
 
@@ -227,6 +228,23 @@ describe("spatial hit index", () => {
 
     expect(index.query(45, 20)?.key).toBe("point-hit");
     expect(index.query(90, 20)).toBeNull();
+  });
+
+  it("should keep discontinuities unselectable in interpolated line frames", () => {
+    const scene = compilePlotScene({
+      rows: [4, 5, null, 5, 4].map((y, x) => ({ x, y })),
+      rowKey: "x",
+      descriptors: [{ kind: "Line", props: { x: "x", y: "y" } }],
+      label: "Readings",
+      width: 640,
+      height: 320,
+    });
+    const presented = createHitIndex(projectHitRegions(scene.hits, scene.marks), scene);
+    const x = (value: number) => Number(scene.scales.x!.map(value));
+    const y = Number(scene.scales.y!.map(5));
+    expect(presented.query(x(1), y)?.key).toBe(1);
+    expect(presented.query(x(2), y)).toBeNull();
+    expect(presented.query(x(3), y)?.key).toBe(3);
   });
 
   it("should apply the gesture transform identically to hit geometry", () => {

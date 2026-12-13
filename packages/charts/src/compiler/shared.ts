@@ -39,6 +39,7 @@ export interface PreparedMark<Row> {
   readonly props: Readonly<Record<string, unknown>>;
   readonly data: readonly PreparedDatum<Row>[];
   readonly ordinal: number;
+  readonly colorIndex?: number;
   readonly directSourceIdentity: boolean;
 }
 
@@ -47,6 +48,7 @@ export interface ScaleUse {
   readonly channel: "x" | "y" | "color";
   readonly values: unknown[];
   band: boolean;
+  ordinal?: boolean;
   includeZero: boolean;
 }
 
@@ -145,19 +147,23 @@ export function markBase<Row>(
   scales: Readonly<Record<string, ResolvedScale>>,
 ): SceneMarkBase<Row> {
   const colorScale = String(mark.props.colorScale ?? "color");
-  const defaultColor = SERIES_COLORS[mark.ordinal % SERIES_COLORS.length]!;
+  const defaultColor = SERIES_COLORS[(mark.colorIndex ?? mark.ordinal) % SERIES_COLORS.length]!;
   const fill = paint(
     mark.props.fill ?? mark.props.category,
     datum.fillValue ?? (kind === "cell" ? datum.value : undefined),
     colorScale,
-    defaultColor,
+    kind === "text" ? "var(--ak-chart-text)" : defaultColor,
     scales,
   );
   const stroke = paint(
     mark.props.stroke,
     datum.strokeValue,
     colorScale,
-    kind === "bar" || kind === "cell" || kind === "arc" || kind === "rect" ? "none" : defaultColor,
+    kind === "line" || kind === "rule"
+      ? defaultColor
+      : kind === "point"
+        ? "var(--ak-chart-surface)"
+        : "none",
     scales,
   );
   return {
@@ -198,6 +204,7 @@ export function paint(
 export function rectHit<Row>(
   mark: Extract<SceneMark<Row>, { kind: "bar" | "cell" | "rect" }>,
   datum: PreparedDatum<Row>,
+  markOrdinal: number,
   order: number,
 ): HitRegion<Row> {
   return Object.freeze({
@@ -214,8 +221,9 @@ export function rectHit<Row>(
     key: datum.key,
     sourceKeys: datum.sourceKeys,
     markId: mark.id,
+    markOrdinal,
     mark: mark.kind,
-    title: mark.title,
+    title: hitTitle(datum),
     channels: datum.values,
     series: datum.series,
     order,
@@ -326,8 +334,12 @@ export function toTextBaseline(value: unknown): CanvasTextBaseline {
     : "middle";
 }
 
-export function titleFor<Row>(datum: PreparedDatum<Row>): string {
-  if (datum.titleValue != null) return String(datum.titleValue);
+export function hitTitle<Row>(datum: PreparedDatum<Row>): string {
+  return datum.titleValue == null ? "" : String(datum.titleValue);
+}
+
+function titleFor<Row>(datum: PreparedDatum<Row>): string {
+  if (datum.titleValue != null) return hitTitle(datum);
   return Object.entries(datum.values)
     .filter(([, value]) => value != null)
     .map(([key, value]) => `${key}: ${formatValue(value)}`)

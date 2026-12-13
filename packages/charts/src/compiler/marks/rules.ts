@@ -2,6 +2,7 @@ import type { ResolvedScale } from "../../scales";
 import type { HitRegion, SceneMark } from "../../scene-model";
 import {
   emptyCompiled,
+  hitTitle,
   finiteOr,
   mapped,
   markBase,
@@ -56,7 +57,9 @@ export function compileRules<Row>(
         sourceIndex: datum.sourceIndex,
         key: datum.key,
         mark: "rule",
-        title: sceneMark.title,
+        markOrdinal: mark.ordinal,
+        markId: sceneMark.id,
+        title: hitTitle(datum),
         channels: datum.values,
         series: datum.series,
         order: startOrder + hits.length,

@@ -26,11 +26,7 @@ export interface ReliabilityRow {
   readonly description: string;
 }
 
-export function formatDay(value: string | number | Date): string {
-  const date = value instanceof Date ? value : new Date(value);
-  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short" }).format(date);
-}
-
-export function formatPercent(value: number): string {
-  return `${value.toFixed(2)}%`;
+export function reliabilityDomain(rows: readonly ReliabilityRow[]): [number, number] {
+  const minimum = rows.reduce((low, row) => Math.min(low, row.successRate), 100);
+  return [Math.max(0, Math.floor(minimum - 0.5)), 100];
 }

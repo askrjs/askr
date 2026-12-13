@@ -1,6 +1,6 @@
 # Charting contract
 
-`@askrjs/charts` 0.1 is a typed plotting engine for Askr product interfaces. A plot is compiled from JSX descriptors into one immutable scene. The mounted renderer paints that scene to Canvas 2D, while PNG, SVG, and data exports read the same resolved scene.
+`@askrjs/charts` is a typed plotting engine for Askr product interfaces. A plot is compiled from JSX descriptors into one immutable scene. The mounted renderer paints that scene to Canvas 2D, while PNG, SVG, and data exports read the same resolved scene.
 
 The visible renderer is Canvas 2D. SVG is an export format, not a mounted renderer or a graphical SSR fallback.
 
@@ -180,6 +180,10 @@ Supported scale types are:
 | `ordinal-color`    | Categorical domain and string color range                                |
 | `continuous-color` | Numeric or temporal domain and interpolated string color range           |
 
+Time axes adapt precision to the interval between ticks. Use `type="utc"` to keep UTC calendar dates consistent across viewer time zones. Mounted charts measure labels in the chart font and reduce tick density when space is limited. Return an empty string from `tickFormat` to suppress a label. Grids follow visible ticks unless `Grid.tickCount` specifies a separate interval.
+
+Inferred scales reserve space for unbinned bars and point radii. With explicit domains, ranges, or zoom windows, marks at the boundary may be clipped. Allow extra room when choosing a fixed domain.
+
 Use named scales when marks need independent domains or units:
 
 ```tsx
@@ -323,7 +327,7 @@ The stylesheet is self-contained and also consumes compatible Askr theme tokens 
 - interaction: `--ak-chart-focus-ring`, `--ak-chart-selection`, `--ak-chart-crosshair`
 - motion: `--ak-chart-transition-duration`, `--ak-chart-transition-easing`
 
-The dark defaults override series 7 and 10 so every built-in series color has at
+The dark defaults brighten the first three series. Built-in series colors have at
 least 3:1 contrast against both chart background tokens. Multi-series lines and
 points also cycle dash patterns and shapes unless the caller supplies an explicit
 `dash` or `shape`, keeping color from becoming the sole default encoding.

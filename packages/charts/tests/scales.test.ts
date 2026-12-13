@@ -275,6 +275,24 @@ describe("categorical coordinate scales", () => {
     expect(mappedNumber(scale, "c")).toBeCloseTo(500 / 6);
   });
 
+  it.each([
+    { range: [57.3, 898], reverse: false },
+    { range: [57.3, 898], reverse: true },
+    { range: [898, 57.3], reverse: false },
+  ])("places unpadded endpoints exactly on $range with reverse=$reverse", ({ range, reverse }) => {
+    // A fractional step can round both endpoints outside the plot.
+    const domain = Array.from({ length: 14 }, (_, i) => i);
+    const scale = createScale({ type: "point", domain, range, reverse });
+
+    expect(scale.map(0)).toBe(reverse ? range[1] : range[0]);
+    expect(scale.map(13)).toBe(reverse ? range[0] : range[1]);
+  });
+
+  it("centers a single unpadded point even on a reversed range", () => {
+    const scale = createScale({ type: "point", domain: ["only"], range: [300, 10] });
+    expect(scale.map("only")).toBe(155);
+  });
+
   it("should compare dates by timestamp given equivalent instances when mapping categories", () => {
     const scale = createScale({
       type: "point",

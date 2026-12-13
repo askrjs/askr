@@ -12,12 +12,14 @@ import {
   partitionRows,
   readChannel,
   stackValues,
+  transformRowsWithIndices,
   validScaleValue,
 } from "../transforms";
 import {
   boundMeterValue,
   channelSeries,
   isConstant,
+  validPaintScaleValue,
   type MappedAreaDatum,
   type MarkKind,
   type PreparedDatum,
@@ -32,6 +34,8 @@ import { compileArcs } from "./marks/arcs";
 import { compileCells } from "./marks/cells";
 import { compileRects } from "./marks/rects";
 import { compileRules } from "./marks/rules";
+import type { PlaceLabel } from "./label-layout";
+import type { MeasureText } from "./ticks";
 import { compileTexts } from "./marks/texts";
 
 export type { MarkKind, MappedAreaDatum, PreparedDatum, PreparedMark, ScaleUse };
@@ -46,7 +50,18 @@ export function prepareMark<Row>(
   omittedKeys: Set<PlotKey>,
 ): PreparedMark<Row> {
   const kind = descriptor.kind as MarkKind;
-  const props = descriptor.props;
+  let props = descriptor.props;
+  if (kind === "Bar" && props.group != null) {
+    const operation = isChannelExpression(props.y) ? props.y.kind : null;
+    if (props.stack || props.normalize || operation === "stack" || operation === "normalize") {
+      throw new TypeError("Grouped bars cannot also be stacked or normalized.");
+    }
+    for (const paint of [props.fill, props.stroke]) {
+      if (paint != null && paint !== props.group && !isConstant(paint))
+        throw new TypeError("Grouped bars require a constant color or the group channel.");
+    }
+    props = { ...props, fill: props.fill ?? props.group };
+  }
   const dataSource = props.data;
   const markRows = Array.isArray(dataSource)
     ? (dataSource as readonly Row[])
@@ -135,8 +150,26 @@ export function prepareMark<Row>(
     });
   }
 
-  const applicableTransforms = transformList;
-  const rows = applyRowTransforms(markRows, applicableTransforms);
+  const { rows, indices } = transformRowsWithIndices(markRows, transformList);
+  const sourceIndexAt = (index: number) =>
+    markRows === rootRows ? (indices?.[index] ?? index) : sourceIndexByRow.get(rows[index]!);
+  const sources: AggregateSources = {
+    indexAt: sourceIndexAt,
+    keyAt(index) {
+      const sourceIndex = sourceIndexAt(index);
+      return sourceIndex == null
+        ? safeKey(rows[index]!, index, props.key ?? rowKey)
+        : readRowKey(rootRows[sourceIndex]!, sourceIndex, rowKey);
+    },
+    lineage(contributors) {
+      const keys = new Set<PlotKey>();
+      for (const index of contributors) {
+        const sourceIndex = sourceIndexAt(index);
+        if (sourceIndex != null) keys.add(readRowKey(rootRows[sourceIndex]!, sourceIndex, rowKey));
+      }
+      return Object.freeze([...keys]);
+    },
+  };
   if (
     (kind === "Bar" || kind === "Area") &&
     isChannelExpression(props.x) &&
@@ -147,15 +180,7 @@ export function prepareMark<Row>(
       props,
       ordinal,
       directSourceIdentity: false,
-      data: prepareBinnedData(
-        rows,
-        rootRows,
-        rowKey,
-        sourceIndexByKey,
-        sourceIndexByRow,
-        props,
-        omittedKeys,
-      ),
+      data: prepareBinnedData(kind, rows, sources, sourceIndexByKey, props, omittedKeys),
     });
   }
   if (
@@ -168,21 +193,15 @@ export function prepareMark<Row>(
       props,
       ordinal,
       directSourceIdentity: false,
-      data: prepareAggregatedData(
-        rows,
-        rootRows,
-        rowKey,
-        sourceIndexByKey,
-        sourceIndexByRow,
-        props,
-        omittedKeys,
-      ),
+      data: prepareAggregatedData(kind, rows, sources, sourceIndexByKey, props, omittedKeys),
     });
   }
 
   const evaluate = (input: unknown) =>
     requiresSequenceEvaluation(input) ? evaluateChannel(rows, input) : null;
   const fillInput = props.fill ?? props.category;
+  const seriesInput = resolveSeriesInput(props);
+  const seriesNames = new Map<string, string>();
   const evaluated = {
     x: evaluate(props.x),
     x2: evaluate(props.x2),
@@ -197,8 +216,9 @@ export function prepareMark<Row>(
     defined: evaluate(props.defined),
   };
   const directSourceRows = rows === rootRows;
-  let prepared = rows.map((row, index): PreparedDatum<Row> => {
-    const sourceIndex = directSourceRows ? index : sourceIndexByRow.get(row);
+  let prepared: PreparedDatum<Row>[] = [];
+  rows.forEach((row, index) => {
+    const sourceIndex = sourceIndexAt(index);
     const sourceKey =
       sourceIndex === undefined
         ? undefined
@@ -216,7 +236,15 @@ export function prepareMark<Row>(
     const fillValue = evaluatedValue(row, index, fillInput, evaluated.fill);
     const strokeValue = evaluatedValue(row, index, props.stroke, evaluated.stroke);
     const titleValue = evaluatedValue(row, index, props.title, evaluated.title);
-    return {
+    const seriesValue =
+      seriesInput == null
+        ? null
+        : seriesInput === fillInput
+          ? fillValue
+          : seriesInput === props.stroke
+            ? strokeValue
+            : readChannel<Row>(row, index, seriesInput);
+    const datum = {
       row,
       sourceIndex: sourceIndex ?? sourceIndexByKey.get(key) ?? -1,
       sourceKeys: Object.freeze(sourceKey === undefined ? [] : [sourceKey]),
@@ -231,13 +259,14 @@ export function prepareMark<Row>(
       strokeValue,
       titleValue,
       textValue: evaluatedValue(row, index, props.text, evaluated.text),
-      series: resolveSeries(row, index, props),
+      series: seriesName(seriesValue, seriesNames),
       defined:
         kind === "Line"
           ? props.defined == null ||
             evaluatedValue(row, index, props.defined, evaluated.defined) === true
           : undefined,
       values: Object.freeze({
+        ...(props.group != null && { group: seriesValue }),
         x,
         x2,
         y,
@@ -246,14 +275,14 @@ export function prepareMark<Row>(
       }),
       visible: false,
     };
-  });
 
-  prepared = prepared.filter((datum) => {
-    const valid = requiredChannelsValid(kind, datum, props);
-    if (!valid) omittedKeys.add(datum.key);
-    // A deliberately undefined line datum is still needed as a run separator, even when
-    // the accessor is guarding a missing x/y channel.
-    return valid || (kind === "Line" && datum.defined === false);
+    if (!requiredChannelsValid(kind, datum, props)) {
+      omittedKeys.add(sourceKey ?? key);
+      // Keep the break in the series or the empty cell's place on the grid.
+      if (kind !== "Line" && kind !== "Area" && kind !== "Cell") return;
+      datum.defined = false;
+    }
+    prepared.push(datum);
   });
   const yOperation = isChannelExpression(props.y) ? props.y.kind : null;
   let directSourceIdentity = directSourceRows && props.key == null;
@@ -292,12 +321,17 @@ function evaluatedValue<Row>(
   return input == null ? undefined : readChannel<Row>(row, index, input);
 }
 
+interface AggregateSources {
+  indexAt(index: number): number | undefined;
+  keyAt(index: number): PlotKey;
+  lineage(contributors: readonly number[]): readonly PlotKey[];
+}
+
 export function prepareBinnedData<Row>(
+  kind: "Area" | "Bar",
   rows: readonly Row[],
-  rootRows: readonly Row[],
-  rowKey: PlotRowKey<Row>,
+  sources: AggregateSources,
   sourceIndexByKey: ReadonlyMap<PlotKey, number>,
-  sourceIndexByRow: ReadonlyMap<Row, number>,
   props: Readonly<Record<string, unknown>>,
   omittedKeys: Set<PlotKey>,
 ): readonly PreparedDatum<Row>[] {
@@ -309,10 +343,7 @@ export function prepareBinnedData<Row>(
   for (let index = 0; index < rawX.length; index += 1) {
     const value = rawX[index];
     const valid = value instanceof Date ? Number.isFinite(value.getTime()) : isFiniteNumber(value);
-    if (!valid)
-      omittedKeys.add(
-        sourceKeyForDatum(rows[index]!, index, rootRows, rowKey, sourceIndexByRow, props.key),
-      );
+    if (!valid) omittedKeys.add(sources.keyAt(index));
   }
   const wasDate = rawX.some((value) => value instanceof Date);
   const bins = createBins(
@@ -321,14 +352,18 @@ export function prepareBinnedData<Row>(
   );
   const groups = new Map<
     string,
-    { bin: (typeof bins)[number]; series: string | null; indices: number[] }
+    { bin: (typeof bins)[number]; series: string | null; rawSeries: unknown; indices: number[] }
   >();
   for (const bin of bins) {
     for (const index of bin.indices) {
       const row = rows[index]!;
-      const series = resolveSeries(row, index, props);
+      const { series, rawSeries } = resolveSeries(row, index, props);
+      if (props.group != null && series == null) {
+        omittedKeys.add(sources.keyAt(index));
+        continue;
+      }
       const groupKey = compositeIdentity(serializeValue(bin.x0), serializeValue(bin.x1), series);
-      const group = groups.get(groupKey) ?? { bin, series, indices: [] };
+      const group = groups.get(groupKey) ?? { bin, series, rawSeries, indices: [] };
       group.indices.push(index);
       groups.set(groupKey, group);
     }
@@ -342,9 +377,7 @@ export function prepareBinnedData<Row>(
     const contributingIndexSet = new Set(contributingIndices);
     for (const index of group.indices) {
       if (!contributingIndexSet.has(index)) {
-        omittedKeys.add(
-          sourceKeyForDatum(rows[index]!, index, rootRows, rowKey, sourceIndexByRow, props.key),
-        );
+        omittedKeys.add(sources.keyAt(index));
       }
     }
     const rowIndex = contributingIndices[0] ?? group.indices[0]!;
@@ -355,39 +388,42 @@ export function prepareBinnedData<Row>(
       serializeValue(group.bin.x1),
       group.series,
     );
-    const source = sourceIdentity(row, rootRows, rowKey, sourceIndexByRow);
-    const sourceKey = sourceKeyForDatum(
-      row,
-      rowIndex,
-      rootRows,
-      rowKey,
-      sourceIndexByRow,
-      props.key,
-    );
-    const sourceKeys = lineageKeys(rows, contributingIndices, rootRows, rowKey, sourceIndexByRow);
-    if (!isFiniteNumber(value)) {
+    const sourceKey = sources.keyAt(rowIndex);
+    const sourceKeys = sources.lineage(contributingIndices);
+    const defined = isFiniteNumber(value);
+    if (!defined) {
       omittedKeys.add(sourceKey);
-      continue;
+      if (kind === "Bar") continue;
     }
     const x0 = wasDate ? new Date(group.bin.x0) : group.bin.x0;
     const x1 = wasDate ? new Date(group.bin.x1) : group.bin.x1;
     result.push(
       Object.freeze({
         row,
-        sourceIndex: source?.sourceIndex ?? sourceIndexByKey.get(sourceKey) ?? -1,
+        sourceIndex: sources.indexAt(rowIndex) ?? sourceIndexByKey.get(sourceKey) ?? -1,
         sourceKeys,
         key,
+        defined,
         x: wasDate
           ? new Date((group.bin.x0 + group.bin.x1) / 2)
           : (group.bin.x0 + group.bin.x1) / 2,
         y: value,
         bin0: x0,
         bin1: x1,
-        fillValue: readChannel<Row>(row, rowIndex, props.fill ?? props.category),
+        fillValue:
+          props.group != null && props.fill === props.group
+            ? group.rawSeries
+            : readChannel<Row>(row, rowIndex, props.fill ?? props.category),
         strokeValue: readChannel<Row>(row, rowIndex, props.stroke),
         titleValue: readChannel<Row>(row, rowIndex, props.title),
         series: group.series,
-        values: Object.freeze({ x0, x1, y: value, series: group.series }),
+        values: Object.freeze({
+          x0,
+          x1,
+          y: value,
+          series: group.series,
+          ...(props.group != null && { group: group.rawSeries }),
+        }),
       }),
     );
   }
@@ -399,25 +435,27 @@ export function prepareBinnedData<Row>(
 }
 
 export function prepareAggregatedData<Row>(
+  kind: "Area" | "Bar",
   rows: readonly Row[],
-  rootRows: readonly Row[],
-  rowKey: PlotRowKey<Row>,
+  sources: AggregateSources,
   sourceIndexByKey: ReadonlyMap<PlotKey, number>,
-  sourceIndexByRow: ReadonlyMap<Row, number>,
   props: Readonly<Record<string, unknown>>,
   omittedKeys: Set<PlotKey>,
 ): readonly PreparedDatum<Row>[] {
-  const groups = new Map<string, { x: unknown; series: string | null; indices: number[] }>();
+  const groups = new Map<
+    string,
+    { x: unknown; series: string | null; rawSeries: unknown; indices: number[] }
+  >();
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
     const x = readChannel<Row>(row, index, props.x);
-    if (!validScaleValue(x)) {
-      omittedKeys.add(sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key));
+    const { series, rawSeries } = resolveSeries(row, index, props);
+    if (!validScaleValue(x) || (props.group != null && series == null)) {
+      omittedKeys.add(sources.keyAt(index));
       continue;
     }
-    const series = resolveSeries(row, index, props);
     const groupKey = compositeIdentity(serializeValue(x), series);
-    const group = groups.get(groupKey) ?? { x, series, indices: [] };
+    const group = groups.get(groupKey) ?? { x, series, rawSeries, indices: [] };
     group.indices.push(index);
     groups.set(groupKey, group);
   }
@@ -428,41 +466,41 @@ export function prepareAggregatedData<Row>(
     const contributingIndexSet = new Set(contributingIndices);
     for (const candidate of group.indices) {
       if (!contributingIndexSet.has(candidate)) {
-        omittedKeys.add(
-          sourceKeyForDatum(
-            rows[candidate]!,
-            candidate,
-            rootRows,
-            rowKey,
-            sourceIndexByRow,
-            props.key,
-          ),
-        );
+        omittedKeys.add(sources.keyAt(candidate));
       }
     }
     const index = contributingIndices[0] ?? group.indices[0]!;
     const row = rows[index]!;
-    const source = sourceIdentity(row, rootRows, rowKey, sourceIndexByRow);
-    const sourceKey = sourceKeyForDatum(row, index, rootRows, rowKey, sourceIndexByRow, props.key);
-    const sourceKeys = lineageKeys(rows, contributingIndices, rootRows, rowKey, sourceIndexByRow);
+    const sourceKey = sources.keyAt(index);
+    const sourceKeys = sources.lineage(contributingIndices);
     const y = aggregateIndices(rows, group.indices, yExpression);
-    if (!isFiniteNumber(y)) {
+    const defined = isFiniteNumber(y);
+    if (!defined) {
       omittedKeys.add(sourceKey);
-      continue;
+      if (kind === "Bar") continue;
     }
     result.push(
       Object.freeze({
         row,
-        sourceIndex: source?.sourceIndex ?? sourceIndexByKey.get(sourceKey) ?? -1,
+        sourceIndex: sources.indexAt(index) ?? sourceIndexByKey.get(sourceKey) ?? -1,
         sourceKeys,
         key: compositeIdentity(serializeValue(group.x), group.series),
+        defined,
         x: group.x,
         y,
-        fillValue: readChannel<Row>(row, index, props.fill ?? props.category),
+        fillValue:
+          props.group != null && props.fill === props.group
+            ? group.rawSeries
+            : readChannel<Row>(row, index, props.fill ?? props.category),
         strokeValue: readChannel<Row>(row, index, props.stroke),
         titleValue: readChannel<Row>(row, index, props.title),
         series: group.series,
-        values: Object.freeze({ x: group.x, y, series: group.series }),
+        values: Object.freeze({
+          x: group.x,
+          y,
+          series: group.series,
+          ...(props.group != null && { group: group.rawSeries }),
+        }),
       }),
     );
   }
@@ -508,13 +546,14 @@ function applyPreparedStack<Row>(
     data.map((datum, index) => ({
       key: serializeValue(datum.x),
       series: datum.series ?? String(index),
-      value: Number(datum.y),
+      value: datum.defined === false ? Number.NaN : Number(datum.y),
       index,
     })),
     options,
   );
   const stackedByIndex = new Map(stacked.map((datum) => [datum.index, datum]));
   return data.map((datum, index) => {
+    if (datum.defined === false) return datum;
     const stack = stackedByIndex.get(index);
     return Object.freeze({
       ...datum,
@@ -566,6 +605,7 @@ function requiredChannelsValid<Row>(
     const bounded = isFiniteNumber(props.min) && isFiniteNumber(props.max) && props.max > props.min;
     return isFiniteNumber(datum.value) && (bounded || datum.value >= 0);
   }
+  if (kind === "Bar" && props.group != null && datum.series == null) return false;
   if (kind === "Text")
     return validScaleValue(datum.x) && validScaleValue(datum.y) && validTextValue(datum.textValue);
   if (kind === "Area") {
@@ -592,7 +632,14 @@ function requiredChannelsValid<Row>(
       (props.y2 == null || validScaleValue(datum.y2))
     );
   }
-  if (kind === "Cell") return validScaleValue(datum.x) && validScaleValue(datum.y);
+  if (kind === "Cell") {
+    return (
+      validScaleValue(datum.x) &&
+      validScaleValue(datum.y) &&
+      (props.value == null || isFiniteNumber(datum.value)) &&
+      (props.fill == null || validPaintScaleValue(datum.fillValue))
+    );
+  }
   return validScaleValue(datum.x) && isFiniteNumber(datum.y);
 }
 
@@ -615,45 +662,31 @@ function sourceIdentity<Row>(
       });
 }
 
-function sourceKeyForDatum<Row>(
-  row: Row,
-  index: number,
-  rootRows: readonly Row[],
-  rowKey: PlotRowKey<Row>,
-  sourceIndexByRow: ReadonlyMap<Row, number>,
-  markKey: unknown,
-): PlotKey {
-  return (
-    sourceIdentity(row, rootRows, rowKey, sourceIndexByRow)?.key ??
-    safeKey(row, index, markKey ?? rowKey)
+function resolveSeriesInput(props: Readonly<Record<string, unknown>>): unknown {
+  const stackInput = props.stack === true || props.stack === false ? undefined : props.stack;
+  return [props.group, stackInput, props.fill, props.category, props.stroke].find(
+    (candidate) => candidate != null && !isConstant(candidate),
   );
 }
 
-function lineageKeys<Row>(
-  rows: readonly Row[],
-  indices: readonly number[],
-  rootRows: readonly Row[],
-  rowKey: PlotRowKey<Row>,
-  sourceIndexByRow: ReadonlyMap<Row, number>,
-): readonly PlotKey[] {
-  const result = new Set<PlotKey>();
-  for (const index of indices) {
-    const source = sourceIdentity(rows[index]!, rootRows, rowKey, sourceIndexByRow);
-    if (source) result.add(source.key);
-  }
-  return Object.freeze([...result]);
+function seriesName(value: unknown, names: Map<string, string>): string | null {
+  if (typeof value !== "string") return channelSeries(value);
+  const cached = names.get(value);
+  if (cached != null) return cached;
+  const name = channelSeries(value)!;
+  names.set(value, name);
+  return name;
 }
 
-function resolveSeries<Row>(
-  row: Row,
-  index: number,
-  props: Readonly<Record<string, unknown>>,
-): string | null {
-  const stackInput = props.stack === true || props.stack === false ? undefined : props.stack;
-  const candidates = [stackInput, props.fill, props.category, props.stroke];
-  const input = candidates.find((candidate) => candidate != null && !isConstant(candidate));
-  if (input == null) return null;
-  return channelSeries(readChannel<Row>(row, index, input));
+function resolveSeries<Row>(row: Row, index: number, props: Readonly<Record<string, unknown>>) {
+  const input = resolveSeriesInput(props);
+  const rawSeries = input == null ? null : readChannel<Row>(row, index, input);
+  return { rawSeries, series: channelSeries(rawSeries) };
+}
+
+function addPosition(use: ScaleUse, start: unknown, end: unknown): void {
+  if (start != null) use.values.push(start);
+  if (end != null) use.values.push(end);
 }
 
 export function collectScaleUses<Row>(
@@ -696,11 +729,12 @@ export function collectScaleUses<Row>(
       if (isFiniteNumber(mark.props.min)) xUse.values.push(mark.props.min);
       if (isFiniteNumber(mark.props.max)) xUse.values.push(mark.props.max);
       for (const datum of mark.data) {
-        xUse.values.push(
+        addPosition(
+          xUse,
           boundMeterValue(datum.stack0 ?? 0, mark.props),
           boundMeterValue(datum.stack1 ?? datum.y, mark.props),
         );
-        yUse.values.push(datum.x);
+        addPosition(yUse, datum.bin0 ?? datum.x, datum.bin1);
       }
     } else {
       const xUse = get(xName, "x");
@@ -716,8 +750,14 @@ export function collectScaleUses<Row>(
         if (isFiniteNumber(mark.props.max)) yUse.values.push(mark.props.max);
       }
       for (const datum of mark.data) {
-        xUse.values.push(datum.bin0 ?? datum.x, datum.bin1 ?? datum.x2);
-        yUse.values.push(
+        if (datum.defined === false) {
+          if (validScaleValue(datum.x)) addPosition(xUse, datum.bin0 ?? datum.x, datum.bin1);
+          if (mark.kind === "Cell" && validScaleValue(datum.y)) yUse.values.push(datum.y);
+          continue;
+        }
+        addPosition(xUse, datum.bin0 ?? datum.x, datum.bin1 ?? datum.x2);
+        addPosition(
+          yUse,
           mark.kind === "Bar"
             ? boundMeterValue(datum.stack0 ?? datum.y, mark.props)
             : (datum.stack0 ?? datum.y),
@@ -728,24 +768,17 @@ export function collectScaleUses<Row>(
       }
     }
 
-    const colorValues: unknown[] = [];
+    const useFill = !isConstant(mark.props.fill);
+    const useStroke = !isConstant(mark.props.stroke);
+    let colorUse: ScaleUse | undefined;
     for (const datum of mark.data) {
-      if (!isConstant(mark.props.fill)) {
-        if (datum.fillValue != null) colorValues.push(datum.fillValue);
-        else if (mark.kind === "Cell" && datum.value != null) colorValues.push(datum.value);
-      }
-      if (!isConstant(mark.props.stroke) && datum.strokeValue != null) {
-        colorValues.push(datum.strokeValue);
-      }
+      if (datum.defined === false) continue;
+      const fill = datum.fillValue ?? (mark.kind === "Cell" ? datum.value : undefined);
+      if (useFill && fill != null) (colorUse ??= get(colorName, "color")).values.push(fill);
+      if (useStroke && datum.strokeValue != null)
+        (colorUse ??= get(colorName, "color")).values.push(datum.strokeValue);
     }
-    if (colorValues.length > 0) get(colorName, "color").values.push(...colorValues);
-  }
-  for (const use of uses.values()) {
-    use.values.splice(
-      0,
-      use.values.length,
-      ...use.values.filter((value) => value !== undefined && value !== null),
-    );
+    if (colorUse && mark.props.group != null) colorUse.ordinal = true;
   }
   return uses;
 }
@@ -772,8 +805,10 @@ export function collectInvalidLogSourceKeys<Row>(
     if (mark.kind === "Arc") continue;
     const xName = String(mark.props.xScale ?? "x");
     const yName = String(mark.props.yScale ?? "y");
+    if (scales[xName]?.type !== "log" && scales[yName]?.type !== "log") continue;
     const horizontal = mark.kind === "Bar" && mark.props.orientation === "horizontal";
     for (const datum of mark.data) {
+      if (datum.defined === false) continue;
       const invalidX = horizontal
         ? invalidFor(xName, [
             boundMeterValue(datum.stack0 ?? 0, mark.props),
@@ -781,7 +816,7 @@ export function collectInvalidLogSourceKeys<Row>(
           ])
         : invalidFor(xName, [datum.bin0 ?? datum.x, datum.bin1 ?? datum.x2]);
       const invalidY = horizontal
-        ? invalidFor(yName, [datum.x])
+        ? invalidFor(yName, [datum.bin0 ?? datum.x, datum.bin1])
         : invalidFor(yName, [datum.stack0 ?? datum.y, datum.stack1 ?? datum.y2]);
       if (invalidX || invalidY) omit(datum);
     }
@@ -793,6 +828,8 @@ export function compileMark<Row>(
   scales: Readonly<Record<string, ResolvedScale>>,
   plotArea: { x: number; y: number; width: number; height: number },
   startOrder: number,
+  measure: MeasureText,
+  placeLabel?: PlaceLabel,
 ): {
   marks: SceneMark<Row>[];
   hits: HitRegion<Row>[];
@@ -816,7 +853,7 @@ export function compileMark<Row>(
     case "Rule":
       return compileRules(mark, scales, plotArea, startOrder);
     case "Text":
-      return compileTexts(mark, scales, plotArea, startOrder);
+      return compileTexts(mark, scales, plotArea, startOrder, measure, placeLabel);
   }
 }
 

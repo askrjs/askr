@@ -1,5 +1,5 @@
 import type { PlotDescriptor } from "../descriptors";
-import type { AxisProps, ScaleDomainValue, ScaleValue } from "../model";
+import type { AxisProps } from "../model";
 import { isFiniteNumber } from "../transforms";
 import type { ResolvedScale } from "../scales";
 import type {
@@ -7,52 +7,46 @@ import type {
   SceneGrid,
   SceneInteractions,
   SceneLegend,
-  SceneTick,
+  LegendSymbol,
 } from "../scene-model";
 import { MARK_KINDS, channelSeries, isConstant, type ScaleUse } from "./shared";
+import { layoutTicks, type MeasureText } from "./ticks";
 import { isColorScale, scaleChannel } from "./scales";
 
-export function resolveAxes(
+export function resolveAxisSpecs(
   descriptors: readonly PlotDescriptor[],
-  scales: Readonly<Record<string, ResolvedScale>>,
   uses: ReadonlyMap<string, ScaleUse>,
   cartesian: boolean,
-  locale = "en-US",
-): SceneAxis[] {
+) {
   const explicit = descriptors.filter((descriptor) => descriptor.kind === "Axis");
   const specs: AxisProps[] =
     explicit.length > 0
       ? explicit.map((descriptor) => descriptor.props as AxisProps)
       : cartesian
         ? (["x", "y"] as const).flatMap((axis): AxisProps[] => {
-            const scale = [...uses.values()].find(
-              (use) => use.channel === axis && scales[use.name] != null,
-            );
+            const scale = [...uses.values()].find((use) => use.channel === axis);
             return scale
               ? [
                   {
                     axis,
                     scale: scale.name,
                     orient: axis === "x" ? "bottom" : "left",
+                    grid:
+                      axis === "y" &&
+                      !scale.band &&
+                      descriptors.some((d) => ["Bar", "Line", "Point", "Area"].includes(d.kind)) &&
+                      !descriptors.some((d) => d.kind === "Grid"),
                   },
                 ]
               : [];
           })
         : [];
-  const result: SceneAxis[] = [];
+  const result = [];
   for (let index = 0; index < specs.length; index += 1) {
     const spec = specs[index]!;
     validateAxisSpec(spec);
     const scaleName =
       spec.scale ?? spec.axis ?? (spec.orient === "left" || spec.orient === "right" ? "y" : "x");
-    const scale = scales[scaleName];
-    if (!scale) {
-      if (explicit.length > 0) throw new Error(`Axis references unknown scale ${scaleName}.`);
-      continue;
-    }
-    if (isColorScale(scale)) {
-      throw new TypeError(`Axis cannot use color scale ${scaleName}.`);
-    }
     const declaredChannel = scaleChannel(descriptors, uses, scaleName);
     const axisChannel = spec.axis ?? declaredChannel ?? (scaleName === "y" ? "y" : "x");
     if (declaredChannel && spec.axis && declaredChannel !== spec.axis) {
@@ -70,64 +64,40 @@ export function resolveAxes(
       );
     }
     const horizontal = orientation === "top" || orientation === "bottom";
-    const numericRange = scale.range.filter((value): value is number => typeof value === "number");
-    const rangeSpan =
-      numericRange.length > 1
-        ? Math.abs(numericRange[numericRange.length - 1]! - numericRange[0]!)
-        : 320;
-    const adaptiveTickCount = Math.max(2, Math.round(rangeSpan / (horizontal ? 80 : 48)));
-    const rawTicks = scale.ticks(spec.tickCount ?? adaptiveTickCount);
-    const tickValues = collisionAwareTickValues(rawTicks, scale, horizontal, rangeSpan);
-    const ticks: SceneTick[] = [];
-    for (const value of tickValues) {
-      if (typeof value === "boolean") continue;
-      const mapped = scale.map(value);
-      if (typeof mapped !== "number" || !Number.isFinite(mapped)) continue;
-      const rawLabel = spec.tickFormat?.(value) ?? formatTick(value, locale, scale);
-      const available = horizontal ? Math.max(24, rangeSpan / Math.max(1, tickValues.length)) : 120;
-      ticks.push(
-        Object.freeze({
-          value,
-          position: mapped + (scale.bandwidth ?? 0) / 2,
-          label: ellipsizeTick(rawLabel, available),
-        }),
-      );
-    }
-    result.push(
-      Object.freeze({
-        id: `axis-${scaleName}-${orientation}-${index}`,
-        scale: scaleName,
-        orientation,
-        label: spec.label ?? null,
-        ticks: Object.freeze(ticks),
-        grid: spec.grid ?? false,
-      }),
-    );
+    result.push({ spec, scaleName, horizontal, orientation, index });
   }
   return result;
 }
 
-function collisionAwareTickValues(
-  values: readonly ScaleDomainValue[],
-  scale: ResolvedScale,
-  horizontal: boolean,
-  rangeSpan: number,
-): readonly ScaleDomainValue[] {
-  if (!horizontal || (scale.type !== "band" && scale.type !== "point") || values.length <= 2)
-    return values;
-  const spacing = rangeSpan / Math.max(1, values.length - 1);
-  const widest = Math.max(...values.map((value) => String(value).length * 7 + 12));
-  const step = Math.max(1, Math.ceil(widest / Math.max(1, spacing)));
-  if (step === 1) return values;
-  const retained = values.filter(
-    (_value, index) => index === 0 || index === values.length - 1 || index % step === 0,
+export function resolveAxis(
+  axis: ReturnType<typeof resolveAxisSpecs>[number],
+  scales: Readonly<Record<string, ResolvedScale>>,
+  uses: ReadonlyMap<string, ScaleUse>,
+  width: number,
+  measure: MeasureText,
+  locale = "en-US",
+): SceneAxis {
+  const { spec, scaleName, horizontal, orientation, index } = axis;
+  const scale = scales[scaleName];
+  if (!scale) throw new Error(`Axis references unknown scale ${scaleName}.`);
+  if (isColorScale(scale)) throw new TypeError(`Axis cannot use color scale ${scaleName}.`);
+  const ticks = layoutTicks(
+    spec,
+    scale,
+    horizontal,
+    locale,
+    width,
+    measure,
+    uses.get(scaleName)?.values,
   );
-  return Object.freeze(retained);
-}
-
-function ellipsizeTick(label: string, availablePixels: number): string {
-  const characters = Math.max(4, Math.floor(availablePixels / 7));
-  return label.length <= characters ? label : `${label.slice(0, Math.max(1, characters - 1))}…`;
+  return Object.freeze({
+    id: `axis-${scaleName}-${orientation}-${index}`,
+    scale: scaleName,
+    orientation,
+    label: spec.label ?? null,
+    ticks: Object.freeze(ticks),
+    grid: spec.grid ?? false,
+  });
 }
 
 export function resolveGrids(
@@ -148,7 +118,7 @@ export function resolveGrids(
         },
     );
   for (const axis of axes) {
-    if (axis.grid)
+    if (axis.grid && !specs.some((spec) => (spec.scale ?? spec.axis ?? "y") === axis.scale))
       specs.push({
         scale: axis.scale,
         axis: axis.orientation === "left" || axis.orientation === "right" ? "y" : "x",
@@ -178,11 +148,15 @@ export function resolveGrids(
     if (declaredChannel && spec.axis && declaredChannel !== spec.axis) {
       throw new TypeError(`Grid ${spec.axis} cannot use ${declaredChannel}-channel scale ${name}.`);
     }
-    const positions = scale
-      .ticks(spec.tickCount ?? 5)
-      .map((value) => scale.map(value))
-      .filter((value): value is number => typeof value === "number" && Number.isFinite(value))
-      .map((value) => value + (scale.bandwidth ?? 0) / 2);
+    const matchingAxis =
+      spec.tickCount == null ? axes.find((candidate) => candidate.scale === name) : undefined;
+    const positions = matchingAxis
+      ? matchingAxis.ticks.map((tick) => tick.position)
+      : scale
+          .ticks(spec.tickCount ?? 5)
+          .map((value) => scale.map(value))
+          .filter((value): value is number => typeof value === "number" && Number.isFinite(value))
+          .map((value) => value + (scale.bandwidth ?? 0) / 2);
     return [
       Object.freeze({
         id: `grid-${name}-${index}`,
@@ -198,7 +172,8 @@ export function resolveLegends(
   descriptors: readonly PlotDescriptor[],
   scales: Readonly<Record<string, ResolvedScale>>,
   uses: ReadonlyMap<string, ScaleUse>,
-  emptyData: boolean,
+  symbols: ReadonlyMap<string, ReadonlyMap<string, LegendSymbol>>,
+  locale = "en-US",
 ): SceneLegend[] {
   const explicit = descriptors.filter((descriptor) => descriptor.kind === "Legend");
   const colorScales = [...uses.values()].filter((use) => use.channel === "color");
@@ -221,7 +196,8 @@ export function resolveLegends(
     }
     const name = spec.scale ?? "color";
     const scale = scales[name];
-    if (!scale && emptyData && inferred) return [];
+    // No domain to describe when every color value is absent, even if other layers rendered.
+    if (!scale && inferred) return [];
     if (!scale) throw new Error(`Legend references unknown scale ${name}.`);
     if (!isColorScale(scale)) {
       throw new TypeError(`Legend requires a color scale, received ${name}.`);
@@ -237,10 +213,18 @@ export function resolveLegends(
         `Interactive legend ${name} cannot filter a mark with different data-driven fill and stroke channels.`,
       );
     }
+    const continuous = scale.type === "continuous-color";
+    const numbers = continuous
+      ? new Intl.NumberFormat(locale, { maximumSignificantDigits: 17 })
+      : null;
     const items = scale.domain.map((value) =>
       Object.freeze({
+        ...symbols.get(name)?.get(channelSeries(value) ?? "missing:"),
         value: channelSeries(value) ?? "missing:",
-        label: String(value instanceof Date ? value.toISOString() : value),
+        label:
+          typeof value === "number" && numbers
+            ? numbers.format(value)
+            : String(value instanceof Date ? value.toISOString() : value),
         color: String(scale.map(value) ?? "transparent"),
       }),
     );
@@ -251,6 +235,7 @@ export function resolveLegends(
         interactive: spec.interactive === true,
         position: isLegendPosition(spec.position) ? spec.position : "bottom",
         items: Object.freeze(items),
+        ...(continuous ? { ramp: Object.freeze(scale.range.map(String)) } : {}),
       }),
     ];
   });
@@ -362,49 +347,6 @@ export function resolveInteractions(
         })
       : null,
   });
-}
-
-function formatTick(value: ScaleValue, locale: string, scale: ResolvedScale): string {
-  if (value instanceof Date) {
-    const dates = scale.domain.filter((candidate): candidate is Date => candidate instanceof Date);
-    const span =
-      dates.length < 2
-        ? Number.POSITIVE_INFINITY
-        : Math.abs(dates[dates.length - 1]!.getTime() - dates[0]!.getTime());
-    const timeZone = scale.type === "utc" ? "UTC" : undefined;
-    if (span < 2 * 60 * 1000) {
-      return new Intl.DateTimeFormat(locale, {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-        timeZone,
-      }).format(value);
-    }
-    if (span < 24 * 60 * 60 * 1000) {
-      return new Intl.DateTimeFormat(locale, {
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-        timeZone,
-      }).format(value);
-    }
-    if (span < 90 * 24 * 60 * 60 * 1000) {
-      return new Intl.DateTimeFormat(locale, {
-        month: "short",
-        day: "numeric",
-        timeZone,
-      }).format(value);
-    }
-    return new Intl.DateTimeFormat(locale, {
-      month: "short",
-      year: "numeric",
-      timeZone,
-    }).format(value);
-  }
-  if (typeof value === "number")
-    return new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(value);
-  return value;
 }
 
 function validateAxisSpec(spec: AxisProps): void {

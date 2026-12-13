@@ -45,7 +45,7 @@ export function compileRects<Row>(
     if (!intersectsPlot(sceneMark.x, sceneMark.y, sceneMark.width, sceneMark.height, plotArea))
       continue;
     marks.push(sceneMark);
-    hits.push(rectHit(sceneMark, datum, startOrder + hits.length));
+    hits.push(rectHit(sceneMark, datum, mark.ordinal, startOrder + hits.length));
   }
   return { marks, hits };
 }

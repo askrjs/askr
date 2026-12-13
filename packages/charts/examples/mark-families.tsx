@@ -1,212 +1,319 @@
 import { constant, createPlot, partition } from "@askrjs/charts";
 
-type CartesianRow = {
-  id: string;
-  timestamp: Date;
-  category: string;
-  value: number;
-  low: number;
-  high: number;
-  weight: number;
-};
+import { aboveForecast, demand, launch, launchOrders, peak, traffic } from "./launch-data";
 
-type ShareRow = { id: string; category: string; value: number };
-type HeatRow = { id: string; day: string; hour: string; requests: number };
-type FrameRow = {
-  id: string;
-  parentId: string | null;
-  label: string;
-  service: string;
-  durationMs: number;
-};
-type TimelineRow = {
-  id: string;
-  startedAt: Date;
-  finishedAt: Date;
-  lane: number;
-  label: string;
-};
-type MeterRow = { id: string; label: string; value: number };
+const Traffic = createPlot<(typeof traffic)[number]>();
+const channels = (["Web", "iOS", "Android"] as const).map((channel) => ({
+  channel,
+  orders: launch[channel],
+  share: `${channel} ${((launch[channel] * 100) / launchOrders).toFixed(1)}%`,
+}));
+const Channels = createPlot<(typeof channels)[number]>();
+const Demand = createPlot<(typeof demand)[number]>();
 
-const CartesianPlot = createPlot<CartesianRow>();
-const SharePlot = createPlot<ShareRow>();
-const HeatPlot = createPlot<HeatRow>();
-const TracePlot = createPlot<FrameRow>();
-const TimelinePlot = createPlot<TimelineRow>();
-const ProgressPlot = createPlot<MeterRow>();
-const GaugePlot = createPlot<MeterRow>();
-
-const cartesianRows: readonly CartesianRow[] = [
-  {
-    id: "mon",
-    timestamp: new Date("2026-07-13T00:00:00Z"),
-    category: "router",
-    value: 18,
-    low: 14,
-    high: 22,
-    weight: 4,
-  },
-  {
-    id: "tue",
-    timestamp: new Date("2026-07-14T00:00:00Z"),
-    category: "data",
-    value: 24,
-    low: 19,
-    high: 28,
-    weight: 6,
-  },
-  {
-    id: "wed",
-    timestamp: new Date("2026-07-15T00:00:00Z"),
-    category: "forms",
-    value: 21,
-    low: 17,
-    high: 25,
-    weight: 5,
-  },
+const duration = 250;
+const frames = [
+  { name: "Checkout", parent: null, service: "Gateway", start: 0, ms: duration },
+  { name: "Auth", parent: "Checkout", service: "Identity", start: 0, ms: 50 },
+  { name: "Cart", parent: "Checkout", service: "API", start: 50, ms: 150 },
+  { name: "Save", parent: "Checkout", service: "Storage", start: 200, ms: 50 },
+  { name: "Items", parent: "Cart", service: "Storage", start: 50, ms: 75 },
+  { name: "Prices", parent: "Cart", service: "Storage", start: 125, ms: 75 },
 ];
+const Trace = createPlot<(typeof frames)[number]>();
 
-const shareRows: readonly ShareRow[] = [
-  { id: "router", category: "Router", value: 42 },
-  { id: "data", category: "Data", value: 35 },
-  { id: "forms", category: "Forms", value: 23 },
-];
+const release = [
+  { stage: "Build", start: 0, end: 6 },
+  { stage: "Test", start: 6, end: 18 },
+  { stage: "Deploy", start: 18, end: 26 },
+  { stage: "Verify", start: 26, end: 30 },
+].map((row, lane) => ({ ...row, lane }));
+const Timeline = createPlot<(typeof release)[number]>();
 
-const heatRows: readonly HeatRow[] = [
-  { id: "mon-09", day: "Mon", hour: "09:00", requests: 14 },
-  { id: "mon-10", day: "Mon", hour: "10:00", requests: 22 },
-  { id: "tue-09", day: "Tue", hour: "09:00", requests: 18 },
-  { id: "tue-10", day: "Tue", hour: "10:00", requests: 27 },
-];
+const migration = [{ name: "Orders", percent: 64 }];
+const storage = [{ name: "Used", percent: 72 }];
+const Meter = createPlot<(typeof storage)[number]>();
+const blue = constant("var(--ak-chart-series-1)");
+const surface = constant("var(--ak-chart-surface)");
 
-const frames: readonly FrameRow[] = [
-  {
-    id: "request",
-    parentId: null,
-    label: "HTTP request",
-    service: "edge",
-    durationMs: 246,
-  },
-  {
-    id: "auth",
-    parentId: "request",
-    label: "Authenticate",
-    service: "edge",
-    durationMs: 42,
-  },
-  {
-    id: "query",
-    parentId: "request",
-    label: "Query",
-    service: "database",
-    durationMs: 154,
-  },
-  {
-    id: "shape",
-    parentId: "request",
-    label: "Shape response",
-    service: "api",
-    durationMs: 50,
-  },
-];
-
-const timelineRows: readonly TimelineRow[] = [
-  {
-    id: "deploy",
-    startedAt: new Date("2026-07-17T12:00:00Z"),
-    finishedAt: new Date("2026-07-17T12:08:00Z"),
-    lane: 1,
-    label: "Deploy",
-  },
-  {
-    id: "verify",
-    startedAt: new Date("2026-07-17T12:08:00Z"),
-    finishedAt: new Date("2026-07-17T12:15:00Z"),
-    lane: 2,
-    label: "Verify",
-  },
-];
-
-const progressRows: readonly MeterRow[] = [{ id: "migration", label: "Migration", value: 64 }];
-const gaugeRows: readonly MeterRow[] = [{ id: "storage", label: "Storage", value: 72 }];
+const ink = constant("var(--ak-chart-text)");
+const emphasis = constant("var(--ak-chart-series-3)");
+const clock = (minute: unknown) => `12:${String(minute).padStart(2, "0")}`;
 
 export function MarkFamilies() {
   return (
     <>
-      <CartesianPlot.Root data={cartesianRows} rowKey="id" label="Cartesian mark families">
-        <CartesianPlot.Bar x="timestamp" y="value" fill="category" opacity={0.32} />
-        <CartesianPlot.Area x="timestamp" y="high" y2="low" fill={constant("#2563eb")} />
-        <CartesianPlot.Line x="timestamp" y="value" stroke={constant("#7c3aed")} />
-        <CartesianPlot.Point x="timestamp" y="value" r="weight" shape="diamond" />
-        <CartesianPlot.Legend interactive />
-        <CartesianPlot.Tooltip />
-      </CartesianPlot.Root>
+      <LaunchDemand />
+      <Infrastructure />
+    </>
+  );
+}
 
-      <SharePlot.Root data={shareRows} rowKey="id" label="Subsystem event share">
-        <SharePlot.Arc
-          value="value"
-          category="category"
-          innerRadius={48}
-          padAngle={0.02}
-          cornerRadius={6}
+export function LaunchDemand() {
+  return (
+    <>
+      <Traffic.Root
+        data={traffic}
+        rowKey="minute"
+        label="Orders every five minutes after launch"
+        title="The first hour of orders"
+        headingLevel={3}
+        description="Each point starts a five-minute window in UTC. Orange dots mark orders above the shaded forecast range."
+        summary={`From 12:35 to 12:45, customers placed ${aboveForecast} more orders than the upper forecast.`}
+        height={302}
+      >
+        <Traffic.Scale channel="y" domain={[0, 100]} />
+        <Traffic.Area
+          x="minute"
+          y="high"
+          y2="low"
+          fill={blue}
+          stroke={constant("none")}
+          opacity={0.23}
         />
-        <SharePlot.Legend interactive position="bottom" />
-        <SharePlot.Tooltip channels={["category", "value"]} />
-      </SharePlot.Root>
+        <Traffic.Line x="minute" y="orders" stroke={blue} strokeWidth={2.5} />
+        <Traffic.Point
+          data={traffic.filter((row) => row.orders > row.high)}
+          x="minute"
+          y="orders"
+          fill={emphasis}
+          stroke={surface}
+          r={5}
+        />
+        <Traffic.Text
+          data={[peak]}
+          placement="auto"
+          x="minute"
+          y="orders"
+          text={({ orders }) => `${orders} orders`}
+          fill={ink}
+          font="600 13px system-ui"
+        />
+        <Traffic.Axis axis="x" tickFormat={clock} />
+        <Traffic.Axis axis="y" grid />
+        <Traffic.Tooltip
+          mode="x"
+          channels={["minute", "orders", "low", "high"]}
+          format={({ minute, orders, low, high }) =>
+            `${clock(minute)} UTC · ${orders} orders (forecast ${low}–${high})`
+          }
+        />
+        <Traffic.Crosshair axes="x" />
+      </Traffic.Root>
 
-      <HeatPlot.Root data={heatRows} rowKey="id" label="Request heatmap">
-        <HeatPlot.Cell x="day" y="hour" value="requests" inset={1} />
-        <HeatPlot.Legend label="Requests" />
-        <HeatPlot.Tooltip channels={["day", "hour", "requests"]} />
-      </HeatPlot.Root>
+      <Channels.Root
+        data={channels}
+        rowKey="channel"
+        label="Order share by channel"
+        title="Apps accounted for 50.3% of orders"
+        headingLevel={3}
+        description="Share of completed orders on Saturday."
+        summary="iOS accounted for 450 orders and Android for 320."
+        height={256}
+      >
+        <Channels.Arc
+          value="orders"
+          category="share"
+          innerRadius={67}
+          padAngle={0.025}
+          cornerRadius={3}
+        />
+        <Channels.Legend interactive />
+        <Channels.Tooltip
+          channels={["share", "orders"]}
+          format={({ share, orders }) => `${share} · ${orders} orders`}
+        />
+      </Channels.Root>
 
-      <TracePlot.Root data={frames} rowKey="id" label="Request flame graph">
-        <TracePlot.Rect
-          transform={partition<FrameRow>({
-            id: "id",
-            parentId: "parentId",
-            value: "durationMs",
-            padding: 0.004,
-          })}
+      <Demand.Root
+        data={demand}
+        rowKey={({ day, time }) => `${day}-${time}`}
+        label="Orders by weekday and hour"
+        title="An unusual midday rush"
+        headingLevel={3}
+        description="Orders every two hours, by start time in UTC."
+        summary="On every other day, orders peaked at 18:00 UTC."
+        height={256}
+      >
+        <Demand.Scale channel="y" type="band" reverse />
+        <Demand.Scale
+          channel="color"
+          type="continuous-color"
+          domain={[0, 800]}
+          range={["#eef4fc", "#88bce7", "#488cc9", "#2762b0", "#183e87", "#162b56"]}
+        />
+        <Demand.Cell x="day" y="time" value="orders" inset={1} />
+        <Demand.Text
+          data={demand.filter(({ orders }) => orders > 400)}
+          x="day"
+          y="time"
+          text="orders"
+          align="center"
+          baseline="middle"
+          font="600 10px system-ui"
+          fill={constant("#fff")}
+        />
+        <Demand.Axis axis="x" tickFormat={(day) => String(day).slice(0, 2)} />
+        <Demand.Axis axis="y" />
+        <Demand.Legend label="Orders" />
+        <Demand.Tooltip
+          mode="mark"
+          channels={["day", "time", "orders"]}
+          format={({ day, time, orders }) => `${day} ${time} · ${orders} orders`}
+        />
+      </Demand.Root>
+    </>
+  );
+}
+
+export function Infrastructure() {
+  return (
+    <>
+      <Trace.Root
+        data={frames}
+        rowKey="name"
+        label="Checkout request flame graph"
+        title="Inside a 250 ms checkout"
+        headingLevel={3}
+        description="Read from the bottom up. Wider spans took longer."
+        summary="The cart took 60% of the request time, split evenly between items and prices."
+        height={224}
+      >
+        <Trace.Scale channel="x" domain={[0, 1]} />
+        <Trace.Scale channel="y" domain={[0, 1]} />
+        <Trace.Scale
+          channel="color"
+          type="ordinal-color"
+          range={["#324460", "#7951ab", "#036c9e", "#0d7667"]}
+        />
+        <Trace.Rect
+          transform={partition({ id: "name", parentId: "parent", value: "ms", padding: 0.008 })}
           fill="service"
-          title="label"
+          title="name"
+          radius={3}
         />
-        <TracePlot.Legend interactive label="Service" />
-        <TracePlot.Tooltip channels={["label", "durationMs"]} />
-      </TracePlot.Root>
+        <Trace.Text
+          x={({ start, ms }) => (start + ms / 2) / duration}
+          y={({ parent }) => (parent === null ? 1 / 6 : parent === "Checkout" ? 1 / 2 : 5 / 6)}
+          text="name"
+          align="center"
+          baseline="middle"
+          fill={constant("#fff")}
+        />
+        <Trace.Axis axis="x" tickFormat={(x) => `${Math.round(Number(x) * duration)} ms`} />
+        <Trace.Legend />
+        <Trace.Tooltip
+          mode="mark"
+          channels={["name", "ms"]}
+          format={({ name, ms }) => `${name} · ${ms} ms`}
+        />
+      </Trace.Root>
 
-      <TimelinePlot.Root data={timelineRows} rowKey="id" label="Release timeline">
-        <TimelinePlot.Rule x="startedAt" x2="finishedAt" y="lane" strokeWidth={4} />
-        <TimelinePlot.Point x="startedAt" y="lane" />
-        <TimelinePlot.Text x="startedAt" y="lane" text="label" align="left" />
-        <TimelinePlot.Tooltip channels={["label", "startedAt", "finishedAt"]} />
-      </TimelinePlot.Root>
+      <Timeline.Root
+        data={release}
+        rowKey="stage"
+        label="Release timeline"
+        title="A 30-minute release"
+        headingLevel={3}
+        description="Minutes from build to verification before launch."
+        summary="Tests ran for 12 minutes, 40% of the release."
+        height={264}
+      >
+        <Timeline.Scale channel="x" domain={[-1, 31]} />
+        <Timeline.Scale channel="y" type="band" reverse />
+        <Timeline.Rule x="start" x2="end" y="lane" stroke={blue} strokeWidth={5} />
+        <Timeline.Point x="start" y="lane" fill={blue} stroke={surface} r={5} />
+        <Timeline.Point x="end" y="lane" fill={surface} stroke={blue} r={4} />
+        <Timeline.Text
+          x={({ start, end }) => (start + end) / 2}
+          y="lane"
+          placement="auto"
+          text={({ start, end }) => `${end - start}m`}
+          fill={ink}
+        />
+        <Timeline.Axis axis="x" grid tickFormat={(minute) => `${minute}m`} />
+        <Timeline.Axis axis="y" tickFormat={(lane) => release[Number(lane)]!.stage} />
+        <Timeline.Tooltip
+          mode="mark"
+          channels={["stage", "start", "end"]}
+          format={({ stage, start, end }) => `${stage} · ${Number(end) - Number(start)} min`}
+        />
+      </Timeline.Root>
 
-      <ProgressPlot.Root
-        data={progressRows}
-        rowKey="id"
-        label="Migration progress"
+      <Meter.Root
+        data={migration}
+        rowKey="name"
+        label="Order migration progress"
+        title="Historical orders migrated"
+        headingLevel={3}
+        description="320,000 of 500,000 orders now use the new store."
+        summary="180,000 historical orders remain in the queue."
+        height={178}
         meter={{ role: "meter", min: 0, max: 100, value: 64, valueText: "64%" }}
       >
-        <ProgressPlot.Bar x="label" y="value" min={0} max={100} orientation="horizontal" />
-      </ProgressPlot.Root>
-
-      <GaugePlot.Root
-        data={gaugeRows}
-        rowKey="id"
-        label="Storage used"
-        meter={{ role: "meter", min: 0, max: 100, value: 72, valueText: "72%" }}
-      >
-        <GaugePlot.Arc
-          value="value"
+        <Meter.Scale channel="x" domain={[0, 100]} />
+        <Meter.Scale channel="y" type="band" paddingInner={0.7} />
+        <Meter.Bar
+          x="name"
+          y={constant(100)}
+          orientation="horizontal"
+          fill={constant("var(--ak-chart-grid)")}
+          radius={6}
+        />
+        <Meter.Bar
+          x="name"
+          y="percent"
           min={0}
           max={100}
-          startAngle={-Math.PI}
-          endAngle={0}
-          cornerRadius={8}
-          fill={constant("#059669")}
+          orientation="horizontal"
+          fill={blue}
+          radius={6}
         />
-      </GaugePlot.Root>
+        <Meter.Text
+          x="percent"
+          y="name"
+          text={({ percent }) => `${percent}%`}
+          placement="auto"
+          font="600 14px system-ui"
+          fill={ink}
+        />
+        <Meter.Axis axis="x" tickCount={5} tickFormat={(percent) => `${percent}%`} />
+        <Meter.Tooltip channels={["percent"]} format={({ percent }) => `${percent}% migrated`} />
+      </Meter.Root>
+
+      <Meter.Root
+        data={storage}
+        rowKey="name"
+        label="Storage used"
+        title="Storage in use"
+        headingLevel={3}
+        description="720 GB used out of 1,000 GB."
+        summary="280 GB remain for the next batch of orders."
+        height={178}
+        meter={{ role: "meter", min: 0, max: 100, value: 72, valueText: "72%" }}
+      >
+        <Meter.Arc
+          value={constant(100)}
+          min={0}
+          max={100}
+          startAngle={-Math.PI * 1.25}
+          endAngle={Math.PI * 0.25}
+          innerRadius={51}
+          cornerRadius={6}
+          fill={constant("var(--ak-chart-grid)")}
+        />
+        <Meter.Arc
+          value="percent"
+          min={0}
+          max={100}
+          startAngle={-Math.PI * 1.25}
+          endAngle={Math.PI * 0.25}
+          innerRadius={51}
+          cornerRadius={6}
+          fill={blue}
+        />
+        <Meter.Tooltip channels={["percent"]} format={({ percent }) => `${percent}% used`} />
+      </Meter.Root>
     </>
   );
 }

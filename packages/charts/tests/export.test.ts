@@ -513,6 +513,35 @@ describe("SVG scene serialization", () => {
 });
 
 describe("plot data serialization", () => {
+  it("preserves transformed row order and channel values when labels move automatically", () => {
+    const data = [
+      { id: "a", x: 1, y: 30, forecast: 20 },
+      { id: "b", x: 2, y: 42, forecast: 11 },
+    ];
+    const exportRows = (placement: "fixed" | "auto") => {
+      const compiled = compilePlotScene({
+        rows: data,
+        rowKey: "id",
+        label: "Actual and forecast",
+        descriptors: [
+          descriptor("Text", {
+            data: [data[1]!],
+            x: "x",
+            y: "forecast",
+            text: "forecast",
+            placement,
+          }),
+          descriptor("Point", { x: "x", y: "y" }),
+        ],
+        width: 600,
+        height: 300,
+      });
+      return JSON.parse(serializePlotData(compiled, { rows: "transformed", format: "json" }));
+    };
+    expect(exportRows("fixed")).toEqual([data[1], data[0]]);
+    expect(exportRows("auto")).toEqual([data[1], data[0]]);
+  });
+
   it("should quote structured cells and normalize dates and missing numbers given source rows when exporting CSV", () => {
     const csv = serializePlotData(scene(), {
       rows: "source",

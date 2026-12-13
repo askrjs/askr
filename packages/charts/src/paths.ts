@@ -58,10 +58,14 @@ export function segmentedLinePath(
   segments: readonly (readonly Pick<ScenePoint, "x" | "y">[])[],
   curve: "linear" | "step" | "monotone" = "linear",
 ): string {
-  return segments.map((segment) => linePath(segment, curve)).join("");
+  // A move or a zero-length stroke paints nothing in some Canvas engines.
+  // Give a solitary observation a subpixel stroke so the round caps show it.
+  return segments
+    .map((segment) => linePath(segment, curve) + (segment.length === 1 ? "h0.01" : ""))
+    .join("");
 }
 
-function monotonePath(points: readonly Pick<ScenePoint, "x" | "y">[]): string {
+export function monotoneTangents(points: readonly Pick<ScenePoint, "x" | "y">[]): number[] {
   const slopes = Array.from({ length: points.length - 1 }, () => 0);
   const tangents = Array.from({ length: points.length }, () => 0);
   for (let index = 0; index < points.length - 1; index += 1) {
@@ -93,6 +97,11 @@ function monotonePath(points: readonly Pick<ScenePoint, "x" | "y">[]): string {
     }
   }
 
+  return tangents;
+}
+
+function monotonePath(points: readonly Pick<ScenePoint, "x" | "y">[]): string {
+  const tangents = monotoneTangents(points);
   let path = `M${formatNumber(points[0]!.x)},${formatNumber(points[0]!.y)}`;
   for (let index = 0; index < points.length - 1; index += 1) {
     const left = points[index]!;
@@ -305,50 +314,76 @@ export function roundedRectPath(
   ].join("");
 }
 
+// Clipping to a linearly interpolated endpoint would move a step or change
+// the tangents of a smooth curve. Keep just the adjacent control samples and
+// let the plot clip the path. The compiler only exposes in-view observations.
+export function curveWindow<T>(
+  run: readonly T[],
+  area: { x: number; width: number },
+  curve: "step" | "monotone",
+  x: (sample: T) => number,
+): readonly T[] {
+  const end = area.x + area.width;
+  if (!run.length || x(run[0]!) > end || x(run[run.length - 1]!) < area.x) return [];
+  let first = 0;
+  let last = run.length;
+  while (first < last && x(run[first]!) < area.x) first++;
+  while (last > first && x(run[last - 1]!) > end) last--;
+  const margin = curve === "step" ? 1 : 2;
+  return run.slice(Math.max(0, first - margin), last + margin);
+}
+
 export function downsamplePixelEnvelope<Point extends { x: number; y: number }>(
   points: readonly Point[],
   pixelWidth: number,
 ): readonly Point[] {
-  const immutablePoints = points.map(
-    (point) => Object.freeze({ ...point }) as Readonly<Point> as Point,
+  const samples = pixelEnvelope(
+    points,
+    pixelWidth,
+    (p) => p.x,
+    (p) => p.y,
   );
-  if (immutablePoints.length <= Math.max(4, pixelWidth * 2) || pixelWidth <= 0)
-    return Object.freeze(immutablePoints);
-  const buckets = new Map<
-    number,
-    {
-      first: { point: Point; index: number };
-      last: { point: Point; index: number };
-      min: { point: Point; index: number };
-      max: { point: Point; index: number };
+  return Object.freeze(samples.map((point) => Object.freeze({ ...point })));
+}
+
+/** Reduce one continuous run in screen order. Keep each extremum at its real
+ * sample index, including the lower edge of a ribbon when present. */
+export function pixelEnvelope<T>(
+  data: readonly T[],
+  pixelWidth: number,
+  x: (entry: T) => number,
+  y: (entry: T) => number,
+  baseline?: (entry: T) => number,
+): readonly T[] {
+  if (data.length <= Math.max(4, pixelWidth * 2) || pixelWidth <= 0) return data;
+
+  const result: T[] = [];
+  for (let first = 0; first < data.length;) {
+    const pixel = Math.floor(x(data[first]!));
+    let min = first;
+    let max = first;
+    let minBase = first;
+    let maxBase = first;
+    let end = first + 1;
+    while (end < data.length && Math.floor(x(data[end]!)) === pixel) {
+      const value = y(data[end]!);
+      if (value < y(data[min]!)) min = end;
+      if (value > y(data[max]!)) max = end;
+      if (baseline) {
+        const lower = baseline(data[end]!);
+        if (lower < baseline(data[minBase]!)) minBase = end;
+        if (lower > baseline(data[maxBase]!)) maxBase = end;
+      }
+      end++;
     }
-  >();
-  for (let index = 0; index < immutablePoints.length; index += 1) {
-    const point = immutablePoints[index]!;
-    const entry = { point, index };
-    const bucket = Math.floor(point.x);
-    const current = buckets.get(bucket);
-    if (!current) {
-      buckets.set(bucket, {
-        first: entry,
-        last: entry,
-        min: entry,
-        max: entry,
-      });
-    } else {
-      current.last = entry;
-      if (point.y < current.min.point.y) current.min = entry;
-      if (point.y > current.max.point.y) current.max = entry;
+    const indices = baseline
+      ? [first, min, max, minBase, maxBase, end - 1]
+      : [first, min, max, end - 1];
+    indices.sort((a, b) => a - b);
+    for (let i = 0; i < indices.length; i++) {
+      if (indices[i] !== indices[i - 1]) result.push(data[indices[i]!]!);
     }
+    first = end;
   }
-  const result: Point[] = [];
-  for (const bucket of buckets.values()) {
-    const candidates = [bucket.first, bucket.min, bucket.max, bucket.last].sort(
-      (left, right) => left.index - right.index,
-    );
-    for (const { point } of candidates) {
-      if (result[result.length - 1] !== point) result.push(point);
-    }
-  }
-  return Object.freeze(result);
+  return result;
 }

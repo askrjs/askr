@@ -1,105 +1,94 @@
 import { bin, constant, count, createPlot, movingAverage } from "@askrjs/charts";
 
-type LatencyRow = {
-  id: string;
-  timestamp: Date;
-  latencyMs: number | null;
-  p95: number;
-  outcome: "ok" | "error";
-};
-
-const LatencyPlot = createPlot<LatencyRow>();
-
-const rows: readonly LatencyRow[] = [
-  {
-    id: "request-1",
-    timestamp: new Date("2026-07-17T12:00:00Z"),
-    latencyMs: 82,
-    p95: 184,
-    outcome: "ok",
-  },
-  {
-    id: "request-2",
-    timestamp: new Date("2026-07-17T12:01:00Z"),
-    latencyMs: 136,
-    p95: 192,
-    outcome: "ok",
-  },
-  {
-    id: "request-3",
-    timestamp: new Date("2026-07-17T12:02:00Z"),
-    latencyMs: 418,
-    p95: 221,
-    outcome: "error",
-  },
-  {
-    id: "request-4",
-    timestamp: new Date("2026-07-17T12:03:00Z"),
-    latencyMs: null,
-    p95: 205,
-    outcome: "error",
-  },
-];
+const start = Date.parse("2026-07-18T12:29:00Z");
+const minute = 60_000;
+// Each minute contains a request count, an error count and its observed P95 in ms.
+const minutes = [
+  [14, 0, 145],
+  [18, 0, 152],
+  [16, 1, 148],
+  [21, 1, 164],
+  [25, 2, 180],
+  [31, 5, 265],
+  [36, 7, 327],
+  [34, 4, 303],
+  [26, 2, 268],
+  [21, 1, 196],
+  [17, 0, 145],
+  [16, 0, 138],
+] as const;
+const requests = minutes.flatMap(([total, errors, p95], index) =>
+  Array.from({ length: total }, (_, offset) => ({
+    id: `${index}-${offset}`,
+    timestamp: new Date(start + (index + offset / total) * minute),
+    outcome: offset < total - errors ? "Success" : "Error",
+    midpoint: new Date(start + (index + 0.5) * minute),
+    p95,
+  })),
+);
+const samples = requests.filter((row) => row.timestamp.getTime() % minute === 0);
+const Latency = createPlot<(typeof requests)[number]>();
 
 export function MixedHistogramTrend() {
   return (
-    <LatencyPlot.Root
-      data={rows}
+    <Latency.Root
+      data={requests}
       rowKey="id"
-      label="Latency distribution and P95 trend"
-      title="Request latency"
-      description="Histogram bins by outcome with the rolling P95 trend on UTC time."
-      summary={({ sourceRowCount, omittedRowCount }) =>
-        `${sourceRowCount} requests; ${omittedRowCount} invalid measurements omitted.`
-      }
+      label="Request counts and rolling latency"
+      title="Seven requests failed at the peak"
+      headingLevel={3}
+      description="Bars count requests per minute. The line tracks the three-minute average of P95 latency."
+      summary="At 12:35 UTC, 7 of 36 checkout requests failed. The rolling latency peak followed two minutes later."
+      height={296}
     >
-      <LatencyPlot.Scale name="latency-x" channel="x" type="linear" nice />
-      <LatencyPlot.Scale name="time-x" channel="x" type="utc" nice />
-      <LatencyPlot.Scale name="count-y" channel="y" type="linear" nice />
-      <LatencyPlot.Scale name="p95-y" channel="y" type="symlog" constant={10} nice />
-      <LatencyPlot.Scale
-        name="outcome-color"
+      <Latency.Scale channel="x" type="utc" />
+      <Latency.Scale channel="y" type="linear" domain={[0, 40]} />
+      <Latency.Scale name="latency" channel="y" type="linear" domain={[0, 400]} />
+      <Latency.Scale
         channel="color"
         type="ordinal-color"
-        domain={["ok", "error"]}
-        range={["#059669", "#dc2626"]}
+        domain={["Success", "Error"]}
+        range={["var(--ak-chart-series-1)", "var(--ak-chart-series-3)"]}
       />
-
-      <LatencyPlot.Bar
-        x={bin("latencyMs", { thresholds: 12 })}
+      <Latency.Bar
+        x={bin("timestamp", {
+          interval: minute,
+          domain: [new Date(start), new Date(start + minutes.length * minute)],
+        })}
         y={count()}
         fill="outcome"
         stack="outcome"
-        xScale="latency-x"
-        yScale="count-y"
-        colorScale="outcome-color"
+        stroke={constant("var(--ak-chart-surface)")}
+        radius={0}
+        opacity={0.75}
       />
-      <LatencyPlot.Line
-        x="timestamp"
-        y={movingAverage("p95", { window: 3 })}
-        xScale="time-x"
-        yScale="p95-y"
-        stroke={constant("#7c3aed")}
-        curve="monotone"
+      <Latency.Line
+        data={samples}
+        x="midpoint"
+        y={movingAverage("p95", { window: 3, partial: false })}
+        yScale="latency"
+        stroke={constant("var(--ak-chart-text)")}
+        strokeWidth={2.5}
+        title={constant("Mean P95 (ms)")}
       />
-      <LatencyPlot.Point
-        x="timestamp"
-        y="p95"
-        xScale="time-x"
-        yScale="p95-y"
-        fill={constant("#7c3aed")}
+      <Latency.Axis axis="x" label="Time (UTC)" />
+      <Latency.Axis axis="y" label="Requests" tickCount={4} />
+      <Latency.Axis scale="latency" orient="right" label="Mean P95 (ms)" tickCount={4} />
+      <Latency.Grid axis="y" tickCount={4} />
+      <Latency.Legend />
+      <Latency.Tooltip
+        mode="mark"
+        channels={["x", "x0", "y"]}
+        format={({ x, x0, y }) => {
+          const time = x0 instanceof Date ? x0 : x;
+          if (!(time instanceof Date)) return "";
+          const stamp = time.toISOString().slice(11, 16) + " UTC";
+          if (x0 == null) return `${stamp} · Mean P95 ${Number(y).toFixed(1)} ms`;
+          const [total, errors] = minutes[(time.getTime() - start) / minute]!;
+          return `${stamp} · ${total - errors} succeeded, ${errors} failed`;
+        }}
       />
-
-      <LatencyPlot.Axis scale="latency-x" orient="bottom" label="Latency (ms)" />
-      <LatencyPlot.Axis scale="time-x" orient="top" label="Time (UTC)" />
-      <LatencyPlot.Axis scale="count-y" orient="left" label="Requests" />
-      <LatencyPlot.Axis scale="p95-y" orient="right" label="P95 (ms)" />
-      <LatencyPlot.Grid scale="p95-y" axis="y" />
-      <LatencyPlot.Legend scale="outcome-color" label="Outcome" interactive />
-      <LatencyPlot.Tooltip channels={["timestamp", "latencyMs", "p95", "outcome"]} />
-      <LatencyPlot.Crosshair axes="xy" />
-      <LatencyPlot.Zoom axes="xy" />
-      <LatencyPlot.Brush axis="x" modifier="shift" />
-    </LatencyPlot.Root>
+      <Latency.Crosshair axes="x" />
+    </Latency.Root>
   );
 }

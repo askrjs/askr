@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Preserve missing measurements as gaps in lines, areas and heatmaps. Keep reversed histogram bins and outer bars visible.
+- Measure axis labels, adapt timestamp precision, align grids with ticks and show color ramps and series symbols in legends.
+- Keep pointer, keyboard and crosshair inspection synchronized, support named tooltip fields and preserve axes and backgrounds in PNG exports.
+- Rework the interactive catalog around 14 responsive checkout examples.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

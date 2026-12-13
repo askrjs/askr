@@ -1,8 +1,10 @@
+import { monotoneTangents } from "./paths";
 import type { PlotKey } from "./model";
-import type { HitRegion, HitShape, SceneMark, ScenePoint } from "./scene-model";
+import type { HitRegion, HitShape, SceneAreaMark, SceneMark, ScenePoint } from "./scene-model";
 
 export interface HitIndex<Row> {
   readonly size: number;
+  readonly regions: readonly HitRegion<Row>[];
   readonly cellSize: number;
   query(x: number, y: number): HitRegion<Row> | null;
   queryAll(x: number, y: number): readonly HitRegion<Row>[];
@@ -92,6 +94,7 @@ export function createHitIndex<Row>(
 
   return Object.freeze({
     size: regions.length,
+    regions,
     cellSize,
     query(x: number, y: number) {
       return queryAll(x, y)[0] ?? null;
@@ -212,13 +215,12 @@ export function projectHitRegions<Row>(
   marks: readonly SceneMark<Row>[],
 ): readonly HitRegion<Row>[] {
   if (!regions.length || !marks.length) return Object.freeze([]);
-  // The first matching mark wins, even if a later mark has an exact ID.
   // Index backwards so every key resolves to its earliest position.
   const byKind = new Map<
     SceneMark<Row>["kind"],
     {
-      ids: Map<string, number>;
-      keys: Map<PlotKey, number>;
+      ids: Map<string, SceneMark<Row>>;
+      keys: Map<PlotKey, SceneMark<Row>>;
     }
   >();
   for (let index = marks.length - 1; index >= 0; index--) {
@@ -228,23 +230,29 @@ export function projectHitRegions<Row>(
       lookup = { ids: new Map(), keys: new Map() };
       byKind.set(mark.kind, lookup);
     }
-    lookup.ids.set(mark.id, index);
-    lookup.keys.set(mark.key, index);
+    lookup.ids.set(mark.id, mark);
+    lookup.keys.set(mark.key, mark);
     if (mark.sourceKeys) {
-      for (const key of mark.sourceKeys) lookup.keys.set(key, index);
+      for (const key of mark.sourceKeys) lookup.keys.set(key, mark);
     }
   }
 
   const points = new Map<readonly ScenePoint[], Map<PlotKey, number>>();
+  const lineShapes = new Map<SceneMark<Row>, Map<PlotKey, HitShape>>();
   const projected: HitRegion<Row>[] = [];
   for (const region of regions) {
     const lookup = byKind.get(region.mark);
     if (!lookup) continue;
     const byId = region.markId === undefined ? undefined : lookup.ids.get(region.markId);
-    const byKey = lookup.keys.get(region.key);
-    const mark = marks[Math.min(byId ?? marks.length, byKey ?? marks.length)];
+    // A filtered layer must not borrow another layer's mark for the same row.
+    if (region.markId != null && region.markOrdinal != null && !byId) continue;
+    // A path contains several row keys. projectedShape checks the actual point.
+    const mark =
+      byId && (byId.kind === "line" || byId.kind === "area" || byId.key === region.key)
+        ? byId
+        : lookup.keys.get(region.key);
     if (!mark) continue;
-    const shape = projectedShape(region, mark, points);
+    const shape = projectedShape(region, mark, points, lineShapes);
     if (!shape) continue;
     projected.push(Object.freeze({ ...region, markId: mark.id, shape: Object.freeze(shape) }));
   }
@@ -342,10 +350,118 @@ function pointIndex(
   return indices.get(key) ?? -1;
 }
 
+// The renderer walks the lower boundary backwards. Reuse its tangent
+// calculation once per immutable run, in that same order.
+const topSlopes = new WeakMap<readonly ScenePoint[], number[]>();
+const bottomSlopes = new WeakMap<readonly ScenePoint[], number[]>();
+
+function monotoneHalf(
+  run: readonly ScenePoint[],
+  index: number,
+  direction: number,
+  lower: boolean,
+) {
+  const cache = lower ? bottomSlopes : topSlopes;
+  let slopes = cache.get(run);
+  if (!slopes) {
+    slopes = lower ? monotoneTangents([...run].reverse()).reverse() : monotoneTangents(run);
+    cache.set(run, slopes);
+  }
+  const a = run[index]!;
+  const b = run[index + direction]!;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const start = dx * slopes[index]!;
+  const end = dx * slopes[index + direction]!;
+  // Sample the Hermite cubic from this point to the midpoint. Choose a
+  // subdivision count for half a pixel of chord error, capped for extreme zoom.
+  const c2 = 3 * dy - 2 * start - end;
+  const c3 = start + end - 2 * dy;
+  const curvature = Math.max(Math.abs(2 * c2), Math.abs(2 * c2 + 3 * c3));
+  const steps = Math.max(1, Math.min(64, Math.ceil(Math.sqrt(curvature / 16))));
+  const points = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / (2 * steps);
+    points.push({ x: a.x + t * dx, y: a.y + t * (start + t * (c2 + t * c3)) });
+  }
+  return points;
+}
+
+type Curve = SceneAreaMark<unknown>["curve"];
+
+/** Each observation owns half of each adjacent segment in its continuous run. */
+function curveSlice(
+  run: readonly ScenePoint[],
+  index: number,
+  curve: Curve,
+  edge: "line" | "upper" | "lower",
+) {
+  const point = run[index]!;
+  const half = (direction: number) => {
+    const neighbor = run[index + direction];
+    if (!neighbor) return [edge === "line" ? point : { x: point.x + direction * 4, y: point.y }];
+    if (curve === "monotone") return monotoneHalf(run, index, direction, edge === "lower");
+    const x = (neighbor.x + point.x) / 2;
+    const middle = { x, y: (neighbor.y + point.y) / 2 };
+    if (curve !== "step") return [middle];
+    const corner = { x, y: point.y };
+    return edge === "line" ? [corner, middle] : [corner];
+  };
+  const left = half(-1).reverse();
+  return { points: [...left, point, ...half(1)], anchorIndex: left.length };
+}
+
+export function lineHitShape(
+  segment: readonly ScenePoint[],
+  index: number,
+  curve: Curve,
+  strokeWidth: number,
+): HitShape {
+  const { points, anchorIndex } = curveSlice(segment, index, curve, "line");
+  return Object.freeze({
+    kind: "polyline",
+    anchorIndex,
+    points: Object.freeze(points),
+    tolerance: Math.max(5, strokeWidth / 2),
+  });
+}
+
+export function areaHitShape<Row>(mark: SceneAreaMark<Row>, index: number): HitShape {
+  const top = curveSlice(mark.points, index, mark.curve, "upper");
+  const bottom = curveSlice(mark.baseline, index, mark.curve, "lower");
+  return Object.freeze({
+    kind: "polygon",
+    anchorIndex: top.anchorIndex,
+    points: Object.freeze([...top.points, ...bottom.points.reverse()]),
+  });
+}
+
+export function textHitBounds(
+  x: number,
+  width: number,
+  align: CanvasTextAlign,
+  y: number,
+  baseline: CanvasTextBaseline,
+  height: number,
+) {
+  const left =
+    align === "center" ? x - width / 2 : align === "right" || align === "end" ? x - width : x;
+  const top =
+    baseline === "top" || baseline === "hanging"
+      ? y
+      : baseline === "middle"
+        ? y - height / 2
+        : baseline === "bottom"
+          ? y - height
+          : y - height * 0.8;
+  return { x: left, y: top, width, height };
+}
+
 function projectedShape<Row>(
   region: HitRegion<Row>,
   mark: SceneMark<Row>,
   points: Map<readonly ScenePoint[], Map<PlotKey, number>>,
+  lineShapes: Map<SceneMark<Row>, Map<PlotKey, HitShape>>,
 ): HitShape | null {
   switch (mark.kind) {
     case "bar":
@@ -363,6 +479,7 @@ function projectedShape<Row>(
         outerRadius: mark.outerRadius,
         startAngle: mark.startAngle,
         endAngle: mark.endAngle,
+        cornerRadius: mark.cornerRadius,
       };
     case "rule":
       return {
@@ -374,38 +491,33 @@ function projectedShape<Row>(
         tolerance: Math.max(5, mark.strokeWidth / 2),
       };
     case "line": {
-      const index = pointIndex(points, mark.points, region.key);
-      const point = mark.points[index];
-      if (!point) return null;
-      const previous = mark.points[index - 1];
-      const next = mark.points[index + 1];
-      return {
-        kind: "polyline",
-        points: [previous ?? point, point, next ?? point],
-        tolerance: 5,
-      };
+      let indexed = lineShapes.get(mark);
+      if (!indexed) {
+        indexed = new Map();
+        for (const segment of mark.segments) {
+          for (let index = 0; index < segment.length; index++) {
+            const point = segment[index]!;
+            const key = point.key;
+            if (!indexed.has(key))
+              indexed.set(key, lineHitShape(segment, index, mark.curve, mark.strokeWidth));
+          }
+        }
+        lineShapes.set(mark, indexed);
+      }
+      return indexed.get(region.key) ?? null;
     }
     case "area": {
       const index = pointIndex(points, mark.points, region.key);
-      const point = mark.points[index];
-      const baseline = mark.baseline[index];
-      return point && baseline
-        ? {
-            kind: "polygon",
-            points: [
-              { x: point.x - 4, y: point.y },
-              { x: point.x + 4, y: point.y },
-              { x: point.x + 4, y: baseline.y },
-              { x: point.x - 4, y: baseline.y },
-            ],
-          }
-        : null;
+      return mark.points[index] && mark.baseline[index] ? areaHitShape(mark, index) : null;
     }
     case "text": {
       const old = region.shape;
       const width = old.kind === "text" ? old.width : Math.max(8, mark.text.length * 7);
       const height = old.kind === "text" ? old.height : 14;
-      return { kind: "text", x: mark.x - width / 2, y: mark.y - height / 2, width, height };
+      return {
+        kind: "text",
+        ...textHitBounds(mark.x, width, mark.align, mark.y, mark.baseline, height),
+      };
     }
   }
 }

@@ -32,11 +32,8 @@ export default defineConfig({
   resolve: {
     alias: { "@askrjs/charts": fileURLToPath(new URL("./src/index.ts", import.meta.url)) },
   },
-  // Scan only the harness entry; the default scan walks `examples/` too, which
-  // contains React-flavoured samples that are not resolvable here.
-  optimizeDeps: {
-    entries: ["tests/browser/harness.tsx"],
-  },
+  // Use the same Askr JSX runtime and prebundle list as the visual lab.
+  optimizeDeps: { noDiscovery: true },
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
   },

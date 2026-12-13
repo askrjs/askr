@@ -1,44 +1,179 @@
 :root {
-  color-scheme: light dark;
-  background: var(--ak-chart-bg);
+  color-scheme: light;
   font-family: var(--ak-chart-font-family);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 body {
   margin: 0;
-  background: var(--ak-chart-bg);
   color: var(--ak-chart-text);
+  background: var(--ak-chart-bg);
 }
+
 .ak-visual-lab {
+  --ak-chart-font-size-title: 1.125rem;
+  --ak-chart-font-size-small: 0.8125rem;
+  --ak-chart-series-1: #2558c7;
+  --ak-chart-series-2: #098572;
+  --ak-chart-series-3: #d4552f;
+  --ak-chart-series-4: #7e5fc2;
+  --ak-chart-surface: var(--ak-chart-bg);
   display: grid;
-  width: min(100% - 2rem, 72rem);
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100% - 3rem, 68rem);
   margin-inline: auto;
-  padding-block: 2rem 6rem;
-  gap: 2rem;
+  padding-block: 1.75rem 6rem;
+  gap: clamp(1.75rem, 3.5vw, 3rem);
+  color: var(--ak-chart-text);
+  background: var(--ak-chart-bg);
+  font-variant-numeric: tabular-nums;
 }
-.ak-visual-lab-header {
-  display: grid;
-  gap: 0.375rem;
+
+[data-theme="dark"] .ak-visual-lab {
+  --ak-chart-series-1: #85b4ff;
+  --ak-chart-series-2: #46d2b3;
+  --ak-chart-series-3: #ff976c;
+  --ak-chart-series-4: #bba4fa;
 }
-.ak-visual-lab-header h1,
-.ak-visual-lab-header p,
-.ak-visual-case h2 {
-  margin: 0;
+
+.ak-visual-masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-block-end: 0.875rem;
+  border-block-end: 2px solid currentcolor;
+  font-size: 0.8125rem;
 }
-.ak-visual-lab-kicker {
+
+.ak-visual-masthead strong {
+  letter-spacing: -0.04em;
+  font-weight: 750;
+  font-size: 1.125rem;
+}
+
+.ak-visual-masthead span,
+.ak-visual-lab-header p {
   color: var(--ak-chart-text-muted);
-  font: 600 0.75rem var(--ak-chart-font-family-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
+
+.ak-visual-lab-header h1 {
+  max-width: 25ch;
+  margin: clamp(1.25rem, 3vw, 2.25rem) 0 0.875rem;
+  font:
+    500 clamp(2.5rem, 6vw, 4.5rem)/1.04 Georgia,
+    "Times New Roman",
+    serif;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.ak-visual-lab-header p {
+  max-width: 61ch;
+  margin: 0;
+  text-wrap: pretty;
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  line-height: 1.45;
+}
+
 .ak-visual-case {
   display: grid;
-  gap: 1rem;
-  padding: clamp(1rem, 3vw, 2rem);
-  border: 1px solid var(--ak-chart-border);
-  border-radius: 1rem;
-  background: var(--ak-chart-surface);
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: clamp(2rem, 5vw, 4rem);
+  row-gap: 1.25rem;
 }
-.ak-visual-case > :where(div, section) {
+
+.ak-visual-case > h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.875rem;
+  font-size: clamp(1.375rem, 3vw, 1.875rem);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  font-weight: 650;
+}
+
+.ak-visual-case > h2 span {
+  color: var(--ak-chart-series-1);
+  font: 500 0.875rem var(--ak-chart-font-family-mono);
+  letter-spacing: 0;
+}
+
+.ak-visual-case > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
   min-width: 0;
+  gap: 1rem;
+  padding-block-start: 1.25rem;
+  border-block-start: 1px solid var(--ak-chart-border);
+}
+
+.ak-visual-case .ak-plot-title {
+  letter-spacing: -0.02em;
+}
+
+.ak-visual-case .ak-plot-footer {
+  align-self: end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ak-visual-case [data-slot="plot-body"] {
+  align-self: start;
+}
+
+.ak-visual-case [data-slot="plot-root"]:has([data-slot="plot-live-status"]) .ak-plot-footer {
+  display: flex;
+}
+
+@container (max-width: 24rem) {
+  .ak-visual-case .ak-plot-legend-item {
+    padding-inline: 0.125rem;
+    font-size: 0.75rem;
+  }
+}
+
+.ak-visual-case .ak-plot-summary {
+  color: var(--ak-chart-text);
+  text-wrap: pretty;
+}
+
+.ak-visual-case .ak-plot-data-toggle {
+  padding-inline: 0.125rem;
+  border-color: transparent;
+  color: var(--ak-chart-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.ak-visual-case .ak-plot-control:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@media (min-width: 52rem) {
+  .ak-visual-case {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ak-visual-case:not([data-visual-case="recipe-coverage"]) > section:first-of-type,
+  .ak-visual-case[data-visual-case="recipe-coverage"] > section:last-of-type {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 32rem) {
+  .ak-visual-lab {
+    width: calc(100% - 2rem);
+  }
+  .ak-visual-masthead {
+    display: grid;
+  }
 }

@@ -137,15 +137,17 @@ export function createOperationsRepository(
         ["51-100", "51–100ms", 51, 100],
         ["101-200", "101–200ms", 101, 200],
         ["201-400", "201–400ms", 201, 400],
-        ["400-plus", "400ms+", 401, Number.POSITIVE_INFINITY],
+        ["400-plus", ">400ms", 401, Number.POSITIVE_INFINITY],
       ] as const;
       const routeCounts = new Map<string, number>();
       logs.forEach((row) => routeCounts.set(row.route, (routeCounts.get(row.route) ?? 0) + 1));
       const serviceRows = database
         .prepare(
-          "SELECT s.name service,COUNT(*) count FROM log_events l JOIN services s ON s.id=l.service_id GROUP BY s.id ORDER BY count DESC LIMIT 6",
+          "SELECT s.name service,COUNT(*) count FROM log_events l JOIN services s ON s.id=l.service_id GROUP BY s.id ORDER BY count DESC, s.id LIMIT 6",
         )
         .all() as Array<{ service: string; count: number }>;
+      const remaining = requests - serviceRows.reduce((sum, row) => sum + row.count, 0);
+      if (remaining > 0) serviceRows.push({ service: "Other services", count: remaining });
       const reliabilityRows = database
         .prepare(
           "SELECT substr(occurred_at,1,10) day,COUNT(*) total,SUM(CASE WHEN level='error' THEN 1 ELSE 0 END) errors FROM log_events GROUP BY day ORDER BY day",

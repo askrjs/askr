@@ -120,11 +120,21 @@ test.describe("canvas rendering and export", () => {
         expectedWidth: frame.clientWidth * 2,
         expectedHeight: frame.clientHeight * 2,
       };
+      // Axis labels occupy the gutter outside the marks clipping rectangle.
+      const raster = await harness.readPng(png);
+      const opaqueBackground = raster.pixels[3] === 255;
+      const gutterInk = raster.pixels.some(
+        (channel, i) =>
+          i % 4 === 0 &&
+          (i / 4) % raster.width < 80 &&
+          channel < 200 &&
+          raster.pixels[i + 3] === 255,
+      );
       bitmap.close();
 
       harness.cleanupApp(container);
       container.remove();
-      return { svg, pngType: png.type, bitmapSize };
+      return { svg, pngType: png.type, bitmapSize, opaqueBackground, gutterInk };
     });
 
     expect(result.svg).toContain('data-mark="bar"');
@@ -136,6 +146,8 @@ test.describe("canvas rendering and export", () => {
     expect(result.svg).not.toContain("plot-tooltip");
 
     expect(result.pngType).toBe("image/png");
+    expect(result.opaqueBackground).toBe(true);
+    expect(result.gutterInk).toBe(true);
     expect(result.bitmapSize.width).toBe(result.bitmapSize.expectedWidth);
     expect(result.bitmapSize.height).toBe(result.bitmapSize.expectedHeight);
   });

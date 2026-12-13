@@ -1,80 +1,205 @@
-import { createPlot } from "@askrjs/charts";
+import { constant, createPlot } from "@askrjs/charts";
 
-interface RecipeRow {
-  id: string;
-  group: string;
-  series: string;
-  value: number;
-  target: number;
-  weight: number;
-}
+import { launchOrders, sales } from "./launch-data";
 
-const RecipePlot = createPlot<RecipeRow>();
-const rows: readonly RecipeRow[] = [
-  { id: "mon-api", group: "Mon", series: "API", value: 4, target: 6, weight: 3 },
-  { id: "mon-worker", group: "Mon", series: "Worker", value: 2, target: 6, weight: 5 },
-  { id: "tue-api", group: "Tue", series: "API", value: 7, target: 8, weight: 7 },
-  { id: "tue-worker", group: "Tue", series: "Worker", value: 3, target: 8, weight: 4 },
-  { id: "wed-api", group: "Wed", series: "API", value: 9, target: 10, weight: 8 },
-  { id: "wed-worker", group: "Wed", series: "Worker", value: 5, target: 10, weight: 6 },
+const channelTotals = sales.flatMap(({ day, Web, iOS, Android }) => [
+  { day, channel: "Web", orders: Web },
+  { day, channel: "Mobile", orders: iOS + Android },
+]);
+const platforms = sales.flatMap(({ day, iOS, Android }) => [
+  { day, channel: "iOS", orders: iOS },
+  { day, channel: "Android", orders: Android },
+]);
+const Sales = createPlot<(typeof channelTotals)[number]>();
+const orderScale = [0, 900];
+
+const retries = [66, 59, 62, 51, 54, 49, 34, 18, 15, 19, 11, 9, 10, 6].map((count, index) => ({
+  day: `Jul ${index + 6}`,
+  count,
+}));
+const Retries = createPlot<(typeof retries)[number]>();
+
+const baskets = [
+  { segment: "First order", spend: 14, profit: -7, orders: 24 },
+  { segment: "First order", spend: 35, profit: -4, orders: 90 },
+  { segment: "First order", spend: 78, profit: 3, orders: 128 },
+  { segment: "First order", spend: 160, profit: 8, orders: 47 },
+  { segment: "First order", spend: 360, profit: 23, orders: 12 },
+  { segment: "Repeat", spend: 20, profit: -2, orders: 37 },
+  { segment: "Repeat", spend: 42, profit: 2, orders: 73 },
+  { segment: "Repeat", spend: 88, profit: 7, orders: 114 },
+  { segment: "Repeat", spend: 214, profit: 15, orders: 89 },
+  { segment: "Repeat", spend: 490, profit: 42, orders: 35 },
+  { segment: "Repeat", spend: 820, profit: 67, orders: 14 },
 ];
+const Basket = createPlot<(typeof baskets)[number]>();
+
+const delivery = [
+  { method: "Standard", orders: 949 },
+  { method: "Express", orders: 428 },
+  { method: "Pickup", orders: 153 },
+].map(({ method, orders }) => ({
+  method,
+  orders,
+  share: `${method} ${Math.round((orders * 100) / launchOrders)}%`,
+}));
+const Delivery = createPlot<(typeof delivery)[number]>();
 
 export function CatalogRecipes() {
   return (
     <>
-      <RecipePlot.Root
-        data={rows}
-        rowKey="id"
-        label="Grouped and stacked service volume"
+      <Sales.Root
+        data={channelTotals}
+        rowKey={({ day, channel }) => `${day}-${channel}`}
+        label="Grouped order counts by channel and day"
+        title="Mobile passed web on Saturday"
+        headingLevel={3}
+        description="Website and app orders per day."
+        summary="Web led by 70 orders on Friday. Mobile led by ten on Saturday."
         height={240}
       >
-        <RecipePlot.Scale name="grouped-x" channel="x" type="band" />
-        <RecipePlot.Bar
-          x={(row) => `${row.group} · ${row.series}`}
-          y="value"
-          xScale="grouped-x"
-          fill="series"
+        <Sales.Scale channel="x" type="band" paddingInner={0.22} paddingOuter={0.11} />
+        <Sales.Scale channel="y" domain={orderScale} />
+        <Sales.Scale
+          channel="color"
+          type="ordinal-color"
+          range={["var(--ak-chart-series-1)", "var(--ak-chart-series-4)"]}
         />
-        <RecipePlot.Bar x="group" y="value" stack="series" fill="series" opacity={0.42} />
-        <RecipePlot.Legend interactive label="Service" />
-      </RecipePlot.Root>
+        <Sales.Bar x="day" y="orders" group="channel" />
+        <Sales.Text
+          data={channelTotals.filter((row) => row.day === "Fri" || row.day === "Sat")}
+          x="day"
+          y="orders"
+          fill="channel"
+          text="orders"
+          placement="auto"
+          font="600 11px system-ui"
+        />
+        <Sales.Axis axis="x" />
+        <Sales.Axis axis="y" grid />
+        <Sales.Legend interactive />
+        <Sales.Tooltip mode="x" channels={["channel", "orders"]} />
+      </Sales.Root>
 
-      <RecipePlot.Root
-        data={rows.filter(({ series }) => series === "API")}
-        rowKey="id"
-        label="Compact request sparkline"
-        height={160}
+      <Sales.Root
+        data={platforms}
+        rowKey={({ day, channel }) => `${day}-${channel}`}
+        label="Stacked mobile orders by platform and day"
+        title="Inside the mobile total"
+        headingLevel={3}
+        description="App orders per day on the same scale."
+        summary="iOS added 120 orders from Friday to Saturday. Android added 100."
+        height={240}
       >
-        <RecipePlot.Scale name="spark-x" channel="x" type="point" />
-        <RecipePlot.Scale name="spark-y" channel="y" type="power" exponent={0.75} />
-        <RecipePlot.Area x="group" y="value" xScale="spark-x" yScale="spark-y" />
-        <RecipePlot.Line x="group" y="value" xScale="spark-x" yScale="spark-y" />
-      </RecipePlot.Root>
-
-      <RecipePlot.Root data={rows} rowKey="id" label="Logarithmic service bubble plot" height={240}>
-        <RecipePlot.Scale name="bubble-x" channel="x" type="log" domain={[1, 12]} />
-        <RecipePlot.Scale name="bubble-y" channel="y" type="symlog" constant={2} />
-        <RecipePlot.Point
-          x="value"
-          y="target"
-          r="weight"
-          xScale="bubble-x"
-          yScale="bubble-y"
-          fill="series"
+        <Sales.Scale channel="x" type="band" paddingInner={0.22} paddingOuter={0.11} />
+        <Sales.Scale channel="y" domain={orderScale} />
+        <Sales.Scale
+          channel="color"
+          type="ordinal-color"
+          range={["var(--ak-chart-series-2)", "var(--ak-chart-series-3)"]}
         />
-        <RecipePlot.Tooltip mode="mark" channels={["value", "target", "weight", "series"]} />
-      </RecipePlot.Root>
+        <Sales.Bar
+          x="day"
+          y="orders"
+          fill="channel"
+          stack="channel"
+          stroke={constant("var(--ak-chart-surface)")}
+          radius={0}
+        />
+        <Sales.Axis axis="x" />
+        <Sales.Axis axis="y" grid />
+        <Sales.Legend />
+        <Sales.Tooltip mode="x" channels={["channel", "orders"]} />
+      </Sales.Root>
 
-      <RecipePlot.Root data={rows.slice(0, 4)} rowKey="id" label="Service share pie" height={220}>
-        <RecipePlot.Arc value="value" category="series" innerRadius={0} padAngle={0.025} />
-        <RecipePlot.Legend position="bottom" />
-      </RecipePlot.Root>
+      <Retries.Root
+        data={retries}
+        rowKey="day"
+        label="Payment retries per day"
+        title="Payment retries fell 91%"
+        headingLevel={3}
+        description="Daily retries on a square-root scale, July 6–19."
+        summary="Retries fell from 66 on July 6 to six on July 19."
+        height={248}
+      >
+        <Retries.Scale channel="x" type="point" padding={0.25} />
+        <Retries.Scale channel="y" type="power" exponent={0.5} domain={[0, 100]} />
+        <Retries.Line x="day" y="count" stroke={constant("var(--ak-chart-series-1)")} />
+        <Retries.Text
+          data={[retries[0]!, retries[retries.length - 1]!]}
+          x="day"
+          y="count"
+          text="count"
+          placement="auto"
+          fill={constant("var(--ak-chart-text)")}
+        />
+        <Retries.Axis
+          axis="x"
+          tickFormat={(day) =>
+            ["Jul 6", "Jul 13", "Jul 19"].includes(String(day)) ? String(day) : ""
+          }
+        />
+        <Retries.Axis axis="y" grid />
+        <Retries.Tooltip
+          channels={["day", "count"]}
+          format={({ day, count }) => `${day} · ${count} retries`}
+        />
+      </Retries.Root>
 
-      <RecipePlot.Root data={rows} rowKey="id" label="Continuous load heatmap" height={220}>
-        <RecipePlot.Scale name="load-color" channel="color" type="continuous-color" />
-        <RecipePlot.Cell x="group" y="series" value="value" colorScale="load-color" />
-        <RecipePlot.Legend scale="load-color" label="Load" position="bottom" />
-      </RecipePlot.Root>
+      <Delivery.Root
+        data={delivery}
+        rowKey="method"
+        label="Delivery method share"
+        title="Nine in ten chose delivery"
+        headingLevel={3}
+        description="Saturday orders by fulfillment method."
+        summary="Customers chose express shipping for 428 orders and pickup for 153."
+        height={210}
+      >
+        <Delivery.Arc value="orders" category="share" innerRadius={0} padAngle={0.02} />
+        <Delivery.Legend />
+        <Delivery.Tooltip
+          channels={["share", "orders"]}
+          format={({ share, orders }) => `${share} · ${orders} orders`}
+        />
+      </Delivery.Root>
+
+      <Basket.Root
+        data={baskets}
+        rowKey="spend"
+        label="Order value and profit by customer segment"
+        title="Repeat orders earned more at similar spending levels"
+        headingLevel={3}
+        description="Bubble area shows the number of orders in each July sample. Both axes use nonlinear scales."
+        summary="Repeat orders averaging $42 earned $2 each. First orders averaging $35 lost $4 each."
+        height={314}
+      >
+        <Basket.Scale channel="x" type="log" domain={[10, 1000]} />
+        <Basket.Scale channel="y" type="symlog" constant={8} domain={[-10, 100]} />
+        <Basket.Point
+          x="spend"
+          y="profit"
+          title="segment"
+          shape="circle"
+          r={({ orders }) => Math.sqrt(orders)}
+          fill="segment"
+          opacity={0.85}
+          stroke={constant("var(--ak-chart-surface)")}
+        />
+        <Basket.Text
+          data={baskets.filter(({ spend }) => spend === 820 || spend === 14)}
+          x="spend"
+          y="profit"
+          placement="auto"
+          text={({ profit }) => (profit < 0 ? `−$${-profit}` : `+$${profit}`)}
+          fill="segment"
+          font="600 12px system-ui"
+        />
+        <Basket.Axis axis="x" label="Average spend ($, log)" />
+        <Basket.Axis axis="y" label="Avg. profit ($, symlog)" tickCount={10} grid />
+        <Basket.Legend interactive />
+        <Basket.Tooltip mode="mark" channels={["spend", "profit", "orders"]} />
+      </Basket.Root>
     </>
   );
 }

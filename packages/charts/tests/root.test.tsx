@@ -140,6 +140,39 @@ describe("plot root", () => {
     expect(api.exportData({ format: "json" })).toContain('"id": "a"');
   });
 
+  it.each([
+    [640, 110, true],
+    [110, 640, false],
+  ] as const)(
+    "updates annotation-only semantics when a %ipx estimate mounts at %ipx",
+    (width, measured, empty) => {
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(measured);
+      createIsland({
+        root: container,
+        component: () => (
+          <Plot.Root
+            data={rows.slice(0, 1)}
+            rowKey="id"
+            label="Peak"
+            width={width}
+            summary={({ visibleRowCount }) => String(visibleRowCount)}
+          >
+            <Plot.Text x="label" y="value" placement="auto" text={constant("Peak load")} />
+          </Plot.Root>
+        ),
+      });
+      const graphic = container.querySelector<HTMLElement>('[data-slot="plot-graphic"]')!;
+      const message = container.querySelector<HTMLElement>('[data-slot="plot-empty-state"]')!;
+      expect(message.hidden).toBe(!empty);
+      expect(graphic.getAttribute("aria-describedby")?.split(" ").includes(message.id)).toBe(empty);
+      expect(graphic.tabIndex).toBe(empty ? -1 : 0);
+      expect(graphic.getAttribute("role")).toBe(empty ? "img" : "group");
+      expect(container.querySelector('[data-slot="plot-summary"]')?.textContent).toBe(
+        empty ? "0" : "1",
+      );
+    },
+  );
+
   it("should place legend regions around the frame given explicit positions", () => {
     createIsland({ root: container, component: PositionedLegends });
     const body = container.querySelector<HTMLElement>('[data-slot="plot-body"]');

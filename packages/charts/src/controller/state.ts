@@ -1,3 +1,5 @@
+import { MARK_KINDS } from "../compiler/shared";
+import type { PlotDescriptor } from "../descriptors";
 import type { HitIndex } from "../hit-index";
 import type { PlotApi, PlotKey, PlotView } from "../model";
 import type { PlotTheme } from "../render";
@@ -15,7 +17,55 @@ export interface DragState {
   currentY: number;
 }
 
+export type InspectionState<Row> = Pick<
+  ControllerState<Row>,
+  "inspection" | "scene" | "config" | "hitIndex" | "hiddenSeries"
+>;
+
+export type FocusTarget = Pick<HitRegion<unknown>, "key" | "mark" | "markOrdinal">;
+
+export interface InspectionCache<Row> {
+  readonly locale?: string;
+  numbers?: Intl.NumberFormat;
+  dates?: Map<string, Intl.DateTimeFormat>;
+  readonly descriptors: readonly PlotDescriptor[];
+  readonly hidden: ReadonlySet<string>;
+  readonly layers: readonly PlotDescriptor[];
+  columns?: { x: number; y: number; hit: HitRegion<Row> }[];
+  grouped?: Map<string, Map<unknown, HitRegion<Row>[]>>;
+  keyboard?: readonly HitRegion<Row>[];
+}
+
+// Projected frames have short-lived hit arrays. A replaced frame must not retain its rows.
+export function inspectionCache<Row>(state: InspectionState<Row>, hits: readonly HitRegion<Row>[]) {
+  const frames = (state.inspection ??= new WeakMap<
+    readonly HitRegion<Row>[],
+    InspectionCache<Row>
+  >());
+  const {
+    descriptors,
+    props: { locale },
+  } = state.config;
+  let cache = frames.get(hits);
+  if (
+    !cache ||
+    cache.hidden !== state.hiddenSeries ||
+    cache.descriptors !== descriptors ||
+    cache.locale !== locale
+  ) {
+    cache = {
+      descriptors,
+      locale,
+      hidden: state.hiddenSeries,
+      layers: descriptors.filter(({ kind, props }) => MARK_KINDS.has(kind) && !props.hidden),
+    };
+    frames.set(hits, cache);
+  }
+  return cache;
+}
+
 export interface ControllerState<Row> {
+  inspection?: WeakMap<readonly HitRegion<Row>[], InspectionCache<Row>>;
   host: HTMLElement;
   chromeCanvas: HTMLCanvasElement;
   marksCanvas: HTMLCanvasElement;
@@ -30,8 +80,7 @@ export interface ControllerState<Row> {
   internalSelection: Set<PlotKey>;
   hiddenSeries: Set<string>;
   focusIndex: number;
-  focusKeyToRestore: PlotKey | null;
-  hover: HitRegion<Row> | null;
+  focusToRestore: FocusTarget | null;
   hoverCohort: readonly HitRegion<Row>[];
   drag: DragState | null;
   pointers: Map<number, { x: number; y: number }>;
