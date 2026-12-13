@@ -173,20 +173,12 @@ export function HomePage() {
           </CardHeader>
           <CardContent>
             <Block direction="column" gap="md">
-              <Block
-                class="home-coverage-summary"
-                direction="row"
-                align="center"
-                gap="md"
-                background="muted"
-                padding="md"
-                radius="md"
-              >
+              <Block class="home-coverage-summary" background="muted" padding="md" radius="md">
                 <ProgressCircle aria-label="Overall component coverage" value={89}>
                   <ProgressCircleIndicator />
                 </ProgressCircle>
                 <Block direction="column" gap="xs">
-                  <Block class="home-coverage-value" direction="row" align="baseline" gap="sm">
+                  <Block class="home-coverage-value">
                     <Text as="strong" size="lg" weight="semibold" numeric="tabular">
                       89%
                     </Text>

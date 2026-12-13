@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 import { pageRegistry } from "../src/pages/_routes";
 import { scenarioCatalog } from "./browser/scenario-catalog";
 
