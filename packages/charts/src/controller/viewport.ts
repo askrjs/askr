@@ -28,6 +28,27 @@ export function axisScaleNames<Row>(scene: PlotScene<Row>, axis: "x" | "y"): rea
   return [...names];
 }
 
+// Read gesture bounds from the scene, but only carry forward existing overrides.
+// Writing an inferred domain back as a view would disable insets and auto-ranging.
+function gestureView<Row>(state: ControllerState<Row>) {
+  const view = state.transientView ?? state.config.props.view ?? state.internalView;
+  const next = { ...view, scales: { ...view?.scales } };
+  const configured = state.config.props.view ?? state.config.props.defaultView;
+  function update(axis: "x" | "y", name: string, domain: PlotView["x"], full: PlotView["x"]) {
+    if (!domain) return;
+    const primary = name === primaryScale(state.scene, axis)?.name;
+    const explicit = configured?.scales?.[name] ?? (primary ? configured?.[axis] : undefined);
+    if (!explicit && full && +domain[0] === +full[0] && +domain[1] === +full[1]) {
+      delete next.scales[name];
+      if (primary) delete next[axis];
+    } else {
+      next.scales[name] = domain;
+      if (primary) next[axis] = domain;
+    }
+  }
+  return { next, update };
+}
+
 export function zoomAt<Row>(
   state: ControllerState<Row>,
   x: number,
@@ -39,16 +60,15 @@ export function zoomAt<Row>(
   if (!interaction || !hasContinuousZoomAxis(state)) return;
   pauseFollowing(state);
   const current = state.transientView ?? currentDomainView(state.scene);
-  const next: PlotView = { ...current };
-  const scales = { ...current.scales };
+  const { next, update } = gestureView(state);
   for (const axis of ["x", "y"] as const) {
     if (!interaction.axes.includes(axis)) continue;
     for (const name of axisScaleNames(state.scene, axis)) {
       const scale = state.scene.scales[name];
       if (!isContinuousScale(scale)) continue;
-      const domain = current.scales?.[name] ?? (axis === "x" ? current.x : current.y);
       const full =
         state.fullView.scales?.[name] ?? (axis === "x" ? state.fullView.x : state.fullView.y);
+      const domain = current.scales?.[name] ?? full;
       const updated = zoomScale(
         scale,
         domain,
@@ -58,11 +78,9 @@ export function zoomAt<Row>(
         interaction.min,
         interaction.max,
       );
-      if (updated) scales[name] = updated;
-      if (name === primaryScale(state.scene, axis)?.name) next[axis] = updated;
+      update(axis, name, updated, full);
     }
   }
-  next.scales = scales;
   setView(state, next, false);
   applyCanvasViewTransform(state, next, interaction.axes);
   if (scheduleCommit) scheduleTransientViewCommit(state);
@@ -150,8 +168,7 @@ export function panTo<Row>(
   const interaction = state.scene.interactions.zoom;
   if (!interaction || !hasContinuousZoomAxis(state)) return;
   pauseFollowing(state);
-  const next: PlotView = { ...drag.startView };
-  const scales = { ...drag.startView.scales };
+  const { next, update } = gestureView(state);
   for (const axis of ["x", "y"] as const) {
     if (!interaction.axes.includes(axis)) continue;
     for (const name of axisScaleNames(state.scene, axis)) {
@@ -168,11 +185,9 @@ export function panTo<Row>(
         axis === "x" ? drag.startX : drag.startY,
         axis === "x" ? x : y,
       );
-      if (updated) scales[name] = updated;
-      if (name === primaryScale(state.scene, axis)?.name) next[axis] = updated;
+      update(axis, name, updated, full);
     }
   }
-  next.scales = scales;
   setView(state, next, false);
   applyCanvasViewTransform(state, next, interaction.axes);
 }
@@ -270,13 +285,16 @@ export function copyPlotView(view: PlotView | undefined): PlotView | undefined {
 export function currentDomainView<Row>(scene: PlotScene<Row>): PlotView {
   const scales: Record<string, readonly [ScaleValue, ScaleValue]> = {};
   for (const [name, scale] of Object.entries(scene.scales)) {
-    if (scale.type === "ordinal-color" || scale.type === "continuous-color") continue;
+    // A pair of endpoints cannot represent the intervening categories.
+    if (!isContinuousScale(scale)) continue;
     const domain = domainPair(scale.domain);
     if (domain) scales[name] = domain;
   }
+  const x = primaryScale(scene, "x");
+  const y = primaryScale(scene, "y");
   return {
-    x: domainPair(primaryScale(scene, "x")?.domain),
-    y: domainPair(primaryScale(scene, "y")?.domain),
+    x: x && scales[x.name],
+    y: y && scales[y.name],
     scales: Object.freeze(scales),
   };
 }
@@ -340,7 +358,7 @@ function axisViewTransform(
   scale: import("../scales").ResolvedScale | undefined,
   domain: PlotView["x"],
 ): { scale: number; translate: number } {
-  if (!scale || !domain) return { scale: 1, translate: 0 };
+  if (!scale || !isContinuousScale(scale) || !domain) return { scale: 1, translate: 0 };
   const sourceStart = scale.map(domain[0]);
   const sourceStop = scale.map(domain[1]);
   const targetStart = scale.range[0];
@@ -367,10 +385,10 @@ export function applyCanvasViewTransform<Row>(
   axes: "x" | "y" | "xy",
 ): void {
   const x = axes.includes("x")
-    ? axisViewTransform(primaryScale(state.scene, "x"), view.x)
+    ? axisViewTransform(primaryScale(state.scene, "x"), view.x ?? state.fullView.x)
     : { scale: 1, translate: 0 };
   const y = axes.includes("y")
-    ? axisViewTransform(primaryScale(state.scene, "y"), view.y)
+    ? axisViewTransform(primaryScale(state.scene, "y"), view.y ?? state.fullView.y)
     : { scale: 1, translate: 0 };
   state.marksCanvas.style.transformOrigin = "0 0";
   state.marksCanvas.style.transform = `matrix(${x.scale}, 0, 0, ${y.scale}, ${x.translate}, ${y.translate})`;

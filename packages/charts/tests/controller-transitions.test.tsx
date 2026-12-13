@@ -63,6 +63,57 @@ describe("inspection across controller updates", () => {
     host.dispatchEvent(new KeyboardEvent("keydown", { key }));
   }
 
+  it("restores inferred edge spacing at the full zoom extent", () => {
+    plot.destroy();
+    plot = createPlotController(host, {
+      sourceRows: rows,
+      props: { data: rows, rowKey: "id", label: "Orders" },
+      descriptors: [
+        { kind: "Bar", props: { x: "x", y: "y" } },
+        { kind: "Zoom", props: { axes: "x" } },
+      ],
+    });
+    const range = plot.scene.scales.x!.range;
+    const domain = plot.scene.scales.x!.domain;
+    for (const action of ["-", "+", "-"]) {
+      key(action);
+      vi.advanceTimersToNextFrame();
+      if (action === "+") expect(plot.scene.scales.x!.domain).not.toEqual(domain);
+      else expect(plot.scene.scales.x!.range).toEqual(range);
+    }
+  });
+
+  it.each(["band", "linear"])("preserves %s bar placement during vertical zoom and pan", (type) => {
+    const data = [...rows, { id: "c", x: 8, y: 5, series: "Web" }];
+    plot.destroy();
+    plot = createPlotController(host, {
+      sourceRows: data,
+      props: {
+        data,
+        rowKey: "id",
+        label: "Orders",
+        defaultView: { scales: { reference: [1, 9] } },
+      },
+      descriptors: [
+        { kind: "Scale", props: { channel: "x", type } },
+        { kind: "Scale", props: { channel: "x", name: "reference", domain: [0, 10] } },
+        { kind: "Bar", props: { x: "x", y: "y", group: "series" } },
+        { kind: "Zoom", props: { axes: "y" } },
+      ],
+    });
+    const positions = () => plot.scene.hits.map((hit) => hitCenter(hit).x);
+    const original = positions();
+    expect(original).toHaveLength(3);
+    for (const event of [{ key: "+" }, { key: "ArrowUp", shiftKey: true }]) {
+      const previousDomain = plot.scene.scales.y!.domain;
+      host.dispatchEvent(new KeyboardEvent("keydown", event));
+      vi.advanceTimersToNextFrame();
+      expect(plot.scene.scales.y!.domain).not.toEqual(previousDomain);
+      expect(plot.scene.scales.reference!.domain).toEqual([1, 9]);
+      expect(positions()).toEqual(original);
+    }
+  });
+
   it("preserves the focused annotation across zoom and live row reordering on remount", () => {
     key("ArrowLeft");
     key("+");
