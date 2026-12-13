@@ -177,10 +177,8 @@ export function HoverCard(props: HoverCardProps) {
       }
       openState.set(nextOpen);
 
-      if (!nextOpen) {
-        clearOverlayPosition(overlayIdentity);
-        return;
-      }
+      // The committed content ref owns position cleanup, including retained exits.
+      if (!nextOpen) return;
 
       scheduleHoverCardPortalSync(() => {
         if (overlayNodes.content) {

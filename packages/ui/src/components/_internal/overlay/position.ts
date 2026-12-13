@@ -249,8 +249,9 @@ function applyCenteredPosition(
   const viewportWidth = ownerWindow.innerWidth / zoom;
   const viewportHeight = ownerWindow.innerHeight / zoom;
   const contentRect = rectInContentSpace(content.getBoundingClientRect(), zoom);
-  const contentTransform = ownerWindow.getComputedStyle(content).transform;
-  const measureFromLayoutBox = contentTransform !== 'none';
+  const style = ownerWindow.getComputedStyle(content);
+  const measureFromLayoutBox =
+    style.transform !== 'none' || style.scale !== 'none';
   const contentWidth =
     measureFromLayoutBox && content.offsetWidth
       ? content.offsetWidth
@@ -298,6 +299,8 @@ function applyCenteredPosition(
 function clearOverlayPositionEffects(identity: OverlayIdentity) {
   const nodes = overlayNodes.get(identity);
 
+  nodes?.releasePosition?.();
+  if (nodes) nodes.releasePosition = undefined;
   if (!nodes?.cleanup) {
     return;
   }
@@ -314,6 +317,11 @@ export function clearOverlayPosition(identity: OverlayIdentity) {
     });
     return;
   }
+  if (
+    nodes?.releasePosition &&
+    nodes.content?.dataset.motionPhase === 'exiting'
+  )
+    return;
   clearOverlayPositionEffects(identity);
 }
 
@@ -394,7 +402,9 @@ export function syncOverlayPosition(
 
     const position =
       resolvedOptions.mode === 'centered'
-        ? applyCenteredPosition(content, resolvedOptions, ownerWindow)
+        ? content.dataset.slot === 'sheet-content'
+          ? { position: 'fixed' }
+          : applyCenteredPosition(content, resolvedOptions, ownerWindow)
         : trigger
           ? applyAnchoredPosition(
               trigger,
@@ -462,9 +472,17 @@ export function syncOverlayPosition(
     ownerWindow.removeEventListener('scroll', scheduleUpdate, true);
     resizeObserver?.disconnect();
     resizeObserver = null;
-    if (selectorAttribute.name === 'data-askr-overlay-id') {
-      positionedContent.removeAttribute(selectorAttribute.name);
-    }
-    removeDynamicStyleRule(overlayStyleKey(identity), ownerDocument);
+    const release = () => {
+      if (selectorAttribute.name === 'data-askr-overlay-id')
+        positionedContent.removeAttribute(selectorAttribute.name);
+      removeDynamicStyleRule(overlayStyleKey(identity), ownerDocument);
+    };
+    // Stop measuring immediately, but keep the last committed coordinates through exit.
+    if (
+      positionedContent.dataset.motionPhase === 'exiting' &&
+      nodes.content === positionedContent
+    ) {
+      nodes.releasePosition = release;
+    } else release();
   };
 }

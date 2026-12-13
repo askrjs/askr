@@ -1977,3 +1977,24 @@ const documentResult: string = customRenderer({
 // @ts-expect-error The wrapper preserves the custom renderer argument requirement.
 customRenderer({ appHtml: "", context: {} });
 void documentResult;
+
+import { Motion, MotionList, type MotionListProps, type MotionProps } from "@askrjs/themes/motion";
+import * as Aggregate from "@askrjs/themes/components";
+export type MotionContracts = [
+  MotionProps,
+  MotionListProps<number>,
+  Aggregate.MotionProps,
+  Aggregate.MotionListProps<number>,
+  Aggregate.MotionPreset,
+  import("@askrjs/themes/theme").MotionPreset,
+];
+export const animated = (
+  <Aggregate.Motion present={true}>
+    <Motion present={() => true} effect="slide">
+      <MotionList each={[1]} by={(n) => n}>
+        {(n, index) => <div>{n + index()}</div>}
+      </MotionList>
+    </Motion>
+  </Aggregate.Motion>
+);
+void Aggregate.MotionList;

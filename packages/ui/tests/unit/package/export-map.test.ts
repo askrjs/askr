@@ -23,11 +23,11 @@ const contract = JSON.parse(
 };
 
 describe('Package exports', () => {
-  it('should publish exactly the reviewed 36 root, family, and metadata entrypoints', () => {
+  it('should publish exactly the reviewed 37 root, family, and metadata entrypoints', () => {
     expect(Object.keys(packageJson.exports).sort()).toEqual(
       [...contract.exportKeys].sort()
     );
-    expect(contract.exportKeys).toHaveLength(36);
+    expect(contract.exportKeys).toHaveLength(37);
     expect(packageJson.exports['.']).toEqual({
       import: { types: './dist/index.d.ts', default: './dist/index.js' },
       require: { types: './dist/index.d.ts', default: './dist/index.js' },
@@ -85,6 +85,6 @@ process.stdout.write(JSON.stringify({ paths: targets.length, pairs: targets.redu
       ],
       { cwd: process.cwd(), encoding: 'utf8' }
     );
-    expect(JSON.parse(output)).toEqual({ paths: 35, pairs: 254 });
+    expect(JSON.parse(output)).toEqual({ paths: 36, pairs: 260 });
   });
 });

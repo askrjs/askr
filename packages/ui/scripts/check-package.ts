@@ -63,7 +63,7 @@ try {
     JSON.stringify([...contract.exportKeys].sort())
   ) {
     throw new Error(
-      'Packed entrypoints differ from the reviewed 36-key contract.'
+      'Packed entrypoints differ from the reviewed 37-key contract.'
     );
   }
 
@@ -114,7 +114,7 @@ for (const path of privatePaths) {
   await assert.rejects(() => import(path), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
   assert.throws(() => require(path), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
 }
-assert.equal(pairs, 254);
+assert.equal(pairs, 260);
 // A deferred child must still see its compound component's context.
 const pending = Promise.withResolvers();
 const registry = createRouteRegistry(() =>
@@ -134,7 +134,7 @@ assert.match(new TextDecoder().decode((await reader.read()).value), /loading/);
 pending.resolve('done');
 assert.match(new TextDecoder().decode((await reader.read()).value), /data-slot="progress-indicator"/);
 await reader.cancel();
-console.log('ESM and native require: 254 retained value/path identities, 54 removed value/path pairs, private paths rejected');
+console.log('ESM and native require: 260 retained value/path identities, 54 removed value/path pairs, private paths rejected');
 `
   );
   writeFileSync(
@@ -194,7 +194,7 @@ console.log('ESM and native require: 254 retained value/path identities, 54 remo
     rmSync(join(consumer, 'node_modules'), { recursive: true, force: true });
   }
   console.log(
-    `Validated ${files.length} packed files, all recursive export targets, 864 positive/106 negative names, private paths, and isolated ESM/native require identities and declarations under TypeScript 7.`
+    `Validated ${files.length} packed files, all recursive export targets, 876 positive/106 negative names, private paths, and isolated ESM/native require identities and declarations under TypeScript 7.`
   );
 } finally {
   rmSync(temporary, { recursive: true, force: true });

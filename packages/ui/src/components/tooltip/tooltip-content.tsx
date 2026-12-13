@@ -1,3 +1,4 @@
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { registerSsrPartId } from '../_internal/ssr-id-association';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
@@ -59,6 +60,7 @@ export function TooltipContent(
       ? composeRefs(ref as Ref<HTMLElement> | undefined, childRef, setNode)
       : setNode;
 
+  const motion = motionSurface(root.open, forceMount);
   const finalProps = mergeProps(rest, {
     ref: refHandler,
     id: root.contentId,
@@ -69,6 +71,7 @@ export function TooltipContent(
     'data-align': position.align,
     'data-side-offset': String(position.sideOffset),
   });
+  motion.bind(finalProps);
   registerSsrPartId(finalProps, root.ssrContent);
   const contentNode = asChild ? (
     <Slot asChild {...finalProps} children={children} />
@@ -77,7 +80,7 @@ export function TooltipContent(
   );
 
   return (
-    <Presence present={forceMount || root.open}>
+    <Presence present={motion.mounted}>
       <DismissableLayer
         disabled={!root.open}
         onEscapeKeyDown={() => {

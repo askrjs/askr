@@ -1,3 +1,4 @@
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { For } from '@askrjs/askr/control';
 import {
@@ -98,6 +99,7 @@ export function SelectContent(
       root.focusItem(index);
     },
   });
+  const motion = motionSurface(root.open, forceMount);
   const finalProps = mergeComponentProps(rest, {
     ref: composeRefs(
       resolveSelectSlotRef(
@@ -180,8 +182,9 @@ export function SelectContent(
       );
     },
   });
+  motion.bind(finalProps);
   // The static declaration scan cannot see options produced by a For row.
-  if (!root.open && !forceMount) {
+  if (!motion.mounted) {
     const options = closedOptions(children);
     if (options.some((element) => element.type === For)) {
       return (
@@ -216,10 +219,14 @@ export function SelectContent(
   );
 
   return (
-    <Presence present={forceMount || root.open}>
+    <Presence present={motion.mounted}>
       {/* Let the listbox focus its current option. Generic autofocus would
           focus the first descendant before the option refs have committed. */}
-      <FocusScope autoFocus={root.open && currentIndex < 0} restoreFocus>
+      <FocusScope
+        inert={!root.open}
+        autoFocus={root.open && currentIndex < 0}
+        restoreFocus
+      >
         <DismissableLayer
           onPointerDownOutside={(event) => {
             const trigger = getOverlayNodes(root.overlayIdentity).trigger;

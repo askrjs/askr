@@ -1,4 +1,5 @@
 @import "./tokens.css";
+@import "./styles/base/motion.css";
 @import "./styles/base/reset.css";
 @import "./styles/base/typography.css";
 @import "./styles/base/text.css";

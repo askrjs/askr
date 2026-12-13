@@ -102,13 +102,16 @@ export const test = base.extend<ScenarioFixtures>({
       const openPages = context.pages().filter((openPage) => !openPage.isClosed());
       for (const openPage of openPages) {
         await openPage.keyboard.press("Escape");
+        const overlays = openPage.locator(
+          ':is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]):visible',
+        );
+        // Escape must disable interaction immediately, even during a visual exit.
         expect(
-          await openPage
-            .locator(
-              '[role="dialog"]:visible, [role="alertdialog"]:visible, [role="menu"]:visible, [role="listbox"]:visible',
-            )
-            .count(),
-        ).toBe(0);
+          await overlays.evaluateAll((nodes) =>
+            nodes.every((node) => node.matches('[inert][aria-hidden="true"]')),
+          ),
+        ).toBe(true);
+        await expect(overlays).toHaveCount(0, { timeout: 1_000 });
       }
       evidence.pendingAtTeardown = pendingRequests();
       tearingDown = true;

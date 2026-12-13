@@ -33,6 +33,7 @@
   vertical-align: middle;
   -webkit-tap-highlight-color: transparent;
   transition:
+    scale var(--ak-duration-fast) var(--ak-ease-move),
     background-color var(--ak-duration-fast) var(--ak-ease-standard),
     border-color var(--ak-duration-fast) var(--ak-ease-standard),
     color var(--ak-duration-fast) var(--ak-ease-standard),
@@ -294,4 +295,8 @@
   inline-size: var(--_button-height);
   min-inline-size: var(--_button-height);
   padding-inline: 0;
+}
+
+:where([data-slot="button"]):active:not(:disabled, [data-disabled], [aria-disabled="true"]) {
+  scale: var(--ak-motion-press-scale);
 }

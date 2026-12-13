@@ -1,5 +1,5 @@
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
-import { nativeRef } from '../_internal/native-ref';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
 import { mergeProps } from '@askrjs/askr/foundations/utilities';
 import type { Ref } from '@askrjs/askr/foundations/utilities';
@@ -36,6 +36,7 @@ export function DialogOverlay(
   const resolvedRef = asChild
     ? resolveAsChildRef(children, ref as Ref<Element> | undefined)
     : ref;
+  const motion = motionSurface(root.open, forceMount);
   const finalProps = mergeProps(callerProps, {
     ...(resolvedRef === undefined ? {} : { ref: resolvedRef }),
     'data-slot': 'dialog-overlay',
@@ -44,13 +45,14 @@ export function DialogOverlay(
     'data-askr-overlay-stack-id': root.backdropStackId,
     'aria-hidden': 'true',
   });
+  motion.bind(finalProps);
 
   return (
-    <Presence present={forceMount || root.open}>
+    <Presence present={motion.mounted}>
       {asChild ? (
         <Slot asChild {...finalProps} children={children} />
       ) : (
-        <div {...finalProps} ref={nativeRef<HTMLDivElement>(props)}>
+        <div {...finalProps} ref={finalProps.ref as Ref<HTMLDivElement>}>
           {children}
         </div>
       )}

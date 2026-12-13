@@ -24,6 +24,7 @@
   font: inherit;
   text-align: start;
   transition:
+    scale var(--ak-duration-fast) var(--ak-ease-move),
     background var(--ak-duration-fast) var(--ak-ease-standard),
     border-color var(--ak-duration-fast) var(--ak-ease-standard),
     box-shadow var(--ak-duration-fast) var(--ak-ease-standard);
@@ -74,4 +75,12 @@
   cursor: not-allowed;
   opacity: 0.55;
   pointer-events: none;
+}
+
+:where([data-slot="radio-group-item"]):active:not(
+    :disabled,
+    [data-disabled],
+    [aria-disabled="true"]
+  ) {
+  scale: var(--ak-motion-press-scale);
 }

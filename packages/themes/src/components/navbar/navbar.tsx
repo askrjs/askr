@@ -44,6 +44,32 @@ function hasRenderableChildren(children: readonly unknown[]): boolean {
   });
 }
 
+// The toggle controls the mobile layout. On desktop this same set of links
+// stays visible and focusable, so the breakpoint stylesheet owns visibility.
+function ResponsiveContent({
+  id,
+  children,
+  "data-state": state,
+}: {
+  id?: string;
+  children?: unknown;
+  "data-state"?: string;
+}) {
+  return (
+    <LayoutBlock
+      id={id}
+      direction="row"
+      align="center"
+      gap="md"
+      width="full"
+      data-slot="navbar-content"
+      data-state={state}
+    >
+      {children}
+    </LayoutBlock>
+  );
+}
+
 /**
  * Horizontal navigation bar. Below `collapseAt`/`breakpoint`, non-brand
  * children are grouped behind a collapsible toggle so brand content stays
@@ -79,11 +105,7 @@ export function Navbar(props: NavbarProps): JSX.Element {
   const brandChildren = navbarChildren.filter(isNavBrandChild);
   const navChildren = navbarChildren.filter((child) => !isNavBrandChild(child));
   const hasNavContent = hasRenderableChildren(navChildren);
-  const content = (
-    <LayoutBlock direction="row" align="center" gap="md" width="full" data-slot="navbar-content">
-      {navChildren}
-    </LayoutBlock>
-  );
+  const content = <ResponsiveContent>{navChildren}</ResponsiveContent>;
   const collapse = hasNavContent ? (
     <div data-slot="navbar-collapse">
       <Collapsible>

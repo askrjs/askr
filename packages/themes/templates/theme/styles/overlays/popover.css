@@ -1,26 +1,4 @@
-@keyframes ak-slide-up {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes ak-slide-up-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  to {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
+@import "../base/presence.css";
 
 :where([data-slot="popover-content"]) {
   --_popover-surface: var(--ak-color-popover);
@@ -41,7 +19,6 @@
   box-shadow: var(--ak-shadow-md);
   z-index: var(--ak-z-popover);
   transform-origin: top center;
-  animation: ak-slide-up var(--ak-duration-fast) var(--ak-ease-standard);
 }
 
 :where([data-slot="popover-content"][data-width="sm"]) {
@@ -57,9 +34,7 @@
 }
 
 :where([data-slot="popover-content"][data-state="closed"]) {
-  animation: ak-slide-up-out var(--ak-duration-fast) var(--ak-ease-standard);
-  visibility: hidden;
-  transition: visibility 0s linear var(--ak-duration-fast);
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -147,10 +122,4 @@
   opacity: 0.5;
   pointer-events: none;
   cursor: not-allowed;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where([data-slot="popover-content"]) {
-    animation: none;
-  }
 }

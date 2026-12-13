@@ -1,17 +1,17 @@
 {
   "counts": {
     "beforeNamedPairs": 970,
-    "afterNamedPairs": 864,
+    "afterNamedPairs": 876,
     "remove": 106,
     "move": 0,
     "exportKeysBefore": 36,
-    "exportKeysAfter": 36,
+    "exportKeysAfter": 37,
     "uniqueNamesBefore": 485,
-    "uniqueNamesAfter": 432,
+    "uniqueNamesAfter": 438,
     "uniqueRuntimeValuesBefore": 154,
-    "uniqueRuntimeValuesAfter": 127,
+    "uniqueRuntimeValuesAfter": 130,
     "uniqueTypeNamesBefore": 331,
-    "uniqueTypeNamesAfter": 305
+    "uniqueTypeNamesAfter": 308
   },
   "exportKeys": [
     ".",
@@ -49,7 +49,8 @@
     "./scroll-area",
     "./toast",
     "./tooltip",
-    "./package.json"
+    "./package.json",
+    "./motion"
   ],
   "entries": {
     ".": {
@@ -123,6 +124,9 @@
         "MenubarSubContent",
         "MenubarSubTrigger",
         "MenubarTrigger",
+        "MotionList",
+        "MotionPresence",
+        "MotionScope",
         "OverlayHost",
         "Popover",
         "PopoverClose",
@@ -454,6 +458,10 @@
     "./visually-hidden": {
       "values": ["VisuallyHidden"],
       "removedValues": ["VISUALLY_HIDDEN_A11Y_CONTRACT"]
+    },
+    "./motion": {
+      "values": ["MotionList", "MotionPresence", "MotionScope"],
+      "removedValues": []
     }
   }
 }

@@ -1118,3 +1118,17 @@ export type Gone103 = Entry28.ToastA11yContract;
 void Entry31.TOOLTIP_A11Y_CONTRACT;
 // @ts-expect-error Retired metadata is absent from both package conditions.
 export type Gone105 = Entry31.TooltipA11yContract;
+
+import MotionFamily = require('@askrjs/ui/motion');
+export const retainedMotionList: typeof import('@askrjs/ui').MotionList =
+  MotionFamily.MotionList;
+export type RetainedMotionListProps = MotionFamily.MotionListProps<number> &
+  import('@askrjs/ui').MotionListProps<number>;
+export const retainedMotionPresence: typeof import('@askrjs/ui').MotionPresence =
+  MotionFamily.MotionPresence;
+export type RetainedMotionPresenceProps = MotionFamily.MotionPresenceProps &
+  import('@askrjs/ui').MotionPresenceProps;
+export const retainedMotionScope: typeof import('@askrjs/ui').MotionScope =
+  MotionFamily.MotionScope;
+export type RetainedMotionScopeProps = MotionFamily.MotionScopeProps &
+  import('@askrjs/ui').MotionScopeProps;

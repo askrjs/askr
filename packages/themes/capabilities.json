@@ -48,6 +48,16 @@
       "stability": "stable",
       "docs": "https://github.com/askrjs/askr-themes/blob/main/THEMING.md",
       "docsPath": "THEMING.md"
+    },
+    {
+      "intent": "motion presence and keyed list transitions",
+      "package": "@askrjs/themes",
+      "import": "@askrjs/themes/motion",
+      "exports": ["Motion", "MotionList"],
+      "constraints": ["motion respects reduced motion preferences"],
+      "stability": "stable",
+      "docs": "https://github.com/askrjs/askr-themes/blob/main/THEMING.md",
+      "docsPath": "THEMING.md"
     }
   ]
 }

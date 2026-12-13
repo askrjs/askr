@@ -1,3 +1,5 @@
+import { syncPersistentOverlayFocus } from '../_internal/overlay-focus';
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
 import {
@@ -7,7 +9,6 @@ import {
 } from '@askrjs/askr/foundations/utilities';
 import { DialogLayer } from '../dismissable-layer/dismissable-layer';
 import { FocusScope } from '../focus-scope';
-import { syncPersistentOverlayFocus } from '../_internal/overlay-focus';
 import {
   registerSsrPartId,
   setSsrIdAssociation,
@@ -56,12 +57,6 @@ export function DialogContent(
   const getRestoreTarget = () =>
     (typeof restoreFocus === 'function' ? restoreFocus() : restoreFocus) ??
     root.getTriggerNode();
-  syncPersistentOverlayFocus(
-    root.open,
-    forceMount,
-    root.getContentNode,
-    getRestoreTarget
-  );
   const setNode = (node: HTMLElement | null) => {
     root.setContentNode(node, {
       title: labelledBy === undefined,
@@ -75,6 +70,8 @@ export function DialogContent(
     }
   };
   const refHandler = composeRefs(ref as Ref<HTMLElement>, childRef, setNode);
+  const motion = motionSurface(root.open, forceMount);
+  syncPersistentOverlayFocus(root.open, root.getContentNode);
   const finalProps = mergeProps(contentProps, {
     ref: refHandler,
     id: root.contentId,
@@ -83,9 +80,13 @@ export function DialogContent(
     'aria-labelledby': labelledBy === undefined ? root.getTitleId : labelledBy,
     'aria-describedby':
       describedBy === undefined ? root.getDescriptionId : describedBy,
-    'data-slot': 'dialog-content',
+    'data-slot':
+      (contentProps as Record<string, unknown>)['data-slot'] === 'sheet-content'
+        ? 'sheet-content'
+        : 'dialog-content',
     'data-state': root.open ? 'open' : 'closed',
   });
+  motion.bind(finalProps);
   (finalProps as Record<PropertyKey, unknown>)[SSR_CHILDREN_BEFORE_ATTRS] =
     true;
   registerSsrPartId(finalProps, root.ssrContent);
@@ -108,8 +109,9 @@ export function DialogContent(
   );
 
   return (
-    <Presence present={forceMount || root.open}>
+    <Presence present={motion.mounted}>
       <FocusScope
+        inert={!root.open}
         trapped={root.modal && root.open}
         loop={root.modal && root.open}
         autoFocus={root.open}

@@ -19,3 +19,29 @@
 :where([data-slot="progress-indicator"][data-state="indeterminate"]) {
   inline-size: 35%;
 }
+
+@keyframes ak-progress-travel {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 286% 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="progress-indicator"][data-state="indeterminate"] {
+    animation: ak-progress-travel calc(var(--ak-duration-slow) * 4) var(--ak-ease-move)
+      var(--ak-motion-iterations);
+  }
+  [data-slot="progress-indicator"][data-state="indeterminate"]:dir(rtl) {
+    animation-name: ak-progress-travel-rtl;
+  }
+}
+@keyframes ak-progress-travel-rtl {
+  from {
+    translate: 100% 0;
+  }
+  to {
+    translate: -286% 0;
+  }
+}

@@ -43,7 +43,15 @@ const css = outputs
   .map(({ source }) => String(source))
   .join("\n");
 
-for (const unrelated of ["DialogPortal", "PopoverContent", "VirtualTable", "SidebarRail"]) {
+for (const unrelated of [
+  "DialogPortal",
+  "PopoverContent",
+  "VirtualTable",
+  "SidebarRail",
+  "MotionPresence",
+  "MotionList",
+  "getAnimations",
+]) {
   if (javascript.includes(unrelated)) {
     throw new Error(`Granular JavaScript bundle includes unrelated ${unrelated}.`);
   }

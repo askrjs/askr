@@ -1,5 +1,5 @@
 {
-  "namedPairs": 1126,
+  "namedPairs": 1136,
   "exports": {
     ".": {
       "types": "./src/css.d.ts",
@@ -790,6 +790,30 @@
     "./templates/theme/tokens.css": {
       "types": "./src/css.d.ts",
       "default": "./templates/theme/tokens.css"
+    },
+    "./motion": {
+      "types": "./dist/entries/motion.d.ts",
+      "import": "./dist/entries/motion.js"
+    },
+    "./default/styles/base/motion.css": {
+      "types": "./src/css.d.ts",
+      "default": "./src/themes/default/styles/base/motion.css"
+    },
+    "./default/styles/base/presence.css": {
+      "types": "./src/css.d.ts",
+      "default": "./src/themes/default/styles/base/presence.css"
+    },
+    "./templates/theme/styles/base/motion.css": {
+      "types": "./src/css.d.ts",
+      "default": "./templates/theme/styles/base/motion.css"
+    },
+    "./templates/theme/styles/base/presence.css": {
+      "types": "./src/css.d.ts",
+      "default": "./templates/theme/styles/base/presence.css"
+    },
+    "./default/motion.css": {
+      "types": "./src/css.d.ts",
+      "default": "./src/themes/default/styles/base/motion.css"
     }
   },
   "entries": {
@@ -1132,7 +1156,9 @@
         "TypographyP",
         "VirtualList",
         "VirtualTable",
-        "VisuallyHidden"
+        "VisuallyHidden",
+        "Motion",
+        "MotionList"
       ],
       "types": [
         "AlertHeadingTag",
@@ -1299,7 +1325,10 @@
         "VirtualTableProps",
         "VirtualTableState",
         "VirtualTableViewport",
-        "VirtualTableWidth"
+        "VirtualTableWidth",
+        "MotionProps",
+        "MotionListProps",
+        "MotionPreset"
       ]
     },
     "./theme": {
@@ -1320,7 +1349,8 @@
         "ThemeScopeProps",
         "ThemeScopeValue",
         "ThemeToggleProps",
-        "ThemeToggleRenderContext"
+        "ThemeToggleRenderContext",
+        "MotionPreset"
       ]
     },
     "./ssr": {
@@ -2115,6 +2145,10 @@
     "./toaster": {
       "values": ["Toaster"],
       "types": []
+    },
+    "./motion": {
+      "values": ["Motion", "MotionList"],
+      "types": ["MotionProps", "MotionListProps"]
     }
   }
 }

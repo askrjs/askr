@@ -32,12 +32,9 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     );
     const expectClosed = async () => {
       await expect(layers).toHaveCount(3);
-      await page.evaluate(() =>
-        Promise.all(document.getAnimations().map((animation) => animation.finished)),
-      );
       for (const layer of await layers.all()) {
         await expect(layer).toHaveAttribute("data-state", "closed");
-        expect(await layer.isVisible()).toBe(false);
+        await expect(layer).toBeHidden({ timeout: 1_000 });
       }
       await trigger.focus();
       for (const name of ["Inside dialog", "Inside popover"]) {

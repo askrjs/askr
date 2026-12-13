@@ -44,7 +44,8 @@ try {
       },
     );
   }
-  install(minimum("@askrjs/askr"), minimum("@askrjs/ui"));
+  const matchedUI = pack("ui");
+  install(minimum("@askrjs/askr"), matchedUI);
   // Themes declarations use the scoped Askr JSX namespace and must not add globals.
   const installedPackageRoot = join(consumerRoot, "node_modules/@askrjs/themes");
   const globalJsxLeaks: string[] = [];
@@ -235,7 +236,7 @@ try {
   }
   checkConsumer();
   rmSync(join(consumerRoot, "node_modules"), { recursive: true, force: true });
-  install(pack("askr"), pack("ui"));
+  install(pack("askr"), matchedUI);
   checkConsumer();
 } finally {
   rmSync(consumerRoot, { recursive: true, force: true });

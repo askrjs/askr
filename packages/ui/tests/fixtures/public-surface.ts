@@ -29,6 +29,7 @@ import * as FocusScopeModule from '../../src/components/focus-scope/index';
 import * as HoverCardModule from '../../src/components/hover-card/index';
 import * as MenuModule from '../../src/components/menu/index';
 import * as MenubarModule from '../../src/components/menubar/index';
+import * as MotionModule from '../../src/components/motion/index';
 import * as OverlayHostModule from '../../src/components/overlay-host/index';
 import * as PopoverModule from '../../src/components/popover/index';
 import * as ScrollAreaModule from '../../src/components/scroll-area/index';
@@ -77,6 +78,7 @@ export const componentSurface = [
   { bucket: 'composites', name: 'hover-card', module: HoverCardModule },
   { bucket: 'composites', name: 'menu', module: MenuModule },
   { bucket: 'composites', name: 'menubar', module: MenubarModule },
+  { bucket: 'composites', name: 'motion', module: MotionModule },
   { bucket: 'composites', name: 'overlay-host', module: OverlayHostModule },
   { bucket: 'composites', name: 'popover', module: PopoverModule },
   { bucket: 'composites', name: 'scroll-area', module: ScrollAreaModule },
@@ -155,6 +157,9 @@ export const publicValueExports = [
   'MenubarSubContent',
   'MenubarSubTrigger',
   'MenubarTrigger',
+  'MotionList',
+  'MotionPresence',
+  'MotionScope',
   'OverlayHost',
   'Popover',
   'PopoverClose',
@@ -294,6 +299,7 @@ export const publicEntryValueExports = {
     'MenubarSubTrigger',
     'MenubarTrigger',
   ],
+  './motion': ['MotionList', 'MotionPresence', 'MotionScope'],
   './overlay-host': ['OverlayHost'],
   './popover': [
     'Popover',

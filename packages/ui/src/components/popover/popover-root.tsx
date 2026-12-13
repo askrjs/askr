@@ -87,10 +87,8 @@ export function Popover(props: PopoverProps) {
     setOpen: (nextOpen: boolean) => {
       openState.set(nextOpen);
 
-      if (!nextOpen) {
-        clearOverlayPosition(overlayIdentity);
-        return;
-      }
+      // The committed content ref owns position cleanup, including retained exits.
+      if (!nextOpen) return;
 
       schedulePopoverPortalSync(() => {
         if (overlayNodes.content) {

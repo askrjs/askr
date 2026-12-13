@@ -32,3 +32,4 @@ export * from './popover';
 export * from './scroll-area';
 export * from './toast';
 export * from './tooltip';
+export * from './motion';

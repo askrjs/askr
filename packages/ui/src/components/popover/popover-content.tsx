@@ -1,3 +1,5 @@
+import { syncPersistentOverlayFocus } from '../_internal/overlay-focus';
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
 import {
@@ -7,7 +9,6 @@ import {
 } from '@askrjs/askr/foundations/utilities';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
-import { syncPersistentOverlayFocus } from '../_internal/overlay-focus';
 import {
   registerSsrPartId,
   setSsrIdAssociation,
@@ -48,12 +49,6 @@ export function PopoverContent(
   } = props;
   const root = readPopoverRootContext();
   const callerProps = omitPopoverStateAriaProps(rest, ['role']);
-  syncPersistentOverlayFocus(
-    root.open,
-    forceMount,
-    root.getContentNode,
-    root.getTriggerNode
-  );
   const position = resolvePopoverPositionOptions({
     side,
     align,
@@ -74,6 +69,8 @@ export function PopoverContent(
 
   root.registerContentPosition(position);
 
+  const motion = motionSurface(root.open, forceMount);
+  syncPersistentOverlayFocus(root.open, root.getContentNode);
   const finalProps = mergeProps(callerProps, {
     ref: composeRefs(
       ref as Ref<HTMLElement> | undefined,
@@ -104,6 +101,7 @@ export function PopoverContent(
     'data-side-offset': String(position.sideOffset),
     'data-width': width,
   });
+  motion.bind(finalProps);
   registerSsrPartId(finalProps, root.ssrContent);
   setSsrIdAssociation(
     finalProps,
@@ -118,8 +116,9 @@ export function PopoverContent(
   );
 
   return (
-    <Presence present={forceMount || root.open}>
+    <Presence present={motion.mounted}>
       <FocusScope
+        inert={!root.open}
         autoFocus={root.open}
         restoreFocus
         restoreFocusTarget={root.getTriggerNode}

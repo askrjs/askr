@@ -303,3 +303,4 @@ export type * from "./components/toolbar";
 export type * from "./components/theme";
 export type * from "./components/text";
 export type * from "./components/catalog";
+export * from "./entries/motion";

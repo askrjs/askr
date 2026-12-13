@@ -102,6 +102,14 @@
   --ak-box-shadow-md: var(--ak-shadow-md);
   --ak-focus-ring-width: 3px;
   --ak-focus-ring-offset: 2px;
+  --ak-ease-enter: var(--ak-ease-standard);
+  --ak-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ak-ease-move: cubic-bezier(0.4, 0, 0.2, 1);
+  --ak-motion-distance: 4px;
+  --ak-motion-scale: 0.97;
+  --ak-motion-press-scale: 0.98;
+  --ak-motion-enabled: 1;
+  --ak-motion-iterations: infinite;
   --ak-duration-fast: 160ms;
   --ak-duration-normal: 220ms;
   --ak-duration-slow: 320ms;
@@ -341,11 +349,66 @@
   color-scheme: dark;
 }
 
+[data-ak-motion="default"] {
+  --ak-duration-fast: 160ms;
+  --ak-duration-normal: 220ms;
+  --ak-duration-slow: 320ms;
+  --ak-motion-distance: 4px;
+  --ak-motion-scale: 0.97;
+  --ak-motion-press-scale: 0.98;
+  --ak-ease-enter: var(--ak-ease-standard);
+  --ak-motion-enabled: 1;
+  --ak-motion-iterations: infinite;
+}
+
+[data-ak-motion="subtle"] {
+  --ak-duration-fast: 100ms;
+  --ak-duration-normal: 150ms;
+  --ak-duration-slow: 220ms;
+  --ak-motion-distance: 2px;
+  --ak-motion-scale: 0.99;
+  --ak-motion-press-scale: 0.99;
+  --ak-ease-enter: var(--ak-ease-standard);
+  --ak-motion-enabled: 1;
+  --ak-motion-iterations: infinite;
+}
+
+[data-ak-motion="expressive"] {
+  --ak-duration-fast: 180ms;
+  --ak-duration-normal: 280ms;
+  --ak-duration-slow: 400ms;
+  --ak-motion-distance: 10px;
+  --ak-motion-scale: 0.94;
+  --ak-motion-press-scale: 0.96;
+  --ak-ease-enter: cubic-bezier(0.2, 1.2, 0.4, 1);
+  --ak-motion-enabled: 1;
+  --ak-motion-iterations: infinite;
+}
+
+[data-ak-motion="none"] {
+  --ak-duration-fast: 0ms;
+  --ak-duration-normal: 0ms;
+  --ak-duration-slow: 0ms;
+  --ak-motion-distance: 0px;
+  --ak-motion-scale: 1;
+  --ak-motion-press-scale: 1;
+  --ak-ease-enter: var(--ak-ease-standard);
+  --ak-motion-enabled: 0;
+  --ak-motion-iterations: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root {
-    --ak-duration-fast: 0s;
-    --ak-duration-normal: 0s;
-    --ak-duration-slow: 0s;
+  :root,
+  [data-ak-motion] {
+    --ak-duration-fast: 0ms !important;
+    --ak-duration-normal: 0ms !important;
+    --ak-duration-slow: 0ms !important;
+    --ak-motion-iterations: 0 !important;
+  }
+  [data-slot],
+  [data-motion-phase] {
+    transition: none !important;
+    animation: none !important;
   }
 }
 

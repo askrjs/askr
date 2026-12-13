@@ -22,6 +22,7 @@ type ScopeEntry = {
   previousFocused: HTMLElement | null;
   pendingDetachedNode: HTMLElement | null;
   trapped: boolean;
+  inactive: boolean;
 };
 
 const focusScopeEntries = new WeakMap<HTMLElement, ScopeEntry>();
@@ -110,8 +111,24 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
     previousFocused: null,
     pendingDetachedNode: null,
     trapped: false,
+    inactive: true,
   })();
   const childRef = asChild ? readFocusScopeChildRef(children) : undefined;
+
+  const restore = () => {
+    if (!restoreFocus) return;
+    const explicitTarget =
+      typeof restoreFocusTarget === 'function'
+        ? restoreFocusTarget()
+        : restoreFocusTarget;
+    const target = explicitTarget ?? scopeEntry.previousFocused;
+    if (
+      target?.isConnected &&
+      !target.hasAttribute('disabled') &&
+      target.ownerDocument.activeElement !== target
+    )
+      target.focus();
+  };
 
   const setNode = (node: HTMLElement | null) => {
     if (node) {
@@ -123,6 +140,10 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
       ) {
         node.tabIndex = -1;
       }
+      const inactive = 'inert' in rest && Boolean(rest.inert);
+      const closing = !scopeEntry.inactive && inactive;
+      const reopening = scopeEntry.inactive && !inactive;
+      scopeEntry.inactive = inactive;
       const becameTrapped = trapped && !scopeEntry.trapped;
       scopeEntry.trapped = trapped;
       if (trapped && !trappedScopes.has(scopeEntry))
@@ -135,7 +156,10 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
       scopeEntry.node = node;
       focusScopeEntries.set(node, scopeEntry);
 
-      if (pendingDetachedNode) {
+      // An inert retained scope relinquishes focus before visual removal.
+      if (closing) restore();
+      if (inactive) return;
+      if (pendingDetachedNode && !reopening) {
         if (
           trapped &&
           pendingDetachedNode !== node &&
@@ -150,10 +174,20 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
 
       scopeEntry.previousFocused = getActiveElement(node.ownerDocument);
 
-      if (autoFocus && !node.contains(node.ownerDocument.activeElement)) {
-        if (!focusFirstDescendant(node)) {
-          node.focus();
-        }
+      if (autoFocus) {
+        const focus = () => {
+          if (
+            scopeEntry.node !== node ||
+            scopeEntry.inactive ||
+            node.contains(node.ownerDocument.activeElement)
+          )
+            return;
+          if (!focusFirstDescendant(node)) node.focus();
+        };
+        // On reactivation the retained child's hidden and inert attributes
+        // can still be pending when the outer ref is attached.
+        if (pendingDetachedNode) queueMicrotask(focus);
+        else focus();
       }
       return;
     }
@@ -172,16 +206,7 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
       scopeEntry.pendingDetachedNode = null;
       trappedScopes.delete(scopeEntry);
       if (trappedScopes.size === 0) nextScopeOrder = 0;
-      if (restoreFocus) {
-        const explicitTarget =
-          typeof restoreFocusTarget === 'function'
-            ? restoreFocusTarget()
-            : restoreFocusTarget;
-        const target = explicitTarget ?? scopeEntry.previousFocused;
-        if (target?.isConnected && !target.hasAttribute('disabled')) {
-          target.focus();
-        }
-      }
+      if (!scopeEntry.inactive) restore();
     });
   };
 

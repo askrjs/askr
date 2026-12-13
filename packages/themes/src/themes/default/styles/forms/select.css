@@ -1,3 +1,5 @@
+@import "../base/presence.css";
+
 :where(.select-trigger, [data-slot="select-trigger"]) {
   --_select-height: var(--ak-density-control-height-md);
   --_select-padding-x: var(--ak-density-control-padding-x-md);
@@ -71,28 +73,6 @@
   color: var(--ak-color-text-subtle);
 }
 
-@keyframes ak-select-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes ak-select-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
 :where(.select-content, [data-slot="select-content"]) {
   --_select-surface: var(--ak-color-popover);
   --_select-border: var(--ak-color-border);
@@ -111,13 +91,10 @@
   box-shadow: var(--ak-shadow-md);
   z-index: var(--ak-z-dropdown);
   transform-origin: top center;
-  animation: ak-select-in var(--ak-duration-fast) var(--ak-ease-standard);
 }
 
 :where(.select-content[data-state="closed"], [data-slot="select-content"][data-state="closed"]) {
-  animation: ak-select-out var(--ak-duration-fast) var(--ak-ease-standard);
-  visibility: hidden;
-  transition: visibility 0s linear var(--ak-duration-fast);
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -183,10 +160,4 @@
   block-size: 1px;
   background: var(--ak-color-border);
   margin: 0.25rem 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where(.select-content, [data-slot="select-content"]) {
-    animation: none;
-  }
 }

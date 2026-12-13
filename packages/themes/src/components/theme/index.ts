@@ -8,6 +8,7 @@ export {
   theme,
 } from "./theme";
 export type {
+  MotionPreset,
   CatThemeName,
   ThemeScopeValue,
   ThemeName,

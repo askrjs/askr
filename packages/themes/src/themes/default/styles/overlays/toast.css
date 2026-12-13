@@ -1,3 +1,5 @@
+@import "../base/presence.css";
+
 :where([data-slot="toast-host"]) {
   display: contents;
 }
@@ -10,28 +12,6 @@
   gap: var(--ak-space-sm);
   width: min(22.5rem, calc(100vw - 2rem));
   z-index: var(--ak-z-toast);
-}
-
-@keyframes ak-toast-in {
-  from {
-    opacity: 0;
-    transform: translateX(100%);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes ak-toast-out {
-  from {
-    opacity: 1;
-    transform: translateX(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateX(100%);
-  }
 }
 
 :where([data-slot="toast"]) {
@@ -53,7 +33,6 @@
   color: var(--ak-color-text);
   box-shadow: var(--ak-shadow-md);
   transform-origin: bottom right;
-  animation: ak-toast-in var(--ak-duration-normal) var(--ak-ease-standard);
 }
 
 :where([data-slot="toast"]:has([data-slot="toast-icon"])) {
@@ -61,7 +40,7 @@
 }
 
 :where([data-slot="toast"][data-state="closed"]) {
-  animation: ak-toast-out var(--ak-duration-fast) var(--ak-ease-standard);
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -214,11 +193,5 @@
   :where([data-slot="toast-viewport"]) {
     inset-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
     width: auto;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where([data-slot="toast"]) {
-    animation: none;
   }
 }

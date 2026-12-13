@@ -1,3 +1,4 @@
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
@@ -128,6 +129,7 @@ export function DropdownContent(
           setNode
         )
       : setNode;
+  const motion = motionSurface(root.open, forceMount);
   const finalProps = mergeComponentProps(rest, {
     ref: refHandler,
     id: root.contentId,
@@ -162,6 +164,7 @@ export function DropdownContent(
       );
     },
   });
+  motion.bind(finalProps);
   registerSsrPartId(finalProps, root.idAssociation.ssrContentId);
   const nativeId = (finalProps as Record<string, unknown>).id;
   if (typeof nativeId === 'function') {
@@ -178,8 +181,9 @@ export function DropdownContent(
   );
 
   return (
-    <Presence present={forceMount || root.open}>
+    <Presence present={motion.mounted}>
       <FocusScope
+        inert={!root.open}
         autoFocus={root.open}
         restoreFocus
         restoreFocusTarget={() => overlayNodes.trigger}

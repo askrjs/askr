@@ -181,3 +181,26 @@
   border-color: var(--ak-color-selected-border);
   box-shadow: none;
 }
+
+:where([data-slot="tabs"], [data-slot="pills"]) {
+  position: relative;
+}
+:where([data-slot="tabs"], [data-slot="pills"])[data-indicator]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: var(--_indicator-left);
+  width: var(--_indicator-width);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ak-color-primary);
+  pointer-events: none;
+  transition:
+    left var(--ak-duration-normal) var(--ak-ease-move),
+    width var(--ak-duration-normal) var(--ak-ease-move);
+}
+@media (forced-colors: active) {
+  [data-indicator]::after {
+    background: Highlight;
+  }
+}

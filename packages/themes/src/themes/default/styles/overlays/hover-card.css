@@ -1,26 +1,4 @@
-@keyframes ak-hover-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes ak-hover-card-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  to {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
+@import "../base/presence.css";
 
 :where([data-slot="hover-card-trigger"]) {
   display: inline-flex;
@@ -73,18 +51,9 @@
   box-shadow: var(--ak-shadow-md);
   z-index: var(--ak-z-popover);
   transform-origin: top center;
-  animation: ak-hover-card-in var(--ak-duration-fast) var(--ak-ease-standard);
 }
 
 :where([data-slot="hover-card-content"][data-state="closed"]) {
-  animation: ak-hover-card-out var(--ak-duration-fast) var(--ak-ease-standard);
-  visibility: hidden;
-  transition: visibility 0s linear var(--ak-duration-fast);
+  opacity: 0;
   pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where([data-slot="hover-card-content"]) {
-    animation: none;
-  }
 }
