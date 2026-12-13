@@ -69,7 +69,11 @@ test("S08 @regression should keep a Select portal inside the viewport while cros
   const listbox = page.getByRole("listbox");
   await expect(listbox).toBeVisible();
   await page.setViewportSize({ width: 320, height: 568 });
-  const geometry = await listbox.evaluate((element) => {
+  const geometry = await listbox.evaluate(async (element) => {
+    // Wait for the resize event and the positioning frame it schedules.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
     const rect = element.getBoundingClientRect();
     return {
       left: rect.left,
