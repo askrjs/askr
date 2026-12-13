@@ -44,8 +44,8 @@ try {
   });
   // Themes declarations use the scoped Askr JSX namespace and must not add globals.
   const installedPackageRoot = join(consumerRoot, "node_modules/@askrjs/themes");
-  const globalJsxLeaks = [];
-  const scanDeclarations = (directory) => {
+  const globalJsxLeaks: string[] = [];
+  const scanDeclarations = (directory: string) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const entryPath = join(directory, entry.name);
       if (entry.isDirectory()) {

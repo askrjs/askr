@@ -29,13 +29,17 @@ const result = await build({
   },
 });
 
+if (!Array.isArray(result) && !("output" in result)) {
+  throw new Error("Expected a completed granular build, received a watcher.");
+}
 const outputs = Array.isArray(result) ? result.flatMap(({ output }) => output) : result.output;
 const javascript = outputs
-  .filter(({ type }) => type === "chunk")
+  .filter((file) => file.type === "chunk")
   .map(({ code }) => code)
   .join("\n");
 const css = outputs
-  .filter(({ type, fileName }) => type === "asset" && fileName.endsWith(".css"))
+  .filter((file) => file.type === "asset")
+  .filter(({ fileName }) => fileName.endsWith(".css"))
   .map(({ source }) => String(source))
   .join("\n");
 

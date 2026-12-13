@@ -92,10 +92,8 @@ describe("block layout helpers", () => {
   it("should preserve rowFrom when conflicting direction props bypass the public type", () => {
     const styles: Record<string, string | number> = {};
 
-    applyBlockLayoutStyles(styles, {
-      rowFrom: "md",
-      direction: "row",
-    } as Parameters<typeof applyBlockLayoutStyles>[1]);
+    const { blockProps } = splitBlockLayoutProps({ rowFrom: "md", direction: "row" });
+    applyBlockLayoutStyles(styles, blockProps);
 
     expect(styles["--ak-flex-direction-base"]).toBe("column");
     expect(styles["--ak-flex-direction-md"]).toBe("row");

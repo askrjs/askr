@@ -848,7 +848,7 @@
     "test:installed": "node tests/installed-types.ts",
     "fmt": "vp fmt .",
     "lint": "vp lint .",
-    "typecheck": "tsc -p tsconfig.pack.json --noEmit",
+    "typecheck": "tsc -p tsconfig.pack.json --noEmit && tsc -p tsconfig.json",
     "build": "vp pack && tsc --ignoreConfig --target es2022 --module nodenext --types node --skipLibCheck --outDir scripts scripts/new-theme.ts",
     "pack:check": "node tests/package-artifacts.ts",
     "test:bundle": "node tests/granular-bundle.ts",

@@ -2,6 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": "src",
+    "lib": ["ES2020", "DOM"],
+    "allowImportingTsExtensions": false,
     "noEmit": false,
     "declaration": true,
     "emitDeclarationOnly": false

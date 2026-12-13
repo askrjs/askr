@@ -1,29 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
+import { readPackRecord } from "../../../tooling/pack.ts";
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-const packedResult = JSON.parse(
+const result = readPackRecord(
   execFileSync(npm, ["pack", "--ignore-scripts", "--dry-run", "--json"], {
     encoding: "utf8",
     shell: process.platform === "win32",
   }),
 );
 
-function findPackRecords(value) {
-  if (Array.isArray(value)) return value.flatMap(findPackRecords);
-  if (!value || typeof value !== "object") return [];
-  if (Array.isArray(value.files)) return [value];
-  return Object.values(value).flatMap(findPackRecords);
-}
-
-const result = findPackRecords(packedResult);
-
-if (result.length !== 1) {
-  throw new Error(`Expected one packed artifact with files, received ${result.length}.`);
-}
-
-const packedFiles = new Set(result[0].files.map(({ path }) => normalize(path)));
+const packedFiles = new Set(result.files.map(({ path }) => normalize(path)));
 const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
 
 for (const file of [
@@ -104,7 +92,7 @@ for (const cssExport of ["foundations", "input", "label"]) {
   }
 }
 
-function visitFiles(directory, callback) {
+function visitFiles(directory: string, callback: (file: string) => void) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const file = join(directory, entry.name);
     if (entry.isDirectory()) visitFiles(file, callback);
@@ -135,7 +123,7 @@ if (inputCss.includes('data-slot="dialog') || inputCss.includes('data-slot="side
   throw new Error("Granular input CSS includes unrelated component selectors.");
 }
 
-for (const file of result[0].files) {
+for (const file of result.files) {
   if (!/\.(?:css|d\.ts|js)$/u.test(file.path)) continue;
 
   const source = readFileSync(file.path, "utf8");

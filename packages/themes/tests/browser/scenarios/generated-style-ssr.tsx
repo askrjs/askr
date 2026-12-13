@@ -164,8 +164,11 @@ export function committedGeneratedStyles(root: HTMLElement) {
   const refs = Object.fromEntries(
     Object.keys(notifications).map((family) => [
       family,
-      (node: HTMLElement | null) =>
-        notifications[family].push(node ? Number.parseFloat(getComputedStyle(node).width) : null),
+      (node: unknown) => {
+        if (node !== null && !(node instanceof HTMLElement))
+          throw Error("Expected a native element");
+        notifications[family].push(node ? Number.parseFloat(getComputedStyle(node).width) : null);
+      },
     ]),
   );
   const Rejection = () => {

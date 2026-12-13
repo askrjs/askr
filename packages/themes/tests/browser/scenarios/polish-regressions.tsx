@@ -90,7 +90,7 @@ export function componentProps(root: HTMLElement): void {
           </Block>
         </Card>
         <EmptyState hide title="Hidden" data-testid="hidden-empty" />
-        <EmptyState padding="none" title="Flush" data-testid="flush-empty" />
+        <EmptyState padding="0" title="Flush" data-testid="flush-empty" />
         <ButtonGroup attached={false} aria-label="Sizes">
           <Button size="lg" data-testid="grouped-large">
             Large
