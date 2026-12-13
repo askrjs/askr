@@ -1,6 +1,13 @@
 import type { PlotDescriptor } from "./descriptors";
 import { isChannelExpression } from "./expressions";
-import type { AxisProps, PlotKey, PlotRowKey, PlotSummaryContext, PlotView } from "./model";
+import type {
+  AxisProps,
+  MeterSemantics,
+  PlotKey,
+  PlotRowKey,
+  PlotSummaryContext,
+  PlotView,
+} from "./model";
 import { readRowKey } from "./rows";
 import type {
   HitRegion,
@@ -26,6 +33,7 @@ import {
 } from "./compiler/marks";
 import { estimateText, type MeasureText } from "./compiler/ticks";
 import { markInsets, resolveScales, scaleSpecs } from "./compiler/scales";
+import { meterLabel } from "./compiler/marks/arcs";
 import { createLabelLayout, type PlaceLabel } from "./compiler/label-layout";
 import { MARK_KINDS } from "./compiler/shared";
 
@@ -40,6 +48,7 @@ export interface CompilePlotOptions<Row> {
   readonly view?: PlotView;
   readonly summary?: string | ((context: PlotSummaryContext<Row>) => string);
   readonly locale?: string;
+  readonly meter?: MeterSemantics;
   readonly measureText?: MeasureText;
 }
 
@@ -267,7 +276,11 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
       ? options.summary(summaryContext)
       : (options.summary ?? defaultSummary(options.label, summaryContext));
 
+  const readout = options.meter
+    ? meterLabel(options.meter, preparedMarks, plotArea, measure, options.locale)
+    : undefined;
   return Object.freeze({
+    ...(readout && { meterLabel: readout }),
     width,
     height,
     pixelRatio,
@@ -286,7 +299,7 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
     visibleRowCount: visibleKeys.size,
     diagnostics: Object.freeze(diagnostics),
     summary,
-    empty: marks.length === 0,
+    empty: marks.length === 0 && !readout,
   });
 }
 

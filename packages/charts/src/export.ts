@@ -103,6 +103,12 @@ export function serializePlotSvg<Row>(
       ),
     );
   }
+  if (scene.meterLabel) {
+    const { x, y, text, font } = scene.meterLabel;
+    content.push(
+      `<text x="${formatNumber(x)}" y="${formatNumber(y)}" fill="${svgPaint(theme.text)}" text-anchor="middle" dominant-baseline="middle" style="font:${escapeXml(font)}">${escapeXml(text)}</text>`,
+    );
+  }
   content.push("</svg>");
 
   content.push(

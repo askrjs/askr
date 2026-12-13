@@ -160,6 +160,14 @@ export function renderPlotMarks<Row>(
     )
       drawSelectedMark(context, mark, theme);
   }
+  if (scene.meterLabel) {
+    const { x, y, text, font } = scene.meterLabel;
+    context.font = font;
+    context.fillStyle = theme.text;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(text, x, y);
+  }
   context.restore();
   context.restore();
 }

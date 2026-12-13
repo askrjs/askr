@@ -264,6 +264,8 @@ export interface PlotScene<Row> {
   readonly scales: Readonly<Record<string, ResolvedScale>>;
   readonly axes: readonly SceneAxis[];
   readonly grids: readonly SceneGrid[];
+  /** Decorative meter readout, never a separate datum or inspection target. */
+  readonly meterLabel?: Readonly<{ x: number; y: number; text: string; font: string }>;
   readonly marks: readonly SceneMark<Row>[];
   readonly hits: readonly HitRegion<Row>[];
   readonly legends: readonly SceneLegend[];

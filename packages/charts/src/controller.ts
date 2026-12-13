@@ -95,7 +95,7 @@ export interface PlotController<Row> {
 function labelsFit<Row>(scene: PlotScene<Row>, canvas: HTMLCanvasElement, font: string) {
   const context = canvas.getContext("2d");
   if (!context?.measureText) return true;
-  if (scene.marks.some((mark) => mark.kind === "text")) return false;
+  if (scene.meterLabel || scene.marks.some((mark) => mark.kind === "text")) return false;
   context.font = font;
   for (const axis of scene.axes) {
     const vertical = axis.orientation === "left" || axis.orientation === "right";
@@ -564,6 +564,7 @@ function compileRuntimeScene<Row>(
     pixelRatio: devicePixelRatioValue(),
     view,
     summary: config.props.summary,
+    meter: config.props.meter,
     locale: config.props.locale,
     measureText: context?.measureText
       ? (value, customFont) => {

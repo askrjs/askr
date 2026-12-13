@@ -91,6 +91,7 @@ function renderRoot<Row>(
     height: sceneHeight,
     view: props.view ?? props.defaultView,
     summary: props.summary,
+    meter: props.meter,
     locale: props.locale,
   });
   holder.config = Object.freeze({ sourceRows, descriptors, props, initialScene: semanticScene });
