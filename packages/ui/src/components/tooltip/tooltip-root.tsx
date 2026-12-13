@@ -146,10 +146,8 @@ export function Tooltip(props: TooltipProps) {
     }
     openState.set(nextOpen);
 
-    if (!nextOpen) {
-      clearOverlayPosition(overlayIdentity);
-      return;
-    }
+    // The committed content ref owns position cleanup, including retained exits.
+    if (!nextOpen) return;
 
     scheduleTooltipPortalSync(() => {
       if (overlayNodes.content) {

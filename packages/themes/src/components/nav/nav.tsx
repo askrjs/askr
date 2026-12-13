@@ -1,3 +1,5 @@
+import { indicatorRef } from "./indicator";
+import type { Ref } from "@askrjs/askr/foundations/utilities";
 import type { JSX } from "@askrjs/askr/jsx-runtime";
 import { Slot } from "@askrjs/askr/foundations";
 import { currentRoute, Link } from "@askrjs/askr/router";
@@ -63,7 +65,7 @@ function renderNavSet(
   const className = "class" in props ? props.class : undefined;
   const { asChild, children, ref, ...rest } = props;
   const finalProps = mergeProps(rest, {
-    ref,
+    ref: indicatorRef(ref as Ref<HTMLElement> | undefined),
     class: classes(slot, className),
     "data-slot": slot,
   });

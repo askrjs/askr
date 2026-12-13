@@ -1311,7 +1311,7 @@ test.describe("visual polish contracts", () => {
           const style = getComputedStyle(element);
           return {
             selector,
-            animationName: style.animationName,
+            opacity: style.opacity,
             pointerEvents: style.pointerEvents,
             scrollWidth: element.scrollWidth,
           };
@@ -1325,19 +1325,9 @@ test.describe("visual polish contracts", () => {
       };
     });
 
-    const expectations = new Map([
-      ['[data-slot="dialog-overlay"]', "ak-fade-out"],
-      ['[data-slot="dialog-content"]', "ak-scale-out"],
-      ['[data-slot="popover-content"]', "ak-slide-up-out"],
-      ['[data-slot="dropdown-content"]', "ak-menu-out"],
-      ['[data-slot="select-content"]', "ak-select-out"],
-      ['[data-slot="tooltip-content"]', "ak-tooltip-out"],
-      ['[data-slot="toast"]', "ak-toast-out"],
-    ]);
-
     for (const surface of measured.surfaces) {
       await test.step(surface.selector, () => {
-        expect(surface.animationName).toBe(expectations.get(surface.selector));
+        expect(surface.opacity).toBe("0");
         expect(surface.pointerEvents).toBe("none");
         if (surface.selector !== '[data-slot="dialog-overlay"]') {
           expect(surface.scrollWidth).toBeLessThanOrEqual(measured.wrapperClientWidth);

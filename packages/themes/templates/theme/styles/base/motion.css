@@ -1,0 +1,28 @@
+@import "./presence.css";
+
+[data-slot="motion-list"] {
+  position: relative;
+}
+[data-slot="motion-row"] {
+  box-sizing: border-box;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--ak-duration-fast);
+  animation-timing-function: var(--ak-ease-move);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+}
+
+/* A keyed move can reattach a departing row without a before-change style. */
+@starting-style {
+  [data-slot="motion-row"][data-motion-phase="exiting"] {
+    opacity: 1;
+  }
+}

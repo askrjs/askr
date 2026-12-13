@@ -19,3 +19,17 @@
   border-radius: 999px;
   background: var(--ak-color-bg);
 }
+
+@keyframes ak-spinner-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+[data-slot="progress-circle"]:is([data-spinner="true"], [data-state="indeterminate"]) {
+  background: conic-gradient(var(--ak-color-primary) 28%, var(--ak-color-surface-muted) 28%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="progress-circle"]:is([data-spinner="true"], [data-state="indeterminate"]) {
+    animation: ak-spinner-turn calc(var(--ak-duration-slow) * 3) linear var(--ak-motion-iterations);
+  }
+}

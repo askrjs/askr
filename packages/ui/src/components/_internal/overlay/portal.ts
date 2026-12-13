@@ -6,6 +6,7 @@ export type OverlayNodes = {
   content: HTMLElement | null;
   title?: HTMLElement | null;
   description?: HTMLElement | null;
+  releasePosition?: () => void;
   cleanup?: () => void;
   updatePosition?: () => void;
 };

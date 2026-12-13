@@ -10,6 +10,7 @@ export {
   theme,
 } from "./components/theme";
 export type {
+  MotionPreset,
   CatThemeName,
   ThemeScopeValue,
   ThemeName,

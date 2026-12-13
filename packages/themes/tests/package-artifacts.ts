@@ -38,10 +38,10 @@ for (const alias of ["Box", "Inline", "Shell", "ShellNav", "ShellMain", "LegacyL
 }
 
 if (
-  Object.keys(packageJson.exports).length !== 199 ||
+  Object.keys(packageJson.exports).length !== 205 ||
   Object.keys(packageJson.exports).some((key) => key.includes("*"))
 ) {
-  throw new Error("Expected the reviewed 199 exact package export keys without wildcard exposure.");
+  throw new Error("Expected the reviewed 205 exact package export keys without wildcard exposure.");
 }
 
 const componentEntries = readdirSync("src/entries")

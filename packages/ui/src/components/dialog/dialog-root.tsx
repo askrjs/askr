@@ -168,10 +168,8 @@ export function Dialog(props: DialogProps) {
     setOpen: (nextOpen: boolean) => {
       openState.set(nextOpen);
 
-      if (!nextOpen) {
-        clearOverlayPosition(overlayIdentity);
-        return;
-      }
+      // The committed content ref owns position cleanup, including retained exits.
+      if (!nextOpen) return;
 
       scheduleDialogPortalSync(() => {
         if (overlayNodes.content) {

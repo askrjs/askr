@@ -1,3 +1,4 @@
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   registerSsrPartId,
@@ -53,6 +54,7 @@ export function HoverCardContent(
     align,
     sideOffset,
   });
+  const motion = motionSurface(root.open, forceMount);
   const finalProps = mergeComponentProps(rest, {
     ref: composeRefs(
       ref as Ref<HTMLElement> | undefined,
@@ -158,6 +160,7 @@ export function HoverCardContent(
       }
     },
   });
+  motion.bind(finalProps);
   registerSsrPartId(finalProps, root.ssrContent);
   setSsrIdAssociation(
     finalProps,
@@ -174,7 +177,7 @@ export function HoverCardContent(
   root.registerContentPosition(position);
 
   return (
-    <Presence present={forceMount || root.open}>
+    <Presence present={motion.mounted}>
       <DismissableLayer
         disabled={!root.open}
         onEscapeKeyDown={() => root.requestTriggerFocus()}

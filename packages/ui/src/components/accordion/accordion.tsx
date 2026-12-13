@@ -1,3 +1,5 @@
+import { resolveAsChildRef } from '../_internal/slot-ref';
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { nativeRef } from '../_internal/native-ref';
 import {
@@ -551,21 +553,25 @@ export function AccordionContent(
   const root = readAccordionRootContext();
   const item = readAccordionItemContext();
   const open = isDisclosureValueOpen(root.type, root.value, item.itemValue);
+  const motion = motionSurface(open, forceMount);
   const finalProps = mergeProps(rest, {
-    ...(asChild && ref === undefined ? {} : { ref }),
+    ref: asChild
+      ? resolveAsChildRef(children, ref as Ref<Element> | undefined)
+      : ref,
     id: item.contentId,
     role: 'region',
     'aria-labelledby': item.triggerId,
     'data-slot': 'accordion-content',
     'data-state': open ? 'open' : 'closed',
   });
+  motion.bind(finalProps);
 
   return (
-    <Presence present={forceMount || open}>
+    <Presence present={motion.mounted}>
       {asChild ? (
         <Slot asChild {...finalProps} children={children} />
       ) : (
-        <div {...finalProps} ref={nativeRef<HTMLDivElement>(props)}>
+        <div {...finalProps} ref={finalProps.ref as Ref<HTMLDivElement>}>
           {children}
         </div>
       )}

@@ -1,26 +1,4 @@
-@keyframes ak-menubar-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes ak-menubar-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  to {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
+@import "../base/presence.css";
 
 :where([data-slot="menubar"]) {
   display: inline-flex;
@@ -101,13 +79,10 @@
   box-shadow: var(--ak-shadow-md);
   z-index: var(--ak-z-dropdown);
   transform-origin: top center;
-  animation: ak-menubar-in var(--ak-duration-fast) var(--ak-ease-standard);
 }
 
 :where([data-slot="menubar-content"][data-state="closed"]) {
-  animation: ak-menubar-out var(--ak-duration-fast) var(--ak-ease-standard);
-  visibility: hidden;
-  transition: visibility 0s linear var(--ak-duration-fast);
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -215,10 +190,4 @@
   block-size: 1px;
   margin: 0.25rem 0;
   background: var(--ak-color-border);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where([data-slot="menubar-content"]) {
-    animation: none;
-  }
 }

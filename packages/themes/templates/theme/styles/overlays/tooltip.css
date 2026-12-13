@@ -1,24 +1,4 @@
-@keyframes ak-tooltip-in {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes ak-tooltip-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-}
+@import "../base/presence.css";
 
 :where([data-slot="tooltip-content"]) {
   --_tooltip-surface: var(--ak-color-primary);
@@ -39,7 +19,6 @@
   box-shadow: none;
   z-index: var(--ak-z-tooltip);
   transform-origin: bottom center;
-  animation: ak-tooltip-in var(--ak-duration-fast) var(--ak-ease-standard);
 }
 
 :where([data-slot="tooltip-content"])::before {
@@ -78,9 +57,7 @@
 }
 
 :where([data-slot="tooltip-content"][data-state="closed"]) {
-  animation: ak-tooltip-out var(--ak-duration-fast) var(--ak-ease-standard);
-  visibility: hidden;
-  transition: visibility 0s linear var(--ak-duration-fast);
+  opacity: 0;
   pointer-events: none;
 }
 

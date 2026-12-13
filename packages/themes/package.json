@@ -828,6 +828,30 @@
     "./templates/theme/tokens.css": {
       "types": "./src/css.d.ts",
       "default": "./templates/theme/tokens.css"
+    },
+    "./motion": {
+      "types": "./dist/entries/motion.d.ts",
+      "import": "./dist/entries/motion.js"
+    },
+    "./default/styles/base/motion.css": {
+      "types": "./src/css.d.ts",
+      "default": "./src/themes/default/styles/base/motion.css"
+    },
+    "./default/styles/base/presence.css": {
+      "types": "./src/css.d.ts",
+      "default": "./src/themes/default/styles/base/presence.css"
+    },
+    "./templates/theme/styles/base/motion.css": {
+      "types": "./src/css.d.ts",
+      "default": "./templates/theme/styles/base/motion.css"
+    },
+    "./templates/theme/styles/base/presence.css": {
+      "types": "./src/css.d.ts",
+      "default": "./templates/theme/styles/base/presence.css"
+    },
+    "./default/motion.css": {
+      "types": "./src/css.d.ts",
+      "default": "./src/themes/default/styles/base/motion.css"
     }
   },
   "publishConfig": {

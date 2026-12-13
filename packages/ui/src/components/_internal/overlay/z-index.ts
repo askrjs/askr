@@ -25,15 +25,14 @@ type OverlayStackEntry = {
 
 const overlayStackEntries = new WeakMap<OverlayIdentity, OverlayStackEntry>();
 const overlayStackSignals = new WeakMap<OverlayIdentity, AbortSignal>();
+// Logical closure can precede visual removal. Never recycle a still-visible
+// layer's index when the last active overlay starts exiting.
 let nextOverlayStackOrder = 0;
-let activeOverlayStackEntries = 0;
 
 function deactivateOverlayStackEntry(identity: OverlayIdentity) {
   const entry = overlayStackEntries.get(identity);
   if (!entry?.active) return;
   entry.active = false;
-  activeOverlayStackEntries = Math.max(0, activeOverlayStackEntries - 1);
-  if (activeOverlayStackEntries === 0) nextOverlayStackOrder = 0;
 }
 
 export function setOverlayStackActive(
@@ -50,7 +49,6 @@ export function setOverlayStackActive(
     nextOverlayStackOrder += 1;
     entry.order = nextOverlayStackOrder;
     entry.active = true;
-    activeOverlayStackEntries += 1;
   }
   overlayStackEntries.set(identity, entry);
 

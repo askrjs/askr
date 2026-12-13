@@ -1,5 +1,5 @@
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
-import { nativeRef } from '../_internal/native-ref';
 import {
   nativeButtonProps,
   withDefaultNativeButtonType,
@@ -188,6 +188,7 @@ export function CollapsibleContent(
   const { asChild, children, forceMount = false, ref, ...rest } = props;
   const root = readCollapsibleRootContext();
   const childRef = asChild ? readCollapsibleChildRef(children) : undefined;
+  const motion = motionSurface(root.open, forceMount);
   const finalProps = mergeProps(rest, {
     ...(asChild && ref === undefined
       ? childRef === undefined
@@ -198,15 +199,14 @@ export function CollapsibleContent(
     'data-slot': 'collapsible-content',
     'data-state': root.open ? 'open' : 'closed',
   });
+  motion.bind(finalProps);
 
   return (
-    <Presence present={forceMount || root.open}>
+    <Presence present={motion.mounted}>
       {asChild ? (
         <Slot asChild {...finalProps} children={children} />
       ) : (
-        <div {...finalProps} ref={nativeRef<HTMLDivElement>(props)}>
-          {children}
-        </div>
+        <div {...finalProps}>{children}</div>
       )}
     </Presence>
   );

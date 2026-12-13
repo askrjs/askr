@@ -11,6 +11,7 @@ export const PUBLIC_EXPORT_OWNERSHIP = {
     "hover-card",
     "input",
     "label",
+    "motion",
     "radio-group",
     "scroll-area",
     "select",

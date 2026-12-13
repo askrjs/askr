@@ -1,3 +1,5 @@
+import { MotionScope, readMotion } from '../motion/scope';
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   nativeButtonProps,
@@ -30,7 +32,8 @@ import type { Ref } from '@askrjs/askr/foundations/utilities';
 import { controllableState } from '@askrjs/askr/foundations/state';
 import { pressable } from '@askrjs/askr/foundations/interactions';
 import { runCancelablePress } from '../_internal/press';
-import { state } from '@askrjs/askr';
+import { measure, move } from '../motion/layout';
+import { state, getSignal } from '@askrjs/askr';
 import { For } from '@askrjs/askr/control';
 import { resource } from '@askrjs/askr/resources';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
@@ -289,6 +292,15 @@ function ToastRegistrationView(props: {
     [toastId]
   );
 
+  const signal = getSignal();
+  const motion = motionSurface(rootContext.open, false, () => {
+    const viewport = entry.node?.parentElement;
+    if (!viewport) return;
+    const boxes = measure(
+      viewport.querySelectorAll<HTMLElement>(':scope > [data-slot="toast"]')
+    );
+    queueMicrotask(() => move(boxes, signal));
+  });
   const finalProps = mergeProps(rest, {
     ref: composeRefs(
       ref as
@@ -346,10 +358,11 @@ function ToastRegistrationView(props: {
       }
     },
   });
+  motion.bind(finalProps);
 
   return (
     <ToastRootContext value={rootContext}>
-      <Presence present={rootContext.open}>
+      <Presence present={motion.mounted}>
         <div {...finalProps}>{children}</div>
       </Presence>
     </ToastRootContext>
@@ -448,11 +461,13 @@ export function ToastViewport(
   const toasts = (
     <For each={host.getToasts} by={(registration) => registration.toastId}>
       {(registration) => (
-        <ToastRegistrationView
-          key={registration.toastId}
-          registration={registration}
-          host={host}
-        />
+        <MotionScope motion={registration.motion}>
+          <ToastRegistrationView
+            key={registration.toastId}
+            registration={registration}
+            host={host}
+          />
+        </MotionScope>
       )}
     </For>
   );
@@ -510,7 +525,9 @@ export function Toast(props: ToastProps): JSX.Element | null {
   const host = readToastHostContext();
   const toastId = resolveCompoundId('toast', props.id, props.children);
   const childrenSignature = serializeForId(props.children);
+  const motion = readMotion();
   const registration: ToastRegistration = {
+    motion,
     toastId,
     signature: [
       childrenSignature,
@@ -538,6 +555,7 @@ export function Toast(props: ToastProps): JSX.Element | null {
     },
     [
       host.hostId,
+      motion,
       toastId,
       ...Object.entries(props).flatMap(([key, value]) => [key, value]),
     ]

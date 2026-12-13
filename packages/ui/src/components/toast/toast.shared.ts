@@ -3,6 +3,7 @@ import type { ToastVariant, ToastProps } from './toast.types';
 
 /** Toast Registration. */
 export type ToastRegistration = {
+  motion?: string;
   toastId: string;
   signature: string;
   props: ToastProps;

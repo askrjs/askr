@@ -28,8 +28,8 @@ describe('Public API', () => {
       publicValueExports
     );
 
-    expect(publicValueExports).toHaveLength(127);
-    expect(Object.keys(publicEntryValueExports)).toHaveLength(34);
+    expect(publicValueExports).toHaveLength(130);
+    expect(Object.keys(publicEntryValueExports)).toHaveLength(35);
     for (const entry of componentSurface) {
       expect(
         Object.keys(entry.module).filter(isPublicValueExport).sort()

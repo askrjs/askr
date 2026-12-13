@@ -15,7 +15,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :where([data-slot="skeleton"]) {
-    animation: ak-skeleton-shimmer 1.4s var(--ak-ease-standard) infinite;
+    animation: ak-skeleton-shimmer calc(var(--ak-duration-slow) * 4) var(--ak-ease-standard)
+      var(--ak-motion-iterations);
   }
 }
 

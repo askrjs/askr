@@ -16,6 +16,7 @@
   box-shadow: none;
   cursor: pointer;
   transition:
+    scale var(--ak-duration-fast) var(--ak-ease-move),
     transform var(--ak-duration-fast) var(--ak-ease-standard),
     background var(--ak-duration-fast) var(--ak-ease-standard),
     border-color var(--ak-duration-fast) var(--ak-ease-standard),
@@ -74,4 +75,8 @@
     outline-width: calc(var(--ak-focus-ring-width) / 1.5);
     outline-offset: calc(var(--ak-focus-ring-offset) / 1.5);
   }
+}
+
+:where([data-slot="checkbox"]):active:not(:disabled, [data-disabled], [aria-disabled="true"]) {
+  scale: var(--ak-motion-press-scale);
 }

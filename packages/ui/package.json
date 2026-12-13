@@ -323,6 +323,16 @@
         "default": "./dist/components/menu/index.js"
       }
     },
+    "./motion": {
+      "import": {
+        "types": "./dist/components/motion/index.d.ts",
+        "default": "./dist/components/motion/index.js"
+      },
+      "require": {
+        "types": "./dist/components/motion/index.d.ts",
+        "default": "./dist/components/motion/index.js"
+      }
+    },
     "./menubar": {
       "import": {
         "types": "./dist/components/menubar/index.d.ts",

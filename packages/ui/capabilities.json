@@ -32,6 +32,16 @@
       "stability": "stable",
       "docs": "https://github.com/askrjs/askr-ui/blob/main/README.md",
       "docsPath": "README.md"
+    },
+    {
+      "intent": "motion presence and keyed list transitions",
+      "package": "@askrjs/ui",
+      "import": "@askrjs/ui/motion",
+      "exports": ["MotionList", "MotionPresence", "MotionScope"],
+      "constraints": ["motion respects reduced motion preferences"],
+      "stability": "stable",
+      "docs": "https://github.com/askrjs/askr-ui/blob/main/README.md",
+      "docsPath": "README.md"
     }
   ]
 }

@@ -40,6 +40,7 @@
   cursor: pointer;
   user-select: none;
   transition:
+    scale var(--ak-duration-fast) var(--ak-ease-move),
     background var(--ak-duration-fast) var(--ak-ease-standard),
     border-color var(--ak-duration-fast) var(--ak-ease-standard),
     color var(--ak-duration-fast) var(--ak-ease-standard),
@@ -87,4 +88,12 @@
     flex: 1 1 auto;
     white-space: normal;
   }
+}
+
+:where([data-slot="toggle"], [data-slot="toggle-group-item"]):active:not(
+    :disabled,
+    [data-disabled],
+    [aria-disabled="true"]
+  ) {
+  scale: var(--ak-motion-press-scale);
 }

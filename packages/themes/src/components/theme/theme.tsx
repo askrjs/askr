@@ -1,3 +1,4 @@
+import { MotionScope } from "@askrjs/ui/motion";
 import type { JSX } from "@askrjs/askr/jsx-runtime";
 import { defineScope, getSignal, readScope, state } from "@askrjs/askr";
 import { cloneElement, isElement, type JSXElement } from "@askrjs/askr/foundations/structures";
@@ -28,8 +29,11 @@ export type ThemeScopeValue = {
   storageKey: string;
 };
 
+export type MotionPreset = "none" | "subtle" | "default" | "expressive";
+
 /** Props for the {@link ThemeScope} component. */
 export type ThemeScopeProps = {
+  motion?: MotionPreset;
   children?: unknown;
   defaultTheme?: ThemeName;
   themes?: readonly ThemeOption[];
@@ -155,7 +159,10 @@ export function ThemeScope(props: ThemeScopeProps): JSX.Element {
   };
   const bindScope = (element: HTMLElement | null) => {
     if (!element || scopeSignal.aborted) return;
-    const coordinator = getThemeCoordinator(themeRoot(element));
+    const root = themeRoot(element);
+    if (scopeDepth === 0)
+      bindRootMotion("host" in root ? root.host : root.documentElement, scopeSignal, props.motion);
+    const coordinator = getThemeCoordinator(root);
     const previous = lifecycle.binding;
     if (previous?.coordinator === coordinator && previous.storageKey === storageKey) return;
 
@@ -217,9 +224,11 @@ export function ThemeScope(props: ThemeScopeProps): JSX.Element {
 
   return (
     <ThemeScopeContext value={value}>
-      <div data-slot="theme-scope" ref={bindScope}>
-        {children}
-      </div>
+      <MotionScope motion={props.motion}>
+        <div data-slot="theme-scope" data-ak-motion={props.motion} ref={bindScope}>
+          {children}
+        </div>
+      </MotionScope>
     </ThemeScopeContext>
   );
 }
@@ -556,5 +565,44 @@ function writeStoredTheme(view: Window | null, storageKey: string, theme: ThemeN
     view?.localStorage.setItem(storageKey, theme);
   } catch {
     // Storage can be unavailable in private or locked-down browser contexts.
+  }
+}
+
+// Multiple application roots may share a document. Releasing one owner
+// must not overwrite another owner's current navigation preference.
+const motionOwners = new WeakMap<
+  Element,
+  { original: string | null; owners: Map<AbortSignal, MotionPreset> }
+>();
+function bindRootMotion(target: Element, owner: AbortSignal, motion?: MotionPreset) {
+  let binding = motionOwners.get(target);
+  if (!binding && !motion) return;
+  if (!binding) {
+    binding = { original: target.getAttribute("data-ak-motion"), owners: new Map() };
+    motionOwners.set(target, binding);
+  }
+  const { original, owners } = binding;
+  const apply = () => {
+    const next = [...owners.values()].pop() ?? original;
+    if (next === null) target.removeAttribute("data-ak-motion");
+    else target.setAttribute("data-ak-motion", next);
+    if (!owners.size) motionOwners.delete(target);
+  };
+  if (!motion) {
+    if (owners.delete(owner)) apply();
+    return;
+  }
+  if (!owners.has(owner)) {
+    owner.addEventListener(
+      "abort",
+      () => {
+        if (owners.delete(owner)) apply();
+      },
+      { once: true },
+    );
+  }
+  if (owners.get(owner) !== motion) {
+    owners.set(owner, motion);
+    apply();
   }
 }

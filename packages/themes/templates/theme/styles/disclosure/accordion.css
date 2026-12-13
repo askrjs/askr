@@ -1,3 +1,5 @@
+@import "../base/presence.css";
+
 :where([data-slot="accordion"]) {
   display: grid;
   min-inline-size: 0;

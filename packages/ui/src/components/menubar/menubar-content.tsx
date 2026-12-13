@@ -1,3 +1,4 @@
+import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { getSignal, state } from '@askrjs/askr';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
@@ -290,6 +291,7 @@ function renderMenubarSurfaceContent(
       | undefined,
     setNode
   );
+  const motion = motionSurface(open, forceMount);
   const finalProps = mergeComponentProps(rest, {
     ref: refHandler,
     id: contentContext.contentId,
@@ -300,7 +302,8 @@ function renderMenubarSurfaceContent(
     'data-side': side,
     'data-align': align,
     'data-side-offset': String(sideOffset),
-    'data-askr-overlay-id': open ? contentContext.overlayId : undefined,
+    'data-askr-overlay-id':
+      open || motion.exiting ? contentContext.overlayId : undefined,
     onKeyDown: (event: KeyboardEvent) => {
       if (event.defaultPrevented) {
         return;
@@ -350,6 +353,7 @@ function renderMenubarSurfaceContent(
       }
     },
   });
+  motion.bind(finalProps);
   registerSsrPartId(finalProps, owner.idAssociation.ssrContentId);
   setSsrIdAssociation(
     finalProps,
@@ -366,11 +370,11 @@ function renderMenubarSurfaceContent(
     };
   }
   return (
-    <Presence present={forceMount || open}>
+    <Presence present={motion.mounted}>
       <MenubarContentContext value={contentContext}>
         <MenubarContentRenderContext value={runtimeRenderContext}>
           <VirtualCompositeOwnerContext value>
-            <FocusScope autoFocus={false} restoreFocus>
+            <FocusScope inert={!open} autoFocus={false} restoreFocus>
               <DismissableLayer
                 disabled={!open}
                 onDismiss={() => {
