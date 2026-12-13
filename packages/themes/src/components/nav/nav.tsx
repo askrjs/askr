@@ -5,7 +5,11 @@ import { Block } from "../block";
 import { classes } from "../_internal/classes";
 import { mergeProps } from "../_internal/merge-props";
 import { intrinsicElement } from "../_internal/jsx";
-import { assertSafeNavigationHref, resolvePathname } from "../_internal/pathname";
+import {
+  assertSafeNavigationHref,
+  normalizePathname,
+  resolvePathname,
+} from "../_internal/pathname";
 import type {
   NavItemAsChildProps,
   NavItemProps,
@@ -19,10 +23,6 @@ import type {
 } from "./nav.types";
 
 const LayoutBlock = Block as (props: Record<string, unknown>) => JSX.Element;
-
-function normalizePathname(pathname: string): string {
-  return pathname.endsWith("/") && pathname !== "/" ? pathname.slice(0, -1) : pathname;
-}
 
 function getCurrentPathname(): string | null {
   if (typeof window === "undefined") {
@@ -110,9 +110,8 @@ function renderRoutedLink(
     slot === "nav-item" && resolvedSlot !== "nav-item" ? "nav-item" : undefined;
   const { "data-slot": _dataSlot, ...childRest } = rest as Record<string, unknown>;
   void _dataSlot;
-  const hasDownload = (rest as Record<string, unknown>).download !== undefined;
   const currentPathname = getReactiveCurrentPathname();
-  const targetPathname = resolvePathname(href);
+  const targetPathname = resolvePathname(to ?? href);
   const routeActive =
     currentPathname !== null &&
     targetPathname !== null &&
@@ -126,7 +125,6 @@ function renderRoutedLink(
     : {
         "data-active": undefined,
       };
-  const rendersRouterLink = targetPathname !== null && !target && !hasDownload;
   const childProps: NavLinkProps = to
     ? ({ ...childRest, to, target, onPress, onClick } as NavLinkProps)
     : ({ ...childRest, href, target, onPress, onClick } as NavLinkProps);
@@ -148,7 +146,7 @@ function renderRoutedLink(
       data-slot={resolvedSlot}
       {...activeProps}
     >
-      {rendersRouterLink ? (
+      {targetPathname !== null ? (
         <Link {...childProps}>{children}</Link>
       ) : (
         <a {...childRest} href={href} target={target} onClick={handleClick}>

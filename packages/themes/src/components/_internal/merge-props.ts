@@ -66,7 +66,7 @@ export function mergeProps<TBase extends object, TInjected extends object>(
     const baseValue = (base as Record<string, unknown>)[key];
     const injectedValue = (injected as Record<string, unknown>)[key];
 
-    if (key === "ref") {
+    if (key === "ref" && injectedValue != null) {
       (out as Record<string, unknown>)[key] = composeRefs(
         injectedValue as Ref<unknown>,
         baseValue as Ref<unknown>,

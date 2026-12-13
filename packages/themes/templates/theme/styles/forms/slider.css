@@ -65,7 +65,7 @@
   background: var(--ak-color-surface);
   box-shadow: var(--ak-shadow-xs);
   cursor: grab;
-  transform: translate(-50%, -50%);
+  transform: translate(var(--_slider-thumb-offset, -50%), -50%);
   transition:
     border-color var(--ak-duration-fast) var(--ak-ease-standard),
     box-shadow var(--ak-duration-fast) var(--ak-ease-standard),
@@ -75,7 +75,11 @@
 :where([data-slot="slider"][data-orientation="vertical"] [data-slot="slider-thumb"]) {
   inset-block: auto var(--ak-slider-percentage, 0%);
   inset-inline-start: 50%;
-  transform: translate(-50%, 50%);
+  transform: translate(var(--_slider-thumb-offset, -50%), 50%);
+}
+
+:where([data-slot="slider-thumb"]:dir(rtl)) {
+  --_slider-thumb-offset: 50%;
 }
 
 :where([data-slot="slider-thumb"]:hover) {

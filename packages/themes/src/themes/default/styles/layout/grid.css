@@ -1,4 +1,20 @@
 :where([data-slot="grid"]) {
+  /* A nested grid starts its own responsive values at every breakpoint. */
+  --ak-grid-columns-base: initial;
+  --ak-grid-columns-sm: initial;
+  --ak-grid-columns-md: initial;
+  --ak-grid-columns-lg: initial;
+  --ak-grid-columns-xl: initial;
+  --ak-grid-align-base: initial;
+  --ak-grid-align-sm: initial;
+  --ak-grid-align-md: initial;
+  --ak-grid-align-lg: initial;
+  --ak-grid-align-xl: initial;
+  --ak-grid-gap-base: initial;
+  --ak-grid-gap-sm: initial;
+  --ak-grid-gap-md: initial;
+  --ak-grid-gap-lg: initial;
+  --ak-grid-gap-xl: initial;
   display: grid;
   grid-template-columns: var(--ak-grid-columns-base, minmax(0, 1fr));
   align-items: var(--ak-grid-align-base, stretch);

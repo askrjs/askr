@@ -73,11 +73,12 @@ export type BlockNativeProps = {
 }[BlockElement];
 
 /** Props for {@link Block} rendered with `asChild`, merging layout onto a single child element. */
-export type BlockAsChildProps = Omit<BlockOwnProps, "as"> & {
-  asChild: true;
-  children: JSXElement;
-  ref?: Ref<unknown>;
-};
+export type BlockAsChildProps = Omit<BlockOwnProps, "as"> &
+  Pick<JSX.IntrinsicElements["div"], "class" | "style"> & {
+    asChild: true;
+    children: JSXElement;
+    ref?: Ref<unknown>;
+  };
 
 /** {@link Block} props specialized for a `<div>` element. */
 export type BlockDivProps = BlockElementProps<"div">;

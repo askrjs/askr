@@ -51,6 +51,26 @@
     border-color: ButtonText;
   }
 
+  /* Forced colors remove gradient marks and replace both states with the same fill.
+     Keep the marks, drawing them with the user's system palette. */
+  :where([data-slot="checkbox"]:is([data-state="checked"], [data-state="indeterminate"])) {
+    --_checkbox-mark: HighlightText;
+    forced-color-adjust: none;
+    background-color: Highlight;
+    border-color: ButtonText;
+  }
+
+  :where([data-slot="radio-group-item"][data-state="checked"])::before {
+    border: 0.3125rem solid ButtonText;
+  }
+
+  :where([data-slot="toggle"][data-state="on"], [data-slot="toggle-group-item"][data-state="on"]) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: ButtonText;
+  }
+
   :where([data-disabled], [data-slot]:disabled) {
     border-color: GrayText;
     color: GrayText;

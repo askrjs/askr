@@ -236,7 +236,27 @@
     [data-slot="button"],
     [data-slot="input-group-text"]
   ) {
+  /* The horizontal 12rem flex basis would become a height in a column. */
+  flex: 0 0 auto;
   inline-size: 100%;
+}
+
+:where(
+    .input-group-vertical[data-attached="true"],
+    [data-slot="input-group"][data-attached="true"][data-orientation="vertical"]
+  )
+  > :first-child:not(:only-child) {
+  border-start-end-radius: var(--ak-radius-md);
+  border-end-start-radius: 0;
+}
+
+:where(
+    .input-group-vertical[data-attached="true"],
+    [data-slot="input-group"][data-attached="true"][data-orientation="vertical"]
+  )
+  > :last-child:not(:only-child) {
+  border-start-end-radius: 0;
+  border-end-start-radius: var(--ak-radius-md);
 }
 
 :where(.input-group-text, [data-slot="input-group-text"]) {

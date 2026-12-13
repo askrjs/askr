@@ -3,6 +3,7 @@ import { Slot } from "@askrjs/askr/foundations";
 import { mergeProps } from "../_internal/merge-props";
 import { mergeLayoutStyles } from "../_internal/block-layout";
 import { generatedStyleBinding } from "../_internal/style";
+import { slotClass, slotRef } from "../_internal/slot";
 import { intrinsicElement } from "../_internal/jsx";
 import type { AspectRatioAsChildProps, AspectRatioProps } from "./aspect-ratio.types";
 
@@ -25,7 +26,7 @@ export function AspectRatio(props: AspectRatioProps | AspectRatioAsChildProps) {
       },
       style,
     ),
-    ref,
+    asChild ? slotRef(children, ref) : ref,
   );
 
   const finalProps = mergeProps(rest, {
@@ -35,7 +36,14 @@ export function AspectRatio(props: AspectRatioProps | AspectRatioAsChildProps) {
   });
 
   if (asChild) {
-    return <Slot asChild {...finalProps} children={children} />;
+    return (
+      <Slot
+        asChild
+        {...finalProps}
+        class={slotClass(children, finalProps.class)}
+        children={children}
+      />
+    );
   }
 
   return intrinsicElement("div", finalProps, children);

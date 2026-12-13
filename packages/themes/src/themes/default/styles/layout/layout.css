@@ -11,6 +11,9 @@
   --ak-flex-direction-xl: var(--ak-flex-direction-lg);
   --ak-flex-wrap-base: nowrap;
   --ak-flex-wrap-sm: var(--ak-flex-wrap-base);
+  --ak-flex-wrap-md: var(--ak-flex-wrap-sm);
+  --ak-flex-wrap-lg: var(--ak-flex-wrap-md);
+  --ak-flex-wrap-xl: var(--ak-flex-wrap-lg);
   --ak-align-items-base: normal;
   --ak-align-items-sm: var(--ak-align-items-base);
   --ak-align-items-md: var(--ak-align-items-sm);
@@ -70,40 +73,50 @@
   --ak-height-md: var(--ak-height-sm);
   --ak-height-lg: var(--ak-height-md);
   --ak-height-xl: var(--ak-height-lg);
+  /* Keep unset axes and edges invalid so var() falls back to the current
+     breakpoint's shorthand instead of capturing its base value. */
   --ak-m-base: 0;
   --ak-m-sm: var(--ak-m-base);
   --ak-m-md: var(--ak-m-sm);
   --ak-m-lg: var(--ak-m-md);
-  --ak-mx-base: var(--ak-m-base);
+  --ak-m-xl: var(--ak-m-lg);
+  --ak-mx-base: initial;
   --ak-mx-sm: var(--ak-mx-base);
   --ak-mx-md: var(--ak-mx-sm);
   --ak-mx-lg: var(--ak-mx-md);
-  --ak-my-base: var(--ak-m-base);
+  --ak-mx-xl: var(--ak-mx-lg);
+  --ak-my-base: initial;
   --ak-my-sm: var(--ak-my-base);
   --ak-my-md: var(--ak-my-sm);
   --ak-my-lg: var(--ak-my-md);
+  --ak-my-xl: var(--ak-my-lg);
   --ak-p-base: 0;
   --ak-p-sm: var(--ak-p-base);
   --ak-p-md: var(--ak-p-sm);
   --ak-p-lg: var(--ak-p-md);
-  --ak-px-base: var(--ak-p-base);
+  --ak-p-xl: var(--ak-p-lg);
+  --ak-px-base: initial;
   --ak-px-sm: var(--ak-px-base);
   --ak-px-md: var(--ak-px-sm);
   --ak-px-lg: var(--ak-px-md);
-  --ak-py-base: var(--ak-p-base);
+  --ak-px-xl: var(--ak-px-lg);
+  --ak-py-base: initial;
   --ak-py-sm: var(--ak-py-base);
   --ak-py-md: var(--ak-py-sm);
   --ak-py-lg: var(--ak-py-md);
+  --ak-py-xl: var(--ak-py-lg);
   --ak-position-base: static;
   --ak-position-sm: var(--ak-position-base);
   --ak-position-md: var(--ak-position-sm);
   --ak-position-lg: var(--ak-position-md);
+  --ak-position-xl: var(--ak-position-lg);
   --ak-inset-base: auto;
   --ak-inset-sm: var(--ak-inset-base);
   --ak-top-base: auto;
   --ak-top-sm: var(--ak-top-base);
   --ak-top-md: var(--ak-top-sm);
   --ak-top-lg: var(--ak-top-md);
+  --ak-top-xl: var(--ak-top-lg);
   --ak-right-base: auto;
   --ak-right-sm: var(--ak-right-base);
   --ak-bottom-base: auto;
@@ -114,6 +127,7 @@
   --ak-z-index-sm: var(--ak-z-index-base);
   --ak-z-index-md: var(--ak-z-index-sm);
   --ak-z-index-lg: var(--ak-z-index-md);
+  --ak-z-index-xl: initial;
   --ak-overflow-base: visible;
   --ak-overflow-sm: var(--ak-overflow-base);
   --ak-overflow-x-base: var(--ak-overflow-base);
@@ -125,16 +139,17 @@
   --ak-border-md: var(--ak-border-sm);
   --ak-border-lg: var(--ak-border-md);
   --ak-border-xl: var(--ak-border-lg);
-  --ak-border-top-base: var(--ak-border-base);
+  --ak-border-top-base: initial;
   --ak-border-top-sm: var(--ak-border-top-base);
   --ak-border-top-md: var(--ak-border-top-sm);
   --ak-border-top-lg: var(--ak-border-top-md);
   --ak-border-top-xl: var(--ak-border-top-lg);
-  --ak-border-bottom-base: var(--ak-border-base);
+  --ak-border-bottom-base: initial;
   --ak-border-bottom-sm: var(--ak-border-bottom-base);
   --ak-border-bottom-md: var(--ak-border-bottom-sm);
   --ak-border-bottom-lg: var(--ak-border-bottom-md);
-  --ak-border-right-base: var(--ak-border-base);
+  --ak-border-bottom-xl: var(--ak-border-bottom-lg);
+  --ak-border-right-base: initial;
   --ak-border-right-sm: var(--ak-border-right-base);
   --ak-border-right-md: var(--ak-border-right-sm);
   --ak-border-right-lg: var(--ak-border-right-md);
@@ -143,6 +158,7 @@
   --ak-border-radius-sm: var(--ak-border-radius-base);
   --ak-border-radius-md: var(--ak-border-radius-sm);
   --ak-border-radius-lg: var(--ak-border-radius-md);
+  --ak-border-radius-xl: var(--ak-border-radius-lg);
   --ak-background-base: transparent;
   --ak-background-sm: var(--ak-background-base);
   --ak-background-md: var(--ak-background-sm);
@@ -269,6 +285,7 @@
       --ak-flex-direction-md,
       var(--ak-flex-direction-sm, var(--ak-flex-direction-base, row))
     );
+    flex-wrap: var(--ak-flex-wrap-md);
     align-items: var(
       --ak-align-items-md,
       var(--ak-align-items-sm, var(--ak-align-items-base, normal))
@@ -363,6 +380,7 @@
       --ak-flex-direction-lg,
       var(--ak-flex-direction-md, var(--ak-flex-direction-sm, var(--ak-flex-direction-base, row)))
     );
+    flex-wrap: var(--ak-flex-wrap-lg);
     align-items: var(
       --ak-align-items-lg,
       var(--ak-align-items-md, var(--ak-align-items-sm, var(--ak-align-items-base, normal)))
@@ -540,6 +558,7 @@
         var(--ak-flex-direction-md, var(--ak-flex-direction-sm, var(--ak-flex-direction-base, row)))
       )
     );
+    flex-wrap: var(--ak-flex-wrap-xl);
     align-items: var(
       --ak-align-items-xl,
       var(

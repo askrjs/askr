@@ -80,6 +80,68 @@ export async function programmaticOpen(root: HTMLElement) {
   };
 }
 
+export async function paletteFocus(root: HTMLElement, options: { forceMount?: boolean }) {
+  let updateResult!: () => void;
+  let initialFocusCalls = 0;
+  function Fixture() {
+    const open = state(false);
+    const result = state("First result");
+    updateResult = () => result.set("Updated result");
+    return (
+      <div>
+        <button type="button" onClick={() => open.set(true)}>
+          Launch
+        </button>
+        <button type="button" id="restore">
+          Return here
+        </button>
+        <CommandPalette open={open()} onOpenChange={open.set}>
+          <CommandPaletteContent
+            title="Find"
+            forceMount={options?.forceMount}
+            initialFocus={() => {
+              initialFocusCalls += 1;
+              return document.querySelector<HTMLInputElement>('[data-slot="command-input"]');
+            }}
+            restoreFocus={() => root.querySelector("#restore")}
+          >
+            <CommandInput aria-label="Search" />
+            <button type="button">{result()}</button>
+          </CommandPaletteContent>
+        </CommandPalette>
+      </div>
+    );
+  }
+  await mountRoute(root, "/docs", Fixture);
+  return { updateResult, initialFocusCalls: () => initialFocusCalls };
+}
+
+export async function persistentPalette(root: HTMLElement) {
+  let initialFocusCalls = 0;
+  await mountRoute(root, "/docs", () => (
+    <div>
+      <button type="button" id="return">
+        Return here
+      </button>
+      <CommandPalette>
+        <CommandPaletteTrigger>Open</CommandPaletteTrigger>
+        <CommandPaletteContent
+          forceMount
+          title="Find"
+          initialFocus={() => {
+            initialFocusCalls += 1;
+            return document.querySelector<HTMLInputElement>('[data-slot="command-input"]');
+          }}
+          restoreFocus={() => root.querySelector("#return")}
+        >
+          <CommandInput aria-label="Search" />
+        </CommandPaletteContent>
+      </CommandPalette>
+    </div>
+  ));
+  return { initialFocusCalls: () => initialFocusCalls };
+}
+
 /** Palette opened by default with both dismissal affordances turned off. */
 export async function dismissalDisabled(root: HTMLElement): Promise<void> {
   await mountRoute(root, "/docs", () => (

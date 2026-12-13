@@ -132,6 +132,23 @@ it("should retain the committed registry after a later sibling rejects a propose
   expect(registryText()).toBe(previousCss);
 });
 
+it.each(["", "<html>", "<html><head>"])(
+  "should preserve standards mode and head styles with optional document tags (%s)",
+  (opening) => {
+    const html = renderToString({
+      url: "/",
+      registry: ssrRegistry,
+      document: withThemeStyles(
+        ({ appHtml }) => `<!doctype html>${opening}<title>Demo</title><main>${appHtml}</main>`,
+      ),
+    });
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    expect(parsed.compatMode).toBe("CSS1Compat");
+    expect(parsed.head.querySelector("style[data-askr-style-registry]")).not.toBeNull();
+    expect(parsed.body.querySelector("main > [data-slot=block]")).not.toBeNull();
+  },
+);
+
 it("should collect SSR styles without mutating an available browser document", () => {
   const before = document.head.innerHTML;
   const html = renderToString({

@@ -3,6 +3,7 @@ import { Slot } from "@askrjs/askr/foundations";
 import { mergeProps } from "@askrjs/askr/foundations/utilities";
 import { classes } from "../_internal/classes";
 import { intrinsicElement } from "../_internal/jsx";
+import { slotProps } from "../_internal/slot";
 import type {
   InputGroupProps,
   InputGroupTextAsChildProps,
@@ -54,7 +55,7 @@ export function InputGroupText(
   });
 
   if (asChild) {
-    return <Slot asChild {...finalProps} children={children} />;
+    return <Slot asChild {...slotProps(children, finalProps)} children={children} />;
   }
 
   return intrinsicElement("span", finalProps, children);

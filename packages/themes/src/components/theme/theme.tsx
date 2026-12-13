@@ -3,6 +3,7 @@ import { defineScope, getSignal, readScope, state } from "@askrjs/askr";
 import { cloneElement, isElement, type JSXElement } from "@askrjs/askr/foundations/structures";
 import { Button } from "@askrjs/ui";
 import type { ButtonNativeProps, PressEvent } from "@askrjs/ui";
+import { themeRoot, type ThemeRoot } from "../_internal/theme-root";
 
 /** Names of the built-in "cat" theme presets. */
 export const CAT_THEME_NAMES = ["tabby", "ginger", "tuxedo", "calico", "torty"] as const;
@@ -78,28 +79,15 @@ export const CAT_THEME_OPTIONS: readonly ThemeOption[] = [
 
 const DEFAULT_STORAGE_KEY = "askr-theme";
 const STATIC_CHILDREN = Symbol.for("askr.static-children");
-const documentThemeCoordinators = new WeakMap<Document, ThemeCoordinator>();
+const themeCoordinators = new WeakMap<ThemeRoot, ThemeCoordinator>();
 type ThemeCoordinator = ReturnType<typeof createThemeCoordinator>;
-type InternalThemeScopeValue = ThemeScopeValue & {
-  readonly coordinator: ThemeCoordinator | null;
-  readonly depth: number;
-};
-type ThemeScopeLifecycle = {
-  cleanupSignal: AbortSignal | null;
-  coordinatorAttached: boolean;
-  persistenceComplete: boolean;
+type InternalThemeScopeValue = ThemeScopeValue & { readonly depth: number };
+type ThemeBinding = {
+  coordinator: ThemeCoordinator;
   storageKey: string;
-  storageListener: ((event: StorageEvent) => void) | null;
   storageWindow: Window | null;
+  dispose: () => void;
 };
-
-function detachThemeScopeStorage(lifecycle: ThemeScopeLifecycle): void {
-  if (lifecycle.storageWindow && lifecycle.storageListener) {
-    lifecycle.storageWindow.removeEventListener("storage", lifecycle.storageListener);
-  }
-  lifecycle.storageListener = null;
-  lifecycle.storageWindow = null;
-}
 
 const ThemeScopeContext = defineScope<InternalThemeScopeValue>({
   theme: () => "system",
@@ -107,7 +95,6 @@ const ThemeScopeContext = defineScope<InternalThemeScopeValue>({
   setTheme: () => undefined,
   themes: DEFAULT_THEME_OPTIONS,
   storageKey: DEFAULT_STORAGE_KEY,
-  coordinator: null,
   depth: -1,
 });
 
@@ -138,89 +125,94 @@ export function ThemeScope(props: ThemeScopeProps): JSX.Element {
   // hydration verifier has accepted the server markup.
   const themeState = state<ThemeName>(defaultTheme);
   const localResolvedSystemTheme = state<"light" | "dark">("light");
-  const lifecycle = state<ThemeScopeLifecycle>({
-    cleanupSignal: null,
-    coordinatorAttached: false,
-    persistenceComplete: false,
-    storageKey,
-    storageListener: null,
-    storageWindow: null,
-  })();
-  lifecycle.storageKey = storageKey;
-  const currentTheme = themeState();
+  const lifecycle = state<{
+    binding?: ThemeBinding;
+    pending?: { storageKey: string; choice: ThemeName };
+  }>({})();
   const parentScope = readScope(ThemeScopeContext);
-  const ownedCoordinator = state<ThemeCoordinator>(getDefaultThemeCoordinator())();
-  const coordinator = parentScope.coordinator ?? ownedCoordinator;
   const scopeDepth = parentScope.depth + 1;
-  coordinator.register(scopeId, scopeDepth, storageKey, currentTheme, scopeSignal, (nextTheme) => {
-    if (themeState() !== nextTheme) themeState.set(nextTheme);
-  });
-  if (lifecycle.cleanupSignal !== scopeSignal) {
-    lifecycle.cleanupSignal = scopeSignal;
-    scopeSignal.addEventListener("abort", () => detachThemeScopeStorage(lifecycle), {
-      once: true,
-    });
-  }
 
   const setTheme = (nextTheme: ThemeName) => {
     themeState.set(nextTheme);
-    writeStoredTheme(storageKey, nextTheme);
-    coordinator.activate(scopeId, nextTheme);
+    const binding = lifecycle.binding;
+    if (binding?.storageKey !== storageKey) {
+      // A child ref can select a theme before the scope knows its owner window.
+      lifecycle.pending = { storageKey, choice: nextTheme };
+      return;
+    }
+    writeStoredTheme(binding.storageWindow, storageKey, nextTheme);
+    binding.coordinator.activate(scopeId, nextTheme);
   };
 
-  const resolvedSystemTheme = parentScope.coordinator
-    ? parentScope.resolvedSystemTheme
-    : localResolvedSystemTheme;
   const value: InternalThemeScopeValue = {
     theme: themeState,
-    resolvedSystemTheme,
+    resolvedSystemTheme:
+      scopeDepth === 0 ? localResolvedSystemTheme : parentScope.resolvedSystemTheme,
     setTheme,
     themes,
     storageKey,
-    coordinator,
     depth: scopeDepth,
   };
   const bindScope = (element: HTMLElement | null) => {
-    if (element && parentScope.coordinator === null && !lifecycle.coordinatorAttached) {
-      lifecycle.coordinatorAttached = true;
-      coordinator.attach(
-        element,
-        (nextTheme) => localResolvedSystemTheme.set(nextTheme),
-        scopeSignal,
+    if (!element || scopeSignal.aborted) return;
+    const coordinator = getThemeCoordinator(themeRoot(element));
+    const previous = lifecycle.binding;
+    if (previous?.coordinator === coordinator && previous.storageKey === storageKey) return;
+
+    if (previous) {
+      previous.dispose();
+    } else {
+      scopeSignal.addEventListener(
+        "abort",
+        () => {
+          lifecycle.binding?.dispose();
+          lifecycle.binding = undefined;
+        },
+        { once: true },
       );
     }
 
-    const storageWindow = element?.ownerDocument.defaultView ?? null;
-    if (storageWindow !== lifecycle.storageWindow) {
-      detachThemeScopeStorage(lifecycle);
-      if (storageWindow) {
-        lifecycle.storageWindow = storageWindow;
-        lifecycle.storageListener = (event) => {
-          let storageMatches = event.storageArea == null;
-          try {
-            storageMatches ||= event.storageArea === storageWindow.localStorage;
-          } catch {
-            // Locked-down/private contexts may deny access to localStorage.
-          }
-          if (!storageMatches || event.key !== lifecycle.storageKey) {
-            return;
-          }
-          const nextTheme = event.newValue as ThemeName | null;
-          if (!nextTheme) return;
-          themeState.set(nextTheme);
-          coordinator.activate(scopeId, nextTheme);
-        };
-        storageWindow.addEventListener("storage", lifecycle.storageListener);
+    const storageWindow = element.ownerDocument.defaultView;
+    const pending =
+      lifecycle.pending?.storageKey === storageKey ? lifecycle.pending.choice : undefined;
+    lifecycle.pending = undefined;
+    if (pending !== undefined) writeStoredTheme(storageWindow, storageKey, pending);
+    const preference = pending ?? readStoredTheme(storageWindow, storageKey);
+    const choice = preference ?? defaultTheme;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== storageKey || !event.newValue) return;
+      try {
+        if (event.storageArea != null && event.storageArea !== storageWindow?.localStorage) return;
+      } catch {
+        // Private contexts may deny access to localStorage.
+        return;
       }
+      themeState.set(event.newValue);
+      coordinator.activate(scopeId, event.newValue);
+    };
+    const media =
+      scopeDepth === 0 ? storageWindow?.matchMedia?.("(prefers-color-scheme: dark)") : undefined;
+    const updateSystem = () => localResolvedSystemTheme.set(media?.matches ? "dark" : "light");
+    lifecycle.binding = {
+      storageWindow,
+      storageKey,
+      coordinator,
+      dispose() {
+        storageWindow?.removeEventListener("storage", onStorage);
+        media?.removeEventListener?.("change", updateSystem);
+        coordinator.unregister(scopeId);
+      },
+    };
+    storageWindow?.addEventListener("storage", onStorage);
+    if (media) {
+      updateSystem();
+      media.addEventListener?.("change", updateSystem);
     }
 
-    if (!element || lifecycle.persistenceComplete) return;
-    lifecycle.persistenceComplete = true;
-    const storedTheme = readStoredTheme(storageKey);
-    if (storedTheme && storedTheme !== themeState()) {
-      themeState.set(storedTheme);
-      coordinator.activate(scopeId, storedTheme);
-    }
+    coordinator.register(scopeId, scopeDepth, storageKey, choice, themeState.set);
+    if (themeState() !== choice) themeState.set(choice);
+    // An explicit choice establishes ownership even when it equals the default.
+    if (preference !== undefined) coordinator.activate(scopeId, preference);
   };
 
   return (
@@ -232,34 +224,24 @@ export function ThemeScope(props: ThemeScopeProps): JSX.Element {
   );
 }
 
-function getDefaultThemeCoordinator(): ThemeCoordinator {
-  if (typeof document === "undefined") {
-    return createThemeCoordinator();
+function getThemeCoordinator(root: ThemeRoot): ThemeCoordinator {
+  let coordinator = themeCoordinators.get(root);
+  if (!coordinator) {
+    coordinator = createThemeCoordinator(root);
+    themeCoordinators.set(root, coordinator);
   }
-
-  const existing = documentThemeCoordinators.get(document);
-  if (existing) return existing;
-
-  const coordinator = createThemeCoordinator();
-  documentThemeCoordinators.set(document, coordinator);
   return coordinator;
 }
 
-function removeEmptyGeneratedStyleRegistries(root: Node | null): void {
-  const ownerDocument =
-    root?.nodeType === 9
-      ? (root as Document)
-      : (root?.ownerDocument ?? (typeof document === "undefined" ? null : document));
-  if (!ownerDocument) return;
-
-  for (const registry of ownerDocument.querySelectorAll<HTMLStyleElement>(
+function removeEmptyGeneratedStyleRegistries(root: ThemeRoot): void {
+  for (const registry of root.querySelectorAll<HTMLStyleElement>(
     "style[data-askr-style-registry]",
   )) {
     if (!registry.textContent?.trim()) registry.remove();
   }
 }
 
-function createThemeCoordinator() {
+function createThemeCoordinator(root: ThemeRoot) {
   const scopes = new Map<
     symbol,
     {
@@ -267,20 +249,14 @@ function createThemeCoordinator() {
       identity: string;
       sequence: number;
       theme: ThemeName;
-      signal: AbortSignal;
       onThemeChange: (themeName: ThemeName) => void;
     }
   >();
   let nextSequence = 0;
   let explicitOwner: symbol | undefined;
-  let root: Node | null = null;
   let scheduled = false;
 
-  const target = (): HTMLElement | null => {
-    if (root?.nodeType === 9) return (root as Document).documentElement;
-    if (root && "host" in root) return (root as ShadowRoot).host as HTMLElement;
-    return typeof document === "undefined" ? null : document.documentElement;
-  };
+  const target = "host" in root ? root.host : root.documentElement;
   const syncActive = (): void => {
     if (explicitOwner !== undefined) return;
     let candidate:
@@ -297,10 +273,10 @@ function createThemeCoordinator() {
         candidate = scope;
       }
     }
-    if (candidate) syncThemeTarget(target(), candidate.theme);
+    if (candidate) syncThemeTarget(target, candidate.theme);
   };
   const schedule = (): void => {
-    if (typeof document === "undefined" || scheduled) return;
+    if (scheduled) return;
     scheduled = true;
     queueMicrotask(() => {
       scheduled = false;
@@ -310,51 +286,25 @@ function createThemeCoordinator() {
   };
 
   return Object.freeze({
-    attach(
-      element: HTMLElement | null,
-      onResolvedSystemTheme: (themeName: "light" | "dark") => void,
-      signal: AbortSignal,
-    ) {
-      if (element) root = element.getRootNode();
-      if (element && typeof window !== "undefined" && typeof window.matchMedia === "function") {
-        const media = window.matchMedia("(prefers-color-scheme: dark)");
-        const update = () => onResolvedSystemTheme(media.matches ? "dark" : "light");
-        update();
-        media.addEventListener?.("change", update);
-        signal.addEventListener("abort", () => media.removeEventListener?.("change", update), {
-          once: true,
-        });
-      }
-      schedule();
-    },
     register(
       id: symbol,
       depth: number,
       identity: string,
       themeName: ThemeName,
-      signal: AbortSignal,
       onThemeChange: (themeName: ThemeName) => void,
     ) {
-      const existing = scopes.get(id);
       scopes.set(id, {
         depth,
         identity,
-        sequence: existing?.sequence ?? nextSequence++,
+        sequence: nextSequence++,
         theme: themeName,
-        signal,
         onThemeChange,
       });
-      if (!existing) {
-        signal.addEventListener(
-          "abort",
-          () => {
-            scopes.delete(id);
-            if (explicitOwner === id) explicitOwner = undefined;
-            schedule();
-          },
-          { once: true },
-        );
-      }
+      schedule();
+    },
+    unregister(id: symbol) {
+      scopes.delete(id);
+      if (explicitOwner === id) explicitOwner = undefined;
       schedule();
     },
     activate(id: symbol, themeName: ThemeName) {
@@ -376,7 +326,7 @@ function createThemeCoordinator() {
       const currentOwner = explicitOwner === undefined ? undefined : scopes.get(explicitOwner);
       if (!currentOwner || ownerDepth >= currentOwner.depth) {
         explicitOwner = id;
-        syncThemeTarget(target(), themeName);
+        syncThemeTarget(target, themeName);
       }
     },
   });
@@ -447,7 +397,7 @@ export function ThemeToggle(props: ThemeToggleProps): JSX.Element {
   const currentTheme = activeTheme.theme();
   const nextTheme = getNextTheme(currentTheme, themes, activeTheme.resolvedSystemTheme());
   const renderContext = { theme: currentTheme, nextTheme };
-  const ariaLabel = (rest as Record<string, unknown>)["aria-label"];
+  const ariaLabel = rest["aria-label"];
   const themedIcon = resolveThemeToggleIcon(currentTheme, nextTheme, {
     lightIcon,
     darkIcon,
@@ -466,7 +416,7 @@ export function ThemeToggle(props: ThemeToggleProps): JSX.Element {
   return (
     <Button
       {...(rest as ButtonNativeProps)}
-      aria-label={typeof ariaLabel === "string" ? ariaLabel : `Switch to ${nextTheme} theme`}
+      aria-label={ariaLabel ?? `Switch to ${nextTheme} theme`}
       data-theme-control="toggle"
       data-theme-choice={currentTheme}
       data-next-theme={nextTheme}
@@ -574,10 +524,7 @@ function cloneThemeToggleIcon(icon: unknown, key?: string): unknown {
   } satisfies JSXElement;
 }
 
-function syncThemeTarget(
-  html: HTMLElement | null,
-  themeChoice: ThemeName | null | undefined,
-): void {
+function syncThemeTarget(html: Element | null, themeChoice: ThemeName | null | undefined): void {
   if (!html) return;
 
   if (themeChoice == null) {
@@ -595,20 +542,18 @@ function syncThemeTarget(
   }
 }
 
-function readStoredTheme(storageKey: string): ThemeName | undefined {
-  if (typeof window === "undefined") return undefined;
+function readStoredTheme(view: Window | null, storageKey: string): ThemeName | undefined {
   try {
-    const storedTheme = window.localStorage.getItem(storageKey);
+    const storedTheme = view?.localStorage.getItem(storageKey);
     return storedTheme ? (storedTheme as ThemeName) : undefined;
   } catch {
     return undefined;
   }
 }
 
-function writeStoredTheme(storageKey: string, theme: ThemeName): void {
-  if (typeof window === "undefined") return;
+function writeStoredTheme(view: Window | null, storageKey: string, theme: ThemeName): void {
   try {
-    window.localStorage.setItem(storageKey, theme);
+    view?.localStorage.setItem(storageKey, theme);
   } catch {
     // Storage can be unavailable in private or locked-down browser contexts.
   }

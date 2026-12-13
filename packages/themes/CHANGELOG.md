@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Fixed
+
+- Respect native hiding and disabled links, keep closed overlays out of the tab
+  order, and preserve visible selection cues in forced colors.
+- Keep slotted button types, select values, refs and classes intact. Ignore
+  stale clipboard completions and release callback refs on detach.
+- Preserve mounted routes and active links, follow reordered dropdown items,
+  and keep command palette focus stable through updates and dismissal.
+- Apply stored theme changes to the correct scope, document or shadow root.
+  Preserve reactive labels, classes, styles and case-sensitive CSS variables.
+- Keep server-rendered pages in standards mode when optional tags are omitted.
+- Fix responsive and nested layouts, navbar collapse, vertical input groups,
+  RTL switches and sliders, short skeletons and nested preset contrast.
+
 ## 0.7.0 - 2026-12-12
 
 - Align the package version with the coordinated Askr release.

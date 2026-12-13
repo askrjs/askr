@@ -25,8 +25,6 @@ import type {
 
 type CommandPaletteContextValue = {
   close: () => void;
-  restoreFocusSoon: () => void;
-  setTrigger: (node: Element | null) => void;
 };
 
 const CommandPaletteContext = defineScope<CommandPaletteContextValue | null>(null);
@@ -41,8 +39,7 @@ function readCommandPaletteContext(): CommandPaletteContextValue {
 
 /**
  * Root dialog wrapper for a searchable command palette. Manages open state
- * (controlled or uncontrolled), tracks the triggering element, and restores
- * focus to it after the palette closes.
+ * (controlled or uncontrolled) and delegates focus restoration to the dialog.
  */
 export function CommandPalette(props: CommandPaletteProps): JSX.Element {
   const { children, defaultOpen = false, onOpenChange, open, ...rest } = props;
@@ -51,49 +48,10 @@ export function CommandPalette(props: CommandPaletteProps): JSX.Element {
     onChange: onOpenChange,
     value: open,
   });
-  const focusState = state({
-    open: false,
-    returnFocus: null as HTMLElement | null,
-    trigger: null as Element | null,
-  })();
   const isOpen = openState();
 
-  if (isOpen && !focusState.open && typeof document !== "undefined") {
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    focusState.returnFocus =
-      active && active !== document.body
-        ? active
-        : focusState.trigger instanceof HTMLElement
-          ? focusState.trigger
-          : null;
-  }
-  focusState.open = isOpen;
-
-  const restoreFocusSoon = () => {
-    const returnFocus = focusState.returnFocus;
-    if (!returnFocus) {
-      return;
-    }
-
-    queueMicrotask(() => {
-      queueMicrotask(() => {
-        if (returnFocus.isConnected) {
-          returnFocus.focus();
-        }
-      });
-    });
-  };
-
   return (
-    <CommandPaletteContext
-      value={{
-        close: () => openState.set(false),
-        restoreFocusSoon,
-        setTrigger: (node) => {
-          focusState.trigger = node;
-        },
-      }}
-    >
+    <CommandPaletteContext value={{ close: () => openState.set(false) }}>
       <Dialog {...rest} open={isOpen} onOpenChange={openState.set}>
         {children}
       </Dialog>
@@ -107,16 +65,10 @@ export function CommandPaletteTrigger(props: CommandPaletteTriggerAsChildProps):
 export function CommandPaletteTrigger(
   props: CommandPaletteTriggerProps | CommandPaletteTriggerAsChildProps,
 ): JSX.Element {
-  const palette = readCommandPaletteContext();
-  const ref = props.ref
-    ? composeRefs(props.ref as Ref<Element>, palette.setTrigger)
-    : palette.setTrigger;
-
-  if (props.asChild) {
-    return <DialogTrigger {...props} ref={ref} />;
-  }
-
-  return <DialogTrigger {...props} ref={ref as Ref<HTMLButtonElement>} />;
+  readCommandPaletteContext();
+  // Narrow the slotted and native overloads before forwarding their different ref types.
+  if (props.asChild) return <DialogTrigger {...props} />;
+  return <DialogTrigger {...props} />;
 }
 
 function preventDismiss(event: Event, shouldDismiss: boolean): void {
@@ -132,7 +84,7 @@ function preventDismiss(event: Event, shouldDismiss: boolean): void {
  * mounted, and optionally suppressing dismiss-on-escape/backdrop.
  */
 export function CommandPaletteContent(props: CommandPaletteContentProps): JSX.Element {
-  const palette = readCommandPaletteContext();
+  readCommandPaletteContext();
   const {
     children,
     class: className,
@@ -148,21 +100,20 @@ export function CommandPaletteContent(props: CommandPaletteContentProps): JSX.El
     title,
     ...rest
   } = props;
+  // Portal refs can be rebound during dismissal. Check the committed dialog
+  // state before moving focus so a closing palette leaves restored focus alone.
+  const focus = state({ node: null as HTMLDivElement | null })();
   const focusInitialTarget = (node: HTMLDivElement | null) => {
-    if (!node) {
-      palette.restoreFocusSoon();
-      return;
-    }
-
-    if (initialFocus === false) {
-      return;
-    }
-
+    if (!node) return;
     queueMicrotask(() => {
-      if (!node.isConnected) {
+      if (!node.isConnected) return;
+      if (node.dataset.state !== "open") {
+        focus.node = null;
         return;
       }
-
+      if (focus.node === node) return;
+      focus.node = node;
+      if (initialFocus === false) return;
       const target =
         typeof initialFocus === "function"
           ? initialFocus()

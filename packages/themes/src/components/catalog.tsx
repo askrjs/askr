@@ -4,6 +4,7 @@ import type { Ref } from "@askrjs/askr/foundations/utilities";
 import { DialogContent, DialogDescription, DialogTitle } from "@askrjs/ui";
 import { classes } from "./_internal/classes";
 import { mergeProps } from "./_internal/merge-props";
+import { buttonSlotProps, slotProps } from "./_internal/slot";
 
 type CatalogElement = keyof JSX.IntrinsicElements;
 
@@ -66,7 +67,7 @@ function catalogPart(props: CatalogComponentProps, defaults: CatalogDefaults): J
   });
 
   if (asChild) {
-    return <Slot asChild {...finalProps} children={children as JSX.Element} />;
+    return <Slot asChild {...slotProps(children, finalProps)} children={children as JSX.Element} />;
   }
 
   return <CatalogTag {...finalProps}>{children}</CatalogTag>;
@@ -82,7 +83,13 @@ function buttonPart(props: CatalogButtonProps, slot: string, className?: string)
   });
 
   if (asChild) {
-    return <Slot asChild {...finalProps} children={children as JSX.Element} />;
+    return (
+      <Slot
+        asChild
+        {...buttonSlotProps(children, finalProps, type)}
+        children={children as JSX.Element}
+      />
+    );
   }
 
   return (
@@ -600,13 +607,16 @@ export function Kbd(props: CatalogComponentProps): JSX.Element {
 
 /** Renders a styled native `<select>` element. */
 export function NativeSelect(props: CatalogComponentProps<HTMLSelectElement>): JSX.Element {
-  const { children, ref, class: className, ...rest } = props;
+  const { as: _as, asChild, children, ref, class: className, ...rest } = props;
   const finalProps = mergeProps(rest, {
     ref,
     class: classes("input", className),
     "data-slot": "native-select",
   });
 
+  if (asChild) {
+    return <Slot asChild {...slotProps(children, finalProps)} children={children as JSX.Element} />;
+  }
   return <select {...finalProps}>{children}</select>;
 }
 

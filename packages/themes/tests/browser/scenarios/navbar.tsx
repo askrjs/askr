@@ -1,3 +1,5 @@
+import { state } from "@askrjs/askr";
+import { For } from "@askrjs/askr/control";
 import { Link } from "@askrjs/askr/router";
 
 import { SidebarMenuButton } from "../../../src/components/sidebar";
@@ -95,6 +97,24 @@ export async function collapsedDesktopGroups(root: HTMLElement): Promise<void> {
   ));
 }
 
+export async function collapseBreakpoints(root: HTMLElement): Promise<void> {
+  await mountRoute(root, "/docs", () => (
+    <div>
+      {(["sm", "md", "lg", "xl"] as const).map((point) => (
+        <Navbar collapseAt={point} key={point}>
+          {[<NavBrand key="brand">Askr</NavBrand>]}
+          <NavGroup>
+            <NavLink href="/docs">Docs</NavLink>
+          </NavGroup>
+          <NavGroup align="end">
+            <button type="button">Account</button>
+          </NavGroup>
+        </Navbar>
+      ))}
+    </div>
+  ));
+}
+
 /** A wide brand label inside a narrow navbar, next to centered routes. */
 export async function brandOverlap(root: HTMLElement): Promise<void> {
   await mountRoute(root, "/docs", () => (
@@ -182,4 +202,21 @@ export async function navDropdown(root: HTMLElement): Promise<void> {
     },
     "/docs",
   );
+}
+
+export async function reorderDropdown(root: HTMLElement) {
+  let reorder!: () => void;
+  function Fixture() {
+    const order = state(["Apple", "Berry", "Cherry"]);
+    reorder = () => order.set(["Apple", "Cherry", "Berry"]);
+    return (
+      <NavDropdown label="Fruit">
+        <For each={order} by={(name) => name}>
+          {(name) => <DropdownItem>{name}</DropdownItem>}
+        </For>
+      </NavDropdown>
+    );
+  }
+  await mountRoute(root, "/docs", Fixture);
+  return { reorder };
 }

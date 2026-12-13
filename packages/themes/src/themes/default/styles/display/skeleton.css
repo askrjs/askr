@@ -2,7 +2,7 @@
   display: block;
   inline-size: 100%;
   max-inline-size: 100%;
-  min-height: 1rem;
+  block-size: 1rem;
   border-radius: var(--ak-radius-sm);
   background: linear-gradient(
     90deg,

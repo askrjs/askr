@@ -56,6 +56,8 @@
 
 :where([data-slot="popover-content"][data-state="closed"]) {
   animation: ak-slide-up-out var(--ak-duration-fast) var(--ak-ease-standard);
+  visibility: hidden;
+  transition: visibility 0s linear var(--ak-duration-fast);
   pointer-events: none;
 }
 

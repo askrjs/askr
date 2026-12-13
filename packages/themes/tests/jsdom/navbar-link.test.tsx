@@ -2,13 +2,15 @@ import { createTestRegistry, resetTestRoutes, testRoute } from "../router-test-u
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cleanupApp, createSPA } from "@askrjs/askr/boot";
-import { Link } from "@askrjs/askr/router";
+import { createRouteRegistry, Link, route, to, type RouteRef } from "@askrjs/askr/router";
+import { renderToString } from "@askrjs/askr/ssr";
 
 import { Block, NavBrand, NavItem, NavLink, Navbar } from "../../src/core";
 import { Pill, Tab } from "../../src/navs";
 import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger } from "../../src/overlays";
 
 type ElementLike = {
+  type: unknown;
   props: Record<string, unknown>;
 };
 
@@ -274,6 +276,85 @@ describe("navbar link jsdom regression", () => {
     await settle();
     expect(presses).toBe(1);
     expect(window.location.pathname).toBe("/website/nav");
+  });
+
+  it("should preserve the route base for native targets and downloads", async () => {
+    window.history.replaceState({}, "", "/website/docs");
+    testRoute("/docs", () => (
+      <nav>
+        {[NavLink, Tab, Pill].map((Item) => (
+          <>
+            <Item href="/docs" target="_blank">
+              Docs
+            </Item>
+            <Item href="/docs" download="docs.html">
+              Download
+            </Item>
+          </>
+        ))}
+      </nav>
+    ));
+
+    await createSPA({ root: container!, registry: createTestRegistry({ basePath: "/website" }) });
+    await settle();
+
+    const links = Array.from(container!.querySelectorAll("a"));
+    expect(links.map((link) => link.pathname)).toEqual(Array(6).fill("/website/docs"));
+    expect(container!.querySelectorAll('a[target="_blank"]')).toHaveLength(3);
+    expect(container!.querySelectorAll('a[download="docs.html"]')).toHaveLength(3);
+  });
+
+  it("should match mounted destinations on the server and client", async () => {
+    const registry = createRouteRegistry(
+      () => {
+        const home = route("/", () => null);
+        const docs: RouteRef = route("/docs", () => (
+          <nav>
+            {[NavLink, Tab, Pill].map((Item) => (
+              <>
+                <Item to={to(home, {})}>Home</Item>
+                <Item to={to(docs, {})}>Docs</Item>
+              </>
+            ))}
+          </nav>
+        ));
+      },
+      { basePath: "/website" },
+    );
+    const html = renderToString({ url: "/website/docs", registry });
+    const server = new DOMParser().parseFromString(html, "text/html");
+    window.history.replaceState({}, "", "/website/docs");
+    await createSPA({ root: container!, registry });
+    await settle();
+
+    for (const root of [server, container!]) {
+      const active = root.querySelectorAll('a[aria-current="page"][data-active="true"]');
+      expect(Array.from(active, (link) => link.getAttribute("href"))).toEqual(
+        Array(3).fill("/website/docs"),
+      );
+    }
+  });
+
+  it("should match Unicode and dot segments using the browser's canonical pathname", async () => {
+    window.history.replaceState({}, "", "/caf%C3%A9");
+    testRoute("/{slug}", () => (
+      <nav>
+        {[NavLink, Tab, Pill].map((Item) => (
+          <>
+            <Item href="/café" match="exact">
+              Coffee
+            </Item>
+            <Item href="/menu/../caf%C3%A9">Coffee</Item>
+          </>
+        ))}
+      </nav>
+    ));
+    await createSPA({ root: container!, registry: createTestRegistry() });
+    await settle();
+
+    expect(container!.querySelectorAll('a[aria-current="page"][data-active="true"]')).toHaveLength(
+      6,
+    );
   });
 
   it("should not intercept modified clicks or explicit targets", async () => {

@@ -21,6 +21,7 @@ type HtmlTag = {
 
 type HtmlScan = {
   classes: Set<string>;
+  headStart: number;
   headEnd: number;
   bodyStart: number;
 };
@@ -122,7 +123,7 @@ function decodeClassValue(value: string): string {
 // and legacy C1 numeric-reference remapping are outside this generated-markup
 // contract.
 function scanDocumentHtml(html: string): HtmlScan {
-  const result: HtmlScan = { classes: new Set(), headEnd: -1, bodyStart: -1 };
+  const result: HtmlScan = { classes: new Set(), headStart: 0, headEnd: -1, bodyStart: -1 };
   let index = 0;
   while (index < html.length) {
     const start = html.indexOf("<", index);
@@ -135,6 +136,7 @@ function scanDocumentHtml(html: string): HtmlScan {
     if (html[start + 1] === "!" || html[start + 1] === "?") {
       const end = html.indexOf(">", start + 2);
       index = end < 0 ? html.length : end + 1;
+      if (html.slice(start, start + 9).toLowerCase() === "<!doctype") result.headStart = index;
       continue;
     }
     const nameStart = start + (html[start + 1] === "/" ? 2 : 1);
@@ -149,6 +151,7 @@ function scanDocumentHtml(html: string): HtmlScan {
       if (tag.name === "head" && result.headEnd < 0) result.headEnd = start;
       continue;
     }
+    if (tag.name === "html" || tag.name === "head") result.headStart = tag.end;
     if (tag.name === "body" && result.bodyStart < 0) result.bodyStart = start;
     for (const className of decodeClassValue(tag.classValue ?? "").split(/[\t\n\f\r ]+/)) {
       if (className.startsWith(STYLE_CLASS_PREFIX)) result.classes.add(className);
@@ -174,7 +177,9 @@ function injectIntoHead(html: string, content: string, scan: HtmlScan): string {
     return `${html.slice(0, bodyStart)}<head>${content}</head>${html.slice(bodyStart)}`;
   }
 
-  return `${content}${html}`;
+  // With optional head/body tags the style can open an implicit head, but
+  // placing it before the doctype would put the document into quirks mode.
+  return html.slice(0, scan.headStart) + content + html.slice(scan.headStart);
 }
 
 /**

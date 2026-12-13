@@ -195,6 +195,8 @@
 
   :where([data-slot="navbar"][data-collapse-at="sm"]) :where([data-slot="navbar-content"]) {
     display: flex;
+    flex-direction: row;
+    align-items: center;
     width: 100%;
   }
 
@@ -223,6 +225,8 @@
 
   :where([data-slot="navbar"][data-collapse-at="md"]) :where([data-slot="navbar-content"]) {
     display: flex;
+    flex-direction: row;
+    align-items: center;
     width: 100%;
   }
 
@@ -251,6 +255,8 @@
 
   :where([data-slot="navbar"][data-collapse-at="lg"]) :where([data-slot="navbar-content"]) {
     display: flex;
+    flex-direction: row;
+    align-items: center;
     width: 100%;
   }
 
@@ -279,6 +285,8 @@
 
   :where([data-slot="navbar"][data-collapse-at="xl"]) :where([data-slot="navbar-content"]) {
     display: flex;
+    flex-direction: row;
+    align-items: center;
     width: 100%;
   }
 
