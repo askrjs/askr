@@ -1,6 +1,20 @@
 import { expect, test } from '../../fixtures';
 
 test.describe('FocusScope - Behavior', () => {
+  test('should loop across same-name radio groups in separate unnamed forms', async ({
+    page,
+    render,
+    root,
+  }) => {
+    await render('separateRadioForms');
+    const radios = root.getByRole('radio');
+    await radios.last().focus();
+    await page.keyboard.press('Tab');
+    await expect(radios.first()).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(radios.last()).toBeFocused();
+  });
+
   test('should compose caller and child host refs when rendered asChild', async ({
     render,
     run,

@@ -21,7 +21,21 @@ export function repairFocusForDisabledItem<
 
   const tracker = getCompositeItemFocusTracker(node);
   const becameDisabled = disabled && !tracker.disabled;
+  const moved = tracker.index !== undefined && tracker.index !== index;
+  tracker.index = index;
   tracker.disabled = disabled;
+
+  // A retained focused node does not fire focus again when its index changes.
+  if (moved && !disabled && node.ownerDocument.activeElement === node) {
+    queueMicrotask(() => {
+      if (
+        tracker.index === index &&
+        !tracker.disabled &&
+        node.ownerDocument.activeElement === node
+      )
+        setCurrentIndex(index);
+    });
+  }
 
   if (
     !becameDisabled ||

@@ -265,6 +265,9 @@ function ToastRegistrationView(props: {
     }
 
     clearToastTimer(entry);
+    // A removed node may never receive pointerleave or focusout.
+    entry.pointerInside = false;
+    entry.focusInside = false;
     restoreToastFocus(entry);
     return null;
   }, [toastId, rootContext.open]);

@@ -156,6 +156,7 @@ export function restorePendingCollectionItemFocus(
 }
 
 export type CompositeItemFocusTracker = {
+  index?: number;
   disabled: boolean;
   focused: boolean;
   repairQueued: boolean;

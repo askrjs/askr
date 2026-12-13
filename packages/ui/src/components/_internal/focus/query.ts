@@ -104,7 +104,10 @@ export function isFocusable(element: HTMLElement): boolean {
 }
 
 function filterRadioGroups(elements: HTMLElement[]): HTMLElement[] {
-  const selected = new Map<string, HTMLInputElement>();
+  // A radio group belongs to one form (or a single tree without a form).
+  // Form IDs are optional and do not determine that identity.
+  const groups = new Map<Node, Map<string, HTMLInputElement>>();
+  const excluded = new Set<HTMLElement>();
   for (const element of elements) {
     if (
       element.tagName !== 'INPUT' ||
@@ -113,22 +116,24 @@ function filterRadioGroups(elements: HTMLElement[]): HTMLElement[] {
       continue;
     }
     const radio = element as HTMLInputElement;
-    const formKey = radio.form?.id ?? '';
-    const key = `${formKey}\0${radio.name}`;
-    const current = selected.get(key);
+    if (!radio.name) continue;
+    const owner = radio.form ?? radio.getRootNode();
+    let selected = groups.get(owner);
+    if (!selected) {
+      selected = new Map();
+      groups.set(owner, selected);
+    }
+    const current = selected.get(radio.name);
     if (!current || radio.checked) {
-      selected.set(key, radio);
+      if (current) excluded.add(current);
+      selected.set(radio.name, radio);
+    } else {
+      excluded.add(radio);
     }
   }
-  return elements.filter(
-    (element) =>
-      element.tagName !== 'INPUT' ||
-      (element as HTMLInputElement).type !== 'radio' ||
-      !(element as HTMLInputElement).name ||
-      selected.get(
-        `${(element as HTMLInputElement).form?.id ?? ''}\0${(element as HTMLInputElement).name}`
-      ) === element
-  );
+  return excluded.size
+    ? elements.filter((element) => !excluded.has(element))
+    : elements;
 }
 
 export function getFocusableElements(root: HTMLElement): HTMLElement[] {

@@ -15,6 +15,7 @@ import {
   compositeItemCount,
   disabledCompositeItemIndexes,
   firstEnabledCompositeItemIndex,
+  trackCompositeOrder,
   VirtualCompositeOwnerContext,
 } from '../_internal/virtual-composite';
 import { resolveCompoundId } from '../_internal/id';
@@ -209,6 +210,7 @@ export function RadioGroup(props: RadioGroupProps) {
     restoreItemFocus: (index, node) =>
       restorePendingCollectionItemFocus(pendingFocus, index, node),
   };
+  trackCompositeOrder(children);
   const renderContext = createRadioGroupRenderContext();
   const finalProps = mergeProps(
     {

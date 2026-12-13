@@ -14,6 +14,7 @@ import type {
 
 type LayerEntry = {
   node: Element | null;
+  getTriggerNode?: () => HTMLElement | null;
   unregister: (() => void) | null;
   unregisterDocumentListeners: (() => void) | null;
   isTop: (() => boolean) | null;
@@ -41,6 +42,42 @@ const layerEntries = new Map<object, LayerEntry>();
  */
 const mountedLayers = new Map<LayerEntry, number>();
 let nextLayerOrder = 1;
+
+// Preventing pointerdown alone leaves the following click (and its default
+// action) intact. The layer may already be gone by then. Guard just this
+// pointer sequence and leave keyboard and programmatic clicks alone.
+function guardOutsidePress(owner: Document, down: PointerEvent) {
+  const view = owner.defaultView;
+  if (down.button !== 0 || !view) return;
+  const pointerId = down.pointerId;
+  const controller = new view.AbortController();
+  const options = { capture: true, signal: controller.signal };
+  const release = () => controller.abort();
+  owner.addEventListener(
+    'pointerup',
+    (up) => {
+      if (up.pointerId !== pointerId) return;
+      up.preventDefault();
+      up.stopPropagation();
+    },
+    options
+  );
+  owner.addEventListener(
+    'click',
+    (click) => {
+      if (!click.detail) return;
+      release();
+      click.preventDefault();
+      click.stopPropagation();
+    },
+    options
+  );
+  // A touch click can arrive a task after pointerup. A new press or a
+  // cancelled gesture ends this guard even if there was no click.
+  owner.addEventListener('pointercancel', release, options);
+  owner.addEventListener('pointerdown', release, options);
+  view.addEventListener('blur', release, { signal: controller.signal });
+}
 
 function shouldBlockPointerEvent(event: PointerEvent): boolean {
   const target = event.target;
@@ -195,14 +232,23 @@ function getLayerEntry(identity: object): LayerEntry {
         return;
       }
 
-      if (!created.node || created.node.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        !created.node ||
+        created.node.contains(target) ||
+        created.getTriggerNode?.()?.contains(target) ||
+        !created.isTop?.()
+      ) {
         return;
       }
 
+      const owner = created.node.ownerDocument;
+      const blocked = shouldBlockPointerEvent(event);
       created.lastOutsidePointerEvent = event;
       runDismissCallbacks(created, 'outside');
-      if (shouldBlockPointerEvent(event)) {
-        if (created.isTop?.()) event.preventDefault();
+      if (blocked) {
+        guardOutsidePress(owner, event);
+        event.preventDefault();
         event.stopPropagation();
       }
     },
@@ -309,6 +355,23 @@ export function DismissableLayer(
 export function DismissableLayer(
   props: DismissableLayerProps | DismissableLayerAsChildProps
 ) {
+  return renderLayer(props);
+}
+
+/** The trigger owns its press even when it sits outside portaled content. */
+export function DialogLayer(
+  props: DismissableLayerProps & {
+    getTriggerNode: () => HTMLElement | null;
+  }
+) {
+  const { getTriggerNode, ...rest } = props;
+  return renderLayer(rest, getTriggerNode);
+}
+
+function renderLayer(
+  props: DismissableLayerProps | DismissableLayerAsChildProps,
+  getTriggerNode?: () => HTMLElement | null
+) {
   const {
     asChild,
     children,
@@ -338,6 +401,7 @@ export function DismissableLayer(
       if (becameEnabled && mountedLayers.has(entry))
         mountedLayers.set(entry, nextLayerOrder++);
       entry.disableOutsidePointerEvents = disableOutsidePointerEvents;
+      entry.getTriggerNode = getTriggerNode;
       entry.onEscapeKeyDown = onEscapeKeyDown;
       entry.onPointerDownOutside = onPointerDownOutside;
       entry.onInteractOutside = onInteractOutside;

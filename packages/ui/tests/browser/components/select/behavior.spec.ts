@@ -180,6 +180,42 @@ test.describe('Select - Behavior', () => {
     });
   }
 
+  test('should refresh closed For options without mounting popup controls', async ({
+    page,
+    render,
+    run,
+  }) => {
+    await render('closedDynamicOptions');
+    const trigger = page.locator('[aria-haspopup="listbox"]');
+    const fields = () =>
+      page
+        .locator('form')
+        .evaluate((form) =>
+          Array.from(new FormData(form as HTMLFormElement).entries())
+        );
+    await expect(trigger).toHaveText('Berry');
+    expect(await fields()).toEqual([['fruit', 'Berry']]);
+    expect(
+      await page
+        .locator('input[name=filter], [role=option], [role=listbox]')
+        .count()
+    ).toBe(0);
+    await run('replace', []);
+    await expect(trigger).toHaveText('Choose', { timeout: 1000 });
+    expect(await fields()).toEqual([['fruit', 'Berry']]);
+    await run('replace', ['Cherry']);
+    await trigger.press('c');
+    await expect(trigger).toHaveText('Cherry', { timeout: 1000 });
+    expect(await run('changes')).toEqual([['Cherry']]);
+    await trigger.press('ArrowDown');
+    await expect(page.getByRole('option', { name: 'Cherry' })).toBeFocused();
+    await expect(page.locator('input[name=filter]')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await run('replace', []);
+    await expect(trigger).toHaveText('Choose', { timeout: 1000 });
+  });
+
   test('should retain For option text through closing and native form reset', async ({
     page,
     render,
@@ -232,6 +268,20 @@ test.describe('Select - Behavior', () => {
     await expect(
       page.getByRole('option', { name: 'Solid', exact: true })
     ).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('should retain a wrapped selection alongside For options', async ({
+    page,
+    render,
+    root,
+  }) => {
+    await render('wrappedOptions', { mixed: true });
+    const trigger = root.locator('[aria-haspopup="listbox"]');
+    await trigger.click();
+    await page.getByRole('option', { name: 'Solid' }).click();
+    await expect(trigger).toHaveText('Solid', { timeout: 1000 });
+    await trigger.press('v');
+    await expect(trigger).toHaveText('Vue', { timeout: 1000 });
   });
 
   test('should label a select group through a wrapped label component', async ({

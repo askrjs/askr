@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep keyboard navigation, tab stops and generated IDs in sync when keyed items change. Skip disabled button hosts in composed controls.
+- Show current Select labels for `For` options while closed, match the first option with typeahead, and focus the selected option when opened.
+- Block background actions during modal clicks, toggle dialogs once per trigger press, and keep radio groups in separate forms independently tabbable.
+- Keep Switch labels and form submissions synchronized, preserve controlled mixed checkboxes, and ignore secondary slider presses during a drag.
+- Cancel debounced input callbacks on unmount and restart toast expiration after reopening.
+- Stop idle virtual lists from rescanning every row and keep virtual row counts, keys and selection current after store edits.
+
 ## [0.7.0] - 2026-12-12
 
 ### Fixed

@@ -221,6 +221,26 @@ describe('DebouncedInput - debounce state across renders', () => {
     expect(committed).toEqual([]);
   });
 
+  it('should not schedule another call when onInput unmounts the component', async () => {
+    const committed: string[] = [];
+    container = mount(
+      <DebouncedInput
+        debounceMs={15}
+        onInput={() => {
+          unmount(container);
+          container = undefined;
+        }}
+        onDebouncedInput={(value) => committed.push(value)}
+      />
+    );
+    await flushUpdates();
+    const input = container.querySelector('input')!;
+    type(input, 'final');
+    expect(input.isConnected).toBe(false);
+    vi.advanceTimersByTime(15);
+    expect(committed).toEqual([]);
+  });
+
   it('should cancel the pending call on unmount after re-renders', async () => {
     const committed: string[] = [];
     const onDebouncedInput = (value: string) => committed.push(value);

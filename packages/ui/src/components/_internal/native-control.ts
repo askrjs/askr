@@ -1,4 +1,4 @@
-import { hasJsxIntrinsicType } from './jsx';
+import { hasJsxIntrinsicType, isJsxElement } from './jsx';
 
 type NativeButtonType = 'button' | 'submit' | 'reset';
 
@@ -27,4 +27,29 @@ export function withDefaultNativeButtonType<Props extends object>(
   }
 
   return { ...props, type: type ?? 'button' };
+}
+
+function isEnabledAsBoolean(value: unknown): boolean {
+  const resolved = typeof value === 'function' ? value() : value;
+  return resolved === true || resolved === 'true';
+}
+
+/** Resolves the disabled state, inheriting it from an asChild host when omitted. */
+export function resolveCompositeDisabled(
+  children: unknown,
+  disabled: unknown,
+  asChild: boolean
+): boolean {
+  if (disabled !== undefined) {
+    return isEnabledAsBoolean(disabled);
+  }
+
+  if (!asChild || !isJsxElement(children)) {
+    return false;
+  }
+
+  return (
+    isEnabledAsBoolean(children.props?.disabled) ||
+    isEnabledAsBoolean(children.props?.['aria-disabled'])
+  );
 }

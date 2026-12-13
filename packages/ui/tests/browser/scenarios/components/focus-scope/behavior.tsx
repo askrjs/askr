@@ -1,6 +1,20 @@
 import { FocusScope } from '../../../../../src/components/focus-scope';
 import { mount } from '../../_mount';
 
+export function separateRadioForms(root: HTMLElement): void {
+  mount(
+    <FocusScope trapped loop>
+      <form>
+        <input name="choice" type="radio" checked />
+      </form>
+      <form>
+        <input name="choice" type="radio" checked />
+      </form>
+    </FocusScope>,
+    root
+  );
+}
+
 export function ancestorCanceledTab(root: HTMLElement): void {
   root.addEventListener('keydown', (event) => event.preventDefault(), {
     capture: true,

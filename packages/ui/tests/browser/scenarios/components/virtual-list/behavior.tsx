@@ -303,6 +303,7 @@ export async function forwardedScrollHandler(root: HTMLElement) {
 
 export async function nativeScrollExtent(root: HTMLElement) {
   let api: VirtualListApi<Item> | null = null;
+  let keyReads = 0;
 
   const container = mount(
     <VirtualList
@@ -310,7 +311,10 @@ export async function nativeScrollExtent(root: HTMLElement) {
       style={{ height: '200px', overflowY: 'auto' }}
       items={createItems(10_000)}
       rowHeight={20}
-      getKey={(item) => item.id}
+      getKey={(item) => {
+        keyReads++;
+        return item.id;
+      }}
       rowComponent={({ item }) => <span>{item.label}</span>}
       apiRef={(next) => {
         api = next;
@@ -328,6 +332,13 @@ export async function nativeScrollExtent(root: HTMLElement) {
     /** Assigning scrollTop makes the browser fire a real scroll event. */
     scrollTo: (top: number) => {
       host.scrollTop = top;
+    },
+    idleKeyReads: async () => {
+      // Let the first resize, pending scroll and layout settle.
+      for (let i = 0; i < 6; i++) await nextAnimationFrame();
+      keyReads = 0;
+      for (let i = 0; i < 4; i++) await nextAnimationFrame();
+      return keyReads;
     },
     visibleStartIndex: () => api?.getVisibleRange().visibleStartIndex ?? null,
   };

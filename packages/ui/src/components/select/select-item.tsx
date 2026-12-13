@@ -168,6 +168,9 @@ export function SelectItem(props: SelectItemProps | SelectItemAsChildProps) {
       }
     });
   }
+  if (renderContext.collectOnly) {
+    return <span hidden ref={setNode} />;
+  }
   const finalProps = mergeComponentProps(rest, {
     ...interactionProps,
     onKeyDown: handleKeyDown,

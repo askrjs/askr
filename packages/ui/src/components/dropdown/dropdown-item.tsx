@@ -1,6 +1,7 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   nativeButtonProps,
+  resolveCompositeDisabled,
   withDefaultNativeButtonType,
 } from '../_internal/native-control';
 import { state } from '@askrjs/askr';
@@ -50,7 +51,7 @@ export function DropdownItem(
   const {
     asChild,
     children,
-    disabled = false,
+    disabled: disabledProp,
     value,
     onSelect,
     ref,
@@ -59,6 +60,11 @@ export function DropdownItem(
     variant,
     ...rest
   } = props;
+  const disabled = resolveCompositeDisabled(
+    children,
+    disabledProp,
+    asChild === true
+  );
   const root = readDropdownRootContext();
   const renderContext = readDropdownRenderContext();
   const childRef = asChild ? readDropdownChildRef(children) : undefined;
@@ -178,7 +184,7 @@ export function DropdownItem(
     ref: refHandler,
     id: itemId,
     role: 'menuitem',
-    disabled: disabled && !asChild ? true : undefined,
+    ...(disabled && !asChild ? { disabled: true } : {}),
     'aria-disabled': disabled ? 'true' : undefined,
     'data-slot': 'dropdown-item',
     'data-disabled': disabled ? 'true' : undefined,

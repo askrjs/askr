@@ -1,6 +1,7 @@
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   nativeButtonProps,
+  resolveCompositeDisabled,
   withDefaultNativeButtonType,
 } from '../_internal/native-control';
 import { Slot } from '@askrjs/askr/foundations/structures';
@@ -48,7 +49,7 @@ import type {
 } from './menubar.types';
 import { resolveTextDirection } from '../_internal/direction';
 import {
-  readVirtualCompositePlacement,
+  claimVirtualCompositePlacement,
   resolveVirtualCompositePlacement,
 } from '../_internal/virtual-composite';
 
@@ -67,23 +68,27 @@ export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
   const {
     asChild,
     children,
-    disabled = false,
+    disabled: disabledProp,
     onPress,
     ref,
     textValue,
     type: typeProp,
     ...rest
   } = props;
+  const disabled = resolveCompositeDisabled(
+    children,
+    disabledProp,
+    asChild === true
+  );
   const callerProps = omitMenubarStateAriaProps(rest, ['aria-disabled']);
   const content = readMenubarContentContext();
   const renderContext = readMenubarContentRenderContext();
-  const scopedVirtualPlacement = readVirtualCompositePlacement(
+  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
+  const scopedVirtualPlacement = claimVirtualCompositePlacement(
+    placement,
+    renderContext.claimSurfaceIndex,
     renderContext.virtualIdentity
   );
-  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
-  if (!scopedVirtualPlacement && placement.index < 0) {
-    placement.index = renderContext.claimSurfaceIndex();
-  }
   const surfaceIndex = scopedVirtualPlacement?.index ?? placement.index;
 
   const root = readOptionalMenubarRootContext();
@@ -219,13 +224,12 @@ export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
 export function MenubarSub(props: MenubarSubProps) {
   const content = readMenubarContentContext();
   const renderContext = readMenubarContentRenderContext();
-  const scopedVirtualPlacement = readVirtualCompositePlacement(
+  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
+  const scopedVirtualPlacement = claimVirtualCompositePlacement(
+    placement,
+    renderContext.claimSurfaceIndex,
     renderContext.virtualIdentity
   );
-  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
-  if (!scopedVirtualPlacement && placement.index < 0) {
-    placement.index = renderContext.claimSurfaceIndex();
-  }
   const resolvedPlacement = scopedVirtualPlacement ?? placement;
   const surfaceIndex = resolvedPlacement.index;
   const subKey = props.value ?? `sub-${surfaceIndex}`;
@@ -277,13 +281,18 @@ export function MenubarSubTrigger(
   const {
     asChild,
     children,
-    disabled = false,
+    disabled: disabledProp,
     onPress,
     ref,
     textValue,
     type: typeProp,
     ...rest
   } = props;
+  const disabled = resolveCompositeDisabled(
+    children,
+    disabledProp,
+    asChild === true
+  );
   const callerProps = omitMenubarStateAriaProps(rest, [
     'aria-disabled',
     'aria-expanded',

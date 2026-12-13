@@ -117,6 +117,30 @@ test.describe('Checkbox - Behavior', () => {
     ).toBe(true);
   });
 
+  test('should keep controlled checkboxes mixed when the owner declines a change', async ({
+    render,
+    root,
+    run,
+  }) => {
+    await render('controlledMixed');
+    const inputs = root.locator('input');
+    await inputs.first().click();
+    await inputs.last().press('Space');
+    expect(await run('calls')).toEqual([[true], [false]]);
+    expect(
+      await inputs.evaluateAll((nodes: HTMLInputElement[]) =>
+        nodes.map((node) => [
+          node.checked,
+          node.indeterminate,
+          node.dataset.state,
+        ])
+      )
+    ).toEqual([
+      [false, true, 'indeterminate'],
+      [true, true, 'indeterminate'],
+    ]);
+  });
+
   test('should update native indeterminate state on a retained input', async ({
     render,
     run,

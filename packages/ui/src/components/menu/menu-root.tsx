@@ -7,7 +7,10 @@ import {
   restorePendingCollectionItemFocus,
   type PendingCollectionFocus,
 } from '../_internal/focus';
-import { VirtualCompositeOwnerContext } from '../_internal/virtual-composite';
+import {
+  trackCompositeOrder,
+  VirtualCompositeOwnerContext,
+} from '../_internal/virtual-composite';
 import {
   getMenuCollectionItems,
   observeMenuCollection,
@@ -24,6 +27,7 @@ import {
   resolveMenuState,
   type MenuRootContextValue,
 } from './menu.shared';
+import { MenuContent } from './menu-content';
 import type { MenuProps } from './menu.types';
 
 /**
@@ -92,6 +96,7 @@ export function Menu(props: MenuProps) {
     handleTypeaheadKeyUp: (event) =>
       handleTypeaheadKeyUp(typeaheadIdentity, event),
   };
+  trackCompositeOrder(children, MenuContent);
   const renderContext = createMenuRenderContext();
 
   return (

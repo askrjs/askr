@@ -14,6 +14,60 @@ async function pressTrackAt(
 }
 
 test.describe('Slider - Behavior', () => {
+  test('should ignore right clicks and secondary button drags', async ({
+    page,
+    render,
+    root,
+    run,
+  }) => {
+    await render('pointerAndKeyboard');
+    const track = root.locator('[data-slider-track]');
+    const box = await track.boundingBox();
+    if (!box) throw new Error('slider track has no layout box');
+    const y = box.y + box.height / 2;
+    await page.mouse.click(box.x + box.width * 0.8, y, { button: 'right' });
+    await page.mouse.move(box.x + box.width * 0.2, y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(box.x + box.width * 0.5, y);
+    await page.mouse.up({ button: 'right' });
+    expect(await run('calls')).toEqual([]);
+    await expect(root.locator('input')).toHaveValue('20');
+    await expect(root.getByRole('slider')).toHaveAttribute(
+      'aria-valuenow',
+      '20'
+    );
+  });
+
+  test('should keep the original pointer in control until release', async ({
+    render,
+    root,
+    run,
+  }) => {
+    await render('pointerAndKeyboard');
+    const track = root.locator('[data-slider-track]');
+    const box = await track.boundingBox();
+    if (!box) throw new Error('slider track has no layout box');
+    const touch = (type: string, pointerId: number, fraction: number) =>
+      track.dispatchEvent(type, {
+        pointerId,
+        pointerType: 'touch',
+        isPrimary: pointerId === 1,
+        clientX: box.x + box.width * fraction,
+        clientY: box.y + box.height / 2,
+      });
+    await touch('pointerdown', 1, 0.4);
+    await touch('pointerdown', 2, 0.9);
+    await touch('pointerup', 2, 0.9);
+    await touch('pointermove', 1, 0.6);
+    await touch('pointerup', 1, 0.6);
+    expect(await run('calls')).toEqual([[40], [60]]);
+    await expect(root.locator('input')).toHaveValue('60');
+    await expect(root.getByRole('slider')).toHaveAttribute(
+      'aria-valuenow',
+      '60'
+    );
+  });
+
   test('should update value from pointer and keyboard input', async ({
     page,
     render,

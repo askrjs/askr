@@ -141,8 +141,11 @@ export function observeMenuCollection(
 
         const nextSnapshot = getMenuCollectionSnapshot(collection);
 
+        // Virtual windows replace their mounted nodes on every scroll. For
+        // ordinary items a reorder can change keyboard targets at equal count.
         const unchanged =
-          observer.mode === 'count'
+          observer.mode === 'count' &&
+          nextSnapshot.some((item) => item.metadata.setSize !== undefined)
             ? menuCollectionSnapshotCount(observer.snapshot) ===
               menuCollectionSnapshotCount(nextSnapshot)
             : isSameMenuCollectionSnapshot(observer.snapshot, nextSnapshot);
