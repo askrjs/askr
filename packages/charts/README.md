@@ -101,6 +101,12 @@ for every channel, even when a measurement is missing. Use an ordinal color doma
 to set the order, and `sum("orders")` for repeated observations per day and channel.
 Grouping and stacking are mutually exclusive.
 
+Use `<Plot.Text x="day" y="orders" text="label" placement="auto" />` to annotate
+a peak or endpoint. Put the most important labels first. The layout tries nearby
+positions after plotting the data and fixed labels. A label that cannot fit stays
+out of the drawing and hit index. Its underlying observation is still available
+on the other layers. The default `placement="fixed"` respects `align` and `baseline`.
+
 ## Migration from the old catalog
 
 There are no compatibility wrappers in 0.1.

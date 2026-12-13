@@ -481,6 +481,8 @@ export interface TextProps<Row> extends CartesianMarkProps<Row> {
   x: RowScaleChannelInput<Row>;
   y: RowScaleChannelInput<Row>;
   text: RowTextChannelInput<Row>;
+  /** Try nearby positions in data order and skip conflicting labels. Defaults to fixed. */
+  placement?: "fixed" | "auto";
   align?: CanvasTextAlign;
   baseline?: CanvasTextBaseline;
   font?: string;

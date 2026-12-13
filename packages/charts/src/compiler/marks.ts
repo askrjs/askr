@@ -33,6 +33,7 @@ import { compileArcs } from "./marks/arcs";
 import { compileCells } from "./marks/cells";
 import { compileRects } from "./marks/rects";
 import { compileRules } from "./marks/rules";
+import type { PlaceLabel } from "./label-layout";
 import type { MeasureText } from "./ticks";
 import { compileTexts } from "./marks/texts";
 
@@ -867,6 +868,7 @@ export function compileMark<Row>(
   plotArea: { x: number; y: number; width: number; height: number },
   startOrder: number,
   measure: MeasureText,
+  placeLabel?: PlaceLabel,
 ): {
   marks: SceneMark<Row>[];
   hits: HitRegion<Row>[];
@@ -890,7 +892,7 @@ export function compileMark<Row>(
     case "Rule":
       return compileRules(mark, scales, plotArea, startOrder);
     case "Text":
-      return compileTexts(mark, scales, plotArea, startOrder, measure);
+      return compileTexts(mark, scales, plotArea, startOrder, measure, placeLabel);
   }
 }
 

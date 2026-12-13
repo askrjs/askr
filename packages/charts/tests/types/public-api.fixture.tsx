@@ -56,6 +56,7 @@ const validPlot = (
       y={movingAverage("p95", { window: 7 })}
       stroke={constant("#0b7285")}
     />
+    <Latency.Text x="timestamp" y="latency" placement="auto" text="outcome" />
     <Latency.Point x="timestamp" y={(row) => row.latency} fill="outcome" />
     <Latency.Area x="timestamp" y={sum("latency")} />
     <Latency.Bar

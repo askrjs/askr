@@ -1,3 +1,4 @@
+import type { PlaceLabel } from "../label-layout";
 import { fitLabel, type MeasureText } from "../ticks";
 import type { ResolvedScale } from "../../scales";
 import type { HitRegion, SceneMark } from "../../scene-model";
@@ -18,37 +19,46 @@ export function compileTexts<Row>(
   plotArea: { x: number; y: number; width: number; height: number },
   startOrder: number,
   measure: MeasureText,
+  placeLabel?: PlaceLabel,
 ) {
+  const { placement } = mark.props;
+  if (placement != null && placement !== "auto" && placement !== "fixed")
+    throw new TypeError("Text placement must be fixed or auto.");
   const xScale = scales[String(mark.props.xScale ?? "x")];
   const yScale = scales[String(mark.props.yScale ?? "y")];
   if (!xScale || !yScale) return emptyCompiled<Row>();
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
+  const align = placeLabel ? "center" : toTextAlign(mark.props.align);
+  const baseline = placeLabel ? "middle" : toTextBaseline(mark.props.baseline);
+  const font = typeof mark.props.font === "string" ? mark.props.font : null;
+  const size = Number(font?.match(/([\d.]+)px/)?.[1]) || 12;
+  const height = Math.ceil(size * 1.3);
+  const widthOf = (label: string) => measure(label, font);
   for (const datum of mark.data) {
     const x = mapped(xScale, datum.x, true);
     const y = mapped(yScale, datum.y, true);
     if (x == null || y == null || !pointInPlot(x, y, plotArea)) continue;
-    const align = toTextAlign(mark.props.align);
-    const baseline = toTextBaseline(mark.props.baseline);
-    const font = typeof mark.props.font === "string" ? mark.props.font : null;
-    const widthOf = (label: string) => measure(label, font);
-    const text = fitLabel(String(datum.textValue ?? ""), plotArea.width - 2, widthOf);
+    const label = String(datum.textValue ?? "");
+    const text = placeLabel ? label : fitLabel(label, plotArea.width - 2, widthOf);
     if (!text) continue;
-    const bounds = textHitBounds(x, widthOf(text), align, y, baseline);
-    // Keep the annotation and its hit region inside the same clipping window.
-    const left = Math.max(
-      plotArea.x + 1,
-      Math.min(bounds.x, plotArea.x + plotArea.width - bounds.width - 1),
-    );
-    const top = Math.max(
-      plotArea.y,
-      Math.min(bounds.y, plotArea.y + plotArea.height - bounds.height),
-    );
+    const bounds = textHitBounds(x, widthOf(text), align, y, baseline, height);
+    const box = placeLabel
+      ? placeLabel(x, y, bounds.width, height)
+      : {
+          ...bounds,
+          x: Math.max(
+            plotArea.x + 1,
+            Math.min(bounds.x, plotArea.x + plotArea.width - bounds.width - 1),
+          ),
+          y: Math.max(plotArea.y, Math.min(bounds.y, plotArea.y + plotArea.height - height)),
+        };
+    if (!box) continue;
     const sceneMark = Object.freeze({
       ...markBase(mark, datum, "text", marks.length, scales),
       kind: "text" as const,
-      x: x + left - bounds.x,
-      y: y + top - bounds.y,
+      x: x + box.x - bounds.x,
+      y: y + box.y - bounds.y,
       text,
       align,
       baseline,
@@ -60,9 +70,7 @@ export function compileTexts<Row>(
         id: `${sceneMark.id}-hit`,
         shape: Object.freeze({
           kind: "text",
-          ...bounds,
-          x: left,
-          y: top,
+          ...box,
         }),
         row: datum.row,
         sourceIndex: datum.sourceIndex,
@@ -83,8 +91,9 @@ function textHitBounds(
   x: number,
   width: number,
   align: CanvasTextAlign,
-  y = 0,
-  baseline: CanvasTextBaseline = "alphabetic",
+  y: number,
+  baseline: CanvasTextBaseline,
+  height: number,
 ): { x: number; y: number; width: number; height: number } {
   const left =
     align === "center" ? x - width / 2 : align === "right" || align === "end" ? x - width : x;
@@ -92,9 +101,9 @@ function textHitBounds(
     baseline === "top" || baseline === "hanging"
       ? y
       : baseline === "middle"
-        ? y - 8
+        ? y - height / 2
         : baseline === "bottom"
-          ? y - 16
-          : y - 13;
-  return { x: left, y: top, width, height: 16 };
+          ? y - height
+          : y - height * 0.8;
+  return { x: left, y: top, width, height };
 }

@@ -26,6 +26,7 @@ import {
 } from "./compiler/marks";
 import { estimateText, type MeasureText } from "./compiler/ticks";
 import { markInsets, resolveScales, scaleSpecs } from "./compiler/scales";
+import { createLabelLayout, type PlaceLabel } from "./compiler/label-layout";
 import { MARK_KINDS } from "./compiler/shared";
 
 export interface CompilePlotOptions<Row> {
@@ -153,8 +154,17 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
   let order = 0;
   const legendSymbols = new Map<string, Map<string, LegendSymbol>>();
 
-  for (const prepared of preparedMarks) {
-    const rendered = compileMark(prepared, scales, plotArea, order, measure);
+  // Auto labels need the complete geometry, including any fixed annotations.
+  // Keep original ordinals for channel identity, hit testing and interaction.
+  const automatic = (mark: (typeof preparedMarks)[number]) =>
+    mark.kind === "Text" && mark.props.placement === "auto";
+  const layers = preparedMarks.some(automatic)
+    ? [...preparedMarks.filter((mark) => !automatic(mark)), ...preparedMarks.filter(automatic)]
+    : preparedMarks;
+  let placeLabel: PlaceLabel | undefined;
+  for (const prepared of layers) {
+    if (automatic(prepared)) placeLabel ??= createLabelLayout(plotArea, hits);
+    const rendered = compileMark(prepared, scales, plotArea, order, measure, placeLabel);
     if (prepared.kind === "Line" || prepared.kind === "Point") {
       const name = String(prepared.props.colorScale ?? "color");
       const symbols = legendSymbols.get(name) ?? new Map<string, LegendSymbol>();
