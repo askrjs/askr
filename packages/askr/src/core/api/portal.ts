@@ -1,7 +1,8 @@
 /**
  * Portals: content written in one place and rendered at a host elsewhere.
  *
- * A channel holds ordered writer records. Each writer's content commits to
+ * A channel tracks its writers. The host orders them by current source position.
+ * Each writer's content commits to
  * its own record and renders at the host's position, owned by that writer, so
  * the content lives and dies with the writer and reads the writer's scopes.
  *

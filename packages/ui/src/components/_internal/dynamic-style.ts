@@ -12,6 +12,7 @@ type DynamicRule = {
 };
 type Registry = {
   element: HTMLStyleElement;
+  sheet: CSSStyleSheet | null;
   rules: Map<string, DynamicRule>;
   order: DynamicRule[];
   sweepIndex: number;
@@ -53,6 +54,7 @@ function getRegistry(
   (targetDocument.head ?? targetDocument.documentElement).appendChild(created);
   const registry: Registry = {
     element: created,
+    sheet: created.sheet,
     rules: new Map(),
     order: [],
     sweepIndex: 0,
@@ -61,22 +63,34 @@ function getRegistry(
   return registry;
 }
 
-function syncDetachedSheet(registry: Registry) {
+function rebuildSheet(registry: Registry) {
   registry.element.textContent = registry.order
     .map(({ rule }) => rule)
     .join('\n');
+  registry.sheet = registry.element.sheet;
 }
 
-function deleteRule(registry: Registry, key: string, entry: DynamicRule) {
+// Reattaching a style element can replace its CSSStyleSheet with an empty
+// one. Restore the registry before using a saved rule index, even on a no-op.
+function currentSheet(registry: Registry) {
   const sheet = registry.element.sheet;
+  if (sheet && sheet !== registry.sheet) {
+    rebuildSheet(registry);
+    return registry.sheet;
+  }
+  return sheet;
+}
+
+function deleteRule(registry: Registry, entry: DynamicRule) {
+  const sheet = currentSheet(registry);
   sheet?.deleteRule(entry.index);
-  registry.rules.delete(key);
+  registry.rules.delete(entry.key);
   registry.order.splice(entry.index, 1);
   if (registry.sweepIndex > entry.index) registry.sweepIndex--;
   for (let i = entry.index; i < registry.order.length; i++) {
     registry.order[i]!.index = i;
   }
-  if (!sheet) syncDetachedSheet(registry);
+  if (!sheet) rebuildSheet(registry);
 }
 
 function hasTarget(doc: Document, selector: string) {
@@ -94,7 +108,7 @@ function sweepUnusedRule(registry: Registry) {
     if (registry.sweepIndex >= registry.order.length) registry.sweepIndex = 0;
     const candidate = registry.order[registry.sweepIndex++]!;
     if (!hasTarget(registry.element.ownerDocument, candidate.selector)) {
-      deleteRule(registry, candidate.key, candidate);
+      deleteRule(registry, candidate);
       return;
     }
   }
@@ -171,6 +185,7 @@ function publishSerializedRule(
 
   const registry = getRegistry(nonce, targetDocument);
   if (!registry) return;
+  const sheet = currentSheet(registry);
   const previous = registry.rules.get(key);
   if (previous?.rule === rule) return;
   if (!previous && registry.rules.size >= SWEEP_THRESHOLD) {
@@ -178,7 +193,6 @@ function publishSerializedRule(
   }
 
   const index = previous?.index ?? registry.order.length;
-  const sheet = registry.element.sheet;
   if (sheet) {
     // Insert first so a rejected replacement leaves the original intact.
     sheet.insertRule(rule, index);
@@ -187,7 +201,7 @@ function publishSerializedRule(
   const entry = { key, rule, selector, index };
   registry.rules.set(key, entry);
   registry.order[index] = entry;
-  if (!sheet) syncDetachedSheet(registry);
+  if (!sheet) rebuildSheet(registry);
 }
 
 /** Publish validated browser or server CSS immediately. */
@@ -261,7 +275,7 @@ export function removeDynamicStyleRule(key: string, ownerDocument?: Document) {
   for (const [nonce, registry] of documentRegistries) {
     const entry = registry.rules.get(key);
     if (!entry) continue;
-    deleteRule(registry, key, entry);
+    deleteRule(registry, entry);
     if (registry.rules.size === 0) {
       registry.element.remove();
       documentRegistries.delete(nonce);

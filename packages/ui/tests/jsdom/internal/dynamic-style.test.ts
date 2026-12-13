@@ -75,3 +75,25 @@ it('should revisit previously mounted rules as new rules keep arriving', () => {
     host.remove();
   }
 });
+
+it('should recover all rules when reattaching the style element replaces its stylesheet', () => {
+  setDynamicStyleRule('a', '.a', { width: '1px' });
+  setDynamicStyleRule('b', '.b', { width: '2px' });
+  const style = document.querySelector<HTMLStyleElement>(
+    'style[data-askr-dynamic-styles]'
+  )!;
+  style.remove();
+  document.head.appendChild(style);
+  setDynamicStyleRule('b', '.b', { width: '3px' });
+  expect(
+    Array.from(
+      style.sheet!.cssRules,
+      (rule) => (rule as CSSStyleRule).style.width
+    )
+  ).toEqual(['1px', '3px']);
+  style.remove();
+  document.head.appendChild(style);
+  removeDynamicStyleRule('a');
+  expect(style.sheet!.cssRules).toHaveLength(1);
+  expect((style.sheet!.cssRules[0] as CSSStyleRule).style.width).toBe('3px');
+});

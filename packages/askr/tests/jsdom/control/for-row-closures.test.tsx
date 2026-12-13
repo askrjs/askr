@@ -1001,3 +1001,60 @@ it('should retain inline row callbacks until declared captures change', () => {
     cleanup();
   }
 });
+
+it('should invalidate a stable renderer when a declared dependency changes', () => {
+  const { container, cleanup } = createTestContainer();
+  let update!: (label: string) => void;
+  let prefix = '';
+  const render = (item: Item) => <li>{prefix + item.id}</li>;
+  function App() {
+    const label = state('old');
+    update = label.set;
+    prefix = label();
+    return (
+      <ul>
+        <For each={ITEMS} by={(item) => item.id} rowDeps={[prefix]}>
+          {render}
+        </For>
+      </ul>
+    );
+  }
+  try {
+    createIsland({ root: container, component: App });
+    update('new');
+    flushScheduler();
+    expect(container.textContent).toBe('newanewbnewc');
+  } finally {
+    cleanup();
+  }
+});
+
+it('should treat a missing dependency slot as undefined', () => {
+  const { container, cleanup } = createTestContainer();
+  let clear!: () => void;
+  function App() {
+    const labels = state(['old']);
+    clear = () => {
+      const missing: string[] = [];
+      missing.length = 1;
+      labels.set(missing);
+    };
+    const captures = labels();
+    const prefix = captures[0] ?? 'empty';
+    return (
+      <ul>
+        <For each={ITEMS} by={(item) => item.id} rowDeps={captures}>
+          {(item) => <li>{prefix + item.id}</li>}
+        </For>
+      </ul>
+    );
+  }
+  try {
+    createIsland({ root: container, component: App });
+    clear();
+    flushScheduler();
+    expect(container.textContent).toBe('emptyaemptybemptyc');
+  } finally {
+    cleanup();
+  }
+});

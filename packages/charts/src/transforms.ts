@@ -455,41 +455,56 @@ export function movingWindowValues(
     return Object.freeze(result);
   }
 
+  // A window spans a suffix of the preceding block and a prefix of this
+  // block. Build each suffix once, without subtracting expired samples. This
+  // keeps roundoff from leaking across windows and bounds reads even on overflow.
+  const size = Math.min(window, Math.max(0, values.length - window));
+  const suffixSum = new Float64Array(size);
+  const suffixError = new Float64Array(size);
+  const suffixCount = new Uint32Array(size);
+
+  // Leave enough headroom to add up to an array's worth of finite values.
+  // A power of two scales exactly except at the subnormal boundary. Keep
+  // both that residue and the compensated summation error in original units.
+  const scale = 2 ** 32;
   let sum = 0;
-  let correction = 0;
+  let error = 0;
   let count = 0;
-  // Compensate additions and removals so small values survive the departure
-  // of a much larger value. Overflow requires rebuilding the next window.
-  function add(value: number) {
-    const next = sum + value;
-    correction += Math.abs(sum) >= Math.abs(value) ? sum - next + value : value - next + sum;
+  function add(value: number | null | undefined) {
+    if (!isFiniteNumber(value)) return;
+    const scaled = value / scale;
+    const next = sum + scaled;
+    const lost = Math.abs(sum) >= Math.abs(scaled) ? sum - next + scaled : scaled - next + sum;
+    error += lost * scale + (value - scaled * scale);
     sum = next;
+    count++;
   }
-  for (let index = 0; index < values.length; index++) {
-    if (index >= window) {
-      const outgoing = values[index - window];
-      if (isFiniteNumber(outgoing)) {
-        count--;
-        add(-outgoing);
-      }
-      if (count === 0 || !Number.isFinite(sum) || !Number.isFinite(correction)) {
-        sum = correction = 0;
-        if (count) {
-          for (let i = index - window + 1; i < index; i++) {
-            const retained = values[i];
-            if (isFiniteNumber(retained)) add(retained);
-          }
-        }
+
+  for (let start = 0; start < values.length; start += window) {
+    if (start > 0) {
+      sum = error = count = 0;
+      // At offset i the first i+1 samples of the old block have expired.
+      // The last suffix is always empty.
+      for (let i = window - 2; i >= 0; i--) {
+        add(values[start - window + i + 1]);
+        if (i >= size) continue;
+        suffixSum[i] = sum;
+        suffixError[i] = error;
+        suffixCount[i] = count;
       }
     }
-    const incoming = values[index];
-    if (isFiniteNumber(incoming)) {
-      count++;
-      add(incoming);
-    }
-    if (count && (partial || index + 1 >= window)) {
-      const total = Number.isFinite(sum) ? sum + correction : sum;
-      result[index] = operation === "sum" ? total : total / count;
+    sum = error = count = 0;
+    const end = Math.min(start + window, values.length);
+    for (let index = start; index < end; index++) {
+      add(values[index]);
+      if (!partial && index + 1 < window) continue;
+      const offset = index - start;
+      const samples = count + (start ? suffixCount[offset]! : 0);
+      if (!samples) continue;
+      const total = start
+        ? (sum + suffixSum[offset]!) * scale + (error + suffixError[offset]!)
+        : sum * scale + error;
+      result[index] = operation === "sum" ? total : total / samples;
     }
   }
 

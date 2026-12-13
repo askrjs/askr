@@ -153,6 +153,31 @@ export type ForProps<T, K extends string | number = string | number> = {
 } & ForRowProps<T> &
   ForKeying<T, K>;
 
+interface RowCallback<T> {
+  deps: readonly unknown[];
+  render: ForRowProps<T>['children'];
+}
+
+function rowCallback<T>(
+  props: ForRowProps<T>,
+  previous?: RowCallback<T>
+): RowCallback<T> | undefined {
+  const deps = props.rowDeps;
+  if (deps === undefined) return undefined;
+  // Compare the dense snapshot so a hole in the new list reads as undefined.
+  if (
+    previous &&
+    previous.deps.length === deps.length &&
+    previous.deps.every((value, i) => Object.is(value, deps[i]))
+  ) {
+    return previous;
+  }
+  // A dependency change must invalidate retained rows even if the parent
+  // passes the same function instance. Keep one renderer per dependency list.
+  const render = props.children;
+  return { deps: [...deps], render: (item, index) => render(item, index) };
+}
+
 interface RowRecord {
   readonly index: Signal<number>;
   readonly readIndex: () => number;
@@ -359,14 +384,10 @@ export function For<T, K extends string | number = string | number>(
     throw new Error('[Askr] <For> accepts `by` or `byIndex`, not both.');
   }
   const instance = currentComponent();
-  type Callback = {
-    deps: readonly unknown[];
-    render: ForRowProps<T>['children'];
-  };
   const slot = instance
     ? hookSlot(instance, 'for', () => ({
         rows: new Map<unknown, RowRecord>(),
-        callback: undefined as Callback | undefined,
+        callback: undefined as RowCallback<T> | undefined,
       }))
     : undefined;
   const rows = slot?.rows ?? new Map<unknown, RowRecord>();
@@ -382,17 +403,7 @@ export function For<T, K extends string | number = string | number>(
       : null;
   }
 
-  const deps = props.rowDeps;
-  const previous = slot?.callback;
-  // Only reuse a closure when the caller explicitly described its captures.
-  const callback =
-    deps === undefined
-      ? undefined
-      : previous &&
-          previous.deps.length === deps.length &&
-          deps.every((value, i) => Object.is(value, previous.deps[i]))
-        ? previous
-        : { deps: [...deps], render: props.children };
+  const callback = rowCallback(props, slot?.callback);
   const render = callback?.render ?? props.children;
   const output: JSXElement[] = [];
   const live = new Set<unknown>();
