@@ -179,7 +179,7 @@ export function layoutTicks(
     const position = mapped + (scale.bandwidth ?? 0) / 2;
     const raw = format(value);
     const rawWidth = measure(raw);
-    const numeric = !spec.tickFormat && typeof value === "number";
+    const numeric = typeof value === "number";
     if (numeric && rawWidth > (horizontal ? width - 8 : width * 0.52)) continue;
     const label = !numeric && rawWidth > maxWidth ? fitLabel(raw, maxWidth, measure) : raw;
     if (!label) continue;

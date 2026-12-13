@@ -230,6 +230,27 @@ it.each([
   expect(scene.plotArea.width).toBeGreaterThan(width / 4);
 });
 
+it("preserves custom percentages on narrow quantitative axes", () => {
+  const scene = plot(
+    [1, 2],
+    [
+      line,
+      { kind: "Scale", props: { channel: "y", type: "linear", domain: [99.5, 100], nice: false } },
+      {
+        kind: "Axis",
+        props: { axis: "y", tickFormat: (value: number) => `${value.toFixed(2)}%` },
+      },
+    ],
+    128,
+  );
+  const ticks = scene.axes[0]!.ticks;
+  expect(ticks.length).toBeGreaterThan(1);
+  for (const tick of ticks) {
+    expect(tick.label).toBe(`${Number(tick.value).toFixed(2)}%`);
+    expect(tick.label.length * 7 + 12).toBeLessThanOrEqual(scene.plotArea.x);
+  }
+});
+
 it("keeps uncolored layers when all the measured cells are missing", () => {
   const scene = plot(
     ["A", "B"],
