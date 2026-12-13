@@ -49,16 +49,20 @@ try {
   mkdirSync(packDirectory);
   mkdirSync(consumerDirectory);
 
-  const packResult = JSON.parse(
-    run(
-      "npm",
-      ["pack", "--ignore-scripts", "--json", "--pack-destination", packDirectory],
-      repositoryRoot,
-    ),
-  );
-  const packEntries = Array.isArray(packResult) ? packResult : Object.values(packResult);
-  assert.equal(packEntries.length, 1, "npm pack should produce exactly one tarball");
-  const tarball = join(packDirectory, packEntries[0].filename);
+  function pack(workspace: string) {
+    const result = JSON.parse(
+      run(
+        "npm",
+        ["pack", "--ignore-scripts", "--json", "--pack-destination", packDirectory],
+        workspace,
+      ),
+    );
+    const entries = Array.isArray(result) ? result : Object.values(result);
+    assert.equal(entries.length, 1, "npm pack should produce exactly one tarball");
+    return entries[0];
+  }
+  const packedManifest = pack(repositoryRoot);
+  const core = pack(join(repositoryRoot, "../askr"));
 
   writeFileSync(
     join(consumerDirectory, "package.json"),
@@ -66,14 +70,17 @@ try {
       {
         private: true,
         type: "module",
-        dependencies: { "@askrjs/charts": `file:${tarball}`, "@askrjs/askr": expectedVersion },
+        dependencies: {
+          "@askrjs/charts": `file:${join(packDirectory, packedManifest.filename)}`,
+          "@askrjs/askr": `file:${join(packDirectory, core.filename)}`,
+        },
       },
       null,
       2,
     )}\n`,
   );
 
-  // Resolve the exact release peer through the configured registry using ordinary npm semantics.
+  // Check the coordinated runtime before either candidate has been published.
   run("npm", ["install", "--no-package-lock", "--no-audit", "--no-fund"], consumerDirectory);
   run("npm", ["ls", "--all", "--json"], consumerDirectory);
   const installedCore = join(consumerDirectory, "node_modules/@askrjs/askr");
@@ -198,7 +205,6 @@ void api;
     consumerDirectory,
   );
 
-  const packedManifest = packEntries[0];
   assert.equal(packedManifest.version, expectedVersion);
   assert.equal(packedManifest.filename, `askrjs-charts-${expectedVersion}.tgz`);
   assert.equal(packedManifest.size > 0, true);

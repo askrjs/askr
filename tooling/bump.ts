@@ -66,6 +66,12 @@ if (import.meta.main) {
       changes.set(path, JSON.stringify(manifest, null, 2) + "\n");
   }
 
+  // The standalone Vite+ starter installs the tarball produced by npm pack.
+  const starterFile = "packages/vite/examples/vite-plus/package.json";
+  const starter = JSON.parse(read(starterFile));
+  starter.devDependencies["@askrjs/vite"] = `file:../../askrjs-vite-${version}.tgz`;
+  changes.set(starterFile, JSON.stringify(starter, null, 2) + "\n");
+
   for (const [file, text] of changes) writeFileSync(file, text);
   execFileSync(
     process.execPath,

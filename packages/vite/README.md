@@ -21,7 +21,7 @@ Vitest. Use `@askrjs/vite@0.4.2` or newer for these peer ranges.
 
 Ordinary Vite 8.2.2 remains an internal compatibility control for the public
 plugin contract. Use Vite+ for Askr projects. The additional
-[Vite+ 1.1.0 starter](examples/vite-plus/README.md) is a runtime-characterized
+[Vite+ 1.10.0 starter](examples/vite-plus/README.md) is a runtime-characterized
 fixture consuming a packed artifact from this checkout, not an upgrade
 requirement for the primary recipe.
 
