@@ -1,5 +1,5 @@
 import { lineHitShape } from "../../hit-index";
-import { downsamplePixelEnvelope } from "../../paths";
+import { curveWindow, downsamplePixelEnvelope } from "../../paths";
 import type { ResolvedScale } from "../../scales";
 import type { PlotKey } from "../../model";
 import type { HitRegion, SceneMark, ScenePoint } from "../../scene-model";
@@ -29,6 +29,7 @@ export function compileLines<Row>(
   const yScale = scales[String(mark.props.yScale ?? "y")];
   if (!xScale || !yScale) return emptyCompiled<Row>();
   const groups = groupBySeries(mark.data);
+  const curve = toCurve(mark.props.curve);
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
   const visibleKeys: PlotKey[] = [];
@@ -70,7 +71,10 @@ export function compileLines<Row>(
       rawSegments
         .map((segment) => {
           segment.sort((left, right) => left.x - right.x);
-          const clipped = clipPointsToPlotX(segment, plotArea);
+          const clipped =
+            curve === "linear"
+              ? clipPointsToPlotX(segment, plotArea)
+              : curveWindow(segment, plotArea, curve, (point) => point.x);
           return downsamplePixelEnvelope(clipped, plotArea.width);
         })
         .filter((segment) => segment.length > 0),
@@ -88,7 +92,7 @@ export function compileLines<Row>(
       fill: "none",
       segments,
       points,
-      curve: toCurve(mark.props.curve),
+      curve,
       strokeWidth: Math.max(0.5, finiteOr(mark.props.strokeWidth, 2)),
       dash:
         mark.props.dash === undefined && groups.size > 1
@@ -104,7 +108,7 @@ export function compileLines<Row>(
         hits.push(
           Object.freeze({
             id: `${sceneMark.id}-hit-${hits.length}`,
-            shape: lineHitShape(segment, pointIndex),
+            shape: lineHitShape(segment, pointIndex, sceneMark.curve, sceneMark.strokeWidth),
             row: datum.row,
             sourceIndex: datum.sourceIndex,
             sourceKeys: datum.sourceKeys,

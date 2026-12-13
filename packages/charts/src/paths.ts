@@ -65,7 +65,7 @@ export function segmentedLinePath(
     .join("");
 }
 
-function monotonePath(points: readonly Pick<ScenePoint, "x" | "y">[]): string {
+export function monotoneTangents(points: readonly Pick<ScenePoint, "x" | "y">[]): number[] {
   const slopes = Array.from({ length: points.length - 1 }, () => 0);
   const tangents = Array.from({ length: points.length }, () => 0);
   for (let index = 0; index < points.length - 1; index += 1) {
@@ -97,6 +97,11 @@ function monotonePath(points: readonly Pick<ScenePoint, "x" | "y">[]): string {
     }
   }
 
+  return tangents;
+}
+
+function monotonePath(points: readonly Pick<ScenePoint, "x" | "y">[]): string {
+  const tangents = monotoneTangents(points);
   let path = `M${formatNumber(points[0]!.x)},${formatNumber(points[0]!.y)}`;
   for (let index = 0; index < points.length - 1; index += 1) {
     const left = points[index]!;
@@ -307,6 +312,25 @@ export function roundedRectPath(
     `Q${formatNumber(x)},${formatNumber(y)} ${formatNumber(x + r)},${formatNumber(y)}`,
     "Z",
   ].join("");
+}
+
+// Clipping to a linearly interpolated endpoint would move a step or change
+// the tangents of a smooth curve. Keep just the adjacent control samples and
+// let the plot clip the path. The compiler only exposes in-view observations.
+export function curveWindow<T>(
+  run: readonly T[],
+  area: { x: number; width: number },
+  curve: "step" | "monotone",
+  x: (sample: T) => number,
+): readonly T[] {
+  const end = area.x + area.width;
+  if (!run.length || x(run[0]!) > end || x(run[run.length - 1]!) < area.x) return [];
+  let first = 0;
+  let last = run.length;
+  while (first < last && x(run[first]!) < area.x) first++;
+  while (last > first && x(run[last - 1]!) > end) last--;
+  const margin = curve === "step" ? 1 : 2;
+  return run.slice(Math.max(0, first - margin), last + margin);
 }
 
 export function downsamplePixelEnvelope<Point extends { x: number; y: number }>(

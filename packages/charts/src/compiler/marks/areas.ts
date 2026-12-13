@@ -1,5 +1,5 @@
 import { areaHitShape } from "../../hit-index";
-import { pixelEnvelope } from "../../paths";
+import { curveWindow, pixelEnvelope } from "../../paths";
 import type { ResolvedScale } from "../../scales";
 import type { PlotKey } from "../../model";
 import type { HitRegion, SceneMark } from "../../scene-model";
@@ -25,6 +25,7 @@ export function compileAreas<Row>(
   const xScale = scales[String(mark.props.xScale ?? "x")];
   const yScale = scales[String(mark.props.yScale ?? "y")];
   if (!xScale || !yScale) return emptyCompiled<Row>();
+  const curve = toCurve(mark.props.curve);
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
   const visibleKeys = new Set<PlotKey>();
@@ -58,7 +59,10 @@ export function compileAreas<Row>(
     }
     for (const mappedData of runs) {
       mappedData.sort((left, right) => left.point.x - right.point.x);
-      const clippedData = clipAreaDataToPlotX(mappedData, plotArea);
+      const clippedData =
+        curve === "linear"
+          ? clipAreaDataToPlotX(mappedData, plotArea)
+          : curveWindow(mappedData, plotArea, curve, (entry) => entry.point.x);
       if (clippedData.length === 0) continue;
       const sampledData = pixelEnvelope(
         clippedData,
@@ -78,7 +82,7 @@ export function compileAreas<Row>(
         opacity: Math.min(finiteOr(mark.props.opacity, 0.32), 1),
         points,
         baseline: Object.freeze(sampledData.map((entry) => Object.freeze(entry.baseline))),
-        curve: toCurve(mark.props.curve),
+        curve,
       });
       marks.push(sceneMark);
       for (let index = 0; index < sampledData.length; index += 1) {

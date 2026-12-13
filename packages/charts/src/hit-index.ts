@@ -1,3 +1,4 @@
+import { monotoneTangents } from "./paths";
 import type { PlotKey } from "./model";
 import type { HitRegion, HitShape, SceneAreaMark, SceneMark, ScenePoint } from "./scene-model";
 
@@ -349,36 +350,89 @@ function pointIndex(
   return indices.get(key) ?? -1;
 }
 
-/** Each point owns half the segment on either side, bounded by its continuous run. */
-export function lineHitShape(segment: readonly ScenePoint[], index: number): HitShape {
-  const point = segment[index]!;
-  const midpoint = (neighbor?: ScenePoint) =>
-    neighbor ? { x: (neighbor.x + point.x) / 2, y: (neighbor.y + point.y) / 2 } : point;
+// The renderer walks the lower boundary backwards. Reuse its tangent
+// calculation once per immutable run, in that same order.
+const topSlopes = new WeakMap<readonly ScenePoint[], number[]>();
+const bottomSlopes = new WeakMap<readonly ScenePoint[], number[]>();
+
+function monotoneHalf(
+  run: readonly ScenePoint[],
+  index: number,
+  direction: number,
+  lower: boolean,
+) {
+  const cache = lower ? bottomSlopes : topSlopes;
+  let slopes = cache.get(run);
+  if (!slopes) {
+    slopes = lower ? monotoneTangents([...run].reverse()).reverse() : monotoneTangents(run);
+    cache.set(run, slopes);
+  }
+  const a = run[index]!;
+  const b = run[index + direction]!;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const start = dx * slopes[index]!;
+  const end = dx * slopes[index + direction]!;
+  // Sample the Hermite cubic from this point to the midpoint. Choose a
+  // subdivision count for half a pixel of chord error, capped for extreme zoom.
+  const c2 = 3 * dy - 2 * start - end;
+  const c3 = start + end - 2 * dy;
+  const curvature = Math.max(Math.abs(2 * c2), Math.abs(2 * c2 + 3 * c3));
+  const steps = Math.max(1, Math.min(64, Math.ceil(Math.sqrt(curvature / 16))));
+  const points = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / (2 * steps);
+    points.push({ x: a.x + t * dx, y: a.y + t * (start + t * (c2 + t * c3)) });
+  }
+  return points;
+}
+
+type Curve = SceneAreaMark<unknown>["curve"];
+
+/** Each observation owns half of each adjacent segment in its continuous run. */
+function curveSlice(
+  run: readonly ScenePoint[],
+  index: number,
+  curve: Curve,
+  edge: "line" | "upper" | "lower",
+) {
+  const point = run[index]!;
+  const half = (direction: number) => {
+    const neighbor = run[index + direction];
+    if (!neighbor) return [edge === "line" ? point : { x: point.x + direction * 4, y: point.y }];
+    if (curve === "monotone") return monotoneHalf(run, index, direction, edge === "lower");
+    const x = (neighbor.x + point.x) / 2;
+    const middle = { x, y: (neighbor.y + point.y) / 2 };
+    if (curve !== "step") return [middle];
+    const corner = { x, y: point.y };
+    return edge === "line" ? [corner, middle] : [corner];
+  };
+  const left = half(-1).reverse();
+  return { points: [...left, point, ...half(1)], anchorIndex: left.length };
+}
+
+export function lineHitShape(
+  segment: readonly ScenePoint[],
+  index: number,
+  curve: Curve,
+  strokeWidth: number,
+): HitShape {
+  const { points, anchorIndex } = curveSlice(segment, index, curve, "line");
   return Object.freeze({
     kind: "polyline",
-    points: Object.freeze([midpoint(segment[index - 1]), point, midpoint(segment[index + 1])]),
-    tolerance: 5,
+    anchorIndex,
+    points: Object.freeze(points),
+    tolerance: Math.max(5, strokeWidth / 2),
   });
 }
 
 export function areaHitShape<Row>(mark: SceneAreaMark<Row>, index: number): HitShape {
-  const { points, baseline, curve } = mark;
-  const point = points[index]!;
-  const bottom = baseline[index]!;
-  const edge = (center: ScenePoint, neighbor: ScenePoint | undefined, offset: number) => ({
-    x: neighbor ? (center.x + neighbor.x) / 2 : center.x + offset,
-    y: neighbor && curve !== "step" ? (center.y + neighbor.y) / 2 : center.y,
-  });
+  const top = curveSlice(mark.points, index, mark.curve, "upper");
+  const bottom = curveSlice(mark.baseline, index, mark.curve, "lower");
   return Object.freeze({
     kind: "polygon",
-    points: Object.freeze([
-      edge(point, points[index - 1], -4),
-      point,
-      edge(point, points[index + 1], 4),
-      edge(bottom, baseline[index + 1], 4),
-      bottom,
-      edge(bottom, baseline[index - 1], -4),
-    ]),
+    anchorIndex: top.anchorIndex,
+    points: Object.freeze([...top.points, ...bottom.points.reverse()]),
   });
 }
 
@@ -444,7 +498,8 @@ function projectedShape<Row>(
           for (let index = 0; index < segment.length; index++) {
             const point = segment[index]!;
             const key = point.key;
-            if (!indexed.has(key)) indexed.set(key, lineHitShape(segment, index));
+            if (!indexed.has(key))
+              indexed.set(key, lineHitShape(segment, index, mark.curve, mark.strokeWidth));
           }
         }
         lineShapes.set(mark, indexed);

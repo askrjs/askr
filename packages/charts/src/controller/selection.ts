@@ -6,6 +6,7 @@ import type {
   PlotSelection,
 } from "../model";
 import type { HitRegion } from "../scene-model";
+import { pointInPlot } from "../compiler/shared";
 import { paintBase, paintOverlay } from "../controller";
 import { hideTooltip, updateTooltip } from "./tooltip";
 import { inspectionCache, type ControllerState, type InspectionState } from "./state";
@@ -196,6 +197,7 @@ export function queryVisibleHit<Row>(
   x: number,
   y: number,
 ): HitRegion<Row> | null {
+  if (!pointInPlot(x, y, state.scene.plotArea)) return null;
   return (
     state.hitIndex
       .queryAll(x, y)
@@ -234,8 +236,8 @@ export function hitCenter<Row>(hit: HitRegion<Row>): { x: number; y: number } {
   if (shape.kind === "circle") return { x: shape.x, y: shape.y };
   if (shape.kind === "line") return { x: (shape.x1 + shape.x2) / 2, y: (shape.y1 + shape.y2) / 2 };
   if (shape.kind === "polyline" || shape.kind === "polygon") {
-    // lineHitShape and areaHitShape place the datum between its neighboring midpoints.
-    const point = shape.points[1] ?? shape.points[0];
+    // Keep inspection on the observation, independent of curve subdivision.
+    const point = shape.points[shape.anchorIndex ?? 1] ?? shape.points[0];
     return point ? { x: point.x, y: point.y } : { x: 0, y: 0 };
   }
   if (shape.kind === "text") return { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };

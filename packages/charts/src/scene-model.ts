@@ -132,11 +132,13 @@ export type HitShape =
     }
   | {
       readonly kind: "polyline";
+      readonly anchorIndex?: number;
       readonly points: readonly { readonly x: number; readonly y: number }[];
       readonly tolerance: number;
     }
   | {
       readonly kind: "polygon";
+      readonly anchorIndex?: number;
       readonly points: readonly { readonly x: number; readonly y: number }[];
     }
   | {
