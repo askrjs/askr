@@ -71,7 +71,7 @@
   "devDependencies": {
     "@askrjs/askr": "^0.5.1 || ^0.7.0",
     "jsdom": "^31.2.0",
-    "lucide": "1.91.0"
+    "lucide": "1.92.0"
   },
   "peerDependencies": {
     "@askrjs/askr": ">=0.5.1 <0.6.0 || ^0.7.0"
