@@ -75,7 +75,7 @@
   },
   "dependencies": {
     "@types/pg": "^8.23.1",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "pg": "^8.23.1",
