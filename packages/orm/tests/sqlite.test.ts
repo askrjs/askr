@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { defineDatabase, defineQuery, escapeLikePattern, like, table, text } from "../src/index";
+import {
+  defineDatabase,
+  defineQuery,
+  eq,
+  escapeLikePattern,
+  like,
+  table,
+  text,
+} from "../src/index";
 import { jsonb } from "../src/postgres";
 import { sqlite } from "../src/sqlite";
 import { createMigrationsApi } from "../src/migrations";
@@ -222,6 +230,35 @@ describe("SQLite dialect", () => {
       await adapter.close?.();
     }
   });
+
+  it.each([{}, { $1: "a", 1: "a" }, { kind: "unsafe-sql", text: "1=1" }])(
+    "should reject the object value %j instead of reading it as named parameters",
+    async (input) => {
+      const items = table("items", { id: text().primaryKey(), label: text(), note: text() });
+      const adapter = await sqlite({ filename: ":memory:" }).open();
+      try {
+        await adapter.execute({
+          text: "CREATE TABLE items(id text primary key, label text, note text)",
+          values: [],
+        });
+        const db = createDatabaseClient({ items }, adapter);
+        await db.items.insert({ id: "a", label: "kept", note: "kept" });
+        const value = input as never;
+        await expect(db.items.insert({ label: value, id: "b", note: "n" })).rejects.toThrow(
+          /cannot be bound/i,
+        );
+        await expect(db.items.get(value)).rejects.toThrow(/key/);
+        const filtered = db.items.where(({ items: columns }) => eq(columns.id, value));
+        await expect(filtered.execute()).rejects.toThrow(/cannot be bound/i);
+        await expect(async () => {
+          for await (const _row of filtered.stream()) void _row;
+        }).rejects.toThrow(/cannot be bound/i);
+        expect(await db.items.all()).toEqual([{ id: "a", label: "kept", note: "kept" }]);
+      } finally {
+        await adapter.close?.();
+      }
+    },
+  );
 
   it("should return the stored row when an upsert sets only its key", async () => {
     const items = table("items", { id: text().primaryKey(), label: text() });
