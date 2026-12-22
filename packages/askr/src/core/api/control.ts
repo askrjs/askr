@@ -9,13 +9,10 @@
  */
 
 import { ELEMENT_TYPE, Fragment, type JSXElement } from '../../common/jsx';
-import { isDevelopmentEnvironment } from '../../common/env';
-import { logger } from '../../common/logger';
 import type { Props } from '../../common/props';
 import { recordUndo } from '../component/journal';
 import { isRendering } from '../component/render-state';
-import { notifySource, Signal } from '../reactive/graph';
-import { unwrap } from './store';
+import { Signal } from '../reactive/graph';
 import { currentComponent, hookSlot, onCommit } from './hooks';
 import type { RenderableChild } from '../../common/vnode';
 
@@ -181,10 +178,6 @@ function rowCallback<T>(
 interface RowRecord {
   readonly index: Signal<number>;
   readonly readIndex: () => number;
-  readonly source: Signal<unknown>;
-  readonly readItem: () => unknown;
-  /** Replace the item, notifying only readers of properties that changed. */
-  writeItem(item: unknown): void;
 }
 
 interface RowProps<T> extends Props {
@@ -195,157 +188,16 @@ interface RowProps<T> extends Props {
 
 /** One list row: re-renders only when its item or the row callback changes. */
 function ForRow<T>(props: RowProps<T>): Renderable {
-  return props.render(props.row.readItem() as T, props.row.readIndex);
+  return props.render(props.item, props.row.readIndex);
 }
 
 function recordRowUndo(undo: () => void): void {
   if (isRendering() && !currentComponent()?.server) recordUndo(undo);
 }
 
-function createRow(index: number, item: unknown): RowRecord {
-  const indexSource = new Signal(index);
-  const source = new Signal<unknown>(item);
-  const overlay = new Map<string | symbol, PropertyDescriptor>();
-  const deleted = new Set<string | symbol>();
-  /** One signal per property a reader has read through the proxy. */
-  const properties = new Map<string | symbol, Signal<unknown>>();
-  let proxy: object | null = null;
-  const readProperty = (key: string | symbol): unknown => {
-    const current = source.peek() as object;
-    if (unwrap(current) !== current) {
-      // Store fields can change in place. Subscribe to both replacement
-      // of this row and the store's own per-property signal.
-      return Reflect.get(source.read() as object, key);
-    }
-    let property = properties.get(key);
-    if (!property) {
-      property = new Signal(Reflect.get(current, key));
-      properties.set(key, property);
-      // Created from an item a discarded render may rewind: forget it then,
-      // so the next read starts from the item the row actually holds.
-      recordRowUndo(() => properties.delete(key));
-    }
-    return property.read();
-  };
-  const row: RowRecord = {
-    index: indexSource,
-    readIndex: () => indexSource.read(),
-    source,
-    readItem: () => {
-      const item = source.peek();
-      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
-        return item;
-      }
-      const prototype = Object.getPrototypeOf(item);
-      if (prototype !== Object.prototype && prototype !== null) {
-        // Native and class methods need the original receiver. Track the
-        // whole item so replacing an instance still updates its retained row.
-        return source.read();
-      }
-      if (proxy) return proxy;
-      proxy = new Proxy(
-        {},
-        {
-          get(_target, key) {
-            if (deleted.has(key)) return undefined;
-            const own = overlay.get(key);
-            if (own) return own.get ? own.get.call(proxy) : own.value;
-            return readProperty(key);
-          },
-          set(_target, key, value) {
-            const previous = overlay.get(key);
-            if (
-              !previous &&
-              typeof key !== 'symbol' &&
-              isDevelopmentEnvironment() &&
-              key in Object(source.peek())
-            ) {
-              logger.warn(
-                `[Askr] Assigning to "${String(key)}" on a <For> item shadows a ` +
-                  `property from the source data - it will not update when the ` +
-                  `source item changes and does not trigger a re-render. Use a ` +
-                  `different property name for cached/derived per-row values, or ` +
-                  `a state() cell for values that should be reactive.`
-              );
-            }
-            const wasDeleted = deleted.delete(key);
-            overlay.set(key, {
-              value,
-              writable: true,
-              enumerable: true,
-              configurable: true,
-            });
-            recordRowUndo(() => {
-              if (previous) overlay.set(key, previous);
-              else overlay.delete(key);
-              if (wasDeleted) deleted.add(key);
-            });
-            return true;
-          },
-          has(_target, key) {
-            return (
-              !deleted.has(key) &&
-              (overlay.has(key) || Reflect.has(source.read() as object, key))
-            );
-          },
-          ownKeys() {
-            return [
-              ...overlay.keys(),
-              ...Reflect.ownKeys(source.read() as object).filter(
-                (key) => !overlay.has(key) && !deleted.has(key)
-              ),
-            ];
-          },
-          getOwnPropertyDescriptor(_target, key) {
-            if (deleted.has(key)) return undefined;
-            const descriptor =
-              overlay.get(key) ??
-              Reflect.getOwnPropertyDescriptor(source.read() as object, key);
-            return descriptor
-              ? { ...descriptor, configurable: true }
-              : undefined;
-          },
-          getPrototypeOf() {
-            return Reflect.getPrototypeOf(source.read() as object);
-          },
-          deleteProperty(_target, key) {
-            const previous = overlay.get(key);
-            const wasDeleted = deleted.has(key);
-            overlay.delete(key);
-            deleted.add(key);
-            recordRowUndo(() => {
-              if (previous) overlay.set(key, previous);
-              if (!wasDeleted) deleted.delete(key);
-            });
-            return true;
-          },
-        }
-      );
-      return proxy;
-    },
-    writeItem(item: unknown): void {
-      const previousItem = source.peek();
-      if (!source.write(item)) return;
-      recordRowUndo(() => {
-        source.write(previousItem);
-      });
-      if (typeof item !== 'object' || item === null) return;
-      if (unwrap(item) !== item) {
-        // A retained row can switch from plain records to a store.
-        for (const property of properties.values()) notifySource(property);
-        return;
-      }
-      for (const [key, property] of properties) {
-        const previous = property.peek();
-        if (property.write(Reflect.get(item, key))) {
-          recordRowUndo(() => {
-            property.write(previous);
-          });
-        }
-      }
-    },
-  };
-  return row;
+function createRow(position: number): RowRecord {
+  const index = new Signal(position);
+  return { index, readIndex: () => index.read() };
 }
 
 function validateKey(key: unknown, index: number): void {
@@ -362,7 +214,10 @@ export type ForGetterProps<T, K extends string | number = string | number> = {
 } & ForRowProps<T> &
   ForKeying<T, K>;
 
-/** Render one row per item, keyed by `by` (or by position with `byIndex`). */
+/**
+ * Render one row per item, keyed by `by` (or by position with `byIndex`).
+ * Each row receives the original item from `each`.
+ */
 // A `state()` getter is also an array (`[getter, setter]`): the getter overload
 // comes first so its items keep their element type.
 export function For<T, K extends string | number = string | number>(
@@ -419,7 +274,7 @@ export function For<T, K extends string | number = string | number>(
     }
     let row = rows.get(key);
     if (!row) {
-      row = createRow(index, item);
+      row = createRow(index);
       rows.set(key, row);
       recordRowUndo(() => rows.delete(key));
     } else {
@@ -428,7 +283,6 @@ export function For<T, K extends string | number = string | number>(
       if (indexSource.write(index)) {
         recordRowUndo(() => indexSource.write(previous));
       }
-      row.writeItem(item);
     }
     live.add(key);
     output.push(element(ForRow, { item, row, render }, key as string | number));

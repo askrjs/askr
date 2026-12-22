@@ -201,12 +201,9 @@ test('should update only dirty For rows during no-reorder commits', () => {
     nativeClicks++;
   });
 
-  rowsState.set([
-    { id: 1, label: 'alpha' },
-    { id: 2, label: 'beta!' },
-    { id: 3, label: 'gamma' },
-    { id: 4, label: 'delta' },
-  ]);
+  rowsState.set(
+    rowsState().map((row) => (row.id === 2 ? { ...row, label: 'beta!' } : row))
+  );
   flushScheduler();
 
   for (const [id, beforeRow] of beforeRows) {

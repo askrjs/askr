@@ -114,7 +114,7 @@ describe('For instance items', () => {
     root = createRoot(container);
     root.render(<App />);
 
-    expect(container.textContent).toBe('id|id,Symbol(marker)|symbol|true');
+    expect(container.textContent).toBe('id|id,Symbol(marker)|symbol|false');
     expect(() => Object.preventExtensions(items()[0]!)).not.toThrow();
   });
 
@@ -226,43 +226,33 @@ describe('For instance items', () => {
     expect(output?.textContent).toBe('plain again');
   });
 
-  it('should keep null-prototype records on the live overlay path', () => {
+  it('should pass null-prototype records through unchanged', () => {
     const container = document.createElement('div');
-    type RecordItem = { label: string; badge?: string };
+    type RecordItem = { label: string };
     const makeItem = (label: string): RecordItem =>
       Object.assign(Object.create(null), { label }) as RecordItem;
-    const initial = makeItem('Alpha');
     const replacement = makeItem('Beta');
     let items!: State<RecordItem[]>;
     let received!: RecordItem;
-    const renderItem = (item: RecordItem) => {
-      received = item;
-      item.badge ??= `badge:${item.label}`;
-      return <output>{`${item.label}/${item.badge}`}</output>;
-    };
     function App() {
-      items = state([initial]);
+      items = state([makeItem('Alpha')]);
       return (
         <For each={items} byIndex>
-          {renderItem}
+          {(item) => {
+            received = item;
+            return <output>{item.label}</output>;
+          }}
         </For>
       );
     }
 
     root = createRoot(container);
     root.render(<App />);
-    const proxy = received;
-    expect(Object.getPrototypeOf(proxy)).toBeNull();
-    expect(proxy).not.toBe(initial);
-    expect(initial.badge).toBeUndefined();
-    expect(container.textContent).toBe('Alpha/badge:Alpha');
-
     items.set([replacement]);
     flushSync();
 
-    expect(received).toBe(proxy);
-    expect(container.textContent).toBe('Beta/badge:Alpha');
-    expect(replacement.badge).toBeUndefined();
+    expect(received).toBe(replacement);
+    expect(container.textContent).toBe('Beta');
   });
 
   it('should restore class row data after structural commit abort and accepts a later retry', () => {

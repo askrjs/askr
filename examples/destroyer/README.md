@@ -58,6 +58,6 @@ five route cycles, while the heap lane retains two warmups plus ten measured cyc
 long-task, DOM-host, slope, growth, and retention limits.
 
 CI runs format, static checks, unit tests, builds, and production-artifact tests on Linux, macOS, and
-Windows. A separate Linux job runs deterministic browser product flows. Responsiveness and heap
-measurements remain explicit local lanes because their sub-100ms thresholds require a controlled
-host rather than shared-runner timing.
+Windows. A separate Linux job runs the browser suite, including the responsiveness and heap
+measurements. Both allow a single action or long task up to 200ms, because shared runners are slow
+and vary.
