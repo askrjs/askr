@@ -1248,7 +1248,7 @@ test("should ensure concurrent add action commands cannot silently lose a regist
   }
 });
 
-test("should ensure add action snapshots registries before discovering descriptors", async () => {
+test("should ensure add action refuses registries that changed after it read them", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-add-action-snapshot-"));
   const previousCwd = process.cwd();
   try {
@@ -1262,28 +1262,18 @@ test("should ensure add action snapshots registries before discovering descripto
     const authorizationFile = path.join(appRoot, "src/action-authorizations.ts");
     const externalRegistry = "// changed registry\n";
     const externalAuthorizations = "// changed authorizations\n";
-    const originalReaddir = fs.readdir.bind(fs);
-    const readdir = vi.spyOn(fs, "readdir").mockImplementation((async (
-      ...args: Parameters<typeof fs.readdir>
-    ) => {
-      const entries = await originalReaddir(...args);
-      if (path.resolve(String(args[0])) === actionsDir) {
-        await Promise.all([
-          fs.writeFile(registryFile, externalRegistry),
-          fs.writeFile(authorizationFile, externalAuthorizations),
-        ]);
-      }
-      return entries;
-    }) as typeof fs.readdir);
     const { io, errors } = createIo();
+    const writer: typeof writeFileChanges = async (changes, options) => {
+      await Promise.all([
+        fs.writeFile(registryFile, externalRegistry),
+        fs.writeFile(authorizationFile, externalAuthorizations),
+      ]);
+      await writeFileChanges(changes, options);
+    };
 
-    try {
-      expect(
-        await runAddCli(["action", "publish-project", "--route", "/", "--cwd", appRoot], io),
-      ).toBe(1);
-    } finally {
-      readdir.mockRestore();
-    }
+    expect(
+      await runAddCli(["action", "publish-project", "--route", "/", "--cwd", appRoot], io, writer),
+    ).toBe(1);
 
     expect(errors.join("\n")).toContain("File changed before writing");
     expect(await fs.readFile(registryFile, "utf8")).toBe(externalRegistry);

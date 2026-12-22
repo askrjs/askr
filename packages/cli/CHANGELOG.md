@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Create projects with Vite+ 1.11.1, TypeScript 7.1 and jsdom 31.3.
 - Refresh the `js-yaml`, `minimatch` and `tsx` dependencies.
 
+### Fixed
+
+- `askr add action` adds to `src/server/action-registry.ts` and
+  `src/action-authorizations.ts` instead of rewriting them, so hand-written code
+  survives. It registers only the named action. When a file cannot be edited
+  safely, including when the action is authorized on another route, it writes
+  nothing and prints the manual steps. It no longer overwrites an existing action
+  test without `--force`.
+
 ## [0.7.0] - 2026-12-12
 
 ### Breaking changes
