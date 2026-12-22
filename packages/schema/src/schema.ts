@@ -163,6 +163,16 @@ function childIssues(issues: readonly Issue[]): readonly Issue[] {
   return issues.length ? issues : [issue([], "invalid_value", "Invalid value.")];
 }
 
+// Appends one at a time: spreading a long list into push() overflows the call stack.
+function appendIssues(
+  target: Issue[],
+  source: readonly Issue[],
+  prefix: readonly (string | number)[],
+): void {
+  for (const entry of childIssues(source))
+    target.push(issue([...prefix, ...entry.path], entry.code, entry.message));
+}
+
 function ok<T>(data: T): SafeParseResult<T> {
   return Object.freeze({ success: true, data });
 }
@@ -215,6 +225,21 @@ function isDateTime(value: string): boolean {
   );
 }
 
+// The longest address SMTP can carry (RFC 5321).
+const maxEmailLength = 254;
+
+// One "@" with text on both sides, a dot inside the domain and no whitespace.
+// Each step is a single pass, so the cost stays linear in the length of the value.
+function isEmail(value: string): boolean {
+  const at = value.indexOf("@");
+  return (
+    at > 0 &&
+    at === value.lastIndexOf("@") &&
+    !/\s/.test(value) &&
+    value.slice(at + 2, -1).includes(".")
+  );
+}
+
 function stringFormat(format: string | undefined, value: string): boolean {
   if (!format || format === "binary") return true;
   if (format === "uuid") {
@@ -225,7 +250,7 @@ function stringFormat(format: string | undefined, value: string): boolean {
       return true;
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
   }
-  if (format === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  if (format === "email") return isEmail(value);
   if (format === "uri") {
     try {
       const parsed = new URL(value);
@@ -248,6 +273,9 @@ function stringFormat(format: string | undefined, value: string): boolean {
 function string(options: StringOptions = {}): Schema<string> {
   options = { ...options };
   finiteConstraints(options, ["minLength", "maxLength"], "schema.string", true);
+  // A minimum above the default means the author expects longer values, so add no limit.
+  if (options.format === "email" && (options.minLength ?? 0) <= maxEmailLength)
+    options.maxLength ??= maxEmailLength;
   if (options.pattern !== undefined && typeof options.pattern !== "string")
     throw new TypeError("schema.string pattern must be a string regular expression.");
   const supportedFormats = new Set<StringFormat>([
@@ -267,6 +295,14 @@ function string(options: StringOptions = {}): Schema<string> {
   const expression = options.pattern === undefined ? undefined : new RegExp(options.pattern);
   return make({ type: "string", ...options }, (value, path) => {
     if (typeof value !== "string") return bad([issue(path, "invalid_type", "Expected string.")]);
+    // A code point is at most two UTF-16 units, so a value this long is over both
+    // limits and can be rejected without counting it.
+    if (
+      options.maxLength !== undefined &&
+      value.length > 2 * Math.max(options.maxLength, options.minLength ?? 0)
+    ) {
+      return bad([issue(path, "too_big", `Expected at most ${options.maxLength} characters.`)]);
+    }
     const length = [...value].length;
     if (options.minLength !== undefined && length < options.minLength) {
       return bad([issue(path, "too_small", `Expected at least ${options.minLength} characters.`)]);
@@ -430,6 +466,9 @@ function allOfProjection(values: readonly Schema[]): Record<string, unknown> {
 }
 
 function isOneEditAway(left: string, right: string): boolean {
+  // One edit changes the length by at most one code point, which is two UTF-16 units.
+  // This skips splitting a long key that cannot match.
+  if (Math.abs(left.length - right.length) > 2) return false;
   const leftCharacters = [...left];
   const rightCharacters = [...right];
   const lengthDifference = leftCharacters.length - rightCharacters.length;
@@ -547,11 +586,7 @@ function object<T extends Record<string, Schema>>(
         if (result.success) {
           if (result.data !== undefined) defineOutput(key, result.data);
         } else {
-          issues.push(
-            ...childIssues(result.issues).map((entry) =>
-              issue([...path, key, ...entry.path], entry.code, entry.message),
-            ),
-          );
+          appendIssues(issues, result.issues, [...path, key]);
         }
       }
       for (const key of keys) {
@@ -560,12 +595,7 @@ function object<T extends Record<string, Schema>>(
         else if (additional && typeof additional !== "boolean") {
           const result = additional.safeParse(input[key]);
           if (result.success) defineOutput(key, result.data);
-          else
-            issues.push(
-              ...childIssues(result.issues).map((entry) =>
-                issue([...path, key, ...entry.path], entry.code, entry.message),
-              ),
-            );
+          else appendIssues(issues, result.issues, [...path, key]);
         } else {
           const suggestion = suggestedObjectKey(key, declaredKeys);
           issues.push(
@@ -619,12 +649,7 @@ function array<T>(items: Schema<T>, options: ArrayOptions = {}): Schema<T[]> {
       const entry = Object.prototype.hasOwnProperty.call(value, index) ? value[index] : undefined;
       const result = itemSchema.safeParse(entry);
       if (result.success) output.push(result.data);
-      else
-        issues.push(
-          ...childIssues(result.issues).map((item) =>
-            issue([...path, index, ...item.path], item.code, item.message),
-          ),
-        );
+      else appendIssues(issues, result.issues, [...path, index]);
     }
     return issues.length ? bad(issues) : ok(output);
   });
@@ -696,12 +721,7 @@ export const schema = Object.freeze({
               value: result.data,
               writable: true,
             });
-          } else
-            issues.push(
-              ...childIssues(result.issues).map((item) =>
-                issue([...path, key, ...item.path], item.code, item.message),
-              ),
-            );
+          } else appendIssues(issues, result.issues, [...path, key]);
         }
         return issues.length ? bad(issues) : ok(output);
       },

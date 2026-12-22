@@ -30,6 +30,12 @@ Approximate computed values such as `0.1 + 0.2` (`0.30000000000000004`) are not
 silently rounded to a multiple of `0.1`; applications must round them explicitly
 when that is their intended policy.
 
+The `email` format requires one `@` with text on both sides, a dot inside the
+domain and no whitespace; internationalised addresses are accepted. It limits
+the value to 254 characters, the longest address SMTP can carry, and projects
+that limit as `maxLength`. Set `maxLength` to choose a different limit. A
+`minLength` above 254 adds no default limit.
+
 Strict objects keep the generic `Unknown key.` issue for unrelated keys. A
 single insertion, deletion, substitution, or adjacent transposition from a
 declared key adds a deterministic `Did you mean "key"?` suggestion.

@@ -17,6 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ignore undeclared headers for a strict `headers` input instead of rejecting every
   request that carries `Host`.
 
+### Changed
+
+- Limit registration and sign-in email addresses to 254 characters. Accounts with
+  longer addresses now get 422 at sign-in. The limit on these routes is fixed.
+  Their OpenAPI request schema gains `maxLength: 254`, so committed OpenAPI files
+  and generated clients change.
+- Response validation with `schema.email()` from this release of
+  `@askrjs/schema` also fails for longer addresses; set `maxLength` to allow them.
+- Return one issue for a registration or sign-in body that is not an object, and
+  list at most 10 unexpected fields.
+- Send at most 100 schema issues to a client: for invalid request input, MCP
+  tool arguments, tool output and prompt arguments, page actions (including
+  their field errors), and development response validation.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

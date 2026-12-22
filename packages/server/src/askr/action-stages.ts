@@ -1,5 +1,6 @@
 import type { ActionDescriptor } from "@askrjs/askr/actions";
 import type { Issue } from "@askrjs/schema";
+import { limitClientIssues } from "../client-issues";
 import type { ServerContext } from "../contracts";
 import { csrfValidationFailure } from "../middleware/csrf";
 import type {
@@ -68,12 +69,13 @@ export function invalidAction(
   submission: Submission,
   issues: readonly Issue[],
 ): Extract<ActionExecution, { kind: "invalid" }> {
+  const sent = limitClientIssues(issues);
   return Object.freeze({
     kind: "invalid" as const,
     action: submission.id,
     values: Object.freeze({ ...submission.values }),
-    issues,
-    fieldErrors: errorsByField(issues),
+    issues: sent,
+    fieldErrors: errorsByField(sent),
   });
 }
 

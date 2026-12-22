@@ -5,6 +5,7 @@ import type {
   McpRequestEnvironment,
   McpToolResult,
 } from "./types";
+import { limitClientIssues } from "../client-issues";
 import {
   errorCode,
   failure,
@@ -44,7 +45,9 @@ async function dispatchTool<Dependencies>(
     return failure(id, errorCode.params, "Tool not found");
   const parsed = value.input.safeParse(params.arguments ?? {});
   if (!parsed.success)
-    return failure(id, errorCode.params, "Invalid tool arguments", { issues: parsed.issues });
+    return failure(id, errorCode.params, "Invalid tool arguments", {
+      issues: limitClientIssues(parsed.issues),
+    });
   try {
     const handler = value.handler as (
       context: McpContext<Dependencies>,
@@ -55,7 +58,7 @@ async function dispatchTool<Dependencies>(
       const output = value.output.safeParse(result.structuredContent);
       if (!output.success)
         return failure(id, errorCode.internal, "Tool returned invalid structured content", {
-          issues: output.issues,
+          issues: limitClientIssues(output.issues),
         });
     }
     return success(id, {
@@ -179,7 +182,9 @@ async function dispatchPrompts<Dependencies>(
   ) => unknown | Promise<unknown>;
   return parsed.success
     ? success(id, await handler(context, parsed.data))
-    : failure(id, errorCode.params, "Invalid prompt arguments", { issues: parsed.issues });
+    : failure(id, errorCode.params, "Invalid prompt arguments", {
+        issues: limitClientIssues(parsed.issues),
+      });
 }
 
 export async function dispatchMethod<Dependencies>(
