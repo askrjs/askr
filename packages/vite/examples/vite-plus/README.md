@@ -1,6 +1,6 @@
 # Vite+ starter
 
-This minimal island uses Vite+ 1.10.0 for development, production builds, lint
+This minimal island uses Vite+ 1.11.1 for development, production builds, lint
 checks and Vitest tests. Keep the matching Vite+ core alias in `package.json`.
 
 The starter consumes a packed artifact from this checkout. Start in the
@@ -23,7 +23,7 @@ npm run dev
 suite installs the starter against the actual tarball and exercises these
 commands. A coordinated version bump updates the tarball path automatically.
 
-The starter pins MSW 3.0.10 and imports tests from `vite-plus/test`. Its native
+The starter pins MSW 3.0.13 and imports tests from `vite-plus/test`. Its native
 mock test runs real `@askrjs/fetch` requests through an Askr query, exercises
 errors and retry, then closes interception and checks the real HTTP server.
 The installed consumer test checks the dependency graph after both

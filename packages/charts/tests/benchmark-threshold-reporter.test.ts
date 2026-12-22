@@ -7,7 +7,6 @@ type ReportedTestCase = Parameters<NonNullable<Reporter["onTestCaseResult"]>>[0]
 function benchmarkCase(testName: string, benchmarkName: string, p99: number): ReportedTestCase {
   return {
     name: testName,
-    meta: () => ({ benchmark: true }),
     benchmarks: () => [
       {
         tasks: [{ name: benchmarkName, latency: { p99 } }],

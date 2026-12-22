@@ -15,7 +15,7 @@ Use the same Vite+ and core alias versions as the [starter](examples/vite-plus/R
 ```sh
 npm install @askrjs/askr
 npm install -D @askrjs/vite
-npm install -D -E vite-plus@1.10.0 vite@npm:@voidzero-dev/vite-plus-core@8.4.2000
+npm install -D -E vite-plus@1.11.1 vite@npm:@voidzero-dev/vite-plus-core@8.4.4001
 ```
 
 The plugin requires Vite+ and Askr. The supported Askr ranges are
@@ -28,7 +28,7 @@ The starter imports tests from `vite-plus/test`. To add MSW and generate its
 browser worker, run these commands from your project root.
 
 ```sh
-npm install -D -E msw@3.0.10
+npm install -D -E msw@3.0.13
 npm exec -- msw init public --save
 ```
 

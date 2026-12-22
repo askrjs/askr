@@ -1,4 +1,3 @@
-import type { BenchResult } from "vite-plus/test";
 import type { Reporter } from "vite-plus/test/node";
 
 type ReportedTestCase = Parameters<NonNullable<Reporter["onTestCaseResult"]>>[0];
@@ -6,15 +5,6 @@ type ReportedTestCase = Parameters<NonNullable<Reporter["onTestCaseResult"]>>[0]
 export interface BenchmarkThreshold {
   readonly name: string;
   readonly p99Milliseconds: number;
-}
-
-interface BenchmarkTaskResult {
-  readonly name: string;
-  readonly latency: Pick<BenchResult["latency"], "p99">;
-}
-
-interface ReportedBenchmark {
-  readonly tasks: readonly BenchmarkTaskResult[];
 }
 
 interface ThresholdReporterRuntime {
@@ -70,13 +60,7 @@ export class BenchmarkThresholdReporter implements Reporter {
   }
 
   onTestCaseResult(testCase: ReportedTestCase): void {
-    if (!testCase.meta().benchmark) return;
-
-    const benchmarks = testCase as ReportedTestCase & {
-      benchmarks: () => readonly ReportedBenchmark[];
-    };
-
-    for (const benchmark of benchmarks.benchmarks()) {
+    for (const benchmark of testCase.benchmarks()) {
       for (const task of benchmark.tasks) {
         if (!this.#thresholds.has(task.name)) continue;
 

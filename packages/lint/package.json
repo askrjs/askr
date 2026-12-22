@@ -61,9 +61,9 @@
     "verify": "npm run lint && npm run typecheck && npm test && npm run test:publint && npm run pack:check"
   },
   "dependencies": {
-    "ignore": "^7.0.17",
-    "js-yaml": "^5.6.0",
-    "minimatch": "^11.0.13",
+    "ignore": "^7.0.18",
+    "js-yaml": "^5.6.1",
+    "minimatch": "^11.0.21",
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "peerDependencies": {
