@@ -10,6 +10,7 @@ export const NS = {
   metadata: "urn:oasis:names:tc:SAML:2.0:metadata",
   ds: "http://www.w3.org/2000/09/xmldsig#",
   enc: "http://www.w3.org/2001/04/xmlenc#",
+  xmlns: "http://www.w3.org/2000/xmlns/",
 } as const;
 
 export const serialize = (node: Node): string => new XMLSerializer().serializeToString(node);

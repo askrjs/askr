@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- SAML `AuthnRequest` messages and service provider metadata no longer declare
+  their root namespace twice, so strict XML parsers accept them. Each namespace
+  is now declared once, on the root element.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.
