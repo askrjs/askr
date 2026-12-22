@@ -218,9 +218,10 @@ export function recordInputValueUndo(pass: Pass, node: HostNode): void {
     () => [control.value, node.el.getAttribute('value')] as const
   );
   pass.onReversibleCommit(() => {
+    // The attribute last: on a checkbox or radio, assigning the value writes it.
+    control.value = beforeValue;
     if (beforeAttribute === null) node.el.removeAttribute('value');
     else node.el.setAttribute('value', beforeAttribute);
-    control.value = beforeValue;
   });
 }
 

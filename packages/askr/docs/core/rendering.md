@@ -292,6 +292,13 @@ setting `style.transform`, a tooltip adding `data-*`, or `classList.add(...)`.
 - A prop that disappears (or becomes `null`/`undefined`/`false`) removes only
   what Askr wrote for it: the attribute, its own class tokens, or its own style
   properties.
+- A `value` or `checked` prop of an `<input>` or `<textarea>` that was never
+  written stays unwritten: while it is `null` or `undefined`, renders leave what
+  the user typed or checked. The same holds for `value={false}`. Removing a
+  `value` Askr did write clears the control's value and drops the attribute, so
+  a checkbox or radio submits `on` again and a submit or reset input shows its
+  default label. This does not apply to `<select>` or to `selected` on
+  `<option>`.
 - A prop whose value did not change since the last render costs no DOM read or
   write, so a value other code overwrote (a changed `title`, a removed class
   token) stays as that code left it until the prop's value changes. When it
@@ -407,7 +414,8 @@ A `type="number"` input is compared by number: while the user types `1.0` or
 numerically, so the caret and the typed text survive a re-render.
 
 Removing `value` from an `<input>`, `<textarea>` or `<select>` resets the
-control to `''`. On any other element (`<option>`, `<button>`, `<li>`,
+control to `''`. A checkbox or radio goes back to its default value, `on`, and a
+submit or reset input to its default label. On any other element (`<option>`, `<button>`, `<li>`,
 `<progress>`) `value` is a plain attribute, so removing the prop removes the
 attribute, the same as mounting without it.
 
