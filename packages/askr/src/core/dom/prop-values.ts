@@ -14,6 +14,7 @@ import {
   getRenderedAttributeName,
   removeRenderedAttribute,
   setRenderedAttribute,
+  tagNamesEqualIgnoreCase,
   writeAttribute,
   writeElementClassName,
 } from './element-attributes';
@@ -39,6 +40,16 @@ export { applyFormControlProp, isFormControlProp } from './prop-value-form';
 export { isDangerousInnerHTMLPayload } from './prop-value-html';
 export { applyStylePropValue } from './prop-value-style';
 export { applyClassPropValue } from './prop-value-class';
+
+/** Whether applying `value` to a form control prop left the control alone. */
+function isUnwritten(key: string, value: unknown): boolean {
+  // `checked={false}` controls the box; `value={false}` is an omitted value.
+  return (
+    value === undefined ||
+    value === null ||
+    (key === 'value' && value === false)
+  );
+}
 
 /** Attribute text for a scalar prop, rendering HTML booleans bare. */
 function renderedScalarValue(el: Element, key: string, value: unknown): string {
@@ -143,6 +154,19 @@ export function applyScalarPropValue(
     value === null ||
     (value === false && !keepsFalseValue(key))
   ) {
+    // What the user typed or checked is live state. When the last value applied
+    // was absent too, Askr wrote nothing here and has nothing to remove.
+    const textControl =
+      tagNamesEqualIgnoreCase(tagName, 'input') ||
+      tagNamesEqualIgnoreCase(tagName, 'textarea');
+    if (
+      textControl &&
+      (key === 'value' || key === 'checked') &&
+      isUnwritten(key, previousValue)
+    ) {
+      return;
+    }
+
     if (key === 'class' || key === 'className') {
       const previousTokens = descriptor
         ? descriptor.lastClassTokens
@@ -157,9 +181,11 @@ export function applyScalarPropValue(
         descriptor.lastClassTokens = [];
       }
     } else if (key === 'value') {
-      if (isTextValueControl(tagName)) {
+      if (isTextValueControl(tagName))
         applyFormControlProp(el, key, '', tagName);
-      } else {
+      // Without the attribute, a checkbox or radio submits `on` again. A select
+      // keeps the empty attribute its value writer just set.
+      if (!tagNamesEqualIgnoreCase(tagName, 'select')) {
         removeRenderedAttribute(el, key);
       }
     } else if (key === 'checked' || key === 'selected') {
