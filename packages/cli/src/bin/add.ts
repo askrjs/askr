@@ -6,6 +6,13 @@ import { isDirectExecution } from "./is-direct-execution";
 import { getCliVersion } from "./package-version";
 import { writeFileChanges } from "../file-changes";
 import { planProviderAuth } from "../generate/auth";
+import {
+  actionImports,
+  AUTHORIZATION_PATH,
+  planAuthorizations,
+  planServerRegistry,
+  SERVER_REGISTRY_PATH,
+} from "../action-registries";
 
 type CliIo = Pick<Console, "error" | "log">;
 type WriteChanges = typeof writeFileChanges;
@@ -313,108 +320,6 @@ function buildIdentifier(segments: string[]): string {
   return RESERVED_IDENTIFIERS.has(identifier) ? `_${identifier}` : identifier;
 }
 
-interface DeclaredAction {
-  readonly slug: string;
-  readonly descriptorName: string;
-  readonly handlerName: string;
-  readonly routePath: string;
-}
-
-function renderAuthorizationRegistry(actions: readonly DeclaredAction[]): string {
-  const imports = actions.map(
-    (action) => `import { ${action.descriptorName} } from './actions/${action.slug}.js';`,
-  );
-  const routes = new Map<string, DeclaredAction[]>();
-  for (const action of actions) {
-    const entries = routes.get(action.routePath) ?? [];
-    entries.push(action);
-    routes.set(action.routePath, entries);
-  }
-  const routeLines = [...routes]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(
-      ([routePath, entries]) =>
-        `  ${JSON.stringify(routePath)}: [${entries.map((entry) => entry.descriptorName).join(", ")}],`,
-    );
-  return [
-    "import type { ActionDescriptor } from '@askrjs/askr/actions';",
-    ...imports,
-    "",
-    "const actionsByRoute: Readonly<Record<string, readonly ActionDescriptor[]>> = Object.freeze({",
-    ...routeLines,
-    "});",
-    "",
-    "export function actionsFor(path: string): readonly ActionDescriptor[] {",
-    "  return actionsByRoute[path] ?? [];",
-    "}",
-    "",
-  ].join("\n");
-}
-
-function renderServerActionRegistry(actions: readonly DeclaredAction[]): string {
-  return [
-    "import { defineServerActions, handleAction } from '@askrjs/server/askr';",
-    ...actions.map(
-      (action) => `import { ${action.descriptorName} } from '../actions/${action.slug}.js';`,
-    ),
-    ...actions.map(
-      (action) => `import { ${action.handlerName} } from './actions/${action.slug}.js';`,
-    ),
-    "import type { AppDependencies } from './dependencies.js';",
-    "",
-    "function csrfSecret(): string {",
-    "  const secret = process.env.CSRF_SECRET;",
-    "  if (process.env.NODE_ENV !== 'production') return secret ?? 'development-only-secret';",
-    "  if (!secret || secret.length < 32 || new Set(secret).size < 12) {",
-    "    throw new Error('Production requires a strong CSRF_SECRET (at least 32 varied characters).');",
-    "  }",
-    "  return secret;",
-    "}",
-    "",
-    "export function createActions(deps: AppDependencies) {",
-    "  return defineServerActions({ dependencies: deps,",
-    "    csrf: { secret: csrfSecret() },",
-    "  },",
-    ...actions.map(
-      (action) => `    handleAction(${action.descriptorName}, ${action.handlerName}),`,
-    ),
-    "  );",
-    "}",
-    "",
-  ].join("\n");
-}
-
-async function discoverDeclaredActions(
-  projectRoot: string,
-  replacement: { readonly filePath: string; readonly content: string },
-): Promise<DeclaredAction[]> {
-  const actionsDir = path.join(projectRoot, "src", "actions");
-  const names = await fs.readdir(actionsDir).catch(() => []);
-  const files = new Set(
-    names.filter((name) => name.endsWith(".ts")).map((name) => path.join(actionsDir, name)),
-  );
-  files.add(replacement.filePath);
-  const actions: DeclaredAction[] = [];
-  for (const filePath of [...files].sort()) {
-    const content =
-      filePath === replacement.filePath ? replacement.content : await fs.readFile(filePath, "utf8");
-    const descriptor = /export const (\w+Action) = defineAction\(/.exec(content)?.[1];
-    if (!descriptor) continue;
-    const routeName = `${descriptor}Route`;
-    const routeMatch = new RegExp(`export const ${routeName} = (['"])(.*?)\\1;`).exec(content);
-    if (!routeMatch)
-      throw new Error(`Action descriptor ${path.basename(filePath)} must declare ${routeName}.`);
-    const slug = path.basename(filePath, ".ts");
-    actions.push({
-      slug,
-      descriptorName: descriptor,
-      handlerName: buildIdentifier([slug]),
-      routePath: routeMatch[2]!,
-    });
-  }
-  return actions.sort((left, right) => left.slug.localeCompare(right.slug));
-}
-
 function renderActionDescriptor(options: {
   descriptorName: string;
   routePath: string;
@@ -677,6 +582,25 @@ async function addPage(parsed: ParsedArgs, io: CliIo, writeChanges: WriteChanges
   return 0;
 }
 
+/** Imports of action modules that no longer exist, which the CLI leaves in place. */
+async function missingActionImports(
+  projectRoot: string,
+  files: readonly (readonly [string, string])[],
+): Promise<string[]> {
+  const missing: string[] = [];
+  for (const [filePath, content] of files) {
+    for (const module of actionImports(filePath, content)) {
+      const candidates = [`${module}.ts`, `${module}.tsx`, module];
+      const found = await Promise.all(
+        candidates.map((candidate) => pathExists(path.join(projectRoot, candidate))),
+      );
+      if (!found.includes(true))
+        missing.push(`${filePath} still imports ${module}.ts, which does not exist.`);
+    }
+  }
+  return missing;
+}
+
 async function addAction(
   parsed: ParsedArgs,
   io: CliIo,
@@ -703,8 +627,8 @@ async function addAction(
   const descriptorName = `${handlerName}Action`;
   const descriptorFile = path.join(projectRoot, "src", "actions", `${slug}.ts`);
   const handlerFile = path.join(projectRoot, "src", "server", "actions", `${slug}.ts`);
-  const registryFile = path.join(projectRoot, "src", "server", "action-registry.ts");
-  const authorizationFile = path.join(projectRoot, "src", "action-authorizations.ts");
+  const registryFile = path.join(projectRoot, SERVER_REGISTRY_PATH);
+  const authorizationFile = path.join(projectRoot, AUTHORIZATION_PATH);
   const testFile = path.join(projectRoot, "tests", "actions", `${slug}.test.ts`);
 
   try {
@@ -724,42 +648,54 @@ async function addAction(
     io.error("Unsupported project layout. Expected an `askr create full-stack` project.");
     return 1;
   }
-  if (!parsed.force && ((await pathExists(descriptorFile)) || (await pathExists(handlerFile)))) {
+  const existing = await Promise.all([descriptorFile, handlerFile, testFile].map(pathExists));
+  if (!parsed.force && existing.includes(true)) {
     io.error(`Action '${slug}' already exists. Pass --force to replace its generated files.`);
     return 1;
   }
 
+  let warnings: string[] = [];
   try {
-    const descriptor = renderActionDescriptor({
-      descriptorName,
-      routePath: parsed.routePath,
-      slug,
-    });
     const [registryContent, authorizationContent] = await Promise.all([
       fs.readFile(registryFile, "utf8"),
       fs.readFile(authorizationFile, "utf8"),
     ]);
-    const actions = await discoverDeclaredActions(projectRoot, {
-      filePath: descriptorFile,
-      content: descriptor,
-    });
+    const edit = { slug, descriptorName, handlerName, routePath: parsed.routePath };
+    const registry = planServerRegistry(registryContent, edit);
+    const authorizations = planAuthorizations(authorizationContent, edit);
+    if (!registry.ok || !authorizations.ok) {
+      for (const [file, plan] of [
+        [SERVER_REGISTRY_PATH, registry],
+        [AUTHORIZATION_PATH, authorizations],
+      ] as const) {
+        if (plan.ok) continue;
+        io.error(`Cannot safely update ${file}: ${plan.reason}.`);
+        io.error(`Edit ${file} by hand:`);
+        for (const line of plan.steps) io.error(`  ${line}`);
+      }
+      io.error("Nothing was written. Make those edits, then run the same command again.");
+      return 1;
+    }
     await writeChanges([
-      { filePath: descriptorFile, content: descriptor },
+      {
+        filePath: descriptorFile,
+        content: renderActionDescriptor({ descriptorName, routePath: parsed.routePath, slug }),
+      },
       {
         filePath: handlerFile,
         content: renderActionHandler({ descriptorName, handlerName, slug }),
       },
       { filePath: testFile, content: renderActionTest({ descriptorName, slug }) },
-      {
-        filePath: registryFile,
-        content: renderServerActionRegistry(actions),
-        expectedContent: registryContent,
-      },
+      { filePath: registryFile, content: registry.content, expectedContent: registryContent },
       {
         filePath: authorizationFile,
-        content: renderAuthorizationRegistry(actions),
+        content: authorizations.content,
         expectedContent: authorizationContent,
       },
+    ]);
+    warnings = await missingActionImports(projectRoot, [
+      [SERVER_REGISTRY_PATH, registry.content],
+      [AUTHORIZATION_PATH, authorizations.content],
     ]);
   } catch (error) {
     io.error("Failed to write generated action artifacts.");
@@ -771,6 +707,7 @@ async function addAction(
   io.log(`  Descriptor: ${path.relative(projectRoot, descriptorFile).replace(/\\/g, "/")}`);
   io.log(`  Handler: ${path.relative(projectRoot, handlerFile).replace(/\\/g, "/")}`);
   io.log(`  Test: ${path.relative(projectRoot, testFile).replace(/\\/g, "/")}`);
+  for (const warning of warnings) io.log(`  Warning: ${warning}`);
   return 0;
 }
 
