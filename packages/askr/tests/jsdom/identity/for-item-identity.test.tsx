@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 
 import { state } from '../../../src/index';
+import { task } from '../../../src/resources';
 import type { State } from '../../../src/index';
 import { For } from '../../../src/control';
 import { createIsland } from '../../../test-utils/render/create-island';
@@ -238,5 +239,50 @@ describe('for-item-identity', () => {
     flushScheduler();
     expect(container.textContent).toBe('oned1');
     expect(rendered).toBe(committed);
+  });
+
+  it('should give one-time row code a snapshot and the current item by key', () => {
+    type Item = { id: number; label: string };
+    let items!: State<Item[]>;
+    let selectedId!: State<number | null>;
+    let captured!: () => string;
+    let current!: () => string | undefined;
+
+    createIsland({
+      root: container,
+      component: () => {
+        items = state([{ id: 1, label: 'Alpha' }]);
+        selectedId = state<number | null>(null);
+        return (
+          <For each={items} by={(item) => item.id}>
+            {(item) => {
+              const { id } = item;
+              task(() => {
+                captured = () => item.label;
+                current = () => items().find((other) => other.id === id)?.label;
+              });
+              return (
+                <button
+                  aria-pressed={() => String(selectedId() === id)}
+                  onClick={() => selectedId.set(id)}
+                >
+                  {item.label}
+                </button>
+              );
+            }}
+          </For>
+        );
+      },
+    });
+    flushScheduler();
+    const button = container.querySelector('button')!;
+    button.click();
+    flushScheduler();
+
+    items.set([{ id: 1, label: 'Beta' }]);
+    flushScheduler();
+    expect(captured()).toBe('Alpha');
+    expect(current()).toBe('Beta');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
   });
 });

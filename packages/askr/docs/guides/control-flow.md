@@ -30,6 +30,17 @@ updating the row; replace the item in the list, use a [`store()`](../core/runtim
 for records edited in place, or keep per-row values in `state()` inside the
 callback.
 
+An item is a snapshot: replacing it does not change the object a row already
+received. The rerun gives handlers, bindings, and child components the new item,
+but `task()`, timers, and other code that runs once per row keep the one they
+captured. A saved item, such as the selected record, also stops matching its
+replacement. Store the key instead and look up the current item:
+
+```tsx
+const [selectedId, setSelectedId] = state<string | null>(null);
+const selected = () => todos().find((todo) => todo.id === selectedId());
+```
+
 An update that recreates every object, such as a refetch, reruns every row. To
 skip the rows whose data did not change, reuse the previous object for them
 before setting the list.
