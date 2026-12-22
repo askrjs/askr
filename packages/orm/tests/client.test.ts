@@ -57,6 +57,21 @@ function wideRows(prefix: string): Record<string, string>[] {
   );
 }
 
+function heterogeneousRows() {
+  return {
+    heterogeneous: table("heterogeneous", {
+      id: uuid().primaryKey(),
+      first: text(),
+      second: text(),
+    }),
+    inputs: [
+      { id: "1", first: "one" },
+      { id: "2", first: "two", second: "two" },
+      { id: "3", second: "three" },
+    ],
+  };
+}
+
 describe("database client", () => {
   it("should use status-first CRUD and explicit returning", async () => {
     const adapter = new RecordingAdapter();
@@ -105,47 +120,55 @@ describe("database client", () => {
     ]);
   });
 
-  it("should use one column set across heterogeneous bulk-write chunks", async () => {
-    const heterogeneous = table("heterogeneous", {
-      id: uuid().primaryKey(),
-      first: text(),
-      second: text(),
-    });
-    const inputs = [
-      { id: "1", first: "one" },
-      { id: "2", first: "two", second: "two" },
-      { id: "3", second: "three" },
-    ];
+  it("should use one column set across heterogeneous insertMany chunks", async () => {
+    const { heterogeneous, inputs } = heterogeneousRows();
+    const adapter = new RecordingAdapter();
+    const db = createDatabaseClient({ heterogeneous }, adapter);
+    await db.heterogeneous.insertMany(inputs, { chunkSize: 1 });
+    await db.heterogeneous.insertMany(inputs, { chunkSize: inputs.length });
 
-    for (const operation of ["insertMany", "upsertMany"] as const) {
-      const adapter = new RecordingAdapter();
-      const db = createDatabaseClient({ heterogeneous }, adapter);
-      await db.heterogeneous[operation](inputs, { chunkSize: 1 });
-
-      const singleChunkAdapter = new RecordingAdapter();
-      const singleChunkDb = createDatabaseClient({ heterogeneous }, singleChunkAdapter);
-      await singleChunkDb.heterogeneous[operation](inputs, { chunkSize: inputs.length });
-      const singleChunkColumns = singleChunkAdapter.queries[0]!.text.match(/\([^)]*\)/)?.[0];
-
-      expect(adapter.queries).toHaveLength(3);
-      expect(singleChunkColumns).toBe('("id", "first", "second")');
-      expect(adapter.queries.map((query) => query.text.match(/\([^)]*\)/)?.[0])).toEqual([
-        singleChunkColumns,
-        singleChunkColumns,
-        singleChunkColumns,
-      ]);
-      if (operation === "upsertMany") {
-        const updateClause = singleChunkAdapter.queries[0]!.text.match(
-          /DO (?:NOTHING|UPDATE SET .*)/,
-        )?.[0];
-        expect(updateClause).toBe(
-          'DO UPDATE SET "first" = EXCLUDED."first", "second" = EXCLUDED."second"',
-        );
-        expect(
-          adapter.queries.map((query) => query.text.match(/DO (?:NOTHING|UPDATE SET .*)/)?.[0]),
-        ).toEqual([updateClause, updateClause, updateClause]);
-      }
+    expect(adapter.queries).toHaveLength(4);
+    for (const query of adapter.queries) {
+      expect(query.text.match(/\([^)]*\)/)?.[0]).toBe('("id", "first", "second")');
     }
+    expect(adapter.transactions).toBe(0);
+  });
+
+  it("should only update the columns each upsertMany row provides", async () => {
+    const { heterogeneous, inputs } = heterogeneousRows();
+    const adapter = new RecordingAdapter();
+    const db = createDatabaseClient({ heterogeneous }, adapter);
+    await db.heterogeneous.upsertMany([...inputs, { id: "4", second: "four" }]);
+
+    const table = '"public"."heterogeneous"';
+    expect(adapter.queries).toEqual([
+      {
+        text: `INSERT INTO ${table} ("id", "first") VALUES ($1, $2) ON CONFLICT ("id") DO UPDATE SET "first" = EXCLUDED."first"`,
+        values: ["1", "one"],
+      },
+      {
+        text: `INSERT INTO ${table} ("id", "first", "second") VALUES ($1, $2, $3) ON CONFLICT ("id") DO UPDATE SET "first" = EXCLUDED."first", "second" = EXCLUDED."second"`,
+        values: ["2", "two", "two"],
+      },
+      {
+        text: `INSERT INTO ${table} ("id", "second") VALUES ($1, $2), ($3, $4) ON CONFLICT ("id") DO UPDATE SET "second" = EXCLUDED."second"`,
+        values: ["3", "three", "4", "four"],
+      },
+    ]);
+    expect(adapter.transactions).toBe(1);
+
+    await db.transaction((transaction) => transaction.heterogeneous.upsertMany(inputs));
+    expect(adapter.transactions).toBe(2);
+  });
+
+  it("should reject a sort direction other than asc or desc", () => {
+    const db = createDatabaseClient({ users }, new RecordingAdapter());
+    const sorted = (direction: unknown) =>
+      db.users.orderBy(({ users: columns }) => columns.email, direction as "asc").toSQL().text;
+    expect(sorted(undefined)).toMatch(/ORDER BY "users"\."email" ASC$/);
+    expect(sorted("desc")).toMatch(/ORDER BY "users"\."email" DESC$/);
+    for (const direction of ["asc, 1", "ASC NULLS FIRST", "", null, ["asc"]])
+      expect(() => sorted(direction)).toThrow(/"asc" or "desc"/);
   });
 
   it("should require explicit join projection and compile null-safe left joins", () => {

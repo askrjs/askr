@@ -12,7 +12,8 @@ The runtime and tooling adapters are deliberately separate.
   execute fallback and must supply complete-script semantics themselves. This is
   a migration boundary; ordinary execute still returns one query result.
 - `transaction` owns `BEGIN`, isolation/read-only settings, commit, and
-  rollback.
+  rollback. It must reject when the database rolls back instead of committing;
+  PostgreSQL answers `COMMIT` with `ROLLBACK` after a failed statement.
 - `session` pins a physical database session.
 - `migrationLock` holds the dialect lock for the full plan and apply operation:
   PostgreSQL uses an advisory lock and SQLite uses its serialized connection.

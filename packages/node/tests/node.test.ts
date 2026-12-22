@@ -917,25 +917,72 @@ describe("Node adapter", () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  it("should close with 1011 given a WebSocket message listener when it throws", async () => {
+  it.each([
+    [
+      "synchronously",
+      () => {
+        throw new Error("boom");
+      },
+    ],
+    [
+      "asynchronously",
+      async () => {
+        throw new Error("boom");
+      },
+    ],
+  ])(
+    "should close with 1011 given a WebSocket message listener when it fails %s",
+    async (_kind, listener) => {
+      const router = createRouter();
+      router.ws("/boom", (socket) => {
+        socket.onMessage(listener);
+      });
+      const server = await listen(createServerApp({ router }), { websocket: true });
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Expected TCP address");
+      const socket = new WebSocket(`ws://127.0.0.1:${address.port}/boom`, {
+        origin: `http://127.0.0.1:${address.port}`,
+      });
+      await once(socket, "open");
+      socket.send("boom");
+      const [code, reason] = await once(socket, "close");
+      expect(code).toBe(1011);
+      expect(reason.toString()).toBe("WebSocket listener failed");
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  );
+
+  it("should contain an asynchronous WebSocket close listener failure", async () => {
     const router = createRouter();
+    let notified!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      notified = resolve;
+    });
     router.ws("/boom", (socket) => {
-      socket.onMessage(() => {
+      socket.onClose(async () => {
+        notified();
         throw new Error("boom");
       });
     });
     const server = await listen(createServerApp({ router }), { websocket: true });
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Expected TCP address");
-    const socket = new WebSocket(`ws://127.0.0.1:${address.port}/boom`, {
-      origin: `http://127.0.0.1:${address.port}`,
-    });
-    await once(socket, "open");
-    socket.send("boom");
-    const [code, reason] = await once(socket, "close");
-    expect(code).toBe(1011);
-    expect(reason.toString()).toBe("WebSocket listener failed");
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+    try {
+      const socket = new WebSocket(`ws://127.0.0.1:${address.port}/boom`, {
+        origin: `http://127.0.0.1:${address.port}`,
+      });
+      await once(socket, "open");
+      socket.close();
+      await closed;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it("should wait for clients given an open WebSocket when the server closes", async () => {

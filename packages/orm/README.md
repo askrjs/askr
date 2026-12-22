@@ -68,11 +68,19 @@ const search = `%${escapeLikePattern(userInput)}%`;
 const matches = await db.users.where(({ users }) => like(users.email, search)).execute();
 ```
 
+Writes treat `undefined` as omitted; pass `null` to write NULL. An upsert that
+finds an existing row leaves its omitted columns unchanged. `upsertMany()` groups
+neighboring rows that set the same columns into one statement, so order mixed
+rows by shape when a batch is large.
+
 Composite primary keys accept only key objects; single-column keys also accept
 their scalar value. Writes return status by default. Ordinary promises are the
 non-atomic coordination mechanism; use `db.transaction(...)` when operations
 must be atomic. Nested transactions use savepoints, and a transaction client
-throws after its callback completes. If rollback cleanup itself fails, the
+throws after its callback completes. PostgreSQL aborts a transaction when a
+statement in it fails, so catching that error does not save the transaction:
+`transaction()` rejects with the statement error as its `cause`. Run a statement
+that may fail in a nested transaction to continue after it. If rollback cleanup itself fails, the
 original callback error remains the error surfaced to the caller. Failed
 PostgreSQL cleanup discards the pooled connection; failed SQLite rollback
 quarantines the adapter and closes its database. If physical close fails, explicit

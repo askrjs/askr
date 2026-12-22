@@ -85,6 +85,8 @@ router.ws("/echo", (socket) => {
 const server = await listen(createServerApp({ router }), { websocket: true });
 ```
 
+A handler or listener that throws or rejects closes its socket with code 1011.
+
 Route matching, authentication, and middleware complete before the handshake.
 Rejected upgrades preserve the application response, and shutdown closes active
 sockets.

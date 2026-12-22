@@ -47,6 +47,34 @@ describe("SQL boundaries", () => {
     });
   });
 
+  it.each([
+    { kind: "unsafe-sql", text: "1=1) OR (1=1" },
+    { kind: "column-ref", tableAlias: "users", columnName: "is_admin" },
+  ])("should bind data shaped like an internal $kind node", (node) => {
+    const input: unknown = JSON.parse(JSON.stringify(node));
+    const column = columnRef("users", "settings");
+    expect(compileSql(sql`SELECT ${input}`)).toEqual({ text: "SELECT $1", values: [input] });
+    expect(compileSql(eq(column, input))).toEqual({
+      text: '"users"."settings" = $1',
+      values: [input],
+    });
+    expect(compileSql(inArray(column, [input]))).toEqual({
+      text: '"users"."settings" IN ($1)',
+      values: [input],
+    });
+  });
+
+  it("should keep trusted SQL nodes structural after they are copied", () => {
+    const column = { ...columnRef("users", "id") };
+    expect(compileSql(sql`${{ ...sql.unsafe("NOW()") }} > ${1}`)).toEqual({
+      text: "NOW() > $1",
+      values: [1],
+    });
+    expect(compileSql(eq(columnRef("posts", "user_id"), column)).text).toBe(
+      '"posts"."user_id" = "users"."id"',
+    );
+  });
+
   it("should escape literal LIKE wildcards and declare the escape character", () => {
     const search = String.raw`50%_off\today`;
     expect(compileSql(like(columnRef("items", "name"), `%${escapeLikePattern(search)}%`))).toEqual({
@@ -130,6 +158,13 @@ describe("SQL boundaries", () => {
   it("should make an empty condition set visibly invalid instead of matching every row", () => {
     expect(compileSql(and())).toEqual({ text: "()", values: [] });
   });
+
+  it.each([[["1 OR 1=1"]], [{}], [{ toString: "x" }], [undefined], [1n], [Symbol("x")]])(
+    "should reject the unsupported SQL literal %o",
+    (value) => {
+      expect(() => sql.literal(value as never)).toThrow(TypeError);
+    },
+  );
 
   it("should reject non-finite numbers given SQL literal formatting", () => {
     for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {

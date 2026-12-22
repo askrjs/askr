@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { defineDatabase, defineQuery, escapeLikePattern, like, table, text } from "../src/index";
+import {
+  defineDatabase,
+  defineQuery,
+  eq,
+  escapeLikePattern,
+  like,
+  table,
+  text,
+} from "../src/index";
 import { jsonb } from "../src/postgres";
 import { sqlite } from "../src/sqlite";
 import { createMigrationsApi } from "../src/migrations";
@@ -116,7 +124,7 @@ describe("SQLite dialect", () => {
       ]);
       expect(await db.items.upsertMany([{ id: "db-id", label: "changed" }, {}], options)).toEqual([
         { id: "db-id", label: "changed" },
-        { id: "db-id", label: "db-label" },
+        { id: "db-id", label: "changed" },
       ]);
     } finally {
       await adapter.close?.();
@@ -145,9 +153,9 @@ describe("SQLite dialect", () => {
       expect(
         await db.items.upsertMany([{ id: "a" }, { id: "b", label: null }, { id: "c" }], options),
       ).toEqual([
-        { id: "a", label: "default" },
+        { id: "a", label: "first" },
         { id: "b", label: null },
-        { id: "c", label: "default" },
+        { id: "c", label: null },
       ]);
       if (chunkSize === 3) {
         await expect(
@@ -155,6 +163,118 @@ describe("SQLite dialect", () => {
         ).rejects.toThrow();
         expect(await db.items.get("new")).toBeNull();
       }
+    } finally {
+      await adapter.close?.();
+    }
+  });
+
+  it("should treat undefined as omitted and null as a value", async () => {
+    // Consumers without exactOptionalPropertyTypes can pass undefined here.
+    const missing = undefined as never;
+    const items = table("items", {
+      id: text().primaryKey(),
+      label: text().default("'default'"),
+      note: text(),
+    });
+    const adapter = await sqlite({ filename: ":memory:" }).open();
+    try {
+      await adapter.execute({
+        text: "CREATE TABLE items(id text primary key, label text default 'default', note text)",
+        values: [],
+      });
+      const db = createDatabaseClient({ items }, adapter);
+      const row = { returning: "row" as const };
+      expect(await db.items.insert({ id: "a", label: missing, note: "kept" }, row)).toEqual({
+        id: "a",
+        label: "default",
+        note: "kept",
+      });
+      expect(await db.items.update("a", { label: "new", note: missing }, row)).toEqual({
+        id: "a",
+        label: "new",
+        note: "kept",
+      });
+      expect(await db.items.update("a", { note: null }, row)).toMatchObject({ note: null });
+      expect(
+        await db.items.insertMany(
+          [
+            { id: "b", label: missing },
+            { id: "c", label: null },
+          ],
+          {
+            returning: "rows",
+          },
+        ),
+      ).toEqual([
+        { id: "b", label: "default", note: null },
+        { id: "c", label: null, note: null },
+      ]);
+      expect(await db.items.upsert({ id: "a", label: missing, note: "again" }, row)).toEqual({
+        id: "a",
+        label: "new",
+        note: "again",
+      });
+
+      await expect(db.items.update("a", { note: missing })).rejects.toThrow(/non-empty patch/);
+      await expect(db.items.insert({ id: missing } as never)).rejects.toThrow(/at least one value/);
+      await expect(db.items.insertMany([{ id: missing }] as never)).rejects.toThrow(
+        /at least one value/,
+      );
+      for (const write of [
+        db.items.insert({ id: "d", unknown: missing } as never),
+        db.items.update("a", { unknown: missing } as never),
+        db.items.upsertMany([{ id: "d", unknown: missing }] as never),
+      ])
+        await expect(write).rejects.toThrow(/Unknown items property unknown/);
+    } finally {
+      await adapter.close?.();
+    }
+  });
+
+  it.each([{}, { $1: "a", 1: "a" }, { kind: "unsafe-sql", text: "1=1" }])(
+    "should reject the object value %j instead of reading it as named parameters",
+    async (input) => {
+      const items = table("items", { id: text().primaryKey(), label: text(), note: text() });
+      const adapter = await sqlite({ filename: ":memory:" }).open();
+      try {
+        await adapter.execute({
+          text: "CREATE TABLE items(id text primary key, label text, note text)",
+          values: [],
+        });
+        const db = createDatabaseClient({ items }, adapter);
+        await db.items.insert({ id: "a", label: "kept", note: "kept" });
+        const value = input as never;
+        await expect(db.items.insert({ label: value, id: "b", note: "n" })).rejects.toThrow(
+          /cannot be bound/i,
+        );
+        await expect(db.items.get(value)).rejects.toThrow(/key/);
+        const filtered = db.items.where(({ items: columns }) => eq(columns.id, value));
+        await expect(filtered.execute()).rejects.toThrow(/cannot be bound/i);
+        await expect(async () => {
+          for await (const _row of filtered.stream()) void _row;
+        }).rejects.toThrow(/cannot be bound/i);
+        expect(await db.items.all()).toEqual([{ id: "a", label: "kept", note: "kept" }]);
+      } finally {
+        await adapter.close?.();
+      }
+    },
+  );
+
+  it("should return the stored row when an upsert sets only its key", async () => {
+    const items = table("items", { id: text().primaryKey(), label: text() });
+    const adapter = await sqlite({ filename: ":memory:" }).open();
+    try {
+      await adapter.execute({
+        text: "CREATE TABLE items(id text primary key, label text)",
+        values: [],
+      });
+      const db = createDatabaseClient({ items }, adapter);
+      await db.items.insert({ id: "a", label: "stored" });
+      expect(await db.items.upsert({ id: "a" }, { returning: "row" })).toEqual({
+        id: "a",
+        label: "stored",
+      });
+      expect(await db.items.upsert({ id: "a" })).toEqual({ rowsAffected: 0 });
     } finally {
       await adapter.close?.();
     }

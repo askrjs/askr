@@ -31,6 +31,11 @@ function sqliteQuery(query: SqlQuery): SqlQuery {
   return rewritePlaceholders(query.text, query.values, { sqlite: true });
 }
 
+/** Leads with empty named parameters so `node:sqlite` never reads an object value as them. */
+function bindings(query: SqlQuery): never[] {
+  return [{}, ...query.values] as never[];
+}
+
 class SqliteQueue {
   tail: Promise<void> = Promise.resolve();
 
@@ -140,10 +145,10 @@ class SqliteAdapter implements DatabaseAdapter {
     const compiled = sqliteQuery(query);
     const statement = this.database.prepare(compiled.text);
     if (statement.columns().length > 0) {
-      const rows = statement.all(...(compiled.values as never[])) as Row[];
+      const rows = statement.all(...bindings(compiled)) as Row[];
       return { rows, rowCount: rows.length };
     }
-    const result = statement.run(...(compiled.values as never[]));
+    const result = statement.run(...bindings(compiled));
     return { rows: [], rowCount: Number(result.changes) };
   }
 
@@ -172,7 +177,7 @@ class SqliteAdapter implements DatabaseAdapter {
       this.assertOpen();
       const compiled = sqliteQuery(query);
       const statement = this.database.prepare(compiled.text);
-      for (const row of statement.iterate(...(compiled.values as never[]))) {
+      for (const row of statement.iterate(...bindings(compiled))) {
         if (options.signal?.aborted) throw options.signal.reason;
         yield row as Row;
         // A root iterator can be resumed after the transaction that opened it.

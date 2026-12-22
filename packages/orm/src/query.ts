@@ -5,6 +5,7 @@ import { rewritePlaceholders } from "./placeholders";
 import type { AnyTable, ColumnValue, InferRow } from "./schema";
 import {
   compileSql,
+  isColumnRef,
   type ColumnRef,
   type Expression,
   type SqlFragment,
@@ -67,14 +68,13 @@ function qualifiedTable(table: AnyTable): string {
 }
 
 function expressionQuery(expression: Expression): SqlQuery {
-  if ((expression as ColumnRef).kind === "column-ref") {
-    const ref = expression as ColumnRef;
+  if (isColumnRef(expression)) {
     return {
-      text: `${quoteIdentifier(ref.tableAlias)}.${quoteIdentifier(ref.columnName)}`,
+      text: `${quoteIdentifier(expression.tableAlias)}.${quoteIdentifier(expression.columnName)}`,
       values: [],
     };
   }
-  return compileSql(expression as SqlFragment);
+  return compileSql(expression);
 }
 
 function appendQuery(target: { text: string; values: unknown[] }, query: SqlQuery): void {
@@ -102,7 +102,7 @@ function compileState(state: QueryState): {
   const selection = state.selection ?? state.references[state.sourceAlias]!;
   const fields = Object.entries(selection).map(([alias, expression]) => {
     if (!state.selection) return { alias, codec: state.source.$columns[alias]?.ast.codec };
-    if (!("kind" in expression) || expression.kind !== "column-ref") return { alias };
+    if (!isColumnRef(expression)) return { alias };
     const table =
       expression.tableAlias === state.sourceAlias
         ? state.source
@@ -231,6 +231,10 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
     expression: Expression | ((refs: Refs) => Expression),
     direction: "asc" | "desc" = "asc",
   ): SelectQuery<Row, Refs> {
+    // The direction is SQL text, so an unchecked runtime value could add to the query.
+    const keyword = typeof direction === "string" ? direction.toUpperCase() : undefined;
+    if (keyword !== "ASC" && keyword !== "DESC")
+      throw new TypeError('orderBy direction must be "asc" or "desc".');
     return new SelectQuery(this.adapter, {
       ...this.state,
       order: [
@@ -240,7 +244,7 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
             typeof expression === "function"
               ? expression(this.state.references as Refs)
               : expression,
-          direction: direction.toUpperCase() as "ASC" | "DESC",
+          direction: keyword,
         },
       ],
     });

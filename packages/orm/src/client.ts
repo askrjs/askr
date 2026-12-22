@@ -36,36 +36,37 @@ export interface ReturningStatus {
 
 const POSTGRES_PARAMETER_LIMIT = 65_535;
 
-function batchProperties(inputs: readonly Record<string, unknown>[]): string[] {
-  return [...new Set(inputs.flatMap((input) => Object.keys(input)))];
+/** The values an input provides: `undefined` means omitted, while `null` writes NULL. */
+function providedEntries(table: AnyTable, input: object): [string, unknown][] {
+  return Object.entries(input).filter(([property, value]) => {
+    if (!Object.hasOwn(table.$columns, property))
+      throw new Error(`Unknown ${table.$name} property ${property}.`);
+    return value !== undefined;
+  });
 }
 
-async function writeChunk<Row extends object>(
-  adapter: DatabaseAdapter,
-  chunk: readonly Row[],
-  properties: string[],
-  write: (connection: DatabaseAdapter, rows: readonly Row[], columns: string[]) => Promise<void>,
-): Promise<void> {
-  if (adapter.dialect !== "sqlite") return write(adapter, chunk, properties);
-  const groups: { rows: Row[]; columns: string[] }[] = [];
-  for (const row of chunk) {
+interface ColumnRun {
+  readonly rows: Record<string, unknown>[];
+  readonly columns: readonly string[];
+}
+
+/** Splits rows into runs of neighbors that provide the same columns. */
+function columnRuns(rows: readonly Record<string, unknown>[], properties: string[]): ColumnRun[] {
+  const runs: ColumnRun[] = [];
+  for (const row of rows) {
     const columns = properties.filter((key) => Object.hasOwn(row, key));
-    const last = groups.at(-1);
+    const last = runs.at(-1);
     if (
       last &&
       columns.length === last.columns.length &&
-      columns.every((key, i) => key === last.columns[i])
+      columns.every((key, index) => key === last.columns[index])
     ) {
       last.rows.push(row);
     } else {
-      groups.push({ rows: [row], columns });
+      runs.push({ rows: [row], columns });
     }
   }
-  const run = async (connection: DatabaseAdapter) => {
-    for (const group of groups) await write(connection, group.rows, group.columns);
-  };
-  if (groups.length > 1) await adapter.transaction(run);
-  else await run(adapter);
+  return runs;
 }
 
 function effectiveBatchChunkSize(
@@ -194,6 +195,7 @@ export class TableClient<T extends AnyTable> {
     definition: T,
     private readonly adapter: DatabaseAdapter,
     private readonly telemetry?: TelemetryOptions,
+    private readonly inTransaction = false,
   ) {
     this.definition = definition;
   }
@@ -280,13 +282,11 @@ export class TableClient<T extends AnyTable> {
     ) {
       throw new Error('insert returning must be "status" or "row".');
     }
-    const entries = Object.entries(input as Record<string, unknown>);
+    const entries = providedEntries(this.definition, input);
     if (entries.length === 0) throw new Error("insert requires at least one value.");
-    const columns = entries.map(([property]) => {
-      const column = this.definition.$columns[property];
-      if (!column) throw new Error(`Unknown ${this.definition.$name} property ${property}.`);
-      return quoteIdentifier(column.ast.name);
-    });
+    const columns = entries.map(([property]) =>
+      quoteIdentifier(this.definition.$columns[property]!.ast.name),
+    );
     const values = entries.map(([property, value]) =>
       encode(this.definition.$columns[property]!, value),
     );
@@ -346,13 +346,11 @@ export class TableClient<T extends AnyTable> {
     ) {
       throw new Error('update returning must be "status" or "row".');
     }
-    const entries = Object.entries(patch as Record<string, unknown>);
+    const entries = providedEntries(this.definition, patch);
     if (entries.length === 0) throw new Error("update requires a non-empty patch.");
-    const values = entries.map(([property, value]) => {
-      const column = this.definition.$columns[property];
-      if (!column) throw new Error(`Unknown ${this.definition.$name} property ${property}.`);
-      return encode(column, value);
-    });
+    const values = entries.map(([property, value]) =>
+      encode(this.definition.$columns[property]!, value),
+    );
     const assignments = entries.map(([property], index) => {
       const column = this.definition.$columns[property]!;
       return `${quoteIdentifier(column.ast.name)} = $${index + 1}`;
@@ -397,6 +395,10 @@ export class TableClient<T extends AnyTable> {
    * in chunks (default 1000 per statement, via `options.chunkSize`) capped by row width so no
    * statement exceeds PostgreSQL's 65,535 bind-parameter limit. Requires the table to have a
    * primary key.
+   *
+   * An existing row keeps the columns its input leaves out. Neighboring rows that provide the
+   * same columns share a statement; a chunk that needs several runs them in one transaction and
+   * ignores `options.preparedName`.
    */
   async upsertMany(
     inputs: readonly InferInsert<T>[],
@@ -421,87 +423,120 @@ export class TableClient<T extends AnyTable> {
       throw new Error(`${operation} returning must be "status" or "rows".`);
     }
     if (inputs.length === 0) return options.returning === "rows" ? [] : { rowsAffected: 0 };
-    let conflict = "";
-    const allProperties = batchProperties(inputs as readonly Record<string, unknown>[]);
+    const returning = options.returning === "rows";
+    const records = inputs.map((input) =>
+      Object.fromEntries(providedEntries(this.definition, input)),
+    );
+    const allProperties = [...new Set(records.flatMap((record) => Object.keys(record)))];
     const columnsByProperty = this.definition.$columns;
-    for (const property of allProperties) {
-      if (!Object.hasOwn(columnsByProperty, property))
-        throw new Error(`Unknown ${this.definition.$name} property ${property}.`);
-    }
-    if (operation === "upsertMany") {
-      const keys = Object.values(columnsByProperty).filter((column) => column.ast.primaryKey);
-      if (!keys.length) throw new Error("upsertMany requires a primary key.");
-      const updates = allProperties
-        .filter((property) => !columnsByProperty[property]!.ast.primaryKey)
-        .map((property) => {
-          const name = quoteIdentifier(columnsByProperty[property]!.ast.name);
-          return `${name} = EXCLUDED.${name}`;
-        });
-      const target = keys.map((column) => quoteIdentifier(column.ast.name)).join(", ");
-      conflict = ` ON CONFLICT (${target}) DO ${updates.length ? "UPDATE SET " + updates.join(", ") : "NOTHING"}`;
-    }
+    const keys = Object.entries(columnsByProperty)
+      .filter(([, column]) => column.ast.primaryKey)
+      .map(([property, column]) => ({ property, name: quoteIdentifier(column.ast.name) }));
+    if (operation === "upsertMany" && !keys.length)
+      throw new Error("upsertMany requires a primary key.");
     const chunkSize = options.chunkSize ?? 1000;
     if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) throw new Error("Invalid chunkSize.");
     const effectiveChunkSize = effectiveBatchChunkSize(chunkSize, allProperties.length, operation);
     let rowsAffected = 0;
     const rows: InferRow<T>[] = [];
-    for (let index = 0; index < inputs.length; index += effectiveChunkSize) {
-      const chunk = inputs.slice(index, index + effectiveChunkSize);
-      await writeChunk(
-        this.adapter,
-        chunk,
-        allProperties,
-        async (connection, group, properties) => {
-          const columns = properties.map((property) =>
-            quoteIdentifier(columnsByProperty[property]!.ast.name),
-          );
-          const values: unknown[] = [];
-          // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES. For an
-          // entirely omitted row, use the database's declared default for one
-          // writable column and leave every other column out of the statement.
-          let defaultTuple: string | undefined;
-          if (columns.length === 0) {
-            const name = columnsByProperty[allProperties[0]!]!.ast.name;
-            const result = await connection.execute<{ dflt_value: string | null }>(
-              {
-                text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
-                values: [this.definition.$name, name],
-              },
-              options,
-            );
-            columns.push(quoteIdentifier(name));
-            defaultTuple = `(${result.rows[0]?.dflt_value ?? "NULL"})`;
-          }
-          const tuples = group.map((input) => {
-            if (defaultTuple) return defaultTuple;
-            const record = input as Record<string, unknown>;
-            return `(${properties
-              .map((property) => {
-                if (!(property in record)) return "DEFAULT";
-                values.push(encode(this.definition.$columns[property]!, record[property]));
-                return `$${values.length}`;
-              })
-              .join(", ")})`;
-          });
-          const returning = options.returning === "rows";
-          const result = await execute(
-            connection,
-            {
-              text: `INSERT INTO ${qualifiedTable(this.definition)} (${columns.join(", ")}) VALUES ${tuples.join(", ")}${conflict}${returning ? " RETURNING *" : ""}`,
-              values,
-            },
-            options,
-            this.telemetry,
-            `${this.definition.$name}.${operation}`,
-          );
-          rowsAffected += result.rowCount;
-          if (returning) {
-            rows.push(...result.rows.map((row) => decodeRow(this.definition, row)));
-          }
-        },
+    const sqlite = this.adapter.dialect === "sqlite";
+    const write = async (
+      connection: DatabaseAdapter,
+      { rows: group, columns: properties }: ColumnRun,
+      statementOptions: QueryOptions,
+    ): Promise<void> => {
+      // A run of entirely omitted rows still has to name one column.
+      const written = properties.length ? properties : [allProperties[0]!];
+      const values: unknown[] = [];
+      // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES, so read the
+      // database's declared default for that column.
+      let defaultTuple: string | undefined;
+      if (sqlite && properties.length === 0) {
+        const result = await connection.execute<{ dflt_value: string | null }>(
+          {
+            text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
+            values: [this.definition.$name, columnsByProperty[written[0]!]!.ast.name],
+          },
+          statementOptions,
+        );
+        defaultTuple = `(${result.rows[0]?.dflt_value ?? "NULL"})`;
+      }
+      const columns = written.map((property) =>
+        quoteIdentifier(columnsByProperty[property]!.ast.name),
       );
+      const tuples = group.map((record) => {
+        if (defaultTuple) return defaultTuple;
+        return `(${written
+          .map((property) => {
+            if (!Object.hasOwn(record, property)) return "DEFAULT";
+            values.push(encode(columnsByProperty[property]!, record[property]));
+            return `$${values.length}`;
+          })
+          .join(", ")})`;
+      });
+      let conflict = "";
+      let keyOnly = false;
+      if (operation === "upsertMany") {
+        const updates = properties
+          .filter((property) => !columnsByProperty[property]!.ast.primaryKey)
+          .map((property) => {
+            const name = quoteIdentifier(columnsByProperty[property]!.ast.name);
+            return `${name} = EXCLUDED.${name}`;
+          });
+        keyOnly = !updates.length && properties.length === keys.length;
+        // DO NOTHING returns no row. A row that conflicts on a defaulted key cannot
+        // be read back by that key, so assign the key to itself to return it.
+        if (returning && !updates.length && !keyOnly) {
+          const key = keys[0]!.name;
+          updates.push(`${key} = ${quoteIdentifier(this.definition.$name)}.${key}`);
+        }
+        conflict = ` ON CONFLICT (${keys.map(({ name }) => name).join(", ")}) DO ${updates.length ? "UPDATE SET " + updates.join(", ") : "NOTHING"}`;
+      }
+      const result = await execute(
+        connection,
+        {
+          text: `INSERT INTO ${qualifiedTable(this.definition)} (${columns.join(", ")}) VALUES ${tuples.join(", ")}${conflict}${returning ? " RETURNING *" : ""}`,
+          values,
+        },
+        statementOptions,
+        this.telemetry,
+        `${this.definition.$name}.${operation}`,
+      );
+      rowsAffected += result.rowCount;
+      if (!returning) return;
+      if (!keyOnly || result.rows.length === group.length) {
+        rows.push(...result.rows.map((row) => decodeRow(this.definition, row)));
+        return;
+      }
+      // Some rows were already stored. Read them instead of issuing an update that
+      // would run triggers and need more privileges.
+      const table = new TableClient(this.definition, connection, this.telemetry);
+      const { preparedName: _name, ...readOptions } = statementOptions;
+      for (const record of group) {
+        const row = await table.get(record as PrimaryKeyInput<T>, readOptions);
+        if (row) rows.push(row);
+      }
+    };
+    // PostgreSQL can insert mixed rows in one statement by writing DEFAULT for a missing value.
+    const split = operation === "upsertMany" || sqlite;
+    const { preparedName: _name, ...unnamed } = options;
+    for (let index = 0; index < records.length; index += effectiveChunkSize) {
+      const chunk = records.slice(index, index + effectiveChunkSize);
+      const runs = split
+        ? columnRuns(chunk, allProperties)
+        : [{ rows: chunk, columns: allProperties }];
+      // A prepared name identifies one statement text.
+      const single = runs.length === 1 && chunk.length === records.length;
+      const writeRuns = async (connection: DatabaseAdapter) => {
+        for (const run of runs) await write(connection, run, single ? options : unnamed);
+      };
+      // A failed statement already aborts a surrounding PostgreSQL transaction, and
+      // savepoints of concurrent calls on its one connection would overlap.
+      if (runs.length > 1 && (sqlite || !this.inTransaction))
+        await this.adapter.transaction(writeRuns);
+      else await writeRuns(this.adapter);
     }
-    return options.returning === "rows" ? rows : { rowsAffected };
+    return returning ? rows : { rowsAffected };
   }
 
   /** Inserts a single row, updating non-primary-key columns on conflict. See {@link upsertMany}. */
@@ -621,7 +656,7 @@ export function createDatabaseClient<
     const clients = Object.fromEntries(
       Object.entries(tables).map(([name, definition]) => [
         name,
-        new TableClient(definition, effectiveAdapter, options.telemetry),
+        new TableClient(definition, effectiveAdapter, options.telemetry, expires !== undefined),
       ]),
     ) as DatabaseTables<T>;
     const migrations = createMigrationsApi(currentAdapter, manifest);
