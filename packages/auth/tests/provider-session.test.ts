@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
-import { afterEach, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createJwtSigner } from "../src/jwt";
 import { codeChallenge } from "../src/oidc-crypto";
 import { createOidcProvider, createProviderSession } from "../src/server";
@@ -340,6 +340,71 @@ it.each(["wrong-state", "denial", "duplicate-code"])(
     expect(f.exchanges()).toBe(0);
   },
 );
+
+const protocolParameters = [
+  "state",
+  "code",
+  "error",
+  "error_description",
+  "error_uri",
+  "session_state",
+  "iss",
+  "user",
+];
+describe.each(["query", "form_post"] as const)("%s callback parameters", (responseMode) => {
+  async function attempt(mutate: (fields: URLSearchParams) => void) {
+    const f = await fixture(responseMode);
+    const started = await f.start();
+    const request = f.callback(started.location, started.cookie, mutate);
+    return { f, result: f.engine.callback(request, { provider: "oidc" }) };
+  }
+  async function rejects(mutate: (fields: URLSearchParams) => void) {
+    const { f, result } = await attempt(mutate);
+    await expect(result).rejects.toMatchObject({ code: "invalid-callback" });
+    expect(f.exchanges()).toBe(0);
+  }
+
+  it.each(protocolParameters)("rejects a repeated %s", async (name) => {
+    await rejects((fields) => {
+      const value = fields.get(name) ?? (name === "iss" ? issuer : "value");
+      fields.set(name, value);
+      fields.append(name, value);
+    });
+  });
+
+  it("rejects a repeated unrecognised parameter", async () => {
+    await rejects((fields) => {
+      fields.append("authuser", "0");
+      fields.append("authuser", "0");
+    });
+  });
+
+  it("counts unrecognised parameters towards the parameter limit", async () => {
+    const extend = (count: number) => (fields: URLSearchParams) => {
+      for (let index = fields.size; index < count; index++) fields.set(`extra${index}`, "value");
+    };
+    await rejects(extend(33));
+    expect((await (await attempt(extend(32))).result).status).toBe(303);
+  });
+
+  it("counts unrecognised parameters towards the size limit", async () => {
+    await rejects((fields) => fields.set("extra", "x".repeat(32_768)));
+  });
+
+  it("keeps the issuer check when other parameters are present", async () => {
+    await rejects((fields) => {
+      fields.set("iss", "https://foreign.example.test");
+      fields.set("issuer", issuer);
+    });
+  });
+
+  it.each(["state", "code"])("does not accept a differently cased %s", async (name) => {
+    await rejects((fields) => {
+      fields.set(name.toUpperCase(), fields.get(name)!);
+      fields.delete(name);
+    });
+  });
+});
 
 it("correlates form_post without a Lax session cookie and clears the None transaction cookie", async () => {
   const f = await fixture("form_post");
