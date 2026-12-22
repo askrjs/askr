@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- Pass the original item to a `<For>` row instead of a proxy. `items().filter((other) => other !== item)`, `includes()` and `structuredClone()` now work inside a row; the filter previously removed nothing.
+  - A replaced item reruns its row and any child component that receives the item, even when its content is equal. Reuse the previous object for unchanged items to skip them.
+  - Properties assigned to an item are no longer kept per row. Assigning to one now changes the source object. Keep per-row values in `state()` inside the row callback.
+
 ## 0.7.0 - 2026-12-12
 
 ### Breaking changes

@@ -4,20 +4,35 @@
 and local state for as long as its key stays in the list. The `children`
 callback reruns an existing row, without remounting it, when:
 
-- the row's item changes, or a property of the item that the row read changes;
+- the row's item is replaced by a different value. Reusing the same object for
+  an unchanged item skips its row;
 - the parent component rerenders and passes a new row callback, so the row
   renders with the latest closure (an inline arrow is a new callback on every
   parent render);
 - a reactive value that the callback read directly, such as a parent `state()`
   getter, changes. The read subscribes the row, not the parent.
 
-Whatever causes the rerun, the row renders its latest item. An object item
-arrives as a proxy that reads the current item. Any other item, such as a
-primitive or an array, arrives as its latest value.
-Properties assigned to an object row's proxy stay with that key across item
-replacement. Its own keys, descriptors, and object spread include those
-properties alongside the latest source item's properties. A failed row render
-discards assignments it made to the proxy.
+Whatever causes the rerun, the row renders its latest item. The callback receives
+the original value from the list, so it can be found by identity:
+
+```tsx
+<For each={todos} by={(todo) => todo.id}>
+  {(todo) => (
+    <button onClick={() => setTodos(todos().filter((other) => other !== todo))}>
+      Delete {todo.title}
+    </button>
+  )}
+</For>
+```
+
+Treat items as read-only. Assigning to one changes the source object without
+updating the row; replace the item in the list, use a [`store()`](../core/runtime.md)
+for records edited in place, or keep per-row values in `state()` inside the
+callback.
+
+An update that recreates every object, such as a refetch, reruns every row. To
+skip the rows whose data did not change, reuse the previous object for them
+before setting the list.
 
 Keys passed to `by` must be stable, non-null, and unique within the list. Keys
 are compared by identity, so `1` and `'1'` are different keys: changing a key's
@@ -101,11 +116,6 @@ rerun them.
 
 Keys still need to be stable; use `byIndex` only when positional identity is
 intentional.
-
-Plain record items use a live row proxy, so their properties follow replacement
-items with the same key. Native objects and class instances, such as `Date` and
-`Map`, reach the row as the original object so their methods and private fields
-work normally. Replacing one updates the row while preserving its keyed lifetime.
 
 ## Testing the contract
 

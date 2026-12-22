@@ -64,19 +64,14 @@ placed by the renderer's single keyed reconciler, with one
 longest-increasing-subsequence move pass. There are no list-specific fast
 paths; see the [renderer pipeline](./renderer-pipeline.md#reconciliation).
 
-Each live key keeps one row record, held in a hook slot on the `For` instance:
+Each live key keeps one row record, held in a hook slot on the `For` instance. It
+owns the index signal read by the row's `index()` accessor.
 
-- an index signal, read by the row's `index()` accessor
-- an item signal
-- one signal per item property a row has read
-
-A row re-renders when its item or the row callback changes. When an item is
-replaced, the row writes each property signal that something has read, so
-fine-grained readers of unchanged properties are not notified. Object items are exposed
-through a proxy that reads through those property signals. Arrays and
-primitives pass through unchanged. Assigning to a proxied item property
-shadows the source value, and development builds warn when the name collides
-with a source property.
+A row is an ordinary component whose props are the item, the row record, and the
+row callback, so it re-renders only when its item or callback changes identity.
+Items are passed through unchanged. They are not proxied, because a proxy never
+equals the object it wraps and `items.filter((other) => other !== item)` would
+silently remove nothing.
 
 Every render validates keys before reconciling: `null`, `undefined`, and
 duplicate keys within one list throw. Keys are compared by identity, so numeric
