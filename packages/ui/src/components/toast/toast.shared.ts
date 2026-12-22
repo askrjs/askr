@@ -5,15 +5,13 @@ import type { ToastVariant, ToastProps } from './toast.types';
 export type ToastRegistration = {
   motion?: string;
   toastId: string;
-  signature: string;
-  props: ToastProps;
+  content: () => ToastProps;
 };
 
 /** Shape of the Toast Host Context Value. */
 export type ToastHostContextValue = {
   hostId: string;
   duration: number;
-  toasts: ToastRegistration[];
   getToasts: () => ToastRegistration[];
   registerToast: (registration: ToastRegistration) => void;
   unregisterToast: (toastId: string, registration: ToastRegistration) => void;

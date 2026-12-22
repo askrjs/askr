@@ -37,11 +37,7 @@ import { state, getSignal } from '@askrjs/askr';
 import { For } from '@askrjs/askr/control';
 import { resource } from '@askrjs/askr/resources';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
-import {
-  collectJsxElements,
-  isJsxElement,
-  serializeForId,
-} from '../_internal/jsx';
+import { collectJsxElements, isJsxElement } from '../_internal/jsx';
 import type {
   ToastActionAsChildProps,
   ToastActionProps,
@@ -91,6 +87,7 @@ type ToastLifecycleEntry = {
   focusInside: boolean;
   previousFocused: HTMLElement | null;
   focusWasInside: boolean;
+  dismiss: () => void;
 };
 
 function clearToastTimer(entry: ToastLifecycleEntry) {
@@ -121,7 +118,8 @@ function ToastRegistrationView(props: {
   registration: ToastRegistration;
   host: ToastHostContextValue;
 }) {
-  const toastProps = props.registration.props;
+  // Reading here re-renders the row whenever the Toast publishes new props.
+  const toastProps = props.registration.content();
   const {
     children,
     open,
@@ -153,8 +151,11 @@ function ToastRegistrationView(props: {
     focusInside: false,
     previousFocused: null,
     focusWasInside: false,
+    dismiss: () => {},
   });
   const entry = entryState();
+  // An armed timer outlives this render; dismiss through the latest handlers.
+  entry.dismiss = () => setOpen(false);
   const resolvedDuration = duration ?? props.host.duration;
   const armTimer = (delay: number) => {
     entry.remainingDuration = Math.max(0, delay);
@@ -166,7 +167,7 @@ function ToastRegistrationView(props: {
     entry.deadline = Date.now() + entry.remainingDuration;
     const timeoutId = setTimeout(() => {
       if (entry.timer === timeoutId) entry.timer = null;
-      rootContext.setOpen(false);
+      entry.dismiss();
     }, entry.remainingDuration);
     entry.timer = timeoutId;
   };
@@ -422,10 +423,12 @@ export function ToastHost(props: ToastHostProps) {
   // A fresh value every render: the scope provider only re-renders consumers
   // when its value changes identity, so mutating one cached object in place
   // would leave open toasts timed with the previous `duration`.
+  // The host must not read the registrations here. That would re-render its
+  // whole subtree on each change, including the components that declare toasts,
+  // which then publish new children and handlers, without end.
   const hostContext: ToastHostContextValue = {
     hostId,
     duration,
-    toasts: toastRegistrationsState(),
     getToasts: toastRegistrationsState,
     registerToast,
     unregisterToast,
@@ -524,23 +527,19 @@ export function ToastViewport(
 export function Toast(props: ToastProps): JSX.Element | null {
   const host = readToastHostContext();
   const toastId = resolveCompoundId('toast', props.id, props.children);
-  const childrenSignature = serializeForId(props.children);
   const motion = readMotion();
-  const registration: ToastRegistration = {
-    motion,
-    toastId,
-    signature: [
-      childrenSignature,
-      String(props.defaultOpen),
-      String(props.duration),
-      String(props.open),
-      String(props.variant),
-    ].join('|'),
-    props,
-  };
+  // What the viewport renders. Changing it re-renders only this toast's row.
+  const content = state<ToastProps>(props);
+  const registered = state<{ current: ToastRegistration | null }>({
+    current: null,
+  })();
 
+  // Membership in the host depends on where and under which id the toast is
+  // declared, never on the identity of its children or handlers.
   resource(
     ({ signal }) => {
+      const registration: ToastRegistration = { motion, toastId, content };
+      registered.current = registration;
       host.registerToast(registration);
 
       signal.addEventListener(
@@ -553,13 +552,16 @@ export function Toast(props: ToastProps): JSX.Element | null {
 
       return null;
     },
-    [
-      host.hostId,
-      motion,
-      toastId,
-      ...Object.entries(props).flatMap(([key, value]) => [key, value]),
-    ]
+    [host.hostId, motion, toastId]
   );
+
+  resource(() => {
+    // Reading it here keeps Askr from reporting it unused without a viewport.
+    if (content() !== props) content.set(props);
+    // Toasts sharing an id share one row, which shows the latest to change.
+    if (registered.current) host.registerToast(registered.current);
+    return null;
+  }, Object.entries(props).flat());
 
   return null;
 }

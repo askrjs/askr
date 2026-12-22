@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `Toast` with element children or inline handlers no longer re-renders without
+  end when a component inside `ToastHost` renders it. Adding, updating or removing
+  a toast no longer re-renders the rest of the host's subtree, and an expiring
+  toast calls the latest `onOpenChange`.
+
 ## [0.7.0] - 2026-12-12
 
 ### Breaking changes
