@@ -6,6 +6,7 @@
 - Measure axis labels, adapt timestamp precision, align grids with ticks and show color ramps and series symbols in legends.
 - Keep pointer, keyboard and crosshair inspection synchronized, support named tooltip fields and preserve axes and backgrounds in PNG exports.
 - Rework the interactive catalog around 14 responsive checkout examples.
+- Enforce the tier 3 and tier 4 benchmark limits again. Vitest 5 skipped the reporter that checks them, so a breach still passed.
 
 ## 0.7.0 - 2026-12-12
 
