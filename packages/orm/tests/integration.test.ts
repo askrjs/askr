@@ -137,6 +137,88 @@ integration("PostgreSQL adapter conformance", () => {
     expect(result.stdout).toMatch(/^caught:connection:57P01\n$/);
   });
 
+  it("should keep running when an idle pooled connection is terminated", async () => {
+    const fixture = path.resolve("tests/fixtures/idle-postgres-client.ts");
+    const result = await execFileAsync(process.execPath, ["--import", "tsx", fixture], {
+      env: { ...process.env, ASKR_ORM_TEST_DATABASE_URL: databaseUrl! },
+    });
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toBe("survived:true\n");
+  });
+
+  it("should reject a transaction that PostgreSQL rolled back after a caught error", async () => {
+    const groupId = randomUUID();
+    let caught: unknown;
+    const outcome = db.transaction(async (transaction) => {
+      await transaction.groups.insert({ id: groupId, name: "Lost" });
+      await transaction.groups.insert({ id: groupId, name: "Duplicate" }).catch((error) => {
+        caught = error;
+      });
+      return "committed";
+    });
+    await expect(outcome).rejects.toMatchObject({
+      name: "DatabaseError",
+      category: "constraint",
+      code: "23505",
+      message: expect.stringContaining("rolled back"),
+    });
+    await expect(outcome).rejects.toHaveProperty("cause", caught);
+    expect(await db.groups.get(groupId)).toBeNull();
+  });
+
+  it("should commit when a failed statement was contained by a nested transaction", async () => {
+    const groupId = randomUUID();
+    await db.transaction(async (transaction) => {
+      await transaction.groups.insert({ id: groupId, name: "Kept" });
+      await transaction
+        .transaction((nested) => nested.groups.insert({ id: groupId, name: "Duplicate" }))
+        .catch(() => undefined);
+    });
+    expect(await db.groups.get(groupId)).toEqual({ id: groupId, name: "Kept" });
+  });
+
+  it("should keep the columns an upserted row leaves out", async () => {
+    const items = table("orm_upserts", {
+      id: text().primaryKey().default("'declared'"),
+      label: text().default("'default'"),
+      note: text(),
+    });
+    const itemsDb = createDatabaseClient({ items }, adapter);
+    await pool.query("DROP TABLE IF EXISTS orm_upserts");
+    await pool.query(
+      "CREATE TABLE orm_upserts (id text PRIMARY KEY DEFAULT 'declared', label text DEFAULT 'default', note text)",
+    );
+    const rows = { returning: "rows" as const };
+    await itemsDb.items.insertMany([
+      { id: "a", label: "first", note: "a note" },
+      { id: "b", label: "second", note: "b note" },
+    ]);
+    expect(
+      await itemsDb.items.upsertMany(
+        [{ id: "a", label: "changed" }, { id: "b" }, { id: "c", note: undefined as never }, {}],
+        rows,
+      ),
+    ).toEqual([
+      { id: "a", label: "changed", note: "a note" },
+      { id: "b", label: "second", note: "b note" },
+      { id: "c", label: "default", note: null },
+      { id: "declared", label: "default", note: null },
+    ]);
+    await itemsDb.items.update("declared", { label: "stored" });
+    expect(await itemsDb.items.upsertMany([{}, { id: "b", note: null }], rows)).toEqual([
+      { id: "declared", label: "stored", note: null },
+      { id: "b", label: "second", note: null },
+    ]);
+    await expect(
+      itemsDb.items.upsertMany([
+        { id: "d", label: "rolled back" },
+        { id: null, note: "invalid" } as never,
+      ]),
+    ).rejects.toMatchObject({ category: "constraint" });
+    expect(await itemsDb.items.get("d")).toBeNull();
+    await pool.query("DROP TABLE orm_upserts");
+  });
+
   it("should insert and upsert real wide-table batches without overflowing bind parameters", async () => {
     const wideDb = createDatabaseClient({ wide }, adapter);
     await expect(wideDb.wide.insertMany(createWideRows("insert"))).resolves.toEqual({

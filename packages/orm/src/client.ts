@@ -36,17 +36,22 @@ export interface ReturningStatus {
 
 const POSTGRES_PARAMETER_LIMIT = 65_535;
 
-function batchProperties(inputs: readonly Record<string, unknown>[]): string[] {
-  return [...new Set(inputs.flatMap((input) => Object.keys(input)))];
+/** The values an input provides: `undefined` means omitted, while `null` writes NULL. */
+function providedEntries(table: AnyTable, input: object): [string, unknown][] {
+  return Object.entries(input).filter(([property, value]) => {
+    if (!Object.hasOwn(table.$columns, property))
+      throw new Error(`Unknown ${table.$name} property ${property}.`);
+    return value !== undefined;
+  });
 }
 
-async function writeChunk<Row extends object>(
+/** Writes each run of rows that provide the same columns, atomically for the whole chunk. */
+async function writeByColumns<Row extends object>(
   adapter: DatabaseAdapter,
   chunk: readonly Row[],
   properties: string[],
   write: (connection: DatabaseAdapter, rows: readonly Row[], columns: string[]) => Promise<void>,
 ): Promise<void> {
-  if (adapter.dialect !== "sqlite") return write(adapter, chunk, properties);
   const groups: { rows: Row[]; columns: string[] }[] = [];
   for (const row of chunk) {
     const columns = properties.filter((key) => Object.hasOwn(row, key));
@@ -280,13 +285,11 @@ export class TableClient<T extends AnyTable> {
     ) {
       throw new Error('insert returning must be "status" or "row".');
     }
-    const entries = Object.entries(input as Record<string, unknown>);
+    const entries = providedEntries(this.definition, input);
     if (entries.length === 0) throw new Error("insert requires at least one value.");
-    const columns = entries.map(([property]) => {
-      const column = this.definition.$columns[property];
-      if (!column) throw new Error(`Unknown ${this.definition.$name} property ${property}.`);
-      return quoteIdentifier(column.ast.name);
-    });
+    const columns = entries.map(([property]) =>
+      quoteIdentifier(this.definition.$columns[property]!.ast.name),
+    );
     const values = entries.map(([property, value]) =>
       encode(this.definition.$columns[property]!, value),
     );
@@ -346,13 +349,11 @@ export class TableClient<T extends AnyTable> {
     ) {
       throw new Error('update returning must be "status" or "row".');
     }
-    const entries = Object.entries(patch as Record<string, unknown>);
+    const entries = providedEntries(this.definition, patch);
     if (entries.length === 0) throw new Error("update requires a non-empty patch.");
-    const values = entries.map(([property, value]) => {
-      const column = this.definition.$columns[property];
-      if (!column) throw new Error(`Unknown ${this.definition.$name} property ${property}.`);
-      return encode(column, value);
-    });
+    const values = entries.map(([property, value]) =>
+      encode(this.definition.$columns[property]!, value),
+    );
     const assignments = entries.map(([property], index) => {
       const column = this.definition.$columns[property]!;
       return `${quoteIdentifier(column.ast.name)} = $${index + 1}`;
@@ -397,6 +398,9 @@ export class TableClient<T extends AnyTable> {
    * in chunks (default 1000 per statement, via `options.chunkSize`) capped by row width so no
    * statement exceeds PostgreSQL's 65,535 bind-parameter limit. Requires the table to have a
    * primary key.
+   *
+   * An existing row keeps the columns its input leaves out. Neighboring rows that provide the
+   * same columns share a statement; a chunk that needs several runs them in one transaction.
    */
   async upsertMany(
     inputs: readonly InferInsert<T>[],
@@ -421,87 +425,90 @@ export class TableClient<T extends AnyTable> {
       throw new Error(`${operation} returning must be "status" or "rows".`);
     }
     if (inputs.length === 0) return options.returning === "rows" ? [] : { rowsAffected: 0 };
-    let conflict = "";
-    const allProperties = batchProperties(inputs as readonly Record<string, unknown>[]);
+    const returning = options.returning === "rows";
+    const records = inputs.map((input) =>
+      Object.fromEntries(providedEntries(this.definition, input)),
+    );
+    const allProperties = [...new Set(records.flatMap((record) => Object.keys(record)))];
     const columnsByProperty = this.definition.$columns;
-    for (const property of allProperties) {
-      if (!Object.hasOwn(columnsByProperty, property))
-        throw new Error(`Unknown ${this.definition.$name} property ${property}.`);
-    }
-    if (operation === "upsertMany") {
-      const keys = Object.values(columnsByProperty).filter((column) => column.ast.primaryKey);
-      if (!keys.length) throw new Error("upsertMany requires a primary key.");
-      const updates = allProperties
+    const keys = Object.values(columnsByProperty)
+      .filter((column) => column.ast.primaryKey)
+      .map((column) => quoteIdentifier(column.ast.name));
+    if (operation === "upsertMany" && !keys.length)
+      throw new Error("upsertMany requires a primary key.");
+    const conflictClause = (properties: readonly string[]): string => {
+      if (operation === "insertMany") return "";
+      const updates = properties
         .filter((property) => !columnsByProperty[property]!.ast.primaryKey)
         .map((property) => {
           const name = quoteIdentifier(columnsByProperty[property]!.ast.name);
           return `${name} = EXCLUDED.${name}`;
         });
-      const target = keys.map((column) => quoteIdentifier(column.ast.name)).join(", ");
-      conflict = ` ON CONFLICT (${target}) DO ${updates.length ? "UPDATE SET " + updates.join(", ") : "NOTHING"}`;
-    }
+      // DO NOTHING returns no row, so assign the key to itself when the caller wants it back.
+      if (!updates.length && returning)
+        updates.push(`${keys[0]} = ${quoteIdentifier(this.definition.$name)}.${keys[0]}`);
+      return ` ON CONFLICT (${keys.join(", ")}) DO ${updates.length ? "UPDATE SET " + updates.join(", ") : "NOTHING"}`;
+    };
     const chunkSize = options.chunkSize ?? 1000;
     if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) throw new Error("Invalid chunkSize.");
     const effectiveChunkSize = effectiveBatchChunkSize(chunkSize, allProperties.length, operation);
     let rowsAffected = 0;
     const rows: InferRow<T>[] = [];
-    for (let index = 0; index < inputs.length; index += effectiveChunkSize) {
-      const chunk = inputs.slice(index, index + effectiveChunkSize);
-      await writeChunk(
-        this.adapter,
-        chunk,
-        allProperties,
-        async (connection, group, properties) => {
-          const columns = properties.map((property) =>
-            quoteIdentifier(columnsByProperty[property]!.ast.name),
-          );
-          const values: unknown[] = [];
-          // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES. For an
-          // entirely omitted row, use the database's declared default for one
-          // writable column and leave every other column out of the statement.
-          let defaultTuple: string | undefined;
-          if (columns.length === 0) {
-            const name = columnsByProperty[allProperties[0]!]!.ast.name;
-            const result = await connection.execute<{ dflt_value: string | null }>(
-              {
-                text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
-                values: [this.definition.$name, name],
-              },
-              options,
-            );
-            columns.push(quoteIdentifier(name));
-            defaultTuple = `(${result.rows[0]?.dflt_value ?? "NULL"})`;
-          }
-          const tuples = group.map((input) => {
-            if (defaultTuple) return defaultTuple;
-            const record = input as Record<string, unknown>;
-            return `(${properties
-              .map((property) => {
-                if (!(property in record)) return "DEFAULT";
-                values.push(encode(this.definition.$columns[property]!, record[property]));
-                return `$${values.length}`;
-              })
-              .join(", ")})`;
-          });
-          const returning = options.returning === "rows";
-          const result = await execute(
-            connection,
-            {
-              text: `INSERT INTO ${qualifiedTable(this.definition)} (${columns.join(", ")}) VALUES ${tuples.join(", ")}${conflict}${returning ? " RETURNING *" : ""}`,
-              values,
-            },
-            options,
-            this.telemetry,
-            `${this.definition.$name}.${operation}`,
-          );
-          rowsAffected += result.rowCount;
-          if (returning) {
-            rows.push(...result.rows.map((row) => decodeRow(this.definition, row)));
-          }
-        },
+    const sqlite = this.adapter.dialect === "sqlite";
+    const write = async (
+      connection: DatabaseAdapter,
+      group: readonly Record<string, unknown>[],
+      properties: string[],
+    ): Promise<void> => {
+      // A group of entirely omitted rows still has to name one column.
+      const written = properties.length ? properties : [allProperties[0]!];
+      const values: unknown[] = [];
+      // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES, so read the
+      // database's declared default for that column.
+      let defaultTuple: string | undefined;
+      if (sqlite && properties.length === 0) {
+        const result = await connection.execute<{ dflt_value: string | null }>(
+          {
+            text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
+            values: [this.definition.$name, columnsByProperty[written[0]!]!.ast.name],
+          },
+          options,
+        );
+        defaultTuple = `(${result.rows[0]?.dflt_value ?? "NULL"})`;
+      }
+      const columns = written.map((property) =>
+        quoteIdentifier(columnsByProperty[property]!.ast.name),
       );
+      const tuples = group.map((record) => {
+        if (defaultTuple) return defaultTuple;
+        return `(${written
+          .map((property) => {
+            if (!Object.hasOwn(record, property)) return "DEFAULT";
+            values.push(encode(columnsByProperty[property]!, record[property]));
+            return `$${values.length}`;
+          })
+          .join(", ")})`;
+      });
+      const result = await execute(
+        connection,
+        {
+          text: `INSERT INTO ${qualifiedTable(this.definition)} (${columns.join(", ")}) VALUES ${tuples.join(", ")}${conflictClause(properties)}${returning ? " RETURNING *" : ""}`,
+          values,
+        },
+        options,
+        this.telemetry,
+        `${this.definition.$name}.${operation}`,
+      );
+      rowsAffected += result.rowCount;
+      if (returning) rows.push(...result.rows.map((row) => decodeRow(this.definition, row)));
+    };
+    for (let index = 0; index < records.length; index += effectiveChunkSize) {
+      const chunk = records.slice(index, index + effectiveChunkSize);
+      // PostgreSQL can insert mixed rows in one statement by writing DEFAULT for a missing value.
+      if (operation === "insertMany" && !sqlite) await write(this.adapter, chunk, allProperties);
+      else await writeByColumns(this.adapter, chunk, allProperties, write);
     }
-    return options.returning === "rows" ? rows : { rowsAffected };
+    return returning ? rows : { rowsAffected };
   }
 
   /** Inserts a single row, updating non-primary-key columns on conflict. See {@link upsertMany}. */

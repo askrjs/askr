@@ -77,6 +77,9 @@ class PgAdapter implements DatabaseAdapter {
       try {
         for await (const row of stream) yield row as Row;
         client.assertHealthy();
+      } catch (error) {
+        client.recordStatementFailure(error);
+        throw error;
       } finally {
         options.signal?.removeEventListener("abort", abort);
         stream.destroy();
@@ -123,7 +126,7 @@ class PgAdapter implements DatabaseAdapter {
         .join(" ");
       await client.query(`BEGIN${clauses ? ` ${clauses}` : ""}`);
       const value = await callback(new PgAdapter(client, this.identity, undefined, client, 1));
-      await client.query("COMMIT");
+      await client.commit();
       return value;
     } catch (error) {
       await client.cleanup("ROLLBACK");
@@ -183,7 +186,10 @@ async function createPool(
       cause: error,
     });
   }
-  return new module.Pool({ ...options, connectionString: url });
+  const pool = new module.Pool({ ...options, connectionString: url });
+  // The pool already discards an idle client that fails; an unhandled event would end the process.
+  pool.on("error", () => undefined);
+  return pool;
 }
 
 /**

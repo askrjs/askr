@@ -5,6 +5,8 @@ import type { AnyTable } from "./schema";
 import { rewriteStructuralSql } from "./placeholders";
 
 const SQL_FRAGMENT = Symbol("askr.sql.fragment");
+/** Marks nodes this module built, so data with the same shape stays a bound value. */
+const SQL_NODE = Symbol("askr.sql.node");
 
 /** Compiled, ready-to-execute SQL: parameterized text plus the ordered bind values. */
 export interface SqlQuery {
@@ -36,6 +38,7 @@ export interface KeyedSql<TParameters extends Record<string, unknown>, TResult> 
 
 /** Raw SQL text inserted verbatim (not as a bound parameter) by {@link unsafeSql}. */
 export interface UnsafeSql {
+  readonly [SQL_NODE]: true;
   readonly kind: "unsafe-sql";
   readonly text: string;
 }
@@ -51,6 +54,23 @@ function isFragment(value: unknown): value is SqlFragment {
     SQL_FRAGMENT in value &&
     (value as SqlFragment)[SQL_FRAGMENT],
   );
+}
+
+function isNode(value: unknown, kind: string): boolean {
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    SQL_NODE in value &&
+    (value as { readonly kind?: unknown }).kind === kind,
+  );
+}
+
+function isUnsafeSql(value: unknown): value is UnsafeSql {
+  return isNode(value, "unsafe-sql");
+}
+
+export function isColumnRef(value: unknown): value is ColumnRef {
+  return isNode(value, "column-ref");
 }
 
 /** Embeds `name` as a quoted SQL identifier (not a bound parameter). Also available as `sql.identifier`. */
@@ -78,7 +98,7 @@ export function literal(value: string | number | boolean | null): SqlFragment {
 
 /** Wraps raw SQL text to be inserted verbatim into a query. Also available as `sql.unsafe`. */
 export function unsafeSql(text: string): UnsafeSql {
-  return { kind: "unsafe-sql", text };
+  return { [SQL_NODE]: true, kind: "unsafe-sql", text };
 }
 
 function sqlTag<T = unknown>(
@@ -91,11 +111,8 @@ function sqlTag<T = unknown>(
     if (index >= values.length) return;
     const value = values[index];
     if (isFragment(value)) chunks.push({ kind: "fragment", value });
-    else if (value && typeof value === "object" && (value as UnsafeSql).kind === "unsafe-sql") {
-      chunks.push({ kind: "text", value: (value as UnsafeSql).text });
-    } else {
-      chunks.push({ kind: "parameter", value });
-    }
+    else if (isUnsafeSql(value)) chunks.push({ kind: "text", value: value.text });
+    else chunks.push({ kind: "parameter", value });
   });
   return fragment<T>(chunks);
 }
@@ -160,6 +177,7 @@ export function compileSql(value: SqlFragment): SqlQuery {
 
 /** A reference to `tableAlias.columnName`, as produced by {@link tableRefs} for query builders. */
 export interface ColumnRef<T = unknown> {
+  readonly [SQL_NODE]: true;
   readonly kind: "column-ref";
   readonly tableAlias: string;
   readonly columnName: string;
@@ -171,17 +189,16 @@ export type Expression<T = unknown> = SqlFragment<T> | ColumnRef<T>;
 
 /** Builds a {@link ColumnRef} to `tableAlias.columnName`. */
 export function columnRef<T>(tableAlias: string, columnName: string): ColumnRef<T> {
-  return { kind: "column-ref", tableAlias, columnName };
+  return { [SQL_NODE]: true, kind: "column-ref", tableAlias, columnName };
 }
 
 function expressionSql(value: Expression | unknown): SqlFragment {
   if (isFragment(value)) return value;
-  if (value && typeof value === "object" && (value as ColumnRef).kind === "column-ref") {
-    const ref = value as ColumnRef;
+  if (isColumnRef(value)) {
     return fragment([
-      { kind: "identifier", value: ref.tableAlias },
+      { kind: "identifier", value: value.tableAlias },
       { kind: "text", value: "." },
-      { kind: "identifier", value: ref.columnName },
+      { kind: "identifier", value: value.columnName },
     ]);
   }
   return fragment([{ kind: "parameter", value }]);

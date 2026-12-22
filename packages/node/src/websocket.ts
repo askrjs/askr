@@ -15,13 +15,14 @@ function subscribe<T extends unknown[]>(
   return () => socket.off(event, listener);
 }
 
-function notify<T extends unknown[]>(
+/** Contains a listener failure, including the rejection of an async listener. */
+async function notify<T extends unknown[]>(
   socket: WebSocket,
-  listener: (...values: T) => void,
+  listener: (...values: T) => void | Promise<void>,
   ...values: T
-): void {
+): Promise<void> {
   try {
-    listener(...values);
+    await listener(...values);
   } catch {
     if (socket.readyState === WebSocket.OPEN) socket.close(1011, "WebSocket listener failed");
   }
@@ -33,12 +34,12 @@ function socketLike(socket: WebSocket): WebSocketLike {
     close: (code, reason) => socket.close(code, reason),
     onMessage: (listener) =>
       subscribe(socket, "message", (data: WebSocket.RawData, binary: boolean) => {
-        if (!binary) notify(socket, listener, data.toString());
+        if (!binary) void notify(socket, listener, data.toString());
         else {
           const buffer = Array.isArray(data)
             ? Buffer.concat(data)
             : Buffer.from(data as ArrayBuffer);
-          notify(
+          void notify(
             socket,
             listener,
             new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength),
@@ -46,11 +47,18 @@ function socketLike(socket: WebSocket): WebSocketLike {
         }
       }),
     onClose: (listener) =>
-      subscribe(socket, "close", (code: number, reason: Buffer) =>
-        notify(socket, listener, { code, reason: reason.toString(), wasClean: code !== 1006 }),
+      subscribe(
+        socket,
+        "close",
+        (code: number, reason: Buffer) =>
+          void notify(socket, listener, {
+            code,
+            reason: reason.toString(),
+            wasClean: code !== 1006,
+          }),
       ),
     onError: (listener) =>
-      subscribe(socket, "error", (error: Error) => notify(socket, listener, error)),
+      subscribe(socket, "error", (error: Error) => void notify(socket, listener, error)),
   };
 }
 

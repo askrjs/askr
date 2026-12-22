@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Security
+
+- Always bind object values as parameters. Applications that pass untrusted JSON to query builders should upgrade. Build column references with `columnRef()`; a hand-written object with the same fields is now a bound value.
+
+### Behavior changes
+
+- Treat `undefined` as omitted in `insert`, `insertMany`, `update`, `upsert` and `upsertMany`. It previously wrote NULL. Pass `null` to write NULL.
+- Keep the columns an `upsertMany` row leaves out. Rows with different columns previously reset them to their defaults. Such a chunk now runs one statement per run of matching rows, in a transaction.
+
+### Fixed
+
+- Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.
+- Keep the process running when an idle pooled PostgreSQL connection fails.
+- Return the stored row from `upsert` and `upsertMany` when a row sets only its key and rows are requested.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

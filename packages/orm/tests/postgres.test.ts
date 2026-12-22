@@ -9,10 +9,17 @@ const state = vi.hoisted(() => ({
   failDeallocate: false,
   releaseErrors: [] as unknown[],
   clientErrorListeners: new Set<(error: Error) => void>(),
+  pools: [] as import("node:events").EventEmitter[],
 }));
 
-vi.mock("pg", () => {
-  class Pool {
+vi.mock("pg", async () => {
+  const { EventEmitter } = await import("node:events");
+  class Pool extends EventEmitter {
+    constructor() {
+      super();
+      state.pools.push(this);
+    }
+
     async query(
       config:
         | string
@@ -75,6 +82,19 @@ describe("PostgreSQL adapter", () => {
     state.failDeallocate = false;
     state.releaseErrors.length = 0;
     state.clientErrorListeners.clear();
+    state.pools.length = 0;
+  });
+
+  it("should survive an idle connection error on every pool it creates", async () => {
+    const driver = postgres({ url: "postgres://target", shadowUrl: "postgres://shadow" });
+    const adapter = await driver.open();
+    const shadow = await driver.shadow();
+    await shadow.describe("SELECT 1", []);
+    expect(state.pools.length).toBeGreaterThan(1);
+    for (const pool of state.pools)
+      expect(() => pool.emit("error", new Error("terminated"))).not.toThrow();
+    await shadow.close?.();
+    await adapter.close?.();
   });
 
   it("should deallocate described statements and support repeated description", async () => {
