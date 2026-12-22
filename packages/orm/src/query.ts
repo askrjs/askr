@@ -231,6 +231,10 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
     expression: Expression | ((refs: Refs) => Expression),
     direction: "asc" | "desc" = "asc",
   ): SelectQuery<Row, Refs> {
+    // The direction is SQL text, so an unchecked runtime value could add to the query.
+    const keyword = typeof direction === "string" ? direction.toUpperCase() : undefined;
+    if (keyword !== "ASC" && keyword !== "DESC")
+      throw new TypeError('orderBy direction must be "asc" or "desc".');
     return new SelectQuery(this.adapter, {
       ...this.state,
       order: [
@@ -240,7 +244,7 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
             typeof expression === "function"
               ? expression(this.state.references as Refs)
               : expression,
-          direction: direction.toUpperCase() as "ASC" | "DESC",
+          direction: keyword,
         },
       ],
     });

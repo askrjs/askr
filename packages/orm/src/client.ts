@@ -45,32 +45,28 @@ function providedEntries(table: AnyTable, input: object): [string, unknown][] {
   });
 }
 
-/** Writes each run of rows that provide the same columns, atomically for the whole chunk. */
-async function writeByColumns<Row extends object>(
-  adapter: DatabaseAdapter,
-  chunk: readonly Row[],
-  properties: string[],
-  write: (connection: DatabaseAdapter, rows: readonly Row[], columns: string[]) => Promise<void>,
-): Promise<void> {
-  const groups: { rows: Row[]; columns: string[] }[] = [];
-  for (const row of chunk) {
+interface ColumnRun {
+  readonly rows: Record<string, unknown>[];
+  readonly columns: readonly string[];
+}
+
+/** Splits rows into runs of neighbors that provide the same columns. */
+function columnRuns(rows: readonly Record<string, unknown>[], properties: string[]): ColumnRun[] {
+  const runs: ColumnRun[] = [];
+  for (const row of rows) {
     const columns = properties.filter((key) => Object.hasOwn(row, key));
-    const last = groups.at(-1);
+    const last = runs.at(-1);
     if (
       last &&
       columns.length === last.columns.length &&
-      columns.every((key, i) => key === last.columns[i])
+      columns.every((key, index) => key === last.columns[index])
     ) {
       last.rows.push(row);
     } else {
-      groups.push({ rows: [row], columns });
+      runs.push({ rows: [row], columns });
     }
   }
-  const run = async (connection: DatabaseAdapter) => {
-    for (const group of groups) await write(connection, group.rows, group.columns);
-  };
-  if (groups.length > 1) await adapter.transaction(run);
-  else await run(adapter);
+  return runs;
 }
 
 function effectiveBatchChunkSize(
@@ -199,6 +195,7 @@ export class TableClient<T extends AnyTable> {
     definition: T,
     private readonly adapter: DatabaseAdapter,
     private readonly telemetry?: TelemetryOptions,
+    private readonly inTransaction = false,
   ) {
     this.definition = definition;
   }
@@ -400,7 +397,8 @@ export class TableClient<T extends AnyTable> {
    * primary key.
    *
    * An existing row keeps the columns its input leaves out. Neighboring rows that provide the
-   * same columns share a statement; a chunk that needs several runs them in one transaction.
+   * same columns share a statement; a chunk that needs several runs them in one transaction and
+   * ignores `options.preparedName`.
    */
   async upsertMany(
     inputs: readonly InferInsert<T>[],
@@ -431,24 +429,11 @@ export class TableClient<T extends AnyTable> {
     );
     const allProperties = [...new Set(records.flatMap((record) => Object.keys(record)))];
     const columnsByProperty = this.definition.$columns;
-    const keys = Object.values(columnsByProperty)
-      .filter((column) => column.ast.primaryKey)
-      .map((column) => quoteIdentifier(column.ast.name));
+    const keys = Object.entries(columnsByProperty)
+      .filter(([, column]) => column.ast.primaryKey)
+      .map(([property, column]) => ({ property, name: quoteIdentifier(column.ast.name) }));
     if (operation === "upsertMany" && !keys.length)
       throw new Error("upsertMany requires a primary key.");
-    const conflictClause = (properties: readonly string[]): string => {
-      if (operation === "insertMany") return "";
-      const updates = properties
-        .filter((property) => !columnsByProperty[property]!.ast.primaryKey)
-        .map((property) => {
-          const name = quoteIdentifier(columnsByProperty[property]!.ast.name);
-          return `${name} = EXCLUDED.${name}`;
-        });
-      // DO NOTHING returns no row, so assign the key to itself when the caller wants it back.
-      if (!updates.length && returning)
-        updates.push(`${keys[0]} = ${quoteIdentifier(this.definition.$name)}.${keys[0]}`);
-      return ` ON CONFLICT (${keys.join(", ")}) DO ${updates.length ? "UPDATE SET " + updates.join(", ") : "NOTHING"}`;
-    };
     const chunkSize = options.chunkSize ?? 1000;
     if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) throw new Error("Invalid chunkSize.");
     const effectiveChunkSize = effectiveBatchChunkSize(chunkSize, allProperties.length, operation);
@@ -457,10 +442,10 @@ export class TableClient<T extends AnyTable> {
     const sqlite = this.adapter.dialect === "sqlite";
     const write = async (
       connection: DatabaseAdapter,
-      group: readonly Record<string, unknown>[],
-      properties: string[],
+      { rows: group, columns: properties }: ColumnRun,
+      statementOptions: QueryOptions,
     ): Promise<void> => {
-      // A group of entirely omitted rows still has to name one column.
+      // A run of entirely omitted rows still has to name one column.
       const written = properties.length ? properties : [allProperties[0]!];
       const values: unknown[] = [];
       // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES, so read the
@@ -472,7 +457,7 @@ export class TableClient<T extends AnyTable> {
             text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
             values: [this.definition.$name, columnsByProperty[written[0]!]!.ast.name],
           },
-          options,
+          statementOptions,
         );
         defaultTuple = `(${result.rows[0]?.dflt_value ?? "NULL"})`;
       }
@@ -489,24 +474,67 @@ export class TableClient<T extends AnyTable> {
           })
           .join(", ")})`;
       });
+      let conflict = "";
+      let keyOnly = false;
+      if (operation === "upsertMany") {
+        const updates = properties
+          .filter((property) => !columnsByProperty[property]!.ast.primaryKey)
+          .map((property) => {
+            const name = quoteIdentifier(columnsByProperty[property]!.ast.name);
+            return `${name} = EXCLUDED.${name}`;
+          });
+        keyOnly = !updates.length && properties.length === keys.length;
+        // DO NOTHING returns no row. A row that conflicts on a defaulted key cannot
+        // be read back by that key, so assign the key to itself to return it.
+        if (returning && !updates.length && !keyOnly) {
+          const key = keys[0]!.name;
+          updates.push(`${key} = ${quoteIdentifier(this.definition.$name)}.${key}`);
+        }
+        conflict = ` ON CONFLICT (${keys.map(({ name }) => name).join(", ")}) DO ${updates.length ? "UPDATE SET " + updates.join(", ") : "NOTHING"}`;
+      }
       const result = await execute(
         connection,
         {
-          text: `INSERT INTO ${qualifiedTable(this.definition)} (${columns.join(", ")}) VALUES ${tuples.join(", ")}${conflictClause(properties)}${returning ? " RETURNING *" : ""}`,
+          text: `INSERT INTO ${qualifiedTable(this.definition)} (${columns.join(", ")}) VALUES ${tuples.join(", ")}${conflict}${returning ? " RETURNING *" : ""}`,
           values,
         },
-        options,
+        statementOptions,
         this.telemetry,
         `${this.definition.$name}.${operation}`,
       );
       rowsAffected += result.rowCount;
-      if (returning) rows.push(...result.rows.map((row) => decodeRow(this.definition, row)));
+      if (!returning) return;
+      if (!keyOnly || result.rows.length === group.length) {
+        rows.push(...result.rows.map((row) => decodeRow(this.definition, row)));
+        return;
+      }
+      // Some rows were already stored. Read them instead of issuing an update that
+      // would run triggers and need more privileges.
+      const table = new TableClient(this.definition, connection, this.telemetry);
+      const { preparedName: _name, ...readOptions } = statementOptions;
+      for (const record of group) {
+        const row = await table.get(record as PrimaryKeyInput<T>, readOptions);
+        if (row) rows.push(row);
+      }
     };
+    // PostgreSQL can insert mixed rows in one statement by writing DEFAULT for a missing value.
+    const split = operation === "upsertMany" || sqlite;
+    const { preparedName: _name, ...unnamed } = options;
     for (let index = 0; index < records.length; index += effectiveChunkSize) {
       const chunk = records.slice(index, index + effectiveChunkSize);
-      // PostgreSQL can insert mixed rows in one statement by writing DEFAULT for a missing value.
-      if (operation === "insertMany" && !sqlite) await write(this.adapter, chunk, allProperties);
-      else await writeByColumns(this.adapter, chunk, allProperties, write);
+      const runs = split
+        ? columnRuns(chunk, allProperties)
+        : [{ rows: chunk, columns: allProperties }];
+      // A prepared name identifies one statement text.
+      const single = runs.length === 1 && chunk.length === records.length;
+      const writeRuns = async (connection: DatabaseAdapter) => {
+        for (const run of runs) await write(connection, run, single ? options : unnamed);
+      };
+      // A failed statement already aborts a surrounding PostgreSQL transaction, and
+      // savepoints of concurrent calls on its one connection would overlap.
+      if (runs.length > 1 && (sqlite || !this.inTransaction))
+        await this.adapter.transaction(writeRuns);
+      else await writeRuns(this.adapter);
     }
     return returning ? rows : { rowsAffected };
   }
@@ -628,7 +656,7 @@ export function createDatabaseClient<
     const clients = Object.fromEntries(
       Object.entries(tables).map(([name, definition]) => [
         name,
-        new TableClient(definition, effectiveAdapter, options.telemetry),
+        new TableClient(definition, effectiveAdapter, options.telemetry, expires !== undefined),
       ]),
     ) as DatabaseTables<T>;
     const migrations = createMigrationsApi(currentAdapter, manifest);

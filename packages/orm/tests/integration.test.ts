@@ -219,6 +219,82 @@ integration("PostgreSQL adapter conformance", () => {
     await pool.query("DROP TABLE orm_upserts");
   });
 
+  it("should run concurrent mixed upserts in one transaction", async () => {
+    const items = table("orm_mixed", { id: text().primaryKey(), label: text(), note: text() });
+    const itemsDb = createDatabaseClient({ items }, adapter);
+    await pool.query("DROP TABLE IF EXISTS orm_mixed");
+    await pool.query("CREATE TABLE orm_mixed (id text PRIMARY KEY, label text, note text)");
+    const batches = Array.from({ length: 4 }, (_, batch) => [
+      { id: `${batch}-a`, label: "label" },
+      { id: `${batch}-b`, note: "note" },
+      { id: `${batch}-c`, label: "label" },
+    ]);
+    await itemsDb.transaction(async (transaction) => {
+      await Promise.all(batches.map((batch) => transaction.items.upsertMany(batch)));
+    });
+    expect(await itemsDb.items.all()).toHaveLength(12);
+
+    await expect(
+      itemsDb.transaction(async (transaction) => {
+        await transaction.items
+          .upsertMany([{ id: "partial", label: "lost" }, { id: null, note: "invalid" } as never])
+          .catch(() => undefined);
+      }),
+    ).rejects.toMatchObject({ category: "constraint" });
+    expect(await itemsDb.items.get("partial")).toBeNull();
+    await pool.query("DROP TABLE orm_mixed");
+  });
+
+  it("should accept a prepared name for bulk writes that need several statements", async () => {
+    const items = table("orm_named", { id: text().primaryKey(), label: text(), note: text() });
+    const itemsDb = createDatabaseClient({ items }, adapter);
+    await pool.query("DROP TABLE IF EXISTS orm_named");
+    await pool.query("CREATE TABLE orm_named (id text PRIMARY KEY, label text, note text)");
+    await itemsDb.transaction(async (transaction) => {
+      await transaction.items.upsertMany(
+        [
+          { id: "a", label: "label" },
+          { id: "b", note: "note" },
+        ],
+        { preparedName: `mixed-${randomUUID()}` },
+      );
+      await transaction.items.insertMany([{ id: "c" }, { id: "d" }, { id: "e" }], {
+        chunkSize: 2,
+        preparedName: `chunked-${randomUUID()}`,
+      });
+    });
+    expect(await itemsDb.items.all()).toHaveLength(5);
+    await pool.query("DROP TABLE orm_named");
+  });
+
+  it("should return key-only upserts without updating the stored rows", async () => {
+    const links = table("orm_links", { userId: text().primaryKey(), tagId: text().primaryKey() });
+    const linksDb = createDatabaseClient({ links }, adapter);
+    await pool.query("DROP TABLE IF EXISTS orm_links");
+    await pool.query("DROP FUNCTION IF EXISTS orm_links_reject");
+    await pool.query(
+      "CREATE TABLE orm_links (user_id text, tag_id text, PRIMARY KEY (user_id, tag_id))",
+    );
+    await pool.query(
+      "CREATE FUNCTION orm_links_reject() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'updated'; END $$",
+    );
+    await pool.query(
+      "CREATE TRIGGER orm_links_update BEFORE UPDATE ON orm_links FOR EACH ROW EXECUTE FUNCTION orm_links_reject()",
+    );
+    const stored = { userId: "u", tagId: "1" };
+    const added = { userId: "u", tagId: "2" };
+    await linksDb.links.insert(stored);
+    expect(await linksDb.links.upsert(stored, { returning: "row" })).toEqual(stored);
+    expect(
+      await linksDb.links.upsertMany([added, stored, added], {
+        returning: "rows",
+        preparedName: `links-${randomUUID()}`,
+      }),
+    ).toEqual([added, stored, added]);
+    await pool.query("DROP TABLE orm_links");
+    await pool.query("DROP FUNCTION orm_links_reject");
+  });
+
   it("should insert and upsert real wide-table batches without overflowing bind parameters", async () => {
     const wideDb = createDatabaseClient({ wide }, adapter);
     await expect(wideDb.wide.insertMany(createWideRows("insert"))).resolves.toEqual({

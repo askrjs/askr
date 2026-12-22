@@ -156,6 +156,19 @@ describe("database client", () => {
       },
     ]);
     expect(adapter.transactions).toBe(1);
+
+    await db.transaction((transaction) => transaction.heterogeneous.upsertMany(inputs));
+    expect(adapter.transactions).toBe(2);
+  });
+
+  it("should reject a sort direction other than asc or desc", () => {
+    const db = createDatabaseClient({ users }, new RecordingAdapter());
+    const sorted = (direction: unknown) =>
+      db.users.orderBy(({ users: columns }) => columns.email, direction as "asc").toSQL().text;
+    expect(sorted(undefined)).toMatch(/ORDER BY "users"\."email" ASC$/);
+    expect(sorted("desc")).toMatch(/ORDER BY "users"\."email" DESC$/);
+    for (const direction of ["asc, 1", "ASC NULLS FIRST", "", null, ["asc"]])
+      expect(() => sorted(direction)).toThrow(/"asc" or "desc"/);
   });
 
   it("should require explicit join projection and compile null-safe left joins", () => {

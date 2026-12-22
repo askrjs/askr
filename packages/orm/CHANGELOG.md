@@ -4,7 +4,7 @@
 
 ### Security
 
-- Always bind object values as parameters. Applications that pass untrusted JSON to query builders should upgrade. Build column references with `columnRef()`; a hand-written object with the same fields is now a bound value.
+- Always bind object values as parameters, and reject an unsupported `sql.literal()` value or `orderBy()` direction. Applications that pass untrusted JSON to query builders should upgrade. Build column references with `columnRef()`; a hand-written object with the same fields is now a bound value.
 
 ### Behavior changes
 
@@ -16,6 +16,7 @@
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.
 - Keep the process running when an idle pooled PostgreSQL connection fails.
 - Reject an object value that SQLite cannot bind. As the first value of a statement it was read as named parameters, which could shift the other values into the wrong columns.
+- Accept `preparedName` for a bulk write that needs several statements, by running those without a name.
 - Return the stored row from `upsert` and `upsertMany` when a row sets only its key and rows are requested.
 
 ## 0.7.0 - 2026-12-12

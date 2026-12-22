@@ -159,6 +159,13 @@ describe("SQL boundaries", () => {
     expect(compileSql(and())).toEqual({ text: "()", values: [] });
   });
 
+  it.each([[["1 OR 1=1"]], [{}], [{ toString: "x" }], [undefined], [1n], [Symbol("x")]])(
+    "should reject the unsupported SQL literal %o",
+    (value) => {
+      expect(() => sql.literal(value as never)).toThrow(TypeError);
+    },
+  );
+
   it("should reject non-finite numbers given SQL literal formatting", () => {
     for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
       expect(() => compileSql(sql`SELECT ${sql.literal(value)}`)).toThrow(/finite number/i);

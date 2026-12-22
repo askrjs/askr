@@ -80,6 +80,7 @@ export function identifier(name: string): SqlFragment {
 
 /**
  * Embeds a value as a SQL literal (not a bound parameter). Also available as `sql.literal`.
+ * @throws {TypeError} If the value is not a string, number, boolean or null.
  * @throws {RangeError} If a numeric value is not finite.
  */
 export function literal(value: string | number | boolean | null): SqlFragment {
@@ -87,6 +88,9 @@ export function literal(value: string | number | boolean | null): SqlFragment {
     return fragment([{ kind: "text", value: `'${value.replaceAll("'", "''")}'` }]);
   }
   if (value === null) return fragment([{ kind: "text", value: "NULL" }]);
+  if (typeof value !== "number" && typeof value !== "boolean") {
+    throw new TypeError("SQL literals require a string, number, boolean, or null.");
+  }
   if (typeof value === "number" && !Number.isFinite(value)) {
     throw new RangeError("SQL numeric literals require a finite number.");
   }
