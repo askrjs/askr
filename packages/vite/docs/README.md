@@ -53,17 +53,17 @@ available. See the root README for the complete example and defaults.
 ## Peer dependencies
 
 Install Askr (`>=0.5.1 <0.6.0` or `^0.7.0`) and Vite+. The
-[checkout starter](../examples/vite-plus/README.md) pairs Vite+ 1.10.0
+[checkout starter](../examples/vite-plus/README.md) pairs Vite+ 1.11.1
 with its matching core alias.
 
 ```sh
 npm install @askrjs/askr
 npm install -D @askrjs/vite
-npm install -D -E vite-plus@1.10.0 vite@npm:@voidzero-dev/vite-plus-core@8.4.2000
+npm install -D -E vite-plus@1.11.1 vite@npm:@voidzero-dev/vite-plus-core@8.4.4001
 ```
 
 Import `defineConfig` from `vite-plus`, use `vp dev` and `vp build`, and import
-test APIs from `vite-plus/test` with `vp test`. The starter uses MSW 3.0.10.
+test APIs from `vite-plus/test` with `vp test`. The starter uses MSW 3.0.13.
 See [test runners and API mocks](../README.md#test-runners-and-api-mocks) for
 the worker setup and compatibility checks for older toolchains.
 

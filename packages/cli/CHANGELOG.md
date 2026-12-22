@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Create projects with Vite+ 1.11.1, TypeScript 7.1 and jsdom 31.3.
+- Refresh the `js-yaml`, `minimatch` and `tsx` dependencies.
+
 ## [0.7.0] - 2026-12-12
 
 ### Breaking changes

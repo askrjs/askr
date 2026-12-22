@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- Refresh the `oxc-parser` dependency to 0.164.0.
+
 ## 0.7.0 - 2026-12-12
 
 ### Breaking changes

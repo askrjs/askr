@@ -19,6 +19,10 @@
 - Accept `preparedName` for a bulk write that needs several statements, by running those without a name.
 - Return the stored row from `upsert` and `upsertMany` when a row sets only its key and rows are requested.
 
+### Changed
+
+- Refresh the `tsx` dependency to 4.23.16.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add the 20 icons introduced between Lucide 1.92 and 1.95. No icons were removed.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

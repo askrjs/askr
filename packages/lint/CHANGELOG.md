@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Refresh the `ignore`, `js-yaml` and `minimatch` dependencies.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

@@ -6,6 +6,10 @@
 
 - Close the socket with 1011 when an asynchronous WebSocket listener rejects. The unhandled rejection previously ended the process.
 
+### Changed
+
+- Refresh the `ws` dependency to 8.23.4.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

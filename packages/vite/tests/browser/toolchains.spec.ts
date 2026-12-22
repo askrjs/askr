@@ -362,7 +362,7 @@ async function inspectInstalledToolchain(root, toolchain, stage) {
     expect(requiredProblems).toEqual([]);
     expect(invalid).toEqual([]);
   } else {
-    if (toolchain.dependencies["vite-plus"] === "1.10.0") {
+    if (toolchain.dependencies["vite-plus"] === "1.11.1") {
       expect(exit).toBe(0);
       expect(requiredProblems).toEqual([]);
       expect(invalid).toEqual([]);
@@ -856,10 +856,10 @@ test("Vite+ starter uses one installed toolchain for dev, checks, tests and buil
       timeout: NPM_INSTALL_TIMEOUT,
     });
     const toolchain = {
-      name: "Vite+ 1.10.0",
+      name: "Vite+ 1.11.1",
       dependencies: {
-        vite: "npm:@voidzero-dev/vite-plus-core@8.4.2000",
-        "vite-plus": "1.10.0",
+        vite: "npm:@voidzero-dev/vite-plus-core@8.4.4001",
+        "vite-plus": "1.11.1",
       },
       package: "vite-plus",
       cli: "bin/vp",

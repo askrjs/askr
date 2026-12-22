@@ -67,7 +67,7 @@
     "@askrjs/server": ">=0.5.0 <0.6.0 || ^0.7.0",
     "@types/node": ">=26.0.0",
     "@types/ws": "^8.18.2",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0"
