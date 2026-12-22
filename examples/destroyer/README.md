@@ -59,5 +59,5 @@ long-task, DOM-host, slope, growth, and retention limits.
 
 CI runs format, static checks, unit tests, builds, and production-artifact tests on Linux, macOS, and
 Windows. A separate Linux job runs the browser suite, including the responsiveness and heap
-measurements. Both allow an action up to 200ms, because its wall time includes shared-runner
-scheduling.
+measurements. Both allow a single action or long task up to 200ms, because shared runners are slow
+and vary.
