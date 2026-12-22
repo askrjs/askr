@@ -11,8 +11,7 @@ export function createMetadata(options: SamlServiceProviderOptions): string {
   const root = doc.documentElement;
   if (!root) throw new Error("Failed to create SAML metadata document root.");
   root.setAttribute("entityID", options.entityId);
-  root.setAttribute("xmlns:md", NS.metadata);
-  root.setAttribute("xmlns:ds", NS.ds);
+  root.setAttributeNS(NS.xmlns, "xmlns:ds", NS.ds);
   const descriptor = doc.createElementNS(NS.metadata, "md:SPSSODescriptor");
   descriptor.setAttribute("AuthnRequestsSigned", String(Boolean(options.signRequests)));
   descriptor.setAttribute("WantAssertionsSigned", "true");

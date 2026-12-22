@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { createPrivateKey, verify } from "node:crypto";
+import { createPrivateKey, verify, X509Certificate } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import { resolve } from "node:path";
+import { DOMParser, type Element } from "@xmldom/xmldom";
 import { SignedXml } from "xml-crypto";
 import { encrypt } from "xml-encryption";
 import { describe, expect, it } from "vite-plus/test";
@@ -121,6 +122,36 @@ async function encryptedAssertion(assertion: string): Promise<string> {
   return `<saml:EncryptedAssertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${data}</saml:EncryptedAssertion>`;
 }
 
+const protocolNs = "urn:oasis:names:tc:SAML:2.0:protocol";
+const assertionNs = "urn:oasis:names:tc:SAML:2.0:assertion";
+const metadataNs = "urn:oasis:names:tc:SAML:2.0:metadata";
+const dsNs = "http://www.w3.org/2000/09/xmldsig#";
+
+// Rejects anything the parser reports, including repeated attributes and unbound prefixes.
+function parseStrict(xml: string): Element {
+  const document = new DOMParser({
+    onError: (level, message) => {
+      throw new Error(`${level}: ${message}`);
+    },
+  }).parseFromString(xml, "application/xml");
+  return document.documentElement!;
+}
+
+function declaredNamespaces(root: Element): string[] {
+  return [root, ...Array.from(root.getElementsByTagName("*"))].flatMap((element) =>
+    Array.from(element.attributes)
+      .filter((attribute) => attribute.namespaceURI === "http://www.w3.org/2000/xmlns/")
+      .map((attribute) => attribute.value),
+  );
+}
+
+function childElements(parent: Element): Element[] {
+  return Array.from(parent.childNodes).filter((node): node is Element => node.nodeType === 1);
+}
+
+const names = (elements: Element[]) =>
+  elements.map((element) => [element.namespaceURI, element.localName]);
+
 describe("SAML service provider", () => {
   it.each([
     { clock: () => now, requestTtlSeconds: 1e-100 },
@@ -174,6 +205,92 @@ describe("SAML service provider", () => {
   it("should give signed-assertion metadata when metadata is requested", () => {
     const { service } = setup();
     expect(service.metadata()).toContain('WantAssertionsSigned="true"');
+  });
+
+  it.each([false, true])(
+    "should give a well-formed AuthnRequest when request signing is %s",
+    async (signed) => {
+      const privateKey = createPrivateKey(key).export({ format: "jwk" });
+      const entityId = `https://sp.example/metadata?a=1&b=<"2">`;
+      const ssoUrl = "https://idp.example/sso?tenant=a&app=b";
+      const { service } = setup(new Store(), {
+        entityId,
+        idp: { entityId: "https://idp.example", ssoUrl, certificates: [certificate] },
+        ...(signed ? { signRequests: { privateKey, certificate } } : {}),
+      });
+      const created = await service.createAuthnRequest();
+      const root = parseStrict(
+        inflateRawSync(
+          Buffer.from(new URL(created.url).searchParams.get("SAMLRequest")!, "base64"),
+        ).toString(),
+      );
+      expect(names([root])).toEqual([[protocolNs, "AuthnRequest"]]);
+      const namespaces = declaredNamespaces(root);
+      expect(namespaces.sort()).toEqual([assertionNs, protocolNs]);
+      expect(root.getAttribute("ID")).toBe(created.requestId);
+      expect(root.getAttribute("Version")).toBe("2.0");
+      expect(root.getAttribute("IssueInstant")).toBe("2026-07-21T12:00:00.000Z");
+      expect(root.getAttribute("Destination")).toBe(ssoUrl);
+      expect(root.getAttribute("AssertionConsumerServiceURL")).toBe("https://sp.example/acs");
+      expect(root.getAttribute("ProtocolBinding")).toBe(
+        "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
+      );
+      expect(names(childElements(root))).toEqual([[assertionNs, "Issuer"]]);
+      expect(childElements(root)[0].textContent).toBe(entityId);
+    },
+  );
+
+  it.each([
+    ["no keys", false, false],
+    ["a signing key", true, false],
+    ["an encryption key", false, true],
+    ["signing and encryption keys", true, true],
+  ])("should give well-formed metadata with %s", (_label, signing, encryption) => {
+    const privateKey = createPrivateKey(key).export({ format: "jwk" });
+    const entityId = `https://sp.example/metadata?a=1&b=<"2">`;
+    const { service } = setup(new Store(), {
+      entityId,
+      ...(signing ? { signRequests: { privateKey, certificate } } : {}),
+      ...(encryption ? { decryptAssertions: { privateKey, certificate } } : {}),
+    });
+    const root = parseStrict(service.metadata());
+    expect(names([root])).toEqual([[metadataNs, "EntityDescriptor"]]);
+    expect(root.getAttribute("entityID")).toBe(entityId);
+    const namespaces = declaredNamespaces(root);
+    expect(namespaces.sort()).toEqual([dsNs, metadataNs].sort());
+
+    expect(names(childElements(root))).toEqual([[metadataNs, "SPSSODescriptor"]]);
+    const [descriptor] = childElements(root);
+    expect(descriptor.getAttribute("protocolSupportEnumeration")).toBe(protocolNs);
+    expect(descriptor.getAttribute("AuthnRequestsSigned")).toBe(String(signing));
+    expect(descriptor.getAttribute("WantAssertionsSigned")).toBe("true");
+
+    // The metadata schema requires every KeyDescriptor before the endpoints.
+    const uses = [...(signing ? ["signing"] : []), ...(encryption ? ["encryption"] : [])];
+    const parts = childElements(descriptor);
+    expect(names(parts)).toEqual([
+      ...uses.map(() => [metadataNs, "KeyDescriptor"]),
+      [metadataNs, "AssertionConsumerService"],
+    ]);
+    expect(parts.slice(0, -1).map((part) => part.getAttribute("use"))).toEqual(uses);
+    for (const descriptorKey of parts.slice(0, -1)) {
+      const [info] = childElements(descriptorKey);
+      const [data] = childElements(info);
+      const [encoded] = childElements(data);
+      expect(names([info, data, encoded])).toEqual([
+        [dsNs, "KeyInfo"],
+        [dsNs, "X509Data"],
+        [dsNs, "X509Certificate"],
+      ]);
+      expect(Buffer.from(encoded.textContent!, "base64")).toEqual(
+        new X509Certificate(certificate).raw,
+      );
+    }
+    const acs = parts.at(-1)!;
+    expect(acs.getAttribute("Binding")).toBe("urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST");
+    expect(acs.getAttribute("Location")).toBe("https://sp.example/acs");
+    expect(acs.getAttribute("index")).toBe("0");
+    expect(acs.getAttribute("isDefault")).toBe("true");
   });
 
   it("should give a persisted RelayState when an AuthnRequest is created", async () => {
