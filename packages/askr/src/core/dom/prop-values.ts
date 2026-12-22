@@ -20,6 +20,7 @@ import {
 } from './element-attributes';
 import { applyDomPropertyProp } from './dom-properties';
 import {
+  applyAbsentSelectValue,
   applyFormControlProp,
   isFormControlProp,
   isTextValueControl,
@@ -181,11 +182,12 @@ export function applyScalarPropValue(
         descriptor.lastClassTokens = [];
       }
     } else if (key === 'value') {
-      if (isTextValueControl(tagName))
-        applyFormControlProp(el, key, '', tagName);
-      // Without the attribute, a checkbox or radio submits `on` again. A select
-      // keeps the empty attribute its value writer just set.
-      if (!tagNamesEqualIgnoreCase(tagName, 'select')) {
+      if (tagNamesEqualIgnoreCase(tagName, 'select')) {
+        applyAbsentSelectValue(el as HTMLSelectElement);
+      } else {
+        if (isTextValueControl(tagName))
+          applyFormControlProp(el, key, '', tagName);
+        // Without the attribute, a checkbox or radio submits `on` again.
         removeRenderedAttribute(el, key);
       }
     } else if (key === 'checked' || key === 'selected') {

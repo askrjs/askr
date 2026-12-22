@@ -9,6 +9,11 @@ import {
   applyScalarPropValue,
   applyStaticScalarPropsToElement,
 } from './prop-values';
+import {
+  adoptSelectChoice,
+  findHydrationChoice,
+  watchSelectChoices,
+} from './prop-value-form';
 import type { HostNode } from './tree';
 import {
   isBinding,
@@ -36,6 +41,10 @@ import { recordSelectUndo } from './prop-select';
 export { attachRef, releaseProps } from './prop-lifecycle';
 export { restoreElementChildren } from './prop-transaction';
 export { recordSelectUndo, enclosingSelect, resyncSelect } from './prop-select';
+
+function isAbsentValue(value: unknown): boolean {
+  return value === undefined || value === null || value === false;
+}
 
 function queueSelectUndo(pass: Pass, node: HostNode): void {
   pass.op(() => {
@@ -138,7 +147,19 @@ export function applyTrailingProps(
   adopted = false
 ): void {
   if (node.tag !== 'select' || !('value' in props)) return;
-  if (initial && adopted) queueSelectUndo(pass, node);
+  const select = node.el as HTMLSelectElement;
+  const bound = typeof props.value === 'function';
+  const absent = isAbsentValue(props.value);
+  // A bound value can become absent without this running again.
+  if (bound || absent) {
+    pass.after(() => watchSelectChoices(select.getRootNode()));
+  }
+  if (initial && adopted) {
+    // Read now: the commit changes the markup the choice is compared with.
+    const picked = bound || absent ? findHydrationChoice(select) : [];
+    queueSelectUndo(pass, node);
+    pass.op(() => adoptSelectChoice(select, picked));
+  }
   if (typeof props.value === 'function') {
     if (initial)
       bind(
@@ -223,11 +244,13 @@ export function patchProps(
   next: Props
 ): void {
   const { el, tag } = node;
+  // Before any prop is written: innerHTML, `multiple` and the like move the
+  // selection.
+  if (tag === 'select' && ('value' in previous || 'value' in next)) {
+    queueSelectUndo(pass, node);
+  }
   for (const key in previous) {
     if (key in next || isSkippedProp(key)) continue;
-    if (followsChildren(tag, key)) {
-      queueSelectUndo(pass, node);
-    }
     const old = previous[key];
     if (parseEventProp(key)) {
       setHandlerForCommit(pass, node, key, undefined, old);
@@ -295,9 +318,6 @@ export function patchProps(
 
   for (const key in orderedProps(tag, next)) {
     if (isSkippedProp(key)) continue;
-    if (followsChildren(tag, key)) {
-      queueSelectUndo(pass, node);
-    }
     const value = next[key];
     const old = previous[key];
     if (parseEventProp(key)) {
@@ -345,6 +365,9 @@ export function patchProps(
       }
       continue;
     }
+    // An absent select value reads and restores the user's choice, so it is
+    // applied only once, after the options.
+    if (followsChildren(tag, key) && isAbsentValue(value)) continue;
     // A value equal to the one last applied needs no DOM read or write. Form
     // control state is the exception: the user changes it without the
     // renderer's involvement, so the writer verifies it against the live DOM.
