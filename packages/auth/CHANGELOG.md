@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SAML `AuthnRequest` messages and service provider metadata no longer declare
   their root namespace twice, so strict XML parsers accept them. Each namespace
   is now declared once, on the root element.
+- The provider sign-in callback now ignores unrecognised parameters instead of
+  rejecting the sign-in, so Google's `scope`, `authuser`, `prompt` and `hd` work.
+  Ignored parameters are not read, stored or passed on. A repeated parameter is
+  still rejected.
 
 ## 0.7.0 - 2026-12-12
 

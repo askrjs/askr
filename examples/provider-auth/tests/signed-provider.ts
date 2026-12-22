@@ -25,6 +25,18 @@ const identityScopes = {
   google: "openid profile email",
   apple: "openid name email",
 };
+// Real providers return more than code and state. The application must ignore the rest.
+const providerExtras: Record<ProviderName, Readonly<Record<string, string>>> = {
+  auth0: { organization: "org_unrequested" },
+  microsoft: { session_state: "fixture-session", client_info: "fixture-client-info" },
+  google: {
+    scope: "email profile openid",
+    authuser: "0",
+    prompt: "consent",
+    hd: "example.test",
+  },
+  apple: { vendor_extension: "fixture-extension" },
+};
 export const canaries = [
   "MOCK_CLIENT_PRIVATE_CANARY",
   "MOCK_ACCESS_PRIVATE_CANARY",
@@ -321,6 +333,7 @@ export async function signedProviderFixture(
             const result = new URLSearchParams({
               state: query.get("state")!,
               ...(deny ? { error: "access_denied" } : { code }),
+              ...providerExtras[provider],
             });
             if (provider === "apple") assert.equal(query.get("response_mode"), "form_post");
             if (provider === "apple" || browserAuthorizationOrigin) {

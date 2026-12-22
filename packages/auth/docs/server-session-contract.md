@@ -246,7 +246,17 @@ cannot initiate exchange. Validate method, bounded content type/body size,
 duplicate protocol fields, a 32-KiB form-body budget, provider, state and expiry before using code/nonce. Denial/malformed provider callbacks cannot preserve a
 usable transaction. If a transaction has insufficient remaining lifetime when
 exchange completes, reject it; a slow exchange never extends its TTL.
-Callbacks cannot take arbitrary redirect destinations or extension parameters.
+
+As RFC 6749 section 4.1.2 requires, unrecognised callback parameters are
+ignored: only `state`, `code`, `error`, `error_description`, `error_uri`,
+`session_state`, `iss` and `user` are kept, and the rest are discarded before any
+validation or application hook. A query value such as Google's `hd` therefore
+never affects the hosted-domain check, which uses the signed ID token. Repeating
+any parameter, recognised or not, rejects the callback, and ignored parameters
+count towards the 32-parameter and size limits.
+
+Callbacks cannot take arbitrary redirect destinations, and extension parameters
+have no effect.
 The validated local `returnTo` may retain its query and fragment for the final
 application redirect; neither becomes part of the provider `redirect_uri`.
 

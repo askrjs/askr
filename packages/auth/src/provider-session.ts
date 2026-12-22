@@ -30,6 +30,16 @@ import type {
 } from "./provider-session-types";
 
 const sessionCookie = "__Host-askr-session";
+const callbackParameters: ReadonlySet<string> = new Set([
+  "state",
+  "code",
+  "error",
+  "error_description",
+  "error_uri",
+  "session_state",
+  "iss",
+  "user",
+]);
 const transactionCookie = (provider: string) => `__Host-askr-txn-${provider}`;
 const anonymous: AuthContext = Object.freeze({
   authenticated: false,
@@ -513,25 +523,12 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
       }
     }
     const names = [...fields.keys()];
-    if (
-      names.length > 32 ||
-      new Set(names).size !== names.length ||
-      names.some(
-        (name) =>
-          ![
-            "state",
-            "code",
-            "error",
-            "error_description",
-            "error_uri",
-            "session_state",
-            "iss",
-            "user",
-          ].includes(name),
-      )
-    )
+    // RFC 6749 section 3.1 forbids repeating any parameter, recognised or not.
+    if (names.length > 32 || new Set(names).size !== names.length)
       throw new ProviderSessionError("invalid-callback");
-    return fields;
+    // RFC 6749 section 4.1.2 requires ignoring unrecognised parameters. They are
+    // dropped here so that nothing later can read, store or forward them.
+    return new URLSearchParams([...fields].filter(([name]) => callbackParameters.has(name)));
   }
   async function requireIdentity(
     original: Authority,
