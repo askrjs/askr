@@ -5,7 +5,8 @@ const CLOCK_START = new Date('2026-01-01T00:00:00Z');
 
 async function installPausedClock(page: Page): Promise<void> {
   await page.clock.install({ time: CLOCK_START });
-  await page.clock.pauseAt(CLOCK_START);
+  // The installed clock runs until paused, so pause ahead of it.
+  await page.clock.pauseAt(CLOCK_START.getTime() + 1_000);
 }
 
 test.describe('Input - Behavior', () => {
