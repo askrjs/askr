@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- A `.jsx` or `.tsx` file that imports `jsx`, `jsxs` or `Fragment`, or declares its own, now builds.
+  The plugin no longer adds its own import of those names to every file; the automatic JSX runtime
+  imports what the markup needs. A file that used one of the three names without importing it must
+  now import it from `@askrjs/askr/jsx-runtime`, or it fails with a `ReferenceError` at runtime.
+
 ### Changed
 
 - Refresh the `oxc-parser` dependency to 0.164.0.

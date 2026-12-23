@@ -101,7 +101,6 @@ export function askrVitePlugin(options: AskrVitePluginOptions = {}): AskrVitePlu
         },
         oxc: {
           jsx: { runtime: "automatic", importSource: "@askrjs/askr" },
-          jsxInject: "import { jsx, jsxs, Fragment } from '@askrjs/askr/jsx-runtime';",
         },
       };
     },
