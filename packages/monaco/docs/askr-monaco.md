@@ -18,6 +18,17 @@ same editor and model. On a real unmount, `onUnmount` runs once before the
 wrapper clears refs and disposes its editor and wrapper-owned model; callers
 should use that hook to dispose registrations they create in `onMount`.
 
+## Loading Monaco
+
+`loadMonaco` may be written inline. Loaders that are the same function, or have
+the same source text, count as one loader, so a re-render does not restart a
+pending load. Passing a loader with different source does. Two loaders made by
+one factory have the same source: give the editor a different `key` to switch
+between them.
+
+`beforeMount` is called once for each editor that is created. Re-renders while it
+is pending wait for that call.
+
 ## Switching files with `path`
 
 Without a `model` prop, the editor keeps one model for each `path` it has shown,

@@ -133,3 +133,46 @@ describe('MonacoEditor beforeMount', () => {
     }
   );
 });
+
+describe('MonacoEditor inline loadMonaco', () => {
+  it('keeps the first load while the editor rerenders', async () => {
+    const fake = createFakeMonaco();
+    const load = deferred<MonacoNamespace>();
+    const calls = vi.fn();
+    const view = editorWith(() => ({
+      loadMonaco: () => {
+        calls();
+        return load.promise;
+      },
+    }));
+    await settle();
+    for (let index = 0; index < 3; index += 1) await view.rerender();
+
+    expect(calls).toHaveBeenCalledTimes(1);
+    load.resolve(fake.monaco);
+    await settle();
+    expect(fake.editors).toHaveLength(1);
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'ignores a load that %ss after unmount and rerenders',
+    async (outcome) => {
+      const fake = createFakeMonaco();
+      const load = deferred<MonacoNamespace>();
+      const onError = vi.fn();
+      const view = editorWith(() => ({
+        loadMonaco: () => load.promise,
+        onError,
+      }));
+      await settle();
+      await view.rerender();
+      view.unmount();
+      if (outcome === 'resolve') load.resolve(fake.monaco);
+      else load.reject(new Error('late'));
+      await settle();
+
+      expect(fake.editors).toHaveLength(0);
+      expect(onError).not.toHaveBeenCalled();
+    }
+  );
+});

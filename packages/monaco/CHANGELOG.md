@@ -8,6 +8,8 @@
 
 - An async `beforeMount` is called once when the editor re-renders while it is
   pending, instead of once per render.
+- An inline `loadMonaco` function no longer restarts the load on every render.
+  While a load is pending, a new loader replaces it only if its source differs.
 - Changing `path` shows the new file's `value` or `defaultValue` instead of the
   previous file's text. Each path now keeps its own model, so returning to it
   restores unsaved text, undo history and view state. These models are disposed

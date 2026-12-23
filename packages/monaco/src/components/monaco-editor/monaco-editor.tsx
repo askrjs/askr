@@ -457,13 +457,24 @@ function applyEditorUpdates(
   }
 }
 
+/**
+ * An inline `loadMonaco` is a new function on every render, so loaders with the
+ * same source are one loader.
+ */
+function isSameLoader(first: MonacoLoader, second: MonacoLoader) {
+  return first === second || String(first) === String(second);
+}
+
 function startLoadingMonaco(
   controller: MonacoController,
   loader: MonacoLoader
 ) {
   const load = loader ?? controller.fallbackLoader;
 
-  if (controller.loadingPromise && controller.loadingLoader === load) {
+  if (
+    controller.loadingPromise &&
+    isSameLoader(controller.loadingLoader, load)
+  ) {
     return;
   }
 
