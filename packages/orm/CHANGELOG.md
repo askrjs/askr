@@ -10,6 +10,13 @@
 
 ### Behavior changes
 
+- Return the types that column builders declare from table methods and query builders, and give them to column codecs:
+  - `bigInt()` is a `bigint` on both databases. PostgreSQL returned a string and SQLite a number, which failed past 2^53. Convert with `Number(value)` where a number is wanted, and remember that `JSON.stringify` rejects a `bigint`.
+  - `date()`, `timestamp()` and `timestampTz()` are the string the database writes, such as `2026-03-01` or `2026-03-01 12:00:00+00`, on both. PostgreSQL returned a `Date`, which moved a `date` with the process time zone. Use `new Date(value)` where a `Date` is wanted.
+  - On SQLite, `boolean()` is `true` or `false` instead of `1` or `0`, and `numeric()` is a string instead of a number.
+
+  Registered queries and `sql` expressions still return what the driver reads.
+
 - Refuse writes in a SQLite transaction opened with `readOnly: true`. They were committed.
 - Cancel a running PostgreSQL query when its `signal` aborts, over a second connection outside the pool. The query ran to its end before. A query that finishes before the cancellation arrives still resolves.
 - Read PostgreSQL histories that have what a definition cannot declare, such as `ON DELETE CASCADE`, deferrable constraints or column collations, instead of refusing them. Each is reported as a warning. `generate` stops before a change that would drop or alter one.
@@ -32,6 +39,7 @@
 
 ### Fixed
 
+- Bind JavaScript booleans on SQLite, as `1` and `0`. Writing or comparing a `boolean()` column with `true` or `false` threw.
 - Give an expired `timeoutMs`, and an `AbortSignal.timeout()`, the `timeout` error category.
 - Do not start a SQLite transaction whose `signal` has already aborted.
 - Generate PostgreSQL migrations that change, drop or add a column default, or add a foreign key to an existing column. A change that cannot be generated now names the table, column and attribute that differ.

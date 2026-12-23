@@ -33,13 +33,20 @@ The runtime and tooling adapters are deliberately separate.
 An adapter must pass values to the driver separately from SQL text and never
 interpolate application data. Placeholder rendering is dialect-owned.
 
+Table methods and query builders return the type each column builder declares:
+`bigInt()` is a `bigint`; `date()`, `timestamp()` and `timestampTz()` are the
+string the database writes; and on SQLite `boolean()` is decoded from `1`/`0` and
+`numeric()` becomes a string (with no more precision than SQLite stored). The
+built-in adapters receive what they need for this on the query options, so a
+custom adapter gets the ORM's best conversion of whatever it returns.
+
 Registered queries return adapter values without decoding or coercion. Generated
 SQLite row fields use `number | string | Uint8Array | null`: SQLite column
 declarations specify affinity rather than enforce a storage class, so even
 `numeric`, `bigint`, and `boolean` columns may contain numbers, text, blobs, or
 null. The built-in `node:sqlite` adapter uses number reads for integers; it does
-not return JavaScript booleans, bigints, or dates. Integers outside the safe
-JavaScript number range raise a driver error. Narrow or validate generated fields
+not return JavaScript booleans, bigints, or dates to registered queries, where
+integers outside the safe JavaScript number range raise an error. Narrow or validate generated fields
 before using a specific value type. Generated PostgreSQL fields follow the
 standard `pg` parsers described in [PostgreSQL tooling](postgres-tooling.md).
 

@@ -6,7 +6,13 @@ import type {
   TelemetryOptions,
   TransactionOptions,
 } from "./adapter";
-import { decodeValue, encodeValue } from "./column-values";
+import {
+  BIGINT_FIELDS,
+  decodeValue,
+  encodeValue,
+  isBigInt,
+  type DecodedQueryOptions,
+} from "./column-values";
 import { normalizeDatabaseError } from "./errors";
 import type { AnyTable, ColumnValue, InferInsert, InferKey, InferPatch, InferRow } from "./schema";
 import { quoteIdentifier } from "./naming";
@@ -115,6 +121,12 @@ function decodeRow<T extends AnyTable>(
       ]),
     ),
   ) as InferRow<T>;
+}
+
+/** Marks a statement whose returned rows are decoded as the table's. */
+function decoded(table: AnyTable, options: QueryOptions): DecodedQueryOptions {
+  const big = Object.values(table.$columns).filter(isBigInt);
+  return { ...options, [BIGINT_FIELDS]: new Set(big.map((column) => column.ast.name)) };
 }
 
 function keyEntries<T extends AnyTable>(
@@ -271,7 +283,7 @@ export class TableClient<T extends AnyTable> {
     const result = await execute(
       this.adapter,
       query,
-      options,
+      decoded(this.definition, options),
       this.telemetry,
       `${this.definition.$name}.get`,
     );
@@ -314,7 +326,7 @@ export class TableClient<T extends AnyTable> {
     const result = await execute(
       this.adapter,
       query,
-      options,
+      decoded(this.definition, options),
       this.telemetry,
       `${this.definition.$name}.insert`,
     );
@@ -379,7 +391,7 @@ export class TableClient<T extends AnyTable> {
     const result = await execute(
       this.adapter,
       query,
-      options,
+      decoded(this.definition, options),
       this.telemetry,
       `${this.definition.$name}.update`,
     );
@@ -517,7 +529,7 @@ export class TableClient<T extends AnyTable> {
           text: `INSERT INTO ${qualifiedTable(this.definition)} (${columns.join(", ")}) VALUES ${tuples.join(", ")}${conflict}${returning ? " RETURNING *" : ""}`,
           values,
         },
-        statementOptions,
+        decoded(this.definition, statementOptions),
         this.telemetry,
         `${this.definition.$name}.${operation}`,
       );

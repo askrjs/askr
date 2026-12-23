@@ -1,5 +1,5 @@
 import type { DatabaseAdapter, QueryOptions } from "./adapter";
-import { decodeValue } from "./column-values";
+import { BIGINT_FIELDS, decodeValue, isBigInt, type DecodedQueryOptions } from "./column-values";
 import { normalizeDatabaseError } from "./errors";
 import { quoteIdentifier } from "./naming";
 import { rewritePlaceholders } from "./placeholders";
@@ -172,6 +172,12 @@ interface ProjectedField {
   column?: AnyColumn | undefined;
 }
 
+/** Marks a query whose rows are decoded by these fields. */
+function decoded(fields: readonly ProjectedField[], options: QueryOptions): DecodedQueryOptions {
+  const big = fields.filter((field) => isBigInt(field.column));
+  return { ...options, [BIGINT_FIELDS]: new Set(big.map((field) => field.alias)) };
+}
+
 function mapRow<Row>(
   row: Record<string, unknown>,
   fields: readonly ProjectedField[],
@@ -336,7 +342,10 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
   async execute(options: QueryOptions = {}): Promise<readonly Row[]> {
     const compiled = compileState(this.state, this.adapter.dialect);
     try {
-      const result = await this.adapter.execute<Record<string, unknown>>(compiled.query, options);
+      const result = await this.adapter.execute<Record<string, unknown>>(
+        compiled.query,
+        decoded(compiled.fields, options),
+      );
       return result.rows.map((row) => mapRow<Row>(row, compiled.fields, this.adapter));
     } catch (error) {
       throw normalizeDatabaseError(error);
@@ -356,10 +365,10 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
       toSQL: () => compiled.query,
       execute: async (options = {}) => {
         try {
-          const result = await this.adapter.execute<Record<string, unknown>>(compiled.query, {
-            ...options,
-            preparedName: name,
-          });
+          const result = await this.adapter.execute<Record<string, unknown>>(
+            compiled.query,
+            decoded(compiled.fields, { ...options, preparedName: name }),
+          );
           return result.rows.map((row) => mapRow<Row>(row, compiled.fields, this.adapter));
         } catch (error) {
           throw normalizeDatabaseError(error);
@@ -375,7 +384,10 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
     }
     const compiled = compileState(this.state, this.adapter.dialect);
     const adapter = this.adapter;
-    const source = this.adapter.stream<Record<string, unknown>>(compiled.query, options);
+    const source = this.adapter.stream<Record<string, unknown>>(
+      compiled.query,
+      decoded(compiled.fields, options),
+    );
 
     return {
       async *[Symbol.asyncIterator]() {

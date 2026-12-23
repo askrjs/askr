@@ -17,6 +17,7 @@ import { createPostgresTooling } from "./postgres-tooling";
 import { assertLockTimeout } from "./migration-options";
 import { waitForMigrationLock } from "./migration-lock";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
+import { BIGINT_FIELDS, DateTimeValue, type DecodedQueryOptions } from "./column-values";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
 
 const MIGRATION_LOCK_KEY = "4707438161740729";
@@ -26,6 +27,25 @@ export interface PostgresOptions {
   readonly url?: string | (() => string);
   readonly shadowUrl?: string | (() => string);
   readonly pool?: Omit<PoolConfig, "connectionString">;
+}
+
+/** The type ids of `date`, `timestamp` and `timestamptz`. */
+const DATE_TIME_TYPES = new Set([1082, 1114, 1184]);
+
+type TypeParsers = typeof import("pg").types;
+/** The loaded `pg`, whose parsers serve a pool that configures none. */
+let pg: typeof import("pg");
+
+/** The pool's type parsers, keeping the text of each date and time beside what they read. */
+function withDateTimeText(pool: PoolType): Pick<TypeParsers, "getTypeParser"> {
+  const types = (pool as unknown as { options: { types?: TypeParsers } }).options.types ?? pg.types;
+  return {
+    getTypeParser: ((id: number, format?: "text") => {
+      const parse = types.getTypeParser(id, format);
+      if (!DATE_TIME_TYPES.has(id) || format === ("binary" as string)) return parse;
+      return (text: string) => new DateTimeValue(text, parse(text));
+    }) as TypeParsers["getTypeParser"],
+  };
 }
 
 const URLS = {
@@ -92,6 +112,11 @@ class PgAdapter implements DatabaseAdapter {
     return this.scope;
   }
 
+  private typesFor(options: DecodedQueryOptions) {
+    const pool = this.pool ?? this.client?.pool;
+    return options[BIGINT_FIELDS] && pool ? { types: withDateTimeText(pool) } : {};
+  }
+
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) throw options.signal.reason;
     this.scope.ended.throwIfAborted();
@@ -100,6 +125,7 @@ class PgAdapter implements DatabaseAdapter {
         text: query.text,
         values: query.values,
         ...(options.preparedName ? { name: options.preparedName } : {}),
+        ...this.typesFor(options),
         ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
       },
       options.signal,
@@ -170,7 +196,7 @@ class PgAdapter implements DatabaseAdapter {
       if (options.signal?.aborted) throw options.signal.reason;
       const { default: QueryStream } = await import("pg-query-stream");
       if (options.signal?.aborted) throw options.signal.reason;
-      cursor = new QueryStream(query.text, [...query.values]);
+      cursor = new QueryStream(query.text, [...query.values], this.typesFor(options));
       rows = await client.openStream<Row>(cursor, end, this.scope.ended);
     } catch (error) {
       owned?.release();
@@ -410,6 +436,7 @@ async function createPool(
       cause: error,
     });
   }
+  pg = module;
   try {
     await import("pg-query-stream");
   } catch (error) {

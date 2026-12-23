@@ -35,7 +35,7 @@ export class CheckedOutClient {
 
   constructor(
     private readonly client: PoolClient,
-    private readonly pool: Pool,
+    readonly pool: Pool,
   ) {
     // A connection can fail before its caller gets it; the caller still receives that error.
     const error = lost.get(client);

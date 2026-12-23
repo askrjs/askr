@@ -18,6 +18,7 @@ import { expectedOnAbort, SerialQueue } from "./serial-queue";
 import { readSqliteSchema } from "./sqlite-structure";
 import { assertLockTimeout, UNQUEUED_READ } from "./migration-options";
 import { waitForMigrationLock } from "./migration-lock";
+import { BIGINT_FIELDS, type DecodedQueryOptions } from "./column-values";
 
 /** Options accepted by {@link sqlite}. */
 export interface SqliteOptions {
@@ -105,7 +106,24 @@ function sqliteQuery(query: SqlQuery): SqlQuery {
 
 /** Leads with empty named parameters so `node:sqlite` never reads an object value as them. */
 function bindings(query: SqlQuery): never[] {
-  return [{}, ...query.values] as never[];
+  // `node:sqlite` binds no booleans, and SQLite stores them as integers.
+  const values = query.values.map((value) => (typeof value === "boolean" ? Number(value) : value));
+  return [{}, ...values] as never[];
+}
+
+/**
+ * Turns the integers of a row read with `setReadBigInts` back into numbers, except in the fields
+ * of `bigint` columns, which hold any 64-bit value.
+ */
+function narrowIntegers(row: unknown, bigFields: ReadonlySet<string>): unknown {
+  const record = row as Record<string, unknown>;
+  for (const [field, value] of Object.entries(record)) {
+    if (typeof value !== "bigint" || bigFields.has(field)) continue;
+    if (value > Number.MAX_SAFE_INTEGER || value < Number.MIN_SAFE_INTEGER)
+      throw new RangeError(`Value is too large to be represented as a JavaScript number: ${value}`);
+    record[field] = Number(value);
+  }
+  return record;
 }
 
 class SqliteAdapter implements DatabaseAdapter {
@@ -239,13 +257,17 @@ class SqliteAdapter implements DatabaseAdapter {
     return statement;
   }
 
-  private perform<Row>(query: SqlQuery): ExecutionResult<Row> {
+  private perform<Row>(query: SqlQuery, options: DecodedQueryOptions = {}): ExecutionResult<Row> {
     this.assertOpen();
     this.settleStreams();
     const compiled = sqliteQuery(query);
     const statement = this.prepare(compiled.text);
     if (statement.columns().length > 0) {
-      const rows = statement.all(...bindings(compiled)) as Row[];
+      const big = options[BIGINT_FIELDS];
+      // Set every time: a reused statement keeps what was set last.
+      statement.setReadBigInts(Boolean(big?.size));
+      let rows = statement.all(...bindings(compiled)) as Row[];
+      if (big?.size) rows = rows.map((row) => narrowIntegers(row, big) as Row);
       return { rows, rowCount: rows.length };
     }
     const result = statement.run(...bindings(compiled));
@@ -256,10 +278,10 @@ class SqliteAdapter implements DatabaseAdapter {
     if (options.signal?.aborted) return Promise.reject(options.signal.reason);
     const abandoned = this.abandoned();
     if (abandoned) return Promise.reject(abandoned.reason);
-    if (this.currentOwner()) return Promise.resolve(this.perform<Row>(query));
+    if (this.currentOwner()) return Promise.resolve(this.perform<Row>(query, options));
     return this.queue.run(async () => {
       if (options.signal?.aborted) throw options.signal.reason;
-      return this.perform<Row>(query);
+      return this.perform<Row>(query, options);
     });
   }
 
@@ -293,7 +315,8 @@ class SqliteAdapter implements DatabaseAdapter {
     }
   }
 
-  async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
+  async *stream<Row>(query: SqlQuery, options: DecodedQueryOptions = {}): AsyncIterable<Row> {
+    const big = options[BIGINT_FIELDS];
     this.assertNotAbandoned();
     const owner = this.currentOwner();
     const release = owner ? undefined : await this.queue.acquire();
@@ -311,7 +334,7 @@ class SqliteAdapter implements DatabaseAdapter {
       try {
         const part = cursor!.next();
         if (part.done) end();
-        else rows.push(part.value);
+        else rows.push(big?.size ? narrowIntegers(part.value, big) : part.value);
       } catch (error) {
         failure = { error };
         end();
@@ -328,6 +351,7 @@ class SqliteAdapter implements DatabaseAdapter {
       this.assertOpen();
       const compiled = sqliteQuery(query);
       const statement = this.database.prepare(compiled.text);
+      statement.setReadBigInts(Boolean(big?.size));
       cursor = statement.iterate(...bindings(compiled));
       this.streams.add(settle);
       if (release) this.queue.onWaiter(settle);
