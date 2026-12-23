@@ -14,7 +14,12 @@ import type {
 } from '../../common/component';
 import type { Props } from '../../common/props';
 import { Owner, getOwner, runWithOwner, type Cleanup } from '../reactive/owner';
-import { Computation, Signal, writeHeld } from '../reactive/graph';
+import {
+  Computation,
+  Signal,
+  writeHeld,
+  type HeldWrite,
+} from '../reactive/graph';
 import { schedule, type Job } from '../reactive/scheduler';
 import { withRendering } from './render-state';
 import { isTimingRenders, reportRenderTime } from './diagnostics';
@@ -55,7 +60,18 @@ export function setRenderHost(host: RenderHost): void {
 }
 
 /** The current value of one provider of a lexical scope. */
-export class ScopeCell extends Signal<unknown> {}
+export class ScopeCell extends Signal<unknown> {
+  /**
+   * Writes whose readers are stale and not yet scheduled. Kept here, not in a
+   * commit callback: a provider that renders again before it commits discards
+   * the callbacks of the earlier render.
+   */
+  readonly unpublished: HeldWrite[] = [];
+
+  readonly publish = (): void => {
+    for (const write of this.unpublished.splice(0)) write.publish();
+  };
+}
 
 export class ComponentInstance extends Owner {
   fn: ComponentFunction;
@@ -226,18 +242,22 @@ export class ComponentInstance extends Owner {
       return;
     }
     const previous = cell.peek();
-    if (Object.is(previous, value)) return;
-    const write = writeHeld(cell, value);
-    if (write) this.onCommitSync(write.publish);
-    const previousRevision = this.contextRevision;
-    this.contextRevision = ++nextContextRevision;
-    contextEpoch++;
-    recordUndo(() => {
-      this.contextRevision = previousRevision;
+    if (!Object.is(previous, value)) {
+      const write = writeHeld(cell, value);
+      cell.unpublished.push(write);
+      const previousRevision = this.contextRevision;
+      this.contextRevision = ++nextContextRevision;
       contextEpoch++;
-      if (write) write.revert();
-      else cell._value = previous;
-    });
+      recordUndo(() => {
+        this.contextRevision = previousRevision;
+        contextEpoch++;
+        const index = cell.unpublished.indexOf(write);
+        if (index >= 0) cell.unpublished.splice(index, 1);
+        write.revert();
+      });
+    }
+    // Every render with readers still to schedule asks again.
+    if (cell.unpublished.length) this.onCommitSync(cell.publish);
   }
 
   /** Replace props for the render that follows; undone if it is discarded. */

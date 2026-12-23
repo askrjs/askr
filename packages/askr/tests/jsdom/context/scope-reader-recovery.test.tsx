@@ -266,4 +266,54 @@ describe('scope readers that fail or run later', () => {
     expect(container.querySelector('em')).not.toBeNull();
     expect(container.querySelector('b')).toBeNull();
   });
+
+  it.each([
+    ['with other readers', true],
+    ['without other readers', false],
+  ])(
+    'should drop a derived value first read in a discarded render, %s',
+    (_, others) => {
+      // Stable functions, so only a change to what they read recomputes them.
+      const readTheme = () => readScope(Theme);
+      let theme!: () => string;
+      const mark = () => `${theme()}!`;
+      function Holder(props: { shown: boolean }) {
+        theme = derive(readTheme);
+        const marked = derive(mark);
+        return <b data-out={'true'}>{props.shown ? marked() : 'hidden'}</b>;
+      }
+      let fail = true;
+      function Boom() {
+        if (readScope(Theme) === 'dark' && fail) throw new Error('boom');
+        return null;
+      }
+      let apply!: (theme: string, shown: boolean) => void;
+      function App() {
+        const [theme, setValue] = state('light');
+        const [show, setShow] = state(false);
+        apply = (nextTheme, nextShow) => {
+          setValue(nextTheme);
+          setShow(nextShow);
+        };
+        return (
+          <Theme value={theme()}>
+            <Holder shown={show()} />
+            <Boom />
+            {others ? <i>{() => readScope(Theme)}</i> : null}
+          </Theme>
+        );
+      }
+      mount(() => <App />);
+
+      apply('dark', true);
+      expect(() => flushScheduler()).toThrow('boom');
+      fail = false;
+      apply('light', false);
+      flushScheduler();
+      apply('light', true);
+      flushScheduler();
+
+      expect(shown()).toBe('light!');
+    }
+  );
 });

@@ -515,22 +515,11 @@ export interface HeldWrite {
 /**
  * Write a value a render pass may still abandon. Everything downstream is
  * marked stale at once, so work the pass does itself reads the new value, but
- * nothing is scheduled until `publish()`. Returns null when nothing observes
- * `signal`; restore the value yourself then.
+ * nothing is scheduled until `publish()`.
  */
-export function writeHeld<T>(signal: Signal<T>, value: T): HeldWrite | null {
-  if (!signal._observers?.size) {
-    signal._value = value;
-    return null;
-  }
+export function writeHeld<T>(signal: Signal<T>, value: T): HeldWrite {
   const previous = signal._value;
-  const downstream = new Set<Computation>(signal._observers);
-  // A set's iterator also visits what is added while it runs.
-  for (const computation of downstream) {
-    for (const observer of computation._observers ?? EMPTY_OBSERVERS) {
-      downstream.add(observer);
-    }
-  }
+  const downstream = downstreamOf(signal);
   const restores = Array.from(downstream, snapshot);
   const woken: Computation[] = [];
   const outer = held;
@@ -540,10 +529,16 @@ export function writeHeld<T>(signal: Signal<T>, value: T): HeldWrite | null {
   } finally {
     held = outer;
   }
+  // Stale and not scheduled is what a dropped run is: a later change, such as
+  // a reader's own state, marks and schedules it again.
+  for (const computation of downstream) {
+    if (computation.stale) computation._dropped = true;
+  }
   return {
     publish() {
       for (const computation of woken) {
         if (computation.stale && !computation.disposed) {
+          computation._dropped = false;
           computation._schedule!(computation);
         }
       }
@@ -551,18 +546,36 @@ export function writeHeld<T>(signal: Signal<T>, value: T): HeldWrite | null {
     revert() {
       signal._value = previous;
       for (const restore of restores) restore();
+      // A derived value first computed since the write holds the abandoned
+      // value and was in no snapshot.
+      for (const computation of downstreamOf(signal)) {
+        if (computation._derived && !downstream.has(computation)) {
+          computation.deferRetry();
+        }
+      }
     },
   };
 }
 
-const EMPTY_OBSERVERS: ReadonlySet<Computation> = new Set();
+/** Everything that reads `source`, directly or through other computations. */
+function downstreamOf(source: Source): Set<Computation> {
+  const found = new Set<Computation>(source._observers);
+  // A set's iterator also visits what is added while it runs.
+  for (const computation of found) {
+    for (const observer of computation._observers ?? []) found.add(observer);
+  }
+  return found;
+}
 
 /** How to put `computation` back as it is now. */
 function snapshot(computation: Computation): () => void {
   const state = computation._state;
   const dropped = computation._dropped;
+  // Marked again since the held write, by a change that stays: leave it stale.
+  const remarked = () => computation.stale && !computation._dropped;
   if (!computation._derived) {
     return () => {
+      if (remarked()) return;
       computation._state = state;
       computation._dropped = dropped;
     };
@@ -571,7 +584,7 @@ function snapshot(computation: Computation): () => void {
   const { _value, _error, _hasError, _hasValue } = computation;
   const sources = new Set(computation._sources ?? []);
   return () => {
-    if (computation.disposed) return;
+    if (computation.disposed || remarked()) return;
     if (computation._schedule) {
       computation.invalidate();
       return;
