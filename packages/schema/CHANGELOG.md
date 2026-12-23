@@ -32,6 +32,12 @@
 
 - Report every issue for large nested arrays and objects instead of throwing a
   `RangeError`.
+- The JSON Schema of `schema.allOf` now means the same to a standard validator
+  as to `safeParse` when a member is a component from `createApi().schema()`, a
+  nested `allOf` or an optional object. Such a member is written inline without
+  `additionalProperties: false`, or without its own
+  `unevaluatedProperties: false`, and the whole has
+  `unevaluatedProperties: false`. Other documents are unchanged.
 
 ## 0.7.0 - 2026-12-12
 

@@ -50,12 +50,14 @@ lists.
 `unevaluatedProperties: false` is supported beside `allOf` on a schema with
 `type: object`, which is what `askr openapi` writes for `schema.allOf` of objects
 that reject unknown keys. The members are objects and further `allOf` schemas,
-inline or referenced; `oneOf`, `anyOf`, `enum` and nullable members are
-rejected. A key is accepted when one member declares it, or has
+inline or referenced, and `oneOf` or `anyOf` of objects and `null` in which each
+object sets `additionalProperties` or is a closing `allOf`. Other unions, `enum`
+and `nullable: true` members are rejected. A key is accepted when one member declares it, or has
 `additionalProperties` that accepts it. As with `schema.allOf` on the server, a
 member with `additionalProperties: false`, such as a referenced component, does
 not reject the keys of the other members. This is looser than JSON Schema, under
-which such a member would reject them.
+which such a member would reject them. `askr openapi` writes such members open,
+so its documents do not depend on this.
 
 ## Client method names
 

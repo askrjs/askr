@@ -390,7 +390,8 @@ function responseSchema(operation: Json, at: string, success: boolean) {
 }
 type Direction = "request" | "response";
 // In a validator, `member` marks a schema inside an `allOf` that closes its
-// members: an object there accepts only the keys that it declares itself.
+// members: an object there accepts only the keys that it declares itself. A
+// union there is supported when its objects say what they do with other keys.
 type ValidatorEmitter = (value: Json, at: string, direction: Direction, member?: boolean) => string;
 const NUMERIC_KEYWORDS = [
   "minimum",
@@ -431,10 +432,11 @@ function validatorExpression(
   at: string,
   direction: Direction,
   reference: (ref: string, at: string, direction: Direction, member: boolean) => string,
+  fitsMember: (schema: Json) => boolean,
   member = false,
 ): string {
   const render = (child: Json, path: string, inMember = false) =>
-    validatorExpression(child, path, direction, reference, inMember);
+    validatorExpression(child, path, direction, reference, fitsMember, inMember);
   if (value.format !== undefined && typeof value.format !== "string")
     fail("Expected a string", at + "/format");
   const check = (...keys: string[]) => {
@@ -447,11 +449,11 @@ function validatorExpression(
     check("$ref");
     return reference(value.$ref, at, direction, member);
   }
+  const branches = value.oneOf ?? value.anyOf;
   if (
     member &&
     (value.nullable === true ||
-      value.oneOf ||
-      value.anyOf ||
+      (branches && !branches.every(fitsMember)) ||
       "const" in value ||
       value.enum ||
       (value.type !== undefined && value.type !== "object") ||
@@ -1091,17 +1093,21 @@ export async function loadOpenApi(input: string, options: OpenApiLoadOptions = {
 // No component name has `$` before a letter.
 const MEMBER = "$Member";
 /**
- * Whether a component's validator serves as such a member too. It does not if an
- * object in it leaves `additionalProperties` out, and no other schema can.
+ * Whether a schema's validator, or a component's, serves as such a member too.
+ * It does not if an object in it leaves `additionalProperties` out, and only
+ * objects, `allOf`s and unions of them can.
  */
-function memberCheck(schemas: Json): (name: string) => boolean {
+function memberCheck(schemas: Json) {
   const known = new Map<string, boolean>();
   const fits = (schema: Json): boolean => {
     if (schema.nullable === true || Array.isArray(schema.type)) return false;
     if (schema.$ref) return component(pointerPart(String(schema.$ref).split("/").at(-1)!));
-    if (schema.oneOf || schema.anyOf || "const" in schema || schema.enum || schema.items)
-      return false;
-    if (schema.allOf) return schema.allOf.every(fits);
+    if ("const" in schema || schema.enum || schema.items) return false;
+    if (schema.oneOf || schema.anyOf) return (schema.oneOf ?? schema.anyOf).every(fits);
+    // Such an `allOf` closes itself.
+    if (schema.allOf) return closesMembers(schema) || schema.allOf.every(fits);
+    // `null` has no keys.
+    if (schema.type === "null") return true;
     return schema.type === "object" && schema.additionalProperties !== undefined;
   };
   const component = (name: string) => {
@@ -1110,7 +1116,7 @@ function memberCheck(schemas: Json): (name: string) => boolean {
       known.set(name, (result = Object.hasOwn(schemas, name) && fits(schemas[name])));
     return result;
   };
-  return component;
+  return { fits, component };
 }
 
 /** The name of an operation's method on the client. */
@@ -1173,7 +1179,7 @@ export function generateFiles(
     names.set(safe, name);
   }
   rejectCircularAliases(schemas);
-  const fitsMember = memberCheck(schemas);
+  const memberFit = memberCheck(schemas);
   const schemaLines = [...names].map(
     ([safe, original]) =>
       `export type ${safe} = ${schemaType(schemas, schemas[original], pointer("components", "schemas", original))};`,
@@ -1270,7 +1276,7 @@ export function generateFiles(
           const name = usage === "request" ? (requestNames.get(base) ?? base) : base;
           if (!Object.hasOwn(schemas, original)) fail("Unknown component reference", location);
           schemaReferences.add(name);
-          const closed = inMember && !fitsMember(original);
+          const closed = inMember && !memberFit.component(original);
           const validator = closed ? name + MEMBER : name;
           if (!validators.has(validator)) {
             validators.set(validator, "");
@@ -1286,7 +1292,7 @@ export function generateFiles(
           }
           return `s.raw<${name}>({}, value => validate${validator}.safeParse(value))`;
         };
-        return validatorExpression(value, at, direction, reference, member);
+        return validatorExpression(value, at, direction, reference, memberFit.fits, member);
       };
       if (operation.callbacks) fail("Callbacks are unsupported", `${at}/callbacks`, id);
       const parametersByIdentity = new Map<string, Json>();

@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The OpenAPI document for `schema.allOf` no longer makes standard validators
+  refuse data that the server accepts. A component that rejects unknown keys is
+  written inline and open where it is a member of the `allOf`, which then has
+  `unevaluatedProperties: false`; the component itself stays closed. Only
+  documents with such a member change. Needs the matching `@askrjs/schema`.
 - Accept declared integer, number, boolean and single-value array params, query
   and headers. They previously answered 422 to every request. Schemas that already
   accepted the text receive it unchanged.

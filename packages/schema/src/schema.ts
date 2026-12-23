@@ -540,20 +540,59 @@ function childSchemas<T extends readonly Schema[]>(values: T, builder: string): 
   ) as unknown as T;
 }
 
-function allOfProjection(values: readonly Schema[]): Record<string, unknown> {
-  let composesStrictObjects = false;
+/**
+ * A reference to a component keeps the component's projection under this key, so
+ * that `allOf` can see through it. `createApi().schema()` sets it.
+ */
+const referenceTarget = Symbol.for("@askrjs/schema.referenceTarget");
+
+/**
+ * The built projections that reject the keys they do not declare: strict objects
+ * and `allOf`s of them. A hand-written schema is not one, because its parser
+ * decides for itself what it accepts.
+ */
+const closedProjections = new WeakSet<object>();
+
+/**
+ * The form of a member that leaves unknown keys to the enclosing `allOf`, or
+ * undefined if the member is not closed on its own. A union stays as it is,
+ * because it does not report the keys that its branches reject.
+ */
+function openMember(projection: JsonSchema): Record<string, unknown> | undefined {
+  const target = (projection as { [referenceTarget]?: JsonSchema })[referenceTarget];
+  if (target) return openMember(target);
+  if (!closedProjections.has(projection)) return undefined;
+  const {
+    additionalProperties: _additionalProperties,
+    unevaluatedProperties: _unevaluatedProperties,
+    ...open
+  } = projection;
+  // An `allOf` gets `type: "object"` from its members.
+  if (open.allOf) delete (open as Record<string, unknown>).type;
+  return open;
+}
+
+function allOfSchema<T>(
+  values: readonly Schema[],
+  parse: Parser<T>,
+): Schema<T> {
+  let closes = false;
   const projections = values.map((value) => {
-    if (!("kind" in value) || value.kind !== "object") return value.jsonSchema;
-    if (value.jsonSchema.additionalProperties !== false) return value.jsonSchema;
-    composesStrictObjects = true;
-    const { additionalProperties: _additionalProperties, ...projection } = value.jsonSchema;
-    return projection;
+    const open = openMember(value.jsonSchema);
+    if (!open) return value.jsonSchema;
+    closes = true;
+    return open;
   });
-  return {
-    ...(composesStrictObjects ? { type: "object" } : {}),
-    allOf: canonicalProjectionArray(projections),
-    ...(composesStrictObjects ? { unevaluatedProperties: false } : {}),
-  };
+  const result = make<T>(
+    {
+      ...(closes ? { type: "object" } : {}),
+      allOf: canonicalProjectionArray(projections),
+      ...(closes ? { unevaluatedProperties: false } : {}),
+    },
+    parse,
+  );
+  if (closes) closedProjections.add(result.jsonSchema);
+  return result;
 }
 
 function isOneEditAway(left: string, right: string): boolean {
@@ -749,6 +788,7 @@ function object<T extends Record<string, Schema>>(
       } satisfies StrictObject,
     });
   }
+  if (additional === undefined || additional === false) closedProjections.add(result.jsonSchema);
   return result;
 }
 
@@ -1061,7 +1101,7 @@ export const schema = Object.freeze({
       if (truncated) return parse(input, path);
       return ok(output as UnionToIntersection<InferSchema<T[number]>>);
     };
-    return make(allOfProjection(children), parse);
+    return allOfSchema(children, parse);
   },
   /**
    * Creates a schema from a hand-written JSON Schema and parser, for cases the built-in

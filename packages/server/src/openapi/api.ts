@@ -198,8 +198,14 @@ export function createApi<Dependencies = undefined>(
     schema<const Value extends Schema>(name: string, value: Value): Value {
       if (schemas.has(name)) errors.push(`duplicate schema component ${name}`);
       schemas.set(name, value.jsonSchema);
+      const reference = Object.defineProperty(
+        { $ref: `#/components/schemas/${name}` },
+        // Lets `schema.allOf` of `@askrjs/schema` see what the reference names.
+        Symbol.for("@askrjs/schema.referenceTarget"),
+        { value: value.jsonSchema },
+      );
       return {
-        jsonSchema: { $ref: `#/components/schemas/${name}` },
+        jsonSchema: reference,
         // Keeps what `@askrjs/schema` records on its parsers, for `allOf`.
         safeParse: Object.assign(
           (input: unknown, options?: Parameters<typeof value.safeParse>[1]) =>
