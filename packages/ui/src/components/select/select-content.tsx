@@ -12,6 +12,7 @@ import { collectJsxElements } from '../_internal/jsx';
 import { registerRenderedPartId } from '../_internal/ssr-id-association';
 import { trackCompositeOrder } from '../_internal/virtual-composite';
 import { rovingFocus } from '../_internal/roving-focus';
+import { handleBoundaryKeyDown } from '../_internal/boundary-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
 import { SelectItem } from './select-item';
@@ -166,6 +167,14 @@ export function SelectContent(
         return;
       }
 
+      handleBoundaryKeyDown(event, {
+        itemCount: root.resolvedState.itemCount,
+        collection,
+        onNavigate: (index) => {
+          root.setCurrentIndex(index);
+          root.focusItem(index);
+        },
+      });
       nav.container.onKeyDown?.(event);
 
       if (event.defaultPrevented) {

@@ -1,3 +1,4 @@
+import { state } from '@askrjs/askr';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   Dropdown,
@@ -14,6 +15,9 @@ import {
   MenubarContent,
   MenubarItem,
   MenubarMenu,
+  MenubarSub,
+  MenubarSubContent,
+  MenubarSubTrigger,
   MenubarTrigger,
 } from '../../../../../src/components/menubar';
 import {
@@ -61,7 +65,7 @@ async function scrollViewport(
   top: number,
   flushes: number
 ): Promise<number> {
-  viewport.scrollTop = top;
+  viewport.scrollTo({ top, behavior: 'instant' });
   const scrolledTo = viewport.scrollTop;
   viewport.dispatchEvent(new Event('scroll'));
   await flushTimes(flushes);
@@ -346,5 +350,150 @@ export async function rowOwnedComposite(root: HTMLElement) {
           row.querySelectorAll<HTMLElement>('[data-roving-index]')
         ).map((item) => item.dataset.rovingIndex)
       ),
+  };
+}
+
+const many = Array.from({ length: 10_000 }, (_, index) => index);
+
+/** A virtualized list whose items between `from` and `to` are disabled. */
+export async function disabledBoundary(
+  root: HTMLElement,
+  options: {
+    name: string;
+    from: number;
+    to: number;
+    header?: number;
+    scrollBehavior?: 'smooth';
+  }
+) {
+  const { name, from, to, header, scrollBehavior = 'auto' } = options;
+  let setRowHeight: (height: number) => void = () => {};
+  const list = (row: (index: number) => JSX.Element) => {
+    // One component for every render, or focusing a row would replace it.
+    const Row = ({ item }: { item: number }) =>
+      item === header ? <div>Section</div> : row(item);
+    const List = () => {
+      const [rowHeight, set] = state(20);
+      setRowHeight = set;
+      return (
+        <VirtualList
+          style={{ height: '60px', overflowY: 'auto', scrollBehavior }}
+          items={many}
+          rowHeight={rowHeight()}
+          getKey={(index) => String(index)}
+          rowComponent={Row}
+        />
+      );
+    };
+    return <List />;
+  };
+  const off = (index: number) => index >= from && index <= to;
+  const menubarItems = () =>
+    list((index) => (
+      <MenubarItem disabled={off(index)}>{`Item ${index}`}</MenubarItem>
+    ));
+  const trees: Record<string, () => JSX.Element> = {
+    Menu: () => (
+      <Menu>
+        <MenuContent>
+          {list((index) => (
+            <MenuItem disabled={off(index)}>{`Item ${index}`}</MenuItem>
+          ))}
+        </MenuContent>
+      </Menu>
+    ),
+    Select: () => (
+      <Select open>
+        <SelectContent>
+          {list((index) => (
+            <SelectItem value={String(index)} disabled={off(index)}>
+              {`Item ${index}`}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    ),
+    Dropdown: () => (
+      <Dropdown open>
+        <DropdownContent>
+          {list((index) => (
+            <DropdownItem value={String(index)} disabled={off(index)}>
+              {`Item ${index}`}
+            </DropdownItem>
+          ))}
+        </DropdownContent>
+      </Dropdown>
+    ),
+    Menubar: () => (
+      <Menubar>
+        {list((index) => (
+          <MenubarMenu value={String(index)}>
+            <MenubarTrigger disabled={off(index)}>
+              {`Item ${index}`}
+            </MenubarTrigger>
+          </MenubarMenu>
+        ))}
+      </Menubar>
+    ),
+    'Menubar menu': () => (
+      <Menubar>
+        <MenubarMenu value="file">
+          <MenubarTrigger>File</MenubarTrigger>
+          <MenubarContent>{menubarItems()}</MenubarContent>
+        </MenubarMenu>
+      </Menubar>
+    ),
+    'Menubar submenu': () => (
+      <Menubar>
+        <MenubarMenu value="file">
+          <MenubarTrigger>File</MenubarTrigger>
+          <MenubarContent>
+            <MenubarSub value="share">
+              <MenubarSubTrigger>Share</MenubarSubTrigger>
+              <MenubarSubContent>{menubarItems()}</MenubarSubContent>
+            </MenubarSub>
+          </MenubarContent>
+        </MenubarMenu>
+      </Menubar>
+    ),
+  };
+  mount(trees[name]!(), root);
+  await flushUpdates();
+  const press = async (slot: string) => {
+    document.querySelector<HTMLElement>(`[data-slot="${slot}"]`)?.click();
+    await flushTimes(3);
+    await nextAnimationFrame();
+  };
+  if (name.startsWith('Menubar ')) await press('menubar-trigger');
+  if (name === 'Menubar submenu') await press('menubar-sub-trigger');
+  await nextAnimationFrame();
+
+  const viewport = () =>
+    document.querySelector<HTMLElement>('[data-slot="virtual-list"]')!;
+  const find = (label: string) =>
+    Array.from(
+      viewport().querySelectorAll<HTMLElement>('[data-roving-index]')
+    ).find((node) => node.textContent?.trim() === label);
+  let frame = 0;
+  let lost = 0;
+  const watch = () => {
+    if (document.activeElement === document.body) lost += 1;
+    frame = requestAnimationFrame(watch);
+  };
+
+  return {
+    start: async (index: number) => {
+      await scrollViewport(viewport(), index * 20, 3);
+      await nextAnimationFrame();
+      await nextAnimationFrame();
+      find(`Item ${index}`)!.focus();
+      await nextAnimationFrame();
+      cancelAnimationFrame(frame);
+      lost = 0;
+      frame = requestAnimationFrame(watch);
+      return activeText();
+    },
+    focused: () => ({ text: activeText(), lost }),
+    setRowHeight: (height: number) => setRowHeight(height),
   };
 }

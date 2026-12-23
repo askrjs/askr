@@ -49,6 +49,119 @@ test.describe('virtualized composite navigation', () => {
     });
   }
 
+  for (const name of ['Menu', 'Select', 'Dropdown', 'Menubar']) {
+    test(`should move ${name} focus to both ends of the dataset with End and Home`, async ({
+      page,
+      render,
+      run,
+    }) => {
+      await render('compositeBeyondWindow', { name });
+      await run('scrollTo', 800);
+      await run('click', 'Item 42');
+      await run('focus', 'Item 42');
+
+      await page.keyboard.press('End');
+      await expect
+        .poll(() => windowedNavigation(run))
+        .toEqual({ startsBeyond40: true, activeText: 'Item 99' });
+
+      await page.keyboard.press('Home');
+      await expect
+        .poll(() => windowedNavigation(run))
+        .toEqual({ startsBeyond40: false, activeText: 'Item 0' });
+    });
+  }
+
+  for (const name of [
+    'Menu',
+    'Select',
+    'Dropdown',
+    'Menubar',
+    'Menubar menu',
+    'Menubar submenu',
+  ]) {
+    const cases = [
+      { key: 'End', from: 9999, to: 9999, start: 2, end: 9998 },
+      { key: 'Home', from: 0, to: 0, start: 9999, end: 1 },
+      { key: 'End', from: 9700, to: 9999, start: 2, end: 9699 },
+      { key: 'Home', from: 0, to: 299, start: 9999, end: 300 },
+      // Nothing else is enabled.
+      { key: 'End', from: 3, to: 9999, start: 2, end: 2 },
+      // A row without an item, such as a section header. `from > to` is empty.
+      { key: 'End', from: 1, to: 0, header: 9999, start: 2, end: 9998 },
+      { key: 'Home', from: 1, to: 0, header: 0, start: 9999, end: 1 },
+      { key: 'End', from: 9700, to: 9999, header: 9800, start: 2, end: 9699 },
+    ];
+    for (const { key, from, to, header, start, end } of cases) {
+      test(`should step ${name} past disabled rows on ${key} (${from}-${to}, header ${header})`, async ({
+        page,
+        render,
+        run,
+      }) => {
+        await render('disabledBoundary', { name, from, to, header });
+        expect(await run('start', start)).toBe(`Item ${start}`);
+
+        await page.keyboard.press(key);
+
+        await expect
+          .poll(() => run('focused'), { timeout: 30_000 })
+          .toEqual({ text: `Item ${end}`, lost: 0 });
+        // Later frames must not move focus again, and keys still work.
+        await page.waitForTimeout(300);
+        expect(await run('focused')).toEqual({ text: `Item ${end}`, lost: 0 });
+        const next = name === 'Menubar' ? 'ArrowLeft' : 'ArrowUp';
+        if (end > 300) {
+          await page.keyboard.press(next);
+          await expect
+            .poll(() => run('focused'))
+            .toEqual({ text: `Item ${end - 1}`, lost: 0 });
+        }
+      });
+    }
+  }
+
+  for (const name of ['Menu', 'Select', 'Dropdown', 'Menubar']) {
+    test(`should move ${name} focus with End and Home in a list that scrolls smoothly`, async ({
+      page,
+      render,
+      run,
+    }) => {
+      await render('disabledBoundary', {
+        name,
+        from: 9700,
+        to: 9999,
+        scrollBehavior: 'smooth',
+      });
+      expect(await run('start', 2)).toBe('Item 2');
+
+      await page.keyboard.press('End');
+      await expect
+        .poll(() => run('focused'), { timeout: 30_000 })
+        .toEqual({ text: 'Item 9699', lost: 0 });
+
+      await page.keyboard.press('Home');
+      await expect
+        .poll(() => run('focused'), { timeout: 30_000 })
+        .toEqual({ text: 'Item 0', lost: 0 });
+    });
+  }
+
+  test('should finish an End search when the row height changes meanwhile', async ({
+    page,
+    render,
+    run,
+  }) => {
+    await render('disabledBoundary', { name: 'Menu', from: 5000, to: 9999 });
+    expect(await run('start', 2)).toBe('Item 2');
+
+    await page.keyboard.press('End');
+    await run('setRowHeight', 30);
+
+    await expect
+      .poll(() => run('focused'), { timeout: 30_000 })
+      .toEqual({ text: 'Item 4999', lost: 0 });
+  });
+
   test('should preserve dataset indices inside a virtualized Menubar menu surface', async ({
     page,
     render,

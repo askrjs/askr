@@ -7,6 +7,33 @@ type RovingFocusKeyEvent = Parameters<
   RovingFocusResult['container']['onKeyDown']
 >[0];
 
+/** The next enabled index after `from`, one step at a time. */
+export function findEnabledIndex(
+  from: number,
+  direction: 1 | -1,
+  itemCount: number,
+  loop: boolean,
+  isDisabled?: (index: number) => boolean
+): number | undefined {
+  let next = from;
+
+  for (let steps = 0; steps < itemCount; steps += 1) {
+    next += direction;
+
+    if (loop) {
+      if (next < 0) next = itemCount - 1;
+      if (next >= itemCount) next = 0;
+    } else if (next < 0 || next >= itemCount) {
+      return undefined;
+    }
+
+    if (next === from) return undefined;
+    if (!isDisabled?.(next)) return next;
+  }
+
+  return undefined;
+}
+
 /** Direction-aware roving focus for every UI composite consumer. */
 export function rovingFocus(options: RovingFocusOptions): RovingFocusResult {
   const {
@@ -23,29 +50,6 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocusResult {
       : Array.from({ length: itemCount }, (_, index) => index).find(
           (index) => !isDisabled?.(index)
         );
-
-  const findNextIndex = (
-    from: number,
-    direction: 1 | -1
-  ): number | undefined => {
-    let next = from;
-
-    for (let steps = 0; steps < itemCount; steps += 1) {
-      next += direction;
-
-      if (loop) {
-        if (next < 0) next = itemCount - 1;
-        if (next >= itemCount) next = 0;
-      } else if (next < 0 || next >= itemCount) {
-        return undefined;
-      }
-
-      if (next === from) return undefined;
-      if (!isDisabled?.(next)) return next;
-    }
-
-    return undefined;
-  };
 
   const handleKeyDown = (event: RovingFocusKeyEvent) => {
     if (event.defaultPrevented) return;
@@ -67,7 +71,13 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocusResult {
     }
 
     if (direction === undefined) return;
-    const nextIndex = findNextIndex(effectiveCurrentIndex ?? 0, direction);
+    const nextIndex = findEnabledIndex(
+      effectiveCurrentIndex ?? 0,
+      direction,
+      itemCount,
+      loop,
+      isDisabled
+    );
     if (nextIndex === undefined) return;
 
     event.preventDefault?.();

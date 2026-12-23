@@ -2,6 +2,7 @@ import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { cspNonce, getSignal, state } from '@askrjs/askr';
 import { mergeComponentProps } from '../_internal/component-props';
 import { rovingFocus } from '../_internal/roving-focus';
+import { handleBoundaryKeyDown } from '../_internal/boundary-focus';
 import {
   focusCollectionItemWithRestore,
   restorePendingCollectionItemFocus,
@@ -291,6 +292,11 @@ export function Menubar(props: MenubarProps) {
       }
 
       if (!handleRootTypeaheadKeyDown(event)) {
+        handleBoundaryKeyDown(event, {
+          itemCount: rootState.itemCount,
+          collection,
+          onNavigate: navigateToTrigger,
+        });
         nav.container.onKeyDown?.(event);
       }
     },
