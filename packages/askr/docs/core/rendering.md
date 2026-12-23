@@ -512,6 +512,11 @@ remains deterministic.
 
 ### Streamed `Resolve` boundaries
 
+Rows written directly in a `<table>` that holds a boundary have no `tbody`
+until the last patch of the response, or until the client hydrates, so styles
+such as `tbody tr` apply to them late. Write the `tbody` yourself to have them
+apply from the start.
+
 The first chunk of a streamed response holds each pending `Resolve` as its
 `pending` content between two comments. When a value settles, the response sends
 its content in a `<template>` with a small script that moves it into that place,

@@ -20,9 +20,11 @@
   - Pending content is now written between two comments, not inside an `<askr-resolve>` element, and `renderToString()` writes the pending content alone. Change CSS or scripts that select `askr-resolve` to select your `pending` content. Its elements are now direct children of the parent, so they take part in its layout and selectors such as `ul > li`.
   - A pending boundary inside `<textarea>` or `<title>` shows only its pending text, not the wrapper's tags. It still cannot be streamed into.
   - The comments and patches carry a random token for each response, so a streamed page with pending boundaries differs on every request. Tests can fix it by stubbing `crypto.getRandomValues`. A runtime without Web Crypto cannot stream a pending boundary.
-  - Streamed rows written directly in a `<table>` end in the same `tbody` elements as on a page with settled data.
+  - Streamed rows written directly in a `<table>` end in the same `tbody` elements as on a page with settled data, except where a
+    boundary after static rows gives a `thead`, `tbody` or `tfoot`, or a bare
+    `<col>`.
   - `hydrateSPA` still applies the unapplied patches of a page streamed by 0.7.0, such as a cached one.
-  - Each patch now takes about 200 bytes besides its content, down from about 650, plus 1.4 kB once per response, and applying patches no longer slows down with the size of the page.
+  - Each patch now takes about 200 bytes besides its content, down from about 650, plus 2 kB once per response, and applying patches no longer slows down with the size of the page.
 - Check static generation output paths for collisions in linear time. A build with thousands of routes or copied assets no longer spends seconds or minutes comparing every pair.
 - Stop static generation from making the output directory readable only by its owner. A new `outputDir` now follows the umask, and an existing one keeps its group and mode, so change the mode once on an output that 0.7.0 left owner-only.
 - Stop static generation from replacing a directory it did not create. `createStaticGen().generate()` now rejects, changing nothing, when `outputDir` is a file or a directory that is not empty and holds no earlier generated site. A folder holding only `.gitkeep`, `.keep` or `.DS_Store` counts as empty. To reuse any other folder, empty it first. A `gh-pages` checkout holding only `.git` or `CNAME` is refused; build elsewhere and copy the site there.
