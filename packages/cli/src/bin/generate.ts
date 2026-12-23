@@ -93,13 +93,24 @@ export async function runGenerateCli(args: string[], io: Io = console): Promise<
     return 1;
   }
   try {
-    await generate(inputs[0]!, output, check, {
-      allowedReferenceOrigins,
-      ...referenceLimits,
-    });
+    const warnings: string[] = [];
+    await generate(
+      inputs[0]!,
+      output,
+      check,
+      { allowedReferenceOrigins, ...referenceLimits },
+      (warning) => warnings.push(warning),
+    );
+    // With `--json` standard output is the whole report, so warnings join it.
+    if (!json) for (const warning of warnings) io.error(`Warning: ${warning}`);
     io.log(
       json
-        ? JSON.stringify({ status: "ok", action: check ? "checked" : "generated", output })
+        ? JSON.stringify({
+            status: "ok",
+            action: check ? "checked" : "generated",
+            output,
+            ...(warnings.length ? { warnings } : {}),
+          })
         : check
           ? "Generated client is current."
           : `Generated client in ${output}.`,

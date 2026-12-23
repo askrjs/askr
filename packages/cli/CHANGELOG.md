@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr generate` accepts the documents that `@askrjs/server` writes. It failed
+  on the `uri-reference` format of their `Problem` schema. The generated client
+  checks that format, so update `@askrjs/schema` together with the CLI.
+- A format never stops `askr generate`. An unknown string or numeric format,
+  `contentEncoding` and `contentMediaType` are left unchecked, with one warning
+  for each different value. `int32`, `int64`, `float` and `double` are accepted
+  without one.
+- `askr generate` accepts an operation that only redirects, and a `pattern` that
+  `@askrjs/schema` accepts but that is invalid with the regular expression `u`
+  flag.
 - Stop `askr ssg`, `askr create` and `askr generate` from publishing folders
   that only their owner can read. A new folder now follows the umask, and an
   existing one keeps its group and mode, so change the mode once on a folder that 0.7.0
