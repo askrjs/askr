@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as pathModule from 'node:path';
 import type { SSGAssetSource } from './types';
 import { foldPortablePathCase } from './unicode-case-fold';
+import { PathIndex } from './path-index';
 
 const outputDirectoryQueues = new Map<string, Promise<void>>();
 let outputDirectoryRegistration = Promise.resolve();
@@ -144,22 +145,6 @@ function getPortableRelativePathKey(filePath: string): string {
   return foldPortablePathCase(filePath.replaceAll('\\', '/').normalize('NFC'));
 }
 
-function assetOutputConflictsWithFile(
-  entry: AssetOutputEntry,
-  generatedFilePath: string
-): boolean {
-  const assetKey = getPortableRelativePathKey(entry.path);
-  const generatedKey = getPortableRelativePathKey(generatedFilePath);
-  if (entry.directory) {
-    return assetKey === generatedKey || assetKey.startsWith(`${generatedKey}/`);
-  }
-  return (
-    assetKey === generatedKey ||
-    assetKey.startsWith(`${generatedKey}/`) ||
-    generatedKey.startsWith(`${assetKey}/`)
-  );
-}
-
 async function collectAssetOutputEntries(
   sourcePath: string,
   destinationPath: string
@@ -194,6 +179,11 @@ export async function validateAssetOutputCollisions(
   outputDir: string,
   generatedFilePaths: readonly string[]
 ): Promise<void> {
+  const generated = new PathIndex<string>();
+  for (const filePath of generatedFilePaths) {
+    generated.add(getPortableRelativePathKey(filePath), filePath);
+  }
+
   for (const source of assets ?? []) {
     if (!source.from || source.from.trim().length === 0) {
       throw new Error('SSG asset source requires a non-empty from path');
@@ -206,12 +196,15 @@ export async function validateAssetOutputCollisions(
       pathModule.relative(pathModule.resolve(outputDir), destinationPath)
     );
     for (const entry of entries) {
-      for (const generatedFilePath of generatedFilePaths) {
-        if (assetOutputConflictsWithFile(entry, generatedFilePath)) {
-          throw new Error(
-            `SSG asset destination collision: "${entry.path}" overlaps generated file "${generatedFilePath}"`
-          );
-        }
+      const key = getPortableRelativePathKey(entry.path);
+      // An asset directory may contain generated files; an asset file may not.
+      const generatedFilePath = entry.directory
+        ? generated.findAtOrAbove(key)
+        : generated.findOverlap(key);
+      if (generatedFilePath !== undefined) {
+        throw new Error(
+          `SSG asset destination collision: "${entry.path}" overlaps generated file "${generatedFilePath}"`
+        );
       }
     }
   }
