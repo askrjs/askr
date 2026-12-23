@@ -1,11 +1,16 @@
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createJwtSigner } from "../src/jwt";
 import { codeChallenge } from "../src/oidc-crypto";
 import { createOidcProvider, createProviderSession } from "../src/server";
-import type { OidcProviderOptions, ProviderSessionOptions } from "../src/server";
-import { memoryAuthority } from "../src/provider-session-storage";
+import type {
+  OidcProviderOptions,
+  ProviderSessionOptions,
+  ProviderSessionRecord,
+} from "../src/server";
+import { memoryAuthority, sessionSealer } from "../src/provider-session-storage";
 
 const origin = "https://app.test";
 const issuer = "https://provider.test";
@@ -49,6 +54,7 @@ async function fixture(
   let refreshes = 0;
   let jwksRequests = 0;
   let refreshError: string | undefined;
+  let padding = "";
   const refreshTokens = new Set<string>();
   const refreshSignals: AbortSignal[] = [];
   const pendingTransports = new Set<Promise<Response>>();
@@ -104,10 +110,10 @@ async function fixture(
             response.statusCode = 400;
             return json({ error: refreshError, error_description: "PRIVATE_ERROR_CANARY" });
           }
-          refreshTokens.add(`ROTATED_${sequence}`);
+          refreshTokens.add(`ROTATED_${sequence}${padding}`);
           return json({
-            access_token: `RENEWED_${sequence}`,
-            refresh_token: `ROTATED_${sequence}`,
+            access_token: `RENEWED_${sequence}${padding}`,
+            refresh_token: `ROTATED_${sequence}${padding}`,
             token_type: "Bearer",
             expires_in: 60,
             scope: form.get("scope"),
@@ -121,10 +127,10 @@ async function fixture(
         expect(stored).toBeDefined();
         expect(await codeChallenge(form.get("code_verifier")!)).toBe(stored!.challenge);
         await delay;
-        const refreshToken = `REFRESH_CANARY_${exchanges}`;
+        const refreshToken = `REFRESH_CANARY_${exchanges}${padding}`;
         refreshTokens.add(refreshToken);
         return json({
-          access_token: "ACCESS_CANARY",
+          access_token: `ACCESS_CANARY${padding}`,
           refresh_token: refreshToken,
           token_type: "Bearer",
           expires_in: 60,
@@ -259,6 +265,9 @@ async function fixture(
     },
     jwksDelay: (promise: Promise<void>) => {
       jwksDelay = promise;
+    },
+    tokenLength: (length: number) => {
+      padding = "x".repeat(length);
     },
     claims: (value: Record<string, unknown>) => {
       claims = value;
@@ -519,6 +528,109 @@ it("does not enroll copied session cookies into a restarted default authority", 
     (await restored.resolve(new Request(origin, { headers: { cookie: cookies(response) } })))
       .authenticated,
   ).toBe(false);
+});
+
+const sessionLine = (response: Response) =>
+  response.headers.getSetCookie().find((line) => line.startsWith("__Host-askr-session="))!;
+
+describe.each(["without a store", "with a store"])("long provider tokens %s", (mode) => {
+  const configure = () => ({
+    provider: { capabilities: apiPolicy },
+    session: mode === "with a store" ? { store: memoryAuthority(100, () => 0) } : {},
+  });
+  const login = { resource: "https://api.test", scopes: ["read"] };
+
+  it("signs in with 8,000-character tokens and a session cookie independent of them", async () => {
+    const short = await (await fixture("query", configure())).signIn(login);
+    const f = await fixture("query", configure());
+    f.tokenLength(8_000);
+    f.claims({ bulk: "y".repeat(8_000) });
+    const signed = await f.signIn(login);
+    const request = () => new Request(origin, { headers: { cookie: signed.cookie } });
+    expect((await f.engine.resolve(request())).authenticated).toBe(true);
+    expect(await f.engine.token(request(), "oidc", { scopes: ["read"] })).toBe(
+      `ACCESS_CANARY${"x".repeat(8_000)}`,
+    );
+    expect(sessionLine(signed.response)).toHaveLength(sessionLine(short.response).length);
+    const sealed = sessionLine(signed.response).split(";", 1)[0]!.split("=", 2)[1]!;
+    const content = await sessionSealer(origin, [key]).open("__Host-askr-session", sealed);
+    expect(content).not.toBeNull();
+    expect(JSON.stringify(content)).not.toMatch(/ACCESS_CANARY|REFRESH_CANARY|account-one/);
+  });
+
+  it("saves and keeps rotating refresh tokens that grow to 8,000 characters", async () => {
+    const f = await fixture("query", configure());
+    const signed = await f.signIn(login);
+    let cookie = signed.cookie;
+    f.tokenLength(8_000);
+    for (const sequence of [1, 2]) {
+      f.advance(60_000);
+      const request = new Request(origin, { headers: { cookie } });
+      expect(await f.engine.token(request, "oidc", { scopes: ["read"] })).toBe(
+        `RENEWED_${sequence}${"x".repeat(8_000)}`,
+      );
+      const response = await f.engine.finalize(request, new Response());
+      expect(sessionLine(response).length).toBeLessThan(600);
+      cookie = cookies(response, cookie);
+    }
+    // The provider accepts each refresh token once, so the second renewal used the saved one.
+    expect(f.refreshes()).toBe(2);
+  });
+});
+
+it("refuses to seal a session that would be too large to read back", async () => {
+  const sealer = sessionSealer(origin, [key]);
+  const authority = (length: number) => ({ grants: ["x".repeat(length)] });
+  const largest = await sealer.seal("authority", authority(780_000));
+  expect(await sealer.open("authority", largest)).toEqual(authority(780_000));
+  await expect(sealer.seal("authority", authority(800_000))).rejects.toMatchObject({
+    code: "session-oversize",
+  });
+});
+
+describe("cookies issued by 0.7.0", () => {
+  const released = JSON.parse(
+    readFileSync(new URL("./fixtures/provider-session-0.7.0.json", import.meta.url), "utf8"),
+  ) as {
+    withoutStore: { cookie: string };
+    withStore: { cookie: string; records: [string, ProviderSessionRecord][] };
+  };
+
+  it("resumes a stored session", async () => {
+    const store = memoryAuthority(10, () => 1_800_000_000_000);
+    const signal = new AbortController().signal;
+    for (const [id, record] of released.withStore.records) {
+      // The export holds each record's latest revision, so replay its history.
+      for (let revision = 0; revision <= record.revision; revision++)
+        await store.compareAndSwap(
+          id,
+          revision === 0 ? null : revision - 1,
+          { ...record, revision, retired: revision === record.revision && record.retired },
+          { signal },
+        );
+    }
+    const f = await fixture("query", { session: { store } });
+    const auth = await f.engine.resolve(
+      new Request(origin, { headers: { cookie: released.withStore.cookie } }),
+    );
+    expect(auth.principal?.subject).toBe("account-one");
+  });
+
+  it("treats a session from a restarted default authority as signed out", async () => {
+    const f = await fixture();
+    const headers = { cookie: released.withoutStore.cookie };
+    expect((await f.engine.resolve(new Request(origin, { headers }))).authenticated).toBe(false);
+    await expect(f.engine.logout(new Request(origin, { headers }))).resolves.toMatchObject({
+      status: 204,
+    });
+    const started = await f.start(released.withoutStore.cookie);
+    const request = f.callback(started.location, started.cookie);
+    const response = await f.engine.finalize(
+      request,
+      await f.engine.callback(request, { provider: "oidc" }),
+    );
+    expect(response.status).toBe(303);
+  });
 });
 
 it("preserves a validated local app fragment without sending it as the provider callback", async () => {
