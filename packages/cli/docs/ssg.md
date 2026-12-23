@@ -36,11 +36,12 @@ directory that is missing, empty (`.gitkeep`, `.keep` and `.DS_Store` are
 ignored) or holds an earlier static generation, including one made by 0.7.0. It
 recognizes that by `metadata.json` or `.askr/ssg-manifest.json`: more than half
 of the pages listed there must still exist as files, though you may edit or
-minify them. A site with no pages, or with half of them or fewer left, is only
-accepted when the directory holds nothing you added. Anything else, such as a
-source folder or a client build, is refused before anything changes. The command
-checks again just before publishing. Choose another directory, or delete that
-one yourself.
+minify them. If you deleted half of the pages or more, the directory is accepted
+only when at least one page is left, both records are there, and it holds nothing
+but listed pages and the files Askr writes itself; copied assets count as other
+files. Anything else, such as a source folder or a client build, is refused
+before anything changes. The command checks again just before publishing. Choose
+another directory, or delete that one yourself.
 
 Build client assets into a separate directory, such as `.askr/client`, and copy
 them with `assets`. A later client build into the output directory removes the
