@@ -255,6 +255,40 @@ export function Page(props: { data: Data }) {
   );
 }
 
+/**
+ * Rows written directly in a `table`, which the response groups into a `tbody`
+ * after its last patch, and a boundary elsewhere that can be that patch.
+ */
+export function TablePage(props: { data: Data }) {
+  const data = props.data;
+  return (
+    <main>
+      <table id="rows">
+        <Resolve value={data.rows} pending={pendingRow('rows')}>
+          {(rows) => <Rows initial={rows} />}
+        </Resolve>
+      </table>
+      <table id="cells">
+        <Resolve value={data.cells}>
+          {(cells) =>
+            cells.map((cell) => (
+              <tr>
+                <td>{cell}</td>
+              </tr>
+            ))
+          }
+        </Resolve>
+        <tr>
+          <td>static</td>
+        </tr>
+      </table>
+      <p id="word">
+        <Resolve value={data.word}>{(word) => word}</Resolve>
+      </p>
+    </main>
+  );
+}
+
 export const PATH = '/__stream/page/{session}';
 
 export function createRegistry(
@@ -262,8 +296,18 @@ export function createRegistry(
   overrides?: Data
 ) {
   return createRouteRegistry(() => {
-    route(PATH, () => <Page data={overrides ?? routeData<Data>()} />, {
-      loader: ({ params }) => load(params.session!),
-    });
+    route(
+      PATH,
+      (params) => {
+        const data = overrides ?? routeData<Data>();
+        // A `table-` session renders the table page.
+        return params.session!.startsWith('table-') ? (
+          <TablePage data={data} />
+        ) : (
+          <Page data={data} />
+        );
+      },
+      { loader: ({ params }) => load(params.session!) }
+    );
   });
 }

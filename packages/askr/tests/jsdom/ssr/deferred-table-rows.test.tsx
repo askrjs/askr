@@ -173,3 +173,55 @@ describe('streamed rows written directly in a table', () => {
     expect(table(blocked)).toBe(table(settled));
   });
 });
+
+describe('a table grouped early for hydration', () => {
+  it('should still group rows that arrive before hydration takes it over', async () => {
+    const releases: (() => void)[] = [];
+    const later = () =>
+      defer(
+        new Promise<string>((resolve) => {
+          releases.push(() => resolve(''));
+        })
+      );
+    let values: ReturnType<typeof later>[] | undefined;
+    const registry = createRouteRegistry(() => {
+      route('/', () => {
+        values ??= [later(), later()];
+        return (
+          <table>
+            {values.map((value) => (
+              <Resolve value={value}>{() => row('a')}</Resolve>
+            ))}
+          </table>
+        );
+      });
+    });
+    const result = await renderRouteRequest({ url: '/', registry });
+    if (result.kind !== 'render' || !result.stream)
+      throw new Error('expected stream');
+    const reader = result.stream.getReader();
+    const decoder = new TextDecoder();
+    const next = async () => decoder.decode((await reader.read()).value);
+
+    const dom = new JSDOM('', { runScripts: 'dangerously' });
+    const page = dom.window.document;
+    page.open();
+    page.write(`<div id="root">${await next()}`);
+    releases[1]!();
+    page.write(await next());
+    // What `hydrateSPA` calls, here before a mount that waits.
+    const name = Object.keys(dom.window).find((key) =>
+      key.startsWith('askr:')
+    )!;
+    const response = (dom.window as unknown as Record<string, unknown>)[
+      name
+    ] as { group(root: Element): void };
+    response.group(page.querySelector('#root')!);
+    releases[0]!();
+    page.write(await next());
+    page.close();
+
+    expect(page.querySelectorAll('table > tbody > tr')).toHaveLength(2);
+    expect(page.querySelectorAll('table > tr')).toHaveLength(0);
+  });
+});

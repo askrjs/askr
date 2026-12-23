@@ -26,6 +26,17 @@ const SSR_STYLE_REGISTRY_ATTR = 'data-askr-style-registry';
  * `ssr/deferred-patch.ts`.
  */
 export function applyDeferredStreamPatches(rootElement: Element): void {
+  // A response still streaming groups its table rows after its last patch.
+  // Do it now, while the tables under this root are not yet the renderer's.
+  for (const key of Object.keys(window)) {
+    if (!key.startsWith('askr:')) continue;
+    const responses = window as unknown as Record<
+      string,
+      { group?(root: Element): void } | undefined
+    >;
+    responses[key]?.group?.(rootElement);
+  }
+
   // The response appends its patches to the root; a `<template>` anywhere else
   // belongs to the page's own markup.
   const patches: HTMLTemplateElement[] = [];

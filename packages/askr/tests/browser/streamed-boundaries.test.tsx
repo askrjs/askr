@@ -35,7 +35,8 @@ async function open({
   const page = () => frame.contentDocument!;
   const view = () => frame.contentWindow as unknown as StreamedPageWindow;
   // The last element of the shell: the stream stays open behind it.
-  await until(() => page()?.querySelector('#empty'), 'the shell');
+  const last = prefix.startsWith('table-') ? '#root #word' : '#empty';
+  await until(() => page()?.querySelector(last), 'the shell');
   return {
     page,
     view,
@@ -73,7 +74,8 @@ function markers(root: Node): string[] {
     const { data } = walker.currentNode as Comment;
     // The forged ones are the user's own content.
     const forged = walker.currentNode.parentElement?.id === 'forged';
-    if (!forged && /^\/?askr:/.test(data)) found.push(data);
+    const other = walker.currentNode.parentElement?.closest('#other');
+    if (!forged && !other && /^\/?askr:/.test(data)) found.push(data);
   }
   return found;
 }
@@ -253,5 +255,69 @@ describe('streamed boundaries', { timeout: 120_000 }, () => {
     expect($('#cells > tr > td.pending')).not.toBeNull();
     expect($('#formula > mi.pending')?.namespaceURI).toBe(MATHML);
     expect($('#chosen > option')?.textContent).toBe('…');
+  });
+
+  describe.each([
+    ['', 'table-'],
+    [' beside a second application', 'table-two-'],
+  ])('tables the client has hydrated%s', (_label, prefix) => {
+    it.each([
+      ['before the last patch', false],
+      ['after the last patch', true],
+    ])('should keep updating, hydrated %s', async (_order, late) => {
+      const page = await open({ prefix });
+      await page.ready();
+      const errors: string[] = [];
+      (page.view() as unknown as Window).addEventListener('error', (event) =>
+        errors.push(event.message)
+      );
+      const $ = (selector: string) =>
+        page.page().querySelector(`#root ${selector}`);
+      const rest = ALL.filter((name) => !['rows', 'cells'].includes(name));
+      await page.settle('rows', 'cells');
+      await until(
+        () => $('#rows [data-row]') && $('#cells td'),
+        'the rows patches'
+      );
+
+      if (late) {
+        await page.settle(...rest);
+        await page.finished();
+        await page.view().askr.hydrate();
+      } else {
+        const resolve = await page.view().askr.hydrate(['rows', 'cells']);
+        await page.settle(...rest);
+        await page.finished();
+        resolve('word');
+      }
+      await until(() => $('#word')?.textContent === 'b', 'the last value');
+
+      const rows = () =>
+        Array.from(
+          page.page().querySelectorAll('#root #rows td:first-child'),
+          (cell) => cell.textContent
+        );
+      const click = (selector: string) =>
+        (page.page().querySelector(selector) as HTMLButtonElement).click();
+      click('#root [data-rename="one"]');
+      await until(() => rows()[0] === 'ONE', 'the row update');
+      click('#root [data-up="three"]');
+      await until(() => rows()[0] === 'three', 'the row move');
+      click('#root [data-remove="two"]');
+      await until(() => rows().length === 2, 'the row removal');
+      expect(rows()).toEqual(['three', 'ONE']);
+      expect(errors).toEqual([]);
+      expect($('#cells')!.textContent).toBe('leftrightstatic');
+      expect(markers(page.page().body)).toEqual([]);
+
+      if (prefix === 'table-two-') {
+        // The other application's tables are grouped by its own last patch.
+        const other = (selector: string) =>
+          page.page().querySelectorAll(`#other ${selector}`);
+        expect(other('#rows > tbody > tr')).toHaveLength(3);
+        expect(other('#cells > tbody > tr')).toHaveLength(3);
+        expect(other('table > tr')).toHaveLength(0);
+      }
+    });
   });
 });
