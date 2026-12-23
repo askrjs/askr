@@ -450,6 +450,12 @@ function resolveEarlyContextProps(
 
 function renderElement(tag: string, props: Props, sink: SinkTarget): void {
   assertElementName(tag);
+  if (tag === 'tr' || tag === 'col') {
+    const render = state();
+    if (render.table?.boundary) {
+      sink.write(tableRowsMarker(render.ctx.boundaryToken!));
+    }
+  }
   if (VOID_ELEMENTS.has(tag)) {
     sink.write('<' + tag);
     renderHostAttrs(props, sink, tag);
@@ -458,9 +464,6 @@ function renderElement(tag: string, props: Props, sink: SinkTarget): void {
   }
 
   const render = state();
-  if (tag === 'tr' && render.table?.boundary) {
-    sink.write(tableRowsMarker(render.ctx.boundaryToken!));
-  }
   const childrenBeforeAttrs =
     (props as Props & { [CHILDREN_BEFORE_ATTRS]?: unknown })[
       CHILDREN_BEFORE_ATTRS

@@ -1,14 +1,16 @@
 /** Serves the streamed page over HTTP and settles its values on request. */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { defer } from '../../../../src/router/deferred';
-import { renderRouteRequest } from '../../../../src/ssr';
+import { defer, reviveDeferredValue } from '../../../../src/router/deferred';
+import { renderRouteRequest, renderToString } from '../../../../src/ssr';
 import { createRegistry, VALUES, type Data, type Name } from './app';
+import { ShapesPage, SLOTS } from './shapes';
 
 type Settle = () => void;
 
 const sessions = new Map<string, Map<Name, Settle>>();
 
 function load(session: string): Data {
+  if (/(shapes|focus)-/.test(session)) return loadSlots(session);
   const settlers = new Map<Name, Settle>();
   sessions.set(session, settlers);
   const data: Record<string, unknown> = {};
@@ -24,12 +26,53 @@ function load(session: string): Data {
   return data as Data;
 }
 
+/** Deferred values settled by their position. */
+function loadSlots(session: string): Data {
+  const settlers = new Map<Name, Settle>();
+  sessions.set(session, settlers);
+  const count = session.includes('shapes-') ? SLOTS : 4;
+  const slots = Array.from({ length: count }, (_, index) =>
+    defer(
+      new Promise<string>((resolve) => {
+        settlers.set(String(index) as Name, () => resolve('done'));
+      })
+    )
+  );
+  return { slots } as unknown as Data;
+}
+
+/** A repeatable pseudo-random sequence. */
+function random(seed: number): () => number {
+  return () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+}
+
+/** Writes a chunk in pieces cut at random places. */
+async function writeInPieces(
+  response: ServerResponse,
+  chunk: Uint8Array,
+  next: () => number
+): Promise<void> {
+  for (let start = 0; start < chunk.length;) {
+    const end = start + 1 + Math.floor(next() * 400);
+    response.write(chunk.subarray(start, end));
+    start = end;
+    await new Promise((resolve) => setTimeout(resolve, next() < 0.1 ? 1 : 0));
+  }
+}
+
 export async function handle(
   request: IncomingMessage,
   response: ServerResponse
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const [, , action, session = ''] = url.pathname.split('/');
+  if (action === 'settled') {
+    const slots = Array.from({ length: SLOTS }, () =>
+      reviveDeferredValue('fulfilled', 'done', undefined)
+    );
+    response.end(renderToString(() => <ShapesPage values={slots as never} />));
+    return;
+  }
   if (action === 'settle') {
     for (const name of (url.searchParams.get('names') ?? '').split(',')) {
       sessions.get(session)?.get(name as Name)?.();
@@ -73,10 +116,12 @@ export async function handle(
   response.write('<div id="root">');
   const reader = result.stream.getReader();
   response.on('close', () => void reader.cancel());
+  const seed = Number(url.searchParams.get('seed'));
   for (;;) {
     const chunk = await reader.read();
     if (chunk.done) break;
-    response.write(chunk.value);
+    if (seed) await writeInPieces(response, chunk.value, random(seed));
+    else response.write(chunk.value);
   }
   sessions.delete(session);
   response.write('</div>');
