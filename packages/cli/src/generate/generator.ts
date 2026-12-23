@@ -16,6 +16,7 @@ import {
   redirectsOnly,
   relaxUncheckedOneOf,
 } from "./formats";
+import { addExternalSchemas, pascal, type ExternalSchema } from "./external-schemas";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { load } from "js-yaml";
 
@@ -52,13 +53,6 @@ const freeName = (name: string, taken: { has(name: string): boolean }) => {
   for (let suffix = 2; taken.has(free); suffix++) free = `${name}_${suffix}`;
   return free;
 };
-const pascal = (name: string) => {
-  const result = name
-    .replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_, _s, c) => c.toUpperCase())
-    .replace(/[^A-Za-z0-9_$]/g, "");
-  return /^\d/.test(result) ? `_${result}` : result;
-};
-
 function schemaType(
   schemas: Json,
   schema: Json,
@@ -744,8 +738,7 @@ async function readSource(uri: string, options: ResolvedLoadOptions): Promise<So
 
 class OpenApiBundler {
   private readonly sources = new Map<string, Promise<SourceDocument>>();
-  private readonly aliases = new Map<string, string>();
-  private readonly names = new Map<string, string>();
+  private readonly externals = new Map<string, ExternalSchema>();
 
   constructor(
     private readonly root: Json,
@@ -754,10 +747,14 @@ class OpenApiBundler {
   ) {}
 
   async bundle(): Promise<Json> {
-    if (!this.root.components) this.root.components = {};
-    if (!this.root.components.schemas) this.root.components.schemas = {};
-    await this.expandObject(this.root, this.rootUri, this.root, new Set());
-    return this.root;
+    // The root stays as read: external documents may refer back into it.
+    const bundled: Json = {};
+    for (const [key, value] of Object.entries(this.root))
+      bundled[key] = await this.expand(value, this.rootUri, this.root, new Set());
+    bundled.components ||= {};
+    bundled.components.schemas ||= {};
+    addExternalSchemas(bundled, this.externals);
+    return bundled;
   }
 
   private async source(uri: string): Promise<SourceDocument> {
@@ -767,32 +764,6 @@ class OpenApiBundler {
       this.sources.set(uri, pending);
     }
     return pending;
-  }
-
-  private componentName(uri: string, fragment: string): string {
-    const canonical = `${uri}#${fragment}`;
-    const existing = this.aliases.get(canonical);
-    if (existing) return existing;
-    const raw =
-      fragment.split("/").filter(Boolean).at(-1) ??
-      basename(new URL(uri).pathname).replace(/\.[^.]+$/, "");
-    const base = pascal(pointerPart(raw)) || "ExternalSchema";
-    let name = base;
-    let suffix = 2;
-    while (this.names.has(name) && this.names.get(name) !== canonical) name = `${base}${suffix++}`;
-    this.aliases.set(canonical, name);
-    this.names.set(name, canonical);
-    return name;
-  }
-
-  private async expandObject(
-    value: Json,
-    uri: string,
-    document: Json,
-    stack: Set<string>,
-  ): Promise<void> {
-    for (const [key, child] of Object.entries(value))
-      value[key] = await this.expand(child, uri, document, stack);
   }
 
   private async expand(
@@ -844,24 +815,30 @@ class OpenApiBundler {
     const fragment = hash === -1 ? "" : ref.slice(hash + 1);
     const canonical = `${targetUri}#${fragment}`;
     const targetSource =
-      targetUri === this.rootUri ? { uri: targetUri, document } : await this.source(targetUri);
+      targetUri === this.rootUri
+        ? { uri: targetUri, document: this.root }
+        : await this.source(targetUri);
     const target = pointerValue(targetSource.document, fragment);
     const isRootSchema = targetUri === this.rootUri && fragment.startsWith("/components/schemas/");
     if (isRootSchema) return { $ref: `#${fragment}` };
     if (fragment.startsWith("/components/schemas/")) {
-      const name = this.componentName(targetUri, fragment);
-      if (stack.has(canonical)) return { $ref: `#/components/schemas/${name}` };
-      if (!(name in this.root.components.schemas)) {
-        this.root.components.schemas[name] = {};
-        const next = new Set(stack).add(canonical);
-        this.root.components.schemas[name] = (await this.expand(
+      // Named once everything is read, so the order of reading cannot matter.
+      const placeholder = `askr-external:${canonical}`;
+      if (!this.externals.has(placeholder)) {
+        const raw = fragment.split("/").filter(Boolean).at(-1)!;
+        const external: ExternalSchema = {
+          base: pascal(pointerPart(raw)) || "ExternalSchema",
+          body: {},
+        };
+        this.externals.set(placeholder, external);
+        external.body = (await this.expand(
           target,
           targetSource.uri,
           targetSource.document,
-          next,
+          new Set(stack).add(canonical),
         )) as Json;
       }
-      return { $ref: `#/components/schemas/${name}` };
+      return { $ref: placeholder };
     }
     if (stack.has(canonical)) throw new GenerationError(`Circular non-schema reference at ${ref}`);
     return this.expand(

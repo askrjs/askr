@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { generateFiles } from "../src/generate/generator";
 import {
   expectClientsToTypecheck,
+  generateFrom,
   jsonContent,
   ref,
   responseChecker,
@@ -196,4 +197,66 @@ describe("declaration names", () => {
       ).toThrow("#/components/schemas/B/properties/a");
     },
   );
+});
+const external = (schemas: Json) => ({ components: { schemas } });
+const from = (file: string, name: string) => ({ $ref: `./${file}#/components/schemas/${name}` });
+
+describe("external references", () => {
+  const user = object({ external: string }, { required: ["external"] });
+
+  it.each(["components first", "paths first"])(
+    "gives a root alias the external schema, with %s",
+    async (order) => {
+      const components = { schemas: { User: from("models.json", "User") } };
+      const paths = {
+        "/a": returns("a", from("models.json", "User")),
+        "/b": returns("b", ref("User")),
+      };
+      const files = await generateFrom({
+        "openapi.json": {
+          openapi: "3.1.0",
+          ...(order === "components first" ? { components, paths } : { paths, components }),
+        },
+        "models.json": external({ User: user }),
+      });
+      await expectClientsToTypecheck([
+        {
+          files,
+          consumer: `import type { User } from "./schemas"; export const a: User = { external: "" };`,
+        },
+      ]);
+      const valid = await responseChecker(files);
+      for (const id of ["a", "b"]) {
+        expect(await valid(id, { external: "" })).toBe(true);
+        expect(await valid(id, {})).toBe(false);
+      }
+    },
+    30_000,
+  );
+
+  it("keeps an external schema that only a root schema refers to", async () => {
+    const files = await generateFrom({
+      "openapi.json": {
+        openapi: "3.1.0",
+        components: { schemas: { W: object({ u: from("models.json", "Other") }) } },
+        paths: {},
+      },
+      "models.json": external({ Other: string }),
+    });
+    await expectClientsToTypecheck([{ files }]);
+  }, 30_000);
+
+  it("follows a reference from an external file back into the root document", async () => {
+    const files = await generateFrom({
+      "openapi.json": spec(
+        { Id: string, W: object({ item: from("models.json", "Item") }) },
+        { "/w": returns("w", ref("W")) },
+      ),
+      "models.json": external({ Item: object({ id: from("openapi.json", "Id") }) }),
+    });
+    await expectClientsToTypecheck([{ files }]);
+    const valid = await responseChecker(files);
+    expect(await valid("w", { item: { id: "" } })).toBe(true);
+    expect(await valid("w", { item: { id: 1 } })).toBe(false);
+  }, 30_000);
 });

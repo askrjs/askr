@@ -94,6 +94,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr generate` now reports a schema that refers only to itself, and a reference
   that does not name a component schema, instead of writing code that does not
   compile.
+- A component schema that only refers to an external schema of the same name now
+  gets that schema, instead of `export type User = User`. External schemas are no
+  longer lost when only component schemas refer to them, and an external file may
+  refer back into the root document.
 
 ## [0.7.0] - 2026-12-12
 
