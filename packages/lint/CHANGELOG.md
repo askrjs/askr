@@ -31,6 +31,9 @@
 - `askr/no-hardcoded-theme-token` no longer reports a URL fragment or ID
   selector that reads as a hex color, such as `href="#add"`,
   `location.hash === "#feed"` or `querySelector("#bad")`.
+- `askr/framework-config` checks the referenced configs of a solution-style
+  `tsconfig.json` (no files of its own) instead of the solution file, and no
+  longer offers to add `compilerOptions` to it.
 
 ### Changed
 

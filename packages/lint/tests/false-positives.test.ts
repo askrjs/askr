@@ -539,3 +539,50 @@ test.each([
   const actual = await findings("no-hardcoded-theme-token", { "src/page.tsx": source });
   expect(actual.length).toBeGreaterThan(0);
 });
+
+const askrManifest = JSON.stringify({ name: "app", dependencies: { "@askrjs/askr": "*" } });
+const solution = JSON.stringify({ files: [], references: [{ path: "./tsconfig.app.json" }] });
+const appConfig = (jsxImportSource: string) =>
+  JSON.stringify({ compilerOptions: { jsx: "react-jsx", jsxImportSource }, include: ["src"] });
+
+test.each([
+  ["a referenced config", { "tsconfig.app.json": appConfig("@askrjs/askr") }],
+  [
+    "a config extended by the reference",
+    {
+      "tsconfig.base.json": appConfig("@askrjs/askr"),
+      "tsconfig.app.json": JSON.stringify({ extends: "./tsconfig.base.json", include: ["src"] }),
+    },
+  ],
+  [
+    "a nested solution",
+    {
+      "tsconfig.app.json": JSON.stringify({
+        files: [],
+        references: [{ path: "./tsconfig.web.json" }],
+      }),
+      "tsconfig.web.json": appConfig("@askrjs/askr"),
+    },
+  ],
+  ["a missing reference", {}],
+])("framework config accepts a solution tsconfig with %s", async (_name, files) => {
+  const actual = await findings("framework-config", {
+    "package.json": askrManifest,
+    "tsconfig.json": solution,
+    "src/page.tsx": "export const Page = () => <div />;",
+    ...files,
+  });
+  expect(actual).toEqual([]);
+});
+
+test("framework config reports a referenced config with another JSX source", async () => {
+  const actual = await findings("framework-config", {
+    "package.json": askrManifest,
+    "tsconfig.json": solution,
+    "tsconfig.app.json": appConfig("react"),
+    "src/page.tsx": "export const Page = () => <div />;",
+  });
+  expect(actual).toHaveLength(1);
+  expect(actual[0]?.message).toContain("tsconfig.app.json");
+  expect(actual[0]).not.toHaveProperty("fix");
+});

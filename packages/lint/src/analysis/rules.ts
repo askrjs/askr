@@ -4018,6 +4018,48 @@ function hasDependency(manifest: Record<string, unknown>, packageName: string): 
   );
 }
 
+interface ReferencedConfig {
+  readonly path: string;
+  readonly files: ReadonlySet<string>;
+  readonly jsxImportSource: string | undefined;
+}
+
+function parseProjectConfig(configPath: string): ts.ParsedCommandLine | null {
+  const loaded = ts.readConfigFile(configPath, ts.sys.readFile);
+  if (loaded.error) return null;
+  return ts.parseJsonConfigFileContent(
+    loaded.config,
+    ts.sys,
+    path.dirname(configPath),
+    undefined,
+    configPath,
+  );
+}
+
+// A solution tsconfig compiles nothing itself; the configs it references do.
+// Returns null for any other config.
+function solutionReferences(configPath: string): ReferencedConfig[] | null {
+  const root = parseProjectConfig(configPath);
+  if (!root || root.fileNames.length > 0 || !root.projectReferences?.length) return null;
+  const found: ReferencedConfig[] = [];
+  const seen = new Set([path.resolve(configPath)]);
+  const pending = [...root.projectReferences];
+  for (let reference = pending.pop(); reference; reference = pending.pop()) {
+    const file = path.resolve(ts.resolveProjectReferencePath(reference));
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const parsed = parseProjectConfig(file);
+    if (!parsed) continue;
+    pending.push(...(parsed.projectReferences ?? []));
+    found.push({
+      path: file,
+      files: new Set(parsed.fileNames.map((name) => path.resolve(name))),
+      jsxImportSource: parsed.options.jsxImportSource,
+    });
+  }
+  return found;
+}
+
 const frameworkConfigRule: AnalyzeRule = {
   id: "askr/framework-config",
   category: "configuration",
@@ -4026,18 +4068,40 @@ const frameworkConfigRule: AnalyzeRule = {
   analyze(context) {
     const diagnostics: AnalyzeDiagnostic[] = [];
     const directory = context.workspace.directory;
-    const tsx = context.sourceFiles.find((sourceFile) => {
+    const sources = context.sourceFiles.filter((sourceFile) => {
       if (!sourceFile.fileName.endsWith(".tsx") || isTestSourcePath(sourceFile.fileName))
         return false;
       const config = ts.findConfigFile(path.dirname(sourceFile.fileName), ts.sys.fileExists);
       return !config || path.relative(directory, path.dirname(config)) === "";
     });
+    const tsx = sources[0];
     if (!tsx || !hasDependency(context.workspace.manifest, "@askrjs/askr")) return diagnostics;
 
     const tsconfigPath = path.join(context.workspace.directory, "tsconfig.json");
     const tsconfigSource = ts.sys.readFile(tsconfigPath);
     const jsxImportSource = context.program.getCompilerOptions().jsxImportSource;
-    if (jsxImportSource !== "@askrjs/askr") {
+    const references = jsxImportSource === "@askrjs/askr" ? null : solutionReferences(tsconfigPath);
+    if (references) {
+      // A file no readable reference includes has no known compiler options.
+      for (const sourceFile of sources) {
+        const owners = references.filter((config) =>
+          config.files.has(path.resolve(sourceFile.fileName)),
+        );
+        const owner = owners[0];
+        if (!owner || owners.some((config) => config.jsxImportSource === "@askrjs/askr")) continue;
+        const name = workspaceRelativeFile(context, owner.path);
+        diagnostics.push(
+          diagnostic(
+            context,
+            sourceFile,
+            this,
+            `TSX is present but compilerOptions.jsxImportSource in ${name} is not '@askrjs/askr'.`,
+            `Set jsx to react-jsx and jsxImportSource to @askrjs/askr in ${name}.`,
+          ),
+        );
+        break;
+      }
+    } else if (jsxImportSource !== "@askrjs/askr") {
       let fix: AnalyzeDiagnostic["fix"];
       if (tsconfigSource) {
         try {
