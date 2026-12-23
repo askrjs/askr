@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createJwtSigner } from "../src/jwt";
 import { codeChallenge } from "../src/oidc-crypto";
 import { createOidcProvider, createProviderSession } from "../src/server";
@@ -530,6 +530,58 @@ it("reuses discovery metadata for an hour and does not cache failures", async ()
   f.advance(1);
   await f.start();
   expect(f.discoveries()).toBe(3);
+});
+
+describe("memory session store", () => {
+  const signal = new AbortController().signal;
+  const item = (expiresAt: number) => ({ revision: 0, expiresAt, retired: false, value: "sealed" });
+
+  it("never returns an expired record and reclaims expired entries when full", async () => {
+    let time = 0;
+    const store = memoryAuthority(2, () => time);
+    await store.compareAndSwap("a", null, item(10), { signal });
+    await store.compareAndSwap("b", null, item(1_000_000), { signal });
+    await expect(store.compareAndSwap("c", null, item(20), { signal })).rejects.toMatchObject({
+      code: "capacity",
+    });
+    time = 10;
+    expect(await store.read("a", { signal })).toBeNull();
+    expect(await store.compareAndSwap("c", null, item(20), { signal })).toBe(true);
+    time = 20;
+    // No read touched "c"; the insert has to find it.
+    expect(await store.compareAndSwap("d", null, item(1_000_000), { signal })).toBe(true);
+    time = 30;
+    expect(
+      await store.compareAndSwap("d", 0, { ...item(1_000_000), revision: 1 }, { signal }),
+    ).toBe(true);
+  });
+
+  it("treats an expired record as absent when writing", async () => {
+    let time = 0;
+    const store = memoryAuthority(10, () => time);
+    await store.compareAndSwap("a", null, item(10), { signal });
+    time = 10;
+    expect(await store.compareAndSwap("a", 0, { ...item(20), revision: 1 }, { signal })).toBe(
+      false,
+    );
+    expect(await store.compareAndSwap("a", null, item(20), { signal })).toBe(true);
+  });
+
+  it("sweeps at intervals instead of walking every record on each call", async () => {
+    let time = 0;
+    const store = memoryAuthority(10, () => time);
+    await store.compareAndSwap("a", null, item(1_000_000), { signal });
+    const walks = vi.spyOn(Map.prototype, Symbol.iterator);
+    try {
+      for (let index = 0; index < 100; index++) await store.read("a", { signal });
+      expect(walks).not.toHaveBeenCalled();
+      time = 60_000;
+      await store.read("a", { signal });
+      expect(walks).toHaveBeenCalledTimes(1);
+    } finally {
+      walks.mockRestore();
+    }
+  });
 });
 
 describe("ID token clock skew", () => {

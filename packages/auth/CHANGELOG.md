@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The built-in session store no longer checks every stored record on each read
+  and write, so request time no longer grows with the number of sessions.
 - `createProviderSession` now reuses a provider's discovery document for an
   hour instead of fetching it on every login, callback, refresh and logout.
   Signing keys are still fetched as before. Restart to pick up a changed

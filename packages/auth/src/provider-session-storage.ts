@@ -8,6 +8,7 @@ import type { ProviderSessionRecord, ProviderSessionStore } from "./provider-ses
 
 /** The longest sealed value that can be read back. */
 const maxSealedLength = 1_048_576;
+const sweepIntervalMs = 60_000;
 
 export function checkCancellation(signal: AbortSignal): void {
   if (signal.aborted) throw cancellationError();
@@ -47,27 +48,38 @@ export function boundedInteger(
 export function memoryAuthority(maxEntries: number, now: () => number): ProviderSessionStore {
   const records = new Map<string, ProviderSessionRecord>();
   const locks = new Map<string, Promise<void>>();
-  function prune() {
-    const time = now();
+  let nextSweep = 0;
+  function sweep(time: number) {
+    nextSweep = time + sweepIntervalMs;
     for (const [id, record] of records) if (record.expiresAt <= time) records.delete(id);
+  }
+  /** The live record for `id`. Other expired records wait for the next sweep. */
+  function live(id: string, time: number) {
+    if (time >= nextSweep) sweep(time);
+    const record = records.get(id);
+    if (!record || record.expiresAt > time) return record;
+    records.delete(id);
+    return undefined;
   }
   return {
     async read(id, { signal }) {
       checkCancellation(signal);
-      prune();
-      return records.get(id) ?? null;
+      return live(id, now()) ?? null;
     },
     async compareAndSwap(id, expected, next, { signal }) {
       checkCancellation(signal);
-      prune();
-      const previous = records.get(id);
+      const time = now();
+      const previous = live(id, time);
       if (
         (previous?.revision ?? null) !== expected ||
         previous?.retired ||
         next.revision !== (expected === null ? 0 : expected + 1)
       )
         return false;
-      if (!previous && records.size >= maxEntries) throw new ProviderSessionError("capacity");
+      if (!previous && records.size >= maxEntries) {
+        sweep(time);
+        if (records.size >= maxEntries) throw new ProviderSessionError("capacity");
+      }
       records.set(id, Object.freeze({ ...next }));
       return true;
     },
