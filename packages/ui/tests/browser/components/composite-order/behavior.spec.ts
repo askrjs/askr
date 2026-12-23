@@ -206,3 +206,30 @@ test('should skip radios disabled by a fieldset', async ({
   await radio.first().focus();
   expect(await walk(page, 'ArrowDown', 3)).toEqual(['kb', 'kc', 'ka']);
 });
+
+test('should keep a radio group inside an accordion to its own order', async ({
+  render,
+  page,
+}) => {
+  await render('radiosInAccordion');
+  await page.getByRole('radio', { name: 'ka' }).focus();
+  expect(await walk(page, 'ArrowDown', 3)).toEqual(['kb', 'kc', 'ka']);
+  await page.locator('button', { hasText: 'outer' }).focus();
+  expect(await walk(page, 'ArrowDown', 2)).toEqual(['other', 'outer']);
+});
+
+test('should follow page order from right to left', async ({
+  render,
+  page,
+}) => {
+  await render('rightToLeft');
+  for (const [first, second, third] of [
+    ['ra', 'rb', 'rc'],
+    ['ta', 'tb', 'tc'],
+    ['ma', 'mb', 'mc'],
+  ]) {
+    await page.locator('button', { hasText: first }).focus();
+    expect(await walk(page, 'ArrowLeft', 3)).toEqual([second, third, first]);
+    expect(await walk(page, 'ArrowRight', 3)).toEqual([third, second, first]);
+  }
+});

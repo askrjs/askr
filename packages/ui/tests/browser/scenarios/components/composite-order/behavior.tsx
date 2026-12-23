@@ -2,6 +2,7 @@ import { state } from '@askrjs/askr';
 import { For } from '@askrjs/askr/control';
 import {
   Accordion,
+  AccordionContent,
   AccordionHeader,
   AccordionItem,
   AccordionTrigger,
@@ -197,4 +198,63 @@ export function radiosInDisabledFieldset(root: HTMLElement) {
   };
   mount(<Fixture />, root);
   return { setDisabled: (value: boolean) => setDisabled(value) };
+}
+
+export function radiosInAccordion(root: HTMLElement) {
+  mount(
+    <Accordion defaultValue="outer">
+      <AccordionItem value="outer">
+        <AccordionHeader>
+          <AccordionTrigger>outer</AccordionTrigger>
+        </AccordionHeader>
+        <AccordionContent>
+          <RadioGroup defaultValue="ka">
+            <RadioGroupItem value="ka">ka</RadioGroupItem>
+            <div>
+              <RadioGroupItem value="kb">kb</RadioGroupItem>
+            </div>
+            <RadioGroupItem value="kc">kc</RadioGroupItem>
+          </RadioGroup>
+        </AccordionContent>
+      </AccordionItem>
+      <AccordionItem value="other">
+        <AccordionHeader>
+          <AccordionTrigger>other</AccordionTrigger>
+        </AccordionHeader>
+      </AccordionItem>
+    </Accordion>,
+    root
+  );
+}
+
+export function rightToLeft(root: HTMLElement) {
+  mount(
+    <div dir="rtl">
+      <RadioGroup orientation="horizontal" defaultValue="ra">
+        <RadioGroupItem value="ra">ra</RadioGroupItem>
+        <div>
+          <RadioGroupItem value="rb">rb</RadioGroupItem>
+        </div>
+        <RadioGroupItem value="rc">rc</RadioGroupItem>
+      </RadioGroup>
+      <ToggleGroup>
+        <ToggleGroupItem value="ta">ta</ToggleGroupItem>
+        <div>
+          <ToggleGroupItem value="tb">tb</ToggleGroupItem>
+        </div>
+        <ToggleGroupItem value="tc">tc</ToggleGroupItem>
+      </ToggleGroup>
+      <Menubar>
+        {['ma', 'mb', 'mc'].map((key) => {
+          const menu = (
+            <MenubarMenu key={key} value={key}>
+              <MenubarTrigger>{key}</MenubarTrigger>
+            </MenubarMenu>
+          );
+          return key === 'mb' ? <div key="wrap">{menu}</div> : menu;
+        })}
+      </Menubar>
+    </div>,
+    root
+  );
 }
