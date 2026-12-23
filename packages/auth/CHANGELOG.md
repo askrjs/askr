@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- SAML responses whose base64 is wrapped over several lines are no longer
+  rejected as malformed.
 - TOTP provisioning URIs now write spaces in the issuer as `%20`, so
   authenticator apps no longer show "Acme+Co". Accounts enrolled with the old
   URI keep producing the same codes.
