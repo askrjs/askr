@@ -261,8 +261,8 @@ describe('composed handlers and event wrappers', () => {
             name === part && tick === (change === 'goes' ? 1 : 0)
               ? undefined
               : (debounceEvent(100, (event) =>
-                calls.push(`${name}=${(event as InputEvent).data}`)
-              ) as Handler)
+                  calls.push(`${name}=${(event as InputEvent).data}`)
+                ) as Handler)
           )
         ),
       }));
