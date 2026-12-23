@@ -164,6 +164,12 @@ describe("adapter groups", () => {
         kind: "request",
       });
       expect(requests).toHaveLength(0);
+      for (const id of ["", ".", ".."])
+        expect(await client.saveTree({ params: { id }, body })).toMatchObject({
+          ok: false,
+          kind: "request",
+        });
+      expect(requests).toHaveLength(0);
       expect(await client.saveTree({ params, body })).toMatchObject({ ok: true, data: body });
       expect(requests[0]!.url).toBe("https://override.example.test/a-selected/root%2Fnode");
       expect(requests[0]!.headers.get("x-client")).toBe("grouped");

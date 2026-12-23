@@ -2,7 +2,7 @@ import { codeChallenge, randomString } from "./oidc-crypto";
 import { discoverOidcProvider } from "./oidc-discovery";
 import { exchangeOidcCode } from "./oidc-token";
 import { OidcClientError } from "./oidc-error";
-import { validateOidcIdToken } from "./oidc-id-token";
+import { checkIdTokenClockSkew, validateOidcIdToken } from "./oidc-id-token";
 import { cancelResponseBody, parseBoundedJsonResponse } from "./oidc-response";
 import { providerAuthorizationParams } from "./oidc-parameters";
 import type { JsonWebKeySet } from "./jwt-types";
@@ -21,6 +21,7 @@ export * from "./oidc-types";
 export function createOidcClient(options: OidcClientOptions): OidcClient {
   const authorizationParams = providerAuthorizationParams(options.authorizationParams);
   const issuer = options.issuer;
+  checkIdTokenClockSkew(options.clockSkewSeconds);
   const request = options.fetch ?? globalThis.fetch.bind(globalThis);
   let metadata: OidcProviderMetadata | undefined;
   let metadataPromise: Promise<OidcProviderMetadata> | undefined;
@@ -82,6 +83,7 @@ export function createOidcClient(options: OidcClientOptions): OidcClient {
           audience: options.clientId,
           nonce: input.request.nonce,
           jwks,
+          clockSkewSeconds: options.clockSkewSeconds,
         });
         return { tokens, principal };
       } catch (cause) {

@@ -36,7 +36,11 @@ setup validates configuration, not a future discovery response: generic optional
 providerLogout/revocation capabilities require their explicit endpoints. Presets
 may declare their documented discovery operation, but a missing/malformed remote
 endpoint fails safely as configuration before that operation, never as silent
-local-only success or an interaction-required login/consent outcome.
+local-only success or an interaction-required login/consent outcome. A discovery
+document that passes these checks is reused by that session owner for one hour
+for login, callback and logout. Token refresh and account checks always fetch it,
+so an outage fails before the refresh is marked as started. Failures are not
+cached, and JWKS is not cached with it.
 
 `resolve` returns a constructed `AuthContext`, never the private session record
 or provider token response. Its `session` is only `{id, subject, expiresAt}`.
@@ -565,6 +569,7 @@ export interface ProviderSessionOptions {
   readonly transactionTtlSeconds?: number; // Default 300, maximum 600.
   readonly fetch?: typeof fetch;
   readonly clock?: () => number; // Unix milliseconds.
+  readonly clockSkewSeconds?: number; // ID tokens only. Integer 0..300, default 60.
 }
 export interface ProviderSession extends AuthResolver {
   resolve(request: Request, options?: { signal?: AbortSignal }): Promise<AuthContext>;

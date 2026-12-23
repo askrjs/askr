@@ -8,6 +8,7 @@
 
 ### Behavior changes
 
+- Read PostgreSQL histories that have what a definition cannot declare, such as `ON DELETE CASCADE`, deferrable constraints or column collations, instead of refusing them. Each is reported as a warning. `generate` stops before a change that would drop or alter one.
 - Wait for the PostgreSQL migration lock by asking for it repeatedly instead of blocking on it. `statement_timeout` and `lock_timeout` no longer end the wait; set `lockTimeoutMs`, or `--lock-timeout-ms` in the CLI, or pass `signal`. A limit that is negative or not finite is rejected. `migration apply` also waits for a running apply before it prints its plan.
 - Report a `lock-waiting` event, and print it in the CLI, while another runner holds the migration lock. Code that switches over every `MigrationEvent` type needs the new one.
 - Lock SQLite migrations with a `<database>.migration-lock` file beside the database. A lock file that cannot be written is refused, and `apply()` with nothing pending takes no lock. A non-transactional migration that leaves a transaction open now fails, and foreign keys are switched on again after it.

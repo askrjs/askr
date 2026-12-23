@@ -336,3 +336,109 @@ describe("cancellation across retry and asynchronous middleware", () => {
     },
   );
 });
+
+describe("retry giving up because of the deadline", () => {
+  it.each([true, false])("should deliver a readable body (error codec: %s)", async (withCodec) => {
+    const transport = vi.fn(
+      async () => new Response("slow down", { status: 429, headers: { "retry-after": "30" } }),
+    );
+    const result = await createFetch({ fetch: transport, timeout: 1000, middleware: [retry()] })({
+      url: "https://example.test",
+      response: text(),
+      ...(withCodec ? { errors: { default: stream() } } : {}),
+    });
+    expect(transport).toHaveBeenCalledOnce();
+    expect(result.status).toBe(429);
+    if (result.ok || !result.response) throw new Error("Expected a response failure");
+    expect(await result.response.text()).toBe("slow down");
+  });
+});
+
+describe("retry after discarding a streamed error body", () => {
+  const busy = async () => new Response("busy", { status: 503 });
+
+  it.each(["abort", "timeout"] as const)("should stop on %s", async (kind) => {
+    const controller = new AbortController();
+    const transport = vi.fn(busy);
+    const pending = createFetch({
+      fetch: transport,
+      ...(kind === "timeout" ? { timeout: 150 } : {}),
+      middleware: [retry({ attempts: 3, delay: () => 100 })],
+    })({
+      url: "https://example.test",
+      response: text(),
+      errors: { default: stream() },
+      signal: controller.signal,
+    });
+    let outcome: Awaited<typeof pending> | undefined;
+    void pending.then((result) => {
+      outcome = result;
+    });
+    await settle();
+    // The wall clock stays put so the deadline check does not end the retries first.
+    const now = Date.now();
+    if (kind === "abort") {
+      vi.advanceTimersByTime(50);
+      controller.abort(new Error("stop"));
+    } else {
+      vi.advanceTimersByTime(100);
+      vi.setSystemTime(now);
+      await settle();
+      vi.advanceTimersByTime(50);
+    }
+    await settle();
+    expect(outcome?.kind).toBe(kind);
+    vi.advanceTimersByTime(5000);
+    await settle();
+    expect(transport).toHaveBeenCalledTimes(kind === "abort" ? 1 : 2);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+
+  it("should release the timer and listener when a later attempt succeeds", async () => {
+    const controller = new AbortController();
+    const transport = vi
+      .fn(busy)
+      .mockImplementationOnce(busy)
+      .mockImplementationOnce(
+        async () => new Response("ok", { headers: { "content-type": "text/plain" } }),
+      );
+    const pending = createFetch({
+      fetch: transport,
+      timeout: 1000,
+      middleware: [retry({ delay: () => 10 })],
+    })({
+      url: "https://example.test",
+      response: text(),
+      errors: { default: stream() },
+      signal: controller.signal,
+    });
+    await settle();
+    vi.advanceTimersByTime(10);
+    expect(await pending).toMatchObject({ ok: true, data: "ok" });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+  });
+});
+
+describe("retry back-off", () => {
+  it("should not hold a copy of the request while waiting", async () => {
+    // A copy listens to the request's abort signal for as long as it lives.
+    const clone = vi.spyOn(Request.prototype, "clone");
+    const cancel = vi.fn();
+    const transport = vi.fn(
+      async () => new Response(new ReadableStream({ cancel }), { status: 503 }),
+    );
+    const pending = createFetch({
+      fetch: transport,
+      middleware: [retry({ attempts: 2, delay: () => 1000 })],
+    })({ url: "https://example.test", response: text() });
+    await settle();
+    expect(transport).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalled();
+    expect(clone).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    await pending;
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+});

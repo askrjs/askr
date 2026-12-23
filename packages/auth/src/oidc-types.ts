@@ -25,6 +25,8 @@ export interface OidcClientOptions {
   redirectUri: string;
   /** Requested scopes. */
   scopes?: readonly string[];
+  /** Accepted difference from the provider's clock when validating ID tokens, 0..300 seconds. Default 60. */
+  clockSkewSeconds?: number;
   /** Bounded provider-specific string parameters; protocol-owned parameters are rejected. */
   authorizationParams?: Readonly<Record<string, string>>;
   /** Fetch implementation for provider requests. */

@@ -47,6 +47,7 @@ import {
   registerRootCleanupCallback,
   cleanupApp,
   getAppRoot,
+  type AppRoot,
 } from './root-lifecycle';
 import {
   bindDeniedRouteHandler,
@@ -291,9 +292,13 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
         setRootRendersRouteError(mounted, true);
     };
 
-    const mountHydratedRoot: typeof mountOrUpdate = (...args) => {
+    // The mounted root, to tell whether `cleanupApp` took it down meanwhile.
+    let mounted: AppRoot | undefined;
+    const mountHydratedRoot = (
+      ...args: Parameters<typeof mountOrUpdate>
+    ): void => {
       boot.assertCurrent();
-      return withHydrationRenderData(() =>
+      mounted = withHydrationRenderData(() =>
         mountOrUpdate(args[0], args[1], {
           ...args[2],
           routed: true,
@@ -303,6 +308,15 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
           onCommit: captureClientMarkup,
         })
       );
+    };
+    // A session change restarts the boot instead, app or no app.
+    const cleanedUp = () =>
+      mounted !== undefined &&
+      !boot.stale() &&
+      getAppRoot(rootElement) !== mounted;
+    const abandonCleanedUpApp = () => {
+      interactionReplay.abort();
+      releaseSessionDataRuntime(dataRuntime);
     };
 
     if (verifying) {
@@ -344,6 +358,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
         verifyClientMarkup = async () => {
           // Let the work the hydration commit scheduled settle first.
           await Promise.resolve();
+          if (cleanedUp()) return;
           // A renderer divergence differs from the server markup both when the
           // hydration commit finishes and after the work it scheduled (error
           // boundary fallbacks, portal retirement) settles. Matching at either
@@ -383,6 +398,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
               mountOrUpdate: mountHydratedRoot,
               registerAppNavigation: (...args) => {
                 boot.assertCurrent();
+                if (cleanedUp()) return Promise.resolve();
                 markErrorRoot();
                 return registerAppNavigation(...args);
               },
@@ -396,8 +412,10 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
           )
         );
         finishCommit(flushSync);
+        if (cleanedUp()) return abandonCleanedUpApp();
         if (!rootElement.querySelector('[data-skip-hydrate]')) {
           await verifyClientMarkup?.();
+          if (cleanedUp()) return abandonCleanedUpApp();
         }
         boot.assertCurrent();
         interactionReplay.complete();
@@ -420,7 +438,16 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
       }
     );
     finishCommit(flushSync);
-    await verifyClientMarkup?.();
+    if (cleanedUp()) return abandonCleanedUpApp();
+    // The app is mounted by now, so a mismatch rejects once it is complete.
+    let mismatch: { error: unknown } | undefined;
+    try {
+      await verifyClientMarkup?.();
+    } catch (error) {
+      if (cleanedUp()) throw error;
+      mismatch = { error };
+    }
+    if (cleanedUp()) return abandonCleanedUpApp();
     boot.assertCurrent();
     interactionReplay.complete();
     boot.assertCurrent();
@@ -428,6 +455,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
     await registerAppNavigation(rootElement, path, {
       ...appRouteSource,
     });
+    if (mismatch) throw mismatch.error;
   } catch (error) {
     interactionReplay.abort();
     const failures: unknown[] = [error];

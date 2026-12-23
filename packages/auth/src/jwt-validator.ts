@@ -20,6 +20,7 @@ export function createJwtValidator(options: JwtValidatorOptions): JwtValidator {
   let cachedKeys: JsonWebKeySet | undefined;
   let refreshPromise: Promise<JsonWebKeySet> | undefined;
   let lastRefresh = Number.NEGATIVE_INFINITY;
+  let failure: { error: unknown } | undefined;
   const unknownKeys = new Map<string, number>();
   const maxUnknownKeys = 1_024;
   const provider = options.jwks;
@@ -28,6 +29,12 @@ export function createJwtValidator(options: JwtValidatorOptions): JwtValidator {
     if (!refreshPromise) {
       refreshPromise = Promise.resolve()
         .then(provider)
+        .catch((error: unknown) => {
+          // A failed fetch starts the cooldown too: unverified tokens can ask for a refresh.
+          lastRefresh = clock();
+          failure = { error };
+          throw error;
+        })
         .finally(() => {
           refreshPromise = undefined;
         });
@@ -36,8 +43,10 @@ export function createJwtValidator(options: JwtValidatorOptions): JwtValidator {
     const refreshedAt = clock();
     cachedKeys = keys;
     lastRefresh = refreshedAt;
+    failure = undefined;
     return keys;
   };
+  const coolingDown = () => clock() - lastRefresh < refreshCooldown;
   return {
     async validate(token) {
       clock();
@@ -69,6 +78,7 @@ export function createJwtValidator(options: JwtValidatorOptions): JwtValidator {
       if (typeof header.kid !== "string" || !header.kid)
         throw new JwtValidationError("unknown_key", "JWT kid header is required.");
       if (!cachedKeys) {
+        if (failure && coolingDown()) throw failure.error;
         cachedKeys = typeof provider === "function" ? await refresh() : provider;
       }
       let key = cachedKeys.keys.find((candidate) => candidate.kid === header.kid);
@@ -77,7 +87,9 @@ export function createJwtValidator(options: JwtValidatorOptions): JwtValidator {
         for (const [kid, expiresAt] of unknownKeys)
           if (expiresAt <= current) unknownKeys.delete(kid);
         const negativeUntil = unknownKeys.get(header.kid) ?? Number.NEGATIVE_INFINITY;
-        if (current >= negativeUntil && current - lastRefresh >= refreshCooldown) {
+        if (current >= negativeUntil && coolingDown()) {
+          if (failure) throw failure.error;
+        } else if (current >= negativeUntil) {
           cachedKeys = await refresh();
           key = cachedKeys.keys.find((candidate) => candidate.kid === header.kid);
           if (!key && negativeTtl > 0) {

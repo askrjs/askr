@@ -87,7 +87,7 @@ describe("TOTP", () => {
       account: "a+b@example.com",
     });
     expect(uri).toBe(
-      "otpauth://totp/Acme%20%26%20Co:a%2Bb%40example.com?secret=GEZDGNBVGY3TQOJQ&issuer=Acme+%26+Co&algorithm=SHA1&digits=6&period=30",
+      "otpauth://totp/Acme%20%26%20Co:a%2Bb%40example.com?secret=GEZDGNBVGY3TQOJQ&issuer=Acme%20%26%20Co&algorithm=SHA1&digits=6&period=30",
     );
   });
 

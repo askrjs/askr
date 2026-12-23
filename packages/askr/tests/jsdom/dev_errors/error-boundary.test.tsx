@@ -476,7 +476,13 @@ describe('ErrorBoundary (DEV ERRORS)', () => {
     errorSpy.mockRestore();
   });
 
-  it('should still propagate portal content errors without a boundary', () => {
+  it('should still report portal content errors without a boundary', async () => {
+    const reported: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      event.preventDefault();
+      reported.push((event.error as Error).message);
+    };
+    window.addEventListener('error', onError);
     function BrokenPortalContent() {
       throw new Error('unhandled portal crash');
     }
@@ -490,10 +496,13 @@ describe('ErrorBoundary (DEV ERRORS)', () => {
       </>
     );
 
-    expect(() => {
-      createIsland({ root: container, component: App });
-      flushScheduler();
-    }).toThrow('unhandled portal crash');
+    // The island is mounted by then, so the error is reported, not thrown.
+    createIsland({ root: container, component: App });
+    flushScheduler();
+    await Promise.resolve();
+    window.removeEventListener('error', onError);
+
+    expect(reported).toEqual(['unhandled portal crash']);
   });
 
   it('should discard provisional lifecycle work before committing a fallback', async () => {

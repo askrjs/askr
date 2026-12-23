@@ -160,6 +160,7 @@ function startWatch<TValue>(
         );
         value = (slot.tuple ? values : values[0]) as TValue;
       } catch (error) {
+        effect.keepSources();
         reportLifecycleError(instance, error);
         return;
       }

@@ -20,6 +20,88 @@ import type { HydrationInteractionReplay } from './hydration-interaction-replay'
 const DEFERRED_PAYLOAD = '__askr_deferred__';
 const SSR_STYLE_REGISTRY_ATTR = 'data-askr-style-registry';
 
+const SECTION = /^(?:tbody|thead|tfoot|colgroup)$/;
+/** What closes a `tbody`, `thead` or `tfoot` the parser is in. */
+const ENDS_SECTION = /^(?:caption|col|colgroup|tbody|thead|tfoot)$/;
+
+/** Whether the parser would close `parent` to insert `content`. */
+function closesParent(parent: Element, content: DocumentFragment): boolean {
+  if (!SECTION.test(parent.localName)) return false;
+  let first = content.firstElementChild;
+  while (first && /^(?:template|script|style)$/.test(first.localName)) {
+    first = first.nextElementSibling;
+  }
+  if (!first) return false;
+  return parent.localName === 'colgroup'
+    ? first.localName !== 'col'
+    : ENDS_SECTION.test(first.localName);
+}
+
+/** Move what `section` cannot hold, and all that follows, out after it. */
+function closeSection(section: Element): void {
+  const columns = section.localName === 'colgroup';
+  let child = section.firstElementChild;
+  while (
+    child &&
+    (columns
+      ? /^(?:col|template)$/.test(child.localName)
+      : !ENDS_SECTION.test(child.localName))
+  ) {
+    child = child.nextElementSibling;
+  }
+  if (!child) return;
+  let moved: ChildNode;
+  do section.after((moved = section.lastChild!));
+  while (moved !== child);
+}
+
+/** The arranging `ssr/deferred-patch.ts` does after the last patch. */
+function arrangeTable(rowsMarker: string, table: Element): void {
+  // The `tbody` or `colgroup` that the next row or column joins.
+  let group = null as Element | null;
+  let parserMade = false;
+  let next: ChildNode | null;
+  for (let node = table.firstChild; node; node = next) {
+    if (node.nodeType !== 1) {
+      next = node.nextSibling;
+      if ((node as Comment).data === rowsMarker) {
+        parserMade = true;
+        node.remove();
+      } else group?.append(node);
+      continue;
+    }
+    const element = node as Element;
+    const name = element.localName;
+    if (SECTION.test(name)) closeSection(element);
+    next = element.nextSibling;
+    const wrapper = name === 'tr' ? 'tbody' : name === 'col' && 'colgroup';
+    if (wrapper) {
+      if (group?.localName !== wrapper) {
+        element.before((group = document.createElement(wrapper)));
+      }
+      group!.append(element);
+    } else if (parserMade && (name === 'tbody' || name === 'colgroup')) {
+      if (!element.firstElementChild) {
+        // Its pending content gave way to something it cannot hold.
+        next = element.firstChild ?? next;
+        while (element.firstChild) element.before(element.firstChild);
+        element.remove();
+      } else if (group?.localName === name) {
+        while (element.firstChild) group.append(element.firstChild);
+        element.remove();
+      } else group = element;
+    } else if (
+      group &&
+      (name === 'template' ||
+        (group.localName === 'tbody' &&
+          (name === 'script' || name === 'style')))
+    ) {
+      group.append(element);
+    } else group = null;
+    parserMade = false;
+  }
+}
+
 /**
  * Apply the streamed patches whose scripts never ran, as when a content
  * security policy blocked them. The scripts' own version is in
@@ -90,40 +172,8 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
     return first;
   }
 
-  // Tables that gained bare rows, with the comment that marks their parser-made
-  // bodies.
+  // Tables with a boundary, with the comment that marks what the parser made.
   const tables = new Map<Element, string>();
-  function groupRows(rowsMarker: string, table: Element) {
-    let body: Element | null = null;
-    let parserMade = false;
-    let next: ChildNode | null;
-    for (let node = table.firstChild; node; node = next) {
-      next = node.nextSibling;
-      if (node.nodeType !== 1) {
-        if ((node as Comment).data === rowsMarker) {
-          parserMade = true;
-          node.remove();
-        } else body?.append(node);
-        continue;
-      }
-      const element = node as Element;
-      if (element.localName === 'tr') {
-        if (!body) element.before((body = document.createElement('tbody')));
-        body.append(element);
-      } else if (element.localName === 'tbody' && parserMade) {
-        if (!element.firstElementChild) {
-          // Its pending rows gave way to something that is not a row.
-          next = element.firstChild ?? next;
-          while (element.firstChild) element.before(element.firstChild);
-          element.remove();
-        } else if (body) {
-          while (element.firstChild) body.append(element.firstChild);
-          element.remove();
-        } else body = element;
-      } else body = null;
-      parserMade = false;
-    }
-  }
 
   /** A patch of a page streamed by 0.7.0, whose boundary is an element. */
   function applyElementBoundary(template: HTMLTemplateElement, id: string) {
@@ -154,14 +204,15 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
         outer.remove();
       }
       indexMarkers(content);
-      const parent = start.parentElement;
-      if (parent?.localName === 'table') {
-        tables.set(parent, `askr:${token.split(':')[0]}:rows`);
+      let table = start.parentElement;
+      if (table && table.localName !== 'table') table = table.parentElement;
+      if (table?.localName === 'table') {
+        tables.set(table, `askr:${token.split(':')[0]}:rows`);
       }
-      const rows = content.firstElementChild?.localName ?? 'tr';
-      let before: ChildNode = end;
-      // The body the parser made around pending rows.
-      let madeBody: Element | null = null;
+      // The element the parser made around pending rows or columns.
+      let made: Element | null = null;
+      const holder = end.parentElement;
+      const closes = !!holder && closesParent(holder, content);
       if (start.parentNode === end.parentNode) {
         while (start.nextSibling !== end) start.nextSibling!.remove();
       } else {
@@ -169,16 +220,15 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
         range.setEndBefore(end);
         range.deleteContents();
         range.setStart(template.content, 0);
-        const holder = end.parentElement;
-        if (holder?.localName === 'tbody') {
-          madeBody = holder;
-          if (rows !== 'tr') before = holder;
+        if (holder && /^(tbody|colgroup)$/.test(holder.localName)) {
+          made = holder;
         }
       }
-      before.before(content);
-      madeBody?.before(
-        document.createComment(`askr:${token.split(':')[0]}:rows`)
-      );
+      // Put it where it stays: moving it later reloads frames.
+      if (closes && made) made.before(content);
+      else if (closes && !end.nextSibling) holder!.after(content);
+      else end.before(content);
+      made?.before(document.createComment(`askr:${token.split(':')[0]}:rows`));
       start.remove();
       end.remove();
     } else if (elementBoundary) {
@@ -189,7 +239,7 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
     applied.add(id);
     applied.add(token);
   }
-  tables.forEach(groupRows);
+  tables.forEach(arrangeTable);
   for (const id of applied) {
     for (const script of scripts.get(id) ?? []) script.remove();
   }

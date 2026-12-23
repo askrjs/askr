@@ -15,8 +15,13 @@ import {
   type SamlServiceProviderOptions,
 } from "./saml-types";
 
-function decode(value: string): string {
-  if (value.length > 1_398_104) malformed("SAML response exceeds 1 MiB");
+function decode(input: string): string {
+  // The HTTP-POST binding allows RFC 2045 base64, which wraps lines at 76 characters.
+  const maxLength = 1_398_104;
+  const maxWrappedLength = maxLength + Math.ceil(maxLength / 76) * 2;
+  if (input.length > maxWrappedLength) malformed("SAML response exceeds 1 MiB");
+  const value = input.replace(/\r?\n/g, "");
+  if (value.length > maxLength) malformed("SAML response exceeds 1 MiB");
   let end = value.length;
   while (end > 0 && value.charCodeAt(end - 1) === 61) end -= 1;
   const paddingLength = value.length - end;

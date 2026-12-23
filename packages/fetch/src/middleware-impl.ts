@@ -20,6 +20,31 @@ const markSensitive = (
     }),
   });
 };
+/**
+ * Browsers cannot copy a request's body by passing the request as `RequestInit`, so
+ * a buffered body is read and passed on as bytes.
+ */
+const replaceUrl = async (context: RequestContext, url: URL): Promise<Request> => {
+  const request = context.request;
+  if (context.replayableBody !== true) return new Request(url, request);
+  return new Request(url, {
+    method: request.method,
+    headers: request.headers,
+    body:
+      request.method === "GET" || request.method === "HEAD"
+        ? undefined
+        : await request.arrayBuffer(),
+    cache: request.cache,
+    credentials: request.credentials,
+    integrity: request.integrity,
+    keepalive: request.keepalive,
+    mode: request.mode,
+    redirect: request.redirect,
+    referrer: request.referrer,
+    referrerPolicy: request.referrerPolicy,
+    signal: request.signal,
+  });
+};
 const replaceHeaders = (
   context: RequestContext,
   mutate: (headers: Headers) => void,
@@ -67,13 +92,8 @@ export function apiKeyAuth({
       );
     const url = new URL(context.request.url);
     url.searchParams.set(key, resolved);
-    return next(
-      markSensitive(
-        Object.freeze({ ...context, request: new Request(url, context.request) }),
-        "query",
-        key,
-      ),
-    );
+    const request = await replaceUrl(context, url);
+    return next(markSensitive(Object.freeze({ ...context, request }), "query", key));
   };
 }
 /** Options controlling the {@link retry} middleware's behavior. */
@@ -123,8 +143,6 @@ export function retry(options: RetryOptions = {}): Middleware {
         (result.response !== undefined && statuses.includes(result.status)));
       attempt++
     ) {
-      const discarded = result.response?.body;
-      if (discarded) void discarded.cancel().catch(() => {});
       const retryAfter = "response" in result ? result.response?.headers.get("retry-after") : null;
       const fallback = () => options.delay?.(attempt) ?? 100 * 2 ** (attempt - 2);
       const parsedRetryAfter = retryAfter
@@ -137,6 +155,13 @@ export function retry(options: RetryOptions = {}): Middleware {
           ? fallback()
           : Math.min(parsedRetryAfter, maxRetryAfter);
       if (context.deadline !== undefined && Date.now() + wait >= context.deadline) break;
+      // A consumed request cannot be sent again.
+      const source = replayable ?? context.request;
+      if (source.bodyUsed) break;
+      // Discard the response only now that another attempt will replace it, and before
+      // the wait so that its connection is not held.
+      const discarded = result.response?.body;
+      if (discarded) void discarded.cancel().catch(() => {});
       const ready = await new Promise<boolean>((resolve) => {
         const onAbort = () => {
           clearTimeout(timer);
@@ -159,9 +184,10 @@ export function retry(options: RetryOptions = {}): Middleware {
           headers: new Headers(),
           url: context.request.url,
         };
+      // Copy only after the wait: a copy listens to the signal for as long as it lives.
       let request: Request;
       try {
-        request = (replayable ?? context.request).clone();
+        request = source.clone();
       } catch {
         break;
       }

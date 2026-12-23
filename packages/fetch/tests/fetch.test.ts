@@ -1027,3 +1027,57 @@ describe("fetch contracts", () => {
     expect(validator.safeParse).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("apiKeyAuth in the query of a request with a body", () => {
+  it("should keep the body in a browser that does not expose Request.body", async () => {
+    // An engine that does not expose `Request.body` drops the body when a request is copied
+    // as an init object.
+    const body = vi.spyOn(Request.prototype, "body", "get").mockReturnValue(undefined as never);
+    try {
+      let sent!: Request;
+      const result = await createFetch({
+        middleware: [apiKeyAuth({ key: "api_key", value: "secret", in: "query" })],
+        fetch: async (request) => {
+          sent = request;
+          return new Response(null, { status: 204 });
+        },
+      })({
+        url: "https://example.test/items?page=1",
+        method: "POST",
+        headers: { "x-trace": "1" },
+        body: { name: "a" },
+        bodyCodec: json(),
+        response: empty(),
+      });
+      expect(result.ok).toBe(true);
+      expect(sent.url).toBe("https://example.test/items?page=1&api_key=secret");
+      expect(sent.method).toBe("POST");
+      expect(sent.headers.get("content-type")).toBe("application/json");
+      expect(sent.headers.get("x-trace")).toBe("1");
+      expect(await sent.text()).toBe('{"name":"a"}');
+    } finally {
+      body.mockRestore();
+    }
+  });
+});
+
+describe("apiKeyAuth in the query of a request without a body", () => {
+  it.each(["GET", "HEAD"])("should send a %s whose body codec yields null", async (method) => {
+    let sent!: Request;
+    const result = await createFetch({
+      middleware: [apiKeyAuth({ key: "api_key", value: "secret", in: "query" })],
+      fetch: async (request) => {
+        sent = request;
+        return new Response(null, { status: 204 });
+      },
+    })({
+      url: "https://example.test/items",
+      method,
+      body: null,
+      bodyCodec: blob(),
+      response: empty(),
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(sent.url).toBe("https://example.test/items?api_key=secret");
+  });
+});

@@ -13,6 +13,7 @@
 - `to()` and static generation throw, naming the parameter, for an empty parameter value or a `.` or `..` segment, which linked to another page. Skip the link, or use a splat for a value that may be empty.
 - A route parameter segment such as `{name}.{extension}` is now rejected at registration. It matched one parameter named `name}.{extension`; declare one parameter and split its value.
 - A doubly encoded separator is captured as written: `/x/%252F` now captures `%252F`, not `%2F`.
+- Report, and no longer throw, every failure of `createIsland` after the island's content is in the document: a failing `ref`, a failing write made directly in a `ref`, or portal content that fails. Errors go to `reportError()` and the island stays mounted, as with `createSPA`. A failing first render still throws and leaves nothing mounted.
 
 ### Fixed
 
@@ -25,6 +26,10 @@
 - Report a query fetch or mutation action that rejects with an `AbortError` of its own, such as from a timeout, as an error. A query stayed `loading` for good with no `error`, a refresh became stale with `staleReason: 'aborted'`, and a mutation went back to `idle`. Only a cancellation by Askr is silent now; handle `error` for the others.
 - Build a link on a `/*` route from its own capture without producing `//docs/intro`, which left the site. A `to()` destination for a `*` segment now keeps a `/` in its value inside that segment, and static generation fills in a `*` given in `params`.
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.
+- Keep in-app navigation working after `hydrateSPA` rejects because the client's markup differs from the server's. The app stayed mounted, but links and `navigate()` did not work.
+- End an island that a `ref` or focus handler of its own first render replaces with `createIsland`. Its signals were not aborted and its refs not detached until the root was cleaned up.
+- Leave nothing behind when `cleanupApp` is called while an app mounts, from a `ref`, a focus handler or a custom element's `connectedCallback`. `createSPA` and `hydrateSPA` now resolve instead of rejecting with "app instance missing", and every cleanup runs once.
+- Replace an island whose portal content failed. A second `createIsland` on the same root no longer renders the old island's portal content, so it no longer throws the old error again.
 - Handle a failure in portal content as it would be handled outside the portal:
   - Content of a portal inside another portal appears again after the next successful update. It previously stayed empty.
   - A portal renders later writes after a failed mount effect or prop update. It previously threw the old error again and never rendered them.
@@ -34,17 +39,18 @@
   - Pending content is now written between two comments, not inside an `<askr-resolve>` element, and `renderToString()` writes the pending content alone. Change CSS or scripts that select `askr-resolve` to select your `pending` content. Its elements are now direct children of the parent, so they take part in its layout and selectors such as `ul > li`.
   - A pending boundary inside `<textarea>` or `<title>` shows only its pending text, not the wrapper's tags. It still cannot be streamed into.
   - The comments and patches carry a random token for each response, so a streamed page with pending boundaries differs on every request. Tests can fix it by stubbing `crypto.getRandomValues`. A runtime without Web Crypto cannot stream a pending boundary.
-  - Streamed rows written directly in a `<table>` end in the same `tbody` elements as on a page with settled data, except where a
-    boundary after static rows gives a `thead`, `tbody` or `tfoot`, or a bare
-    `<col>`.
+  - A streamed `<table>` ends with the same `tbody`, `thead`, `tfoot` and `colgroup` elements as a page with settled data, including sections that follow static rows, bare `<col>` elements and a `<template>` between rows. One value must give one kind of child: rows, sections or columns, and not a `colgroup` after a bare `col`.
+  - Arranging those rows after the last patch puts back the focus and selection of a field that moves. The field receives `blur` and `focus` events. Hydration still replaces rows written directly in a `<table>`, as on a settled page; write the `tbody` yourself to keep them.
   - `hydrateSPA` still applies the unapplied patches of a page streamed by 0.7.0, such as a cached one.
-  - Each patch now takes about 200 bytes besides its content, down from about 650, plus 2 kB once per response, and applying patches no longer slows down with the size of the page.
+  - Each patch now takes about 200 bytes besides its content, down from about 650, plus 3 kB once per response, and applying patches no longer slows down with the size of the page.
 - Keep a component updating when state is written while a render is committing, for example by the `onFocus` of an input focused from its `ref`, or, in Chromium, the `onBlur` of a focused input on the page a navigation leaves. The component could show its first render forever. Such writes now render after the commit instead of in the middle of it, which also stops a navigation failing with a DOM `removeChild` error. A `ref` or handler running inside the commit no longer sees its own write in the DOM, even after `batch()`. A navigation also completes, and reports the error, when work such a commit scheduled fails.
   - When a render, ref or task fails after the first commit, `createSPA` and `hydrateSPA` now pass the error to `reportError()` and resolve, with the app mounted and navigation working. This includes a failing ref or a write made directly in a ref, which rejected before.
-  - `createIsland` reports, and does not throw, a failure that follows a handler or `batch()` write made during the commit. It throws other failures after the commit as before, with the island mounted.
+  - `createIsland` reports them too. See Breaking changes.
   - Without an `ErrorBoundary`, a component whose render fails this way keeps its last rendered content. Inside one, the boundary shows its fallback.
   - When the first render itself fails, these calls still throw or reject, and now leave no app at the root.
 - Keep a component updating after a `derive()` comparison threw, or after the update loop guard stopped a component that reads a derived value. Later writes to what the derived value reads were ignored.
+- Keep a component updating after a render threw before reading a `derive()` value that had changed. Later writes to what the derived value reads were ignored, also in a `<For>` row, a portal or a function child, and also when another component read the same value. `watch()` had the same fault when its source threw: it now keeps watching what it read before, as well as what the failed call read.
+- Report a failed render once. A later write that left the derived values it read unchanged could throw the same error again without rendering.
 - Check static generation output paths for collisions in linear time. A build with thousands of routes or copied assets no longer spends seconds or minutes comparing every pair.
 - Stop static generation from making the output directory readable only by its owner. A new `outputDir` now follows the umask, and an existing one keeps its group and mode, so change the mode once on an output that 0.7.0 left owner-only.
 - Stop static generation from replacing a directory it did not create. `createStaticGen().generate()` now rejects, changing nothing, when `outputDir` is a file or a directory that is not empty and holds no earlier generated site. A folder holding only `.gitkeep`, `.keep` or `.DS_Store` counts as empty. To reuse any other folder, empty it first. A `gh-pages` checkout holding only `.git` or `CNAME` is refused; build elsewhere and copy the site there.

@@ -183,9 +183,13 @@ describe("OpenAPI public contract", () => {
       .summary("Get model")
       .ok(Model);
     const components = (api.toOpenApiDocument().components as Record<string, any>).schemas;
-    expect(components.Model.allOf[0].$ref).toBe("#/components/schemas/Base");
-    expect(components.Model.allOf[1].properties.role.enum).toEqual(["admin", "user"]);
-    expect(components.Model.allOf[1].properties.score.anyOf).toEqual([
+    // `Base` is written open here, and stays closed as a component.
+    const base = components.Model.allOf.find((member: any) => member.properties.id);
+    const rest = components.Model.allOf.find((member: any) => member.properties.role);
+    expect(base).not.toHaveProperty("additionalProperties");
+    expect(components.Base.additionalProperties).toBe(false);
+    expect(rest.properties.role.enum).toEqual(["admin", "user"]);
+    expect(rest.properties.score.anyOf).toEqual([
       { maximum: 1, minimum: 0, type: "number" },
       { type: "null" },
     ]);
