@@ -5,6 +5,8 @@ import { Signal } from '../core/reactive/graph';
 import { resolveNavigationUrl } from '../common/url';
 import { reportUncaughtErrorLater } from '../common/report-error';
 import { navigateToPublicHref } from './navigate';
+import { addRouteBasePath, removeRouteBasePath } from './base-path';
+import { getActiveRouteBasePath } from './store';
 import { pendingNavigationHistory } from './navigation-state';
 import {
   getCurrentRouteRequestId,
@@ -449,7 +451,13 @@ export function createSessionAuth(
       };
     } else {
       const target = new URL(localPath(loginPath), 'http://askr.invalid');
-      target.searchParams.set('next', localPath(returnTo));
+      // `next` is logical, like the one an auth redirect writes: the login
+      // page hands it to `navigate()`, which adds the base path.
+      const next = localPath(returnTo);
+      target.searchParams.set(
+        'next',
+        removeRouteBasePath(next, getActiveRouteBasePath()) ?? next
+      );
       recoveryTarget = {
         href: `${target.pathname}${target.search}${target.hash}`,
         document: false,
@@ -475,7 +483,7 @@ export function createSessionAuth(
           );
         else
           navigateToPublicHref(
-            target.href,
+            addRouteBasePath(target.href, getActiveRouteBasePath()),
             { history },
             { skipBlockers: true }
           );
@@ -498,7 +506,7 @@ export function createSessionAuth(
       loadDocument(new URL(target.href, window.location.href).href, 'replace');
     else if (!roots.size)
       navigateToPublicHref(
-        target.href,
+        addRouteBasePath(target.href, getActiveRouteBasePath()),
         { replace: true },
         { skipBlockers: true }
       );
