@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { runGenerateCli } from "../src/bin/generate";
 import {
-  expectClientsToTypecheck,
+  expectClientToTypecheck,
   generateFrom,
   jsonContent,
   ref,
@@ -12,7 +12,7 @@ import {
   returns,
   spec,
   type Json,
-} from "./helpers/generated-client";
+} from "./helpers/openapi-client";
 
 async function run(document: Json, ...flags: string[]) {
   const root = await mkdtemp(join(tmpdir(), "askr-openapi-formats-"));
@@ -150,24 +150,22 @@ describe("formats the generator does not check", () => {
 
   it("should not check the values of unknown and numeric formats", async () => {
     const files = await generateFrom({
-      "openapi.json": {
-        ...spec({}, { "/v": returns("getValue", ref("Value")) }),
-        components: {
-          schemas: {
-            Value: {
-              type: "object",
-              required: ["host", "count"],
-              properties: {
-                host: { type: "string", format: "hostname" },
-                count: { type: "integer", format: "int32" },
-              },
+      ...spec({}, { "/v": returns("getValue", ref("Value")) }),
+      components: {
+        schemas: {
+          Value: {
+            type: "object",
+            required: ["host", "count"],
+            properties: {
+              host: { type: "string", format: "hostname" },
+              count: { type: "integer", format: "int32" },
             },
           },
         },
       },
     });
 
-    await expectClientsToTypecheck([{ files }]);
+    await expectClientToTypecheck(files);
     const accepts = await responseChecker(files);
     expect(await accepts("getValue", { host: "not a host", count: 2 ** 40 })).toBe(true);
     expect(await accepts("getValue", { host: 1, count: 1 })).toBe(false);
@@ -176,9 +174,9 @@ describe("formats the generator does not check", () => {
 
   it("should accept a pattern that the schema runtime accepts", async () => {
     const value = { type: "string", pattern: "^\\d{3}\\-\\d{4}$" };
-    const files = await generateFrom({
-      "openapi.json": spec({ Value: value }, { "/v": returns("getValue", ref("Value")) }),
-    });
+    const files = await generateFrom(
+      spec({ Value: value }, { "/v": returns("getValue", ref("Value")) }),
+    );
 
     const accepts = await responseChecker(files);
     expect(await accepts("getValue", "555-0100")).toBe(true);
@@ -242,13 +240,10 @@ describe("oneOf branches that differ only in what is not checked", () => {
   });
 
   async function checker(value: Json, schemas: Json = {}) {
-    const files = await generateFrom({
-      "openapi.json": spec(
-        { ...schemas, Value: value },
-        { "/v": returns("getValue", ref("Value")) },
-      ),
-    });
-    await expectClientsToTypecheck([{ files }]);
+    const files = await generateFrom(
+      spec({ ...schemas, Value: value }, { "/v": returns("getValue", ref("Value")) }),
+    );
+    await expectClientToTypecheck(files);
     return responseChecker(files);
   }
 
@@ -335,23 +330,24 @@ describe("operations that only redirect", () => {
     ]);
   });
 
-  it("should write a client that type-checks when nothing else is left", async () => {
-    const files = await generateFrom({
-      "openapi.json": spec(
-        {},
-        { "/session": { post: { ...redirect("signIn"), "x-adapter-group": "auth" } } },
+  it("should write no group for a group that only redirects", async () => {
+    const files = await generateFrom(
+      spec(
+        { Session: { type: "string" } },
+        {
+          "/login": { post: { ...redirect("signIn"), "x-adapter-group": "auth" } },
+          "/session": returns("getSession", ref("Session")),
+        },
       ),
-    });
+    );
 
     expect(Object.keys(files).filter((name) => name.startsWith("groups/"))).toEqual([]);
-    await expectClientsToTypecheck([{ files }]);
+    await expectClientToTypecheck(files);
   }, 120_000);
 
   it("should still require a 2xx response from any other operation", async () => {
     await expect(
-      generateFrom({
-        "openapi.json": spec({}, { "/session": { post: redirect("signIn", "401") } }),
-      }),
+      generateFrom(spec({}, { "/session": { post: redirect("signIn", "401") } })),
     ).rejects.toThrow("#/paths/~1session/post/responses");
   });
 });

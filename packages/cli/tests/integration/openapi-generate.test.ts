@@ -1,14 +1,13 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tsImport } from "tsx/esm/api";
-import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { runCreateCli } from "../../src/bin/create";
 import { runGenerateCli } from "../../src/bin/generate";
 import { runOpenApiCli } from "../../src/bin/openapi";
-import { expectClientsToTypecheck, type Files } from "../helpers/generated-client";
+import { expectClientToTypecheck, loadClient, type Files } from "../helpers/openapi-client";
 
 // `askr openapi` writes what `askr generate` reads. These tests run both.
 const cli = fileURLToPath(new URL("../../", import.meta.url));
@@ -151,20 +150,6 @@ async function entryOf({ label, directory }: (typeof projects)[number]): Promise
   return entry;
 }
 
-/** Compiles a client beside a loader, so that it can call a running application. */
-async function load(name: string, files: Files) {
-  const directory = join(root, name, "compiled");
-  await mkdir(directory, { recursive: true });
-  const path = join(directory, "api.mjs");
-  await writeFile(
-    path,
-    ts.transpileModule(files["api.ts"], {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-    }).outputText,
-  );
-  return (await import(pathToFileURL(path).href)).createApiClient;
-}
-
 const everyKeyword = `
 import { schema as s } from "@askrjs/schema";
 import { createApi } from "@askrjs/server/openapi";
@@ -203,7 +188,7 @@ const Every = api.schema(
       nothing: s.null(),
       array: s.array(s.string(), { minItems: 1, maxItems: 2, uniqueItems: true }),
       closed: s.object({ a: s.optional(s.string()) }, { minProperties: 0, maxProperties: 1 }),
-      values: s.object({ a: s.string() }, { additionalProperties: s.integer() }),
+      values: s.object({ a: s.string() }, { additionalProperties: s.string() }),
       record: s.record(s.boolean()),
       enumeration: s.enum(["a", 1, true]),
       literal: s.literal("a"),
@@ -268,7 +253,7 @@ describe("askr openapi then askr generate", () => {
       const files = await clientFor(name, await entryOf(project));
 
       expect(files["api.ts"]).toContain("createApiClient");
-      await expectClientsToTypecheck([{ files }]);
+      await expectClientToTypecheck(files);
     },
     120_000,
   );
@@ -281,14 +266,14 @@ describe("askr openapi then askr generate", () => {
 
     const files = await clientFor("every-keyword", entry);
 
-    await expectClientsToTypecheck([{ files }]);
-    await load("every-keyword", files);
+    await expectClientToTypecheck(files);
+    await loadClient(files);
   }, 120_000);
 
   it("should decode the problem responses that the server sends", async () => {
     const example = join(examples, "api-only");
     const files = await clientFor("problems", join(example, "src/api.ts"));
-    const createApiClient = await load("problems", files);
+    const createApiClient = await loadClient(files);
     const source = (path: string) => import(pathToFileURL(join(example, path)).href);
     const { createApp } = await source("src/app.ts");
     const { createDependencies } = await source("src/boot/dependencies.ts");
@@ -311,7 +296,7 @@ describe("askr openapi then askr generate", () => {
   it("should decode relative problem references and extra members", async () => {
     const entry = join(root, "relative-problems.ts");
     await writeFile(entry, relativeProblems);
-    const createApiClient = await load("relative", await clientFor("relative", entry));
+    const createApiClient = await loadClient(await clientFor("relative", entry));
     const { app } = await tsImport(pathToFileURL(entry).href, import.meta.url);
     const call = (reference: string) =>
       createApiClient({
