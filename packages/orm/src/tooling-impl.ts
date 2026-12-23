@@ -9,6 +9,7 @@ import type { DatabaseDefinition, DatabaseToolingAdapter } from "./definition";
 import type { BundledMigration, MigrationManifest } from "./migrations";
 import { quoteIdentifier } from "./naming";
 import { sqlStructure } from "./placeholders";
+import { sqliteType } from "./sqlite-structure";
 import type {
   AnyTable,
   ColumnAst,
@@ -206,17 +207,22 @@ function qualified(
 }
 
 function physicalType(dataType: string, dialect: "postgres" | "sqlite"): string {
-  if (dialect === "postgres") return dataType === "bytes" ? "bytea" : dataType;
-  if (
-    dataType === "uuid" ||
-    dataType === "json" ||
-    dataType.startsWith("timestamp") ||
-    dataType === "date"
-  )
-    return "text";
-  if (dataType === "boolean" || dataType === "bigint") return "integer";
-  if (dataType === "bytes" || dataType === "bytea") return "blob";
-  return dataType === "double precision" ? "real" : dataType;
+  if (dialect === "sqlite") return sqliteType(dataType);
+  return dataType === "bytes" ? "bytea" : dataType;
+}
+
+/** SQLite takes only a single literal or name after `DEFAULT` without parentheses. */
+function sqliteDefault(expression: string): string {
+  const simple =
+    /^(?:'(?:[^']|'')*'|"(?:[^"]|"")*"|[xX]'[0-9a-fA-F]*'|[+-]?[\d.]+(?:[eE][+-]?\d+)?|\w+)$/;
+  return simple.test(expression.trim()) ? expression : `(${expression})`;
+}
+
+/** Whether a canonical default is a literal, which `ADD COLUMN` needs on a table with rows. */
+function constantDefault(expression: string): boolean {
+  return /^(?:null|true|false|(?:[+-] )?(?:\d[\w.]*|\.\d+)|x?'(?:[^']|'')*'|"(?:[^"]|"")*")$/i.test(
+    expression,
+  );
 }
 
 function columnSql(column: SnapshotColumn, dialect: "postgres" | "sqlite" = "postgres"): string {
@@ -224,7 +230,7 @@ function columnSql(column: SnapshotColumn, dialect: "postgres" | "sqlite" = "pos
   if (column.generated) {
     parts.push(`GENERATED ALWAYS AS (${column.generated}) STORED`);
   } else if (column.default) {
-    parts.push(`DEFAULT ${column.default}`);
+    parts.push(`DEFAULT ${dialect === "sqlite" ? sqliteDefault(column.default) : column.default}`);
   }
   if (!column.nullable) parts.push("NOT NULL");
   if (column.primaryKey) parts.push("PRIMARY KEY");
@@ -339,7 +345,7 @@ function renderInitialSchema(
   for (const view of snapshot.views) {
     statements.push(`CREATE VIEW ${qualified(view.schema, view.name, dialect)} AS\n${view.query};`);
   }
-  return `${statements.join("\n\n")}\n`;
+  return statements.length === 0 ? "" : `${statements.join("\n\n")}\n`;
 }
 
 function byName<T extends { readonly schema: string; readonly name: string }>(
@@ -350,17 +356,22 @@ function byName<T extends { readonly schema: string; readonly name: string }>(
 
 /**
  * Generates a migration's SQL by diffing a `current` schema snapshot against a `desired` one
- * (an empty `current` produces the full initial-schema SQL instead of a diff).
+ * (an empty `current` produces the full initial-schema SQL instead of a diff). New objects are
+ * written from `source`, which holds them as declared when `desiredInput` was introspected.
  */
 export function diffSnapshots(
   current: SchemaSnapshot,
   desiredInput: SchemaSnapshot,
   dialect: "postgres" | "sqlite" = "postgres",
+  source: SchemaSnapshot = desiredInput,
 ): string {
   const desired = activeSnapshot(desiredInput);
   if (current.tables.length === 0 && current.enums.length === 0 && current.views.length === 0) {
-    return renderInitialSchema(desired, dialect);
+    return renderInitialSchema(activeSnapshot(source), dialect);
   }
+  const sourceTables = byName(activeSnapshot(source).tables);
+  const sourceViews = byName(source.views);
+  const written = (table: SnapshotTable) => sourceTables.get(`${table.schema}.${table.name}`)!;
   const statements: string[] = [];
   if (dialect === "postgres") {
     const schemas = new Set(
@@ -408,8 +419,8 @@ export function diffSnapshots(
   );
   const foreignKeys: string[] = [];
   for (const table of newTables) {
-    statements.push(createTableSql(table, dialect, dialect === "postgres"));
-    if (dialect === "postgres") foreignKeys.push(...foreignKeysSql(table));
+    statements.push(createTableSql(written(table), dialect, dialect === "postgres"));
+    if (dialect === "postgres") foreignKeys.push(...foreignKeysSql(written(table)));
   }
   for (const table of desired.tables) {
     const declaredTable = desiredInput.tables.find(
@@ -447,12 +458,25 @@ export function diffSnapshots(
             `Adding required column ${table.name}.${column.name} needs a default or manual migration.`,
           );
         }
-        const { reference: _reference, ...withoutReference } = column;
+        if (dialect === "sqlite") {
+          const reason =
+            column.generated !== undefined
+              ? "a stored generated column"
+              : column.default !== undefined && !constantDefault(column.default)
+                ? "a default that is not a constant"
+                : undefined;
+          if (reason)
+            throw new Error(
+              `Adding ${table.name}.${column.name} with ${reason} requires a reviewed SQLite table rebuild or manual migration.`,
+            );
+        }
+        const added = written(table).columns.find((entry) => entry.name === column.name)!;
+        const { reference: _reference, ...withoutReference } = added;
         statements.push(
-          `ALTER TABLE ${qualified(table.schema, table.name, dialect)} ADD COLUMN ${columnSql(dialect === "postgres" ? withoutReference : column, dialect)};`,
+          `ALTER TABLE ${qualified(table.schema, table.name, dialect)} ADD COLUMN ${columnSql(dialect === "postgres" ? withoutReference : added, dialect)};`,
         );
-        if (dialect === "postgres" && column.reference)
-          foreignKeys.push(...foreignKeysSql({ ...table, columns: [column] }));
+        if (dialect === "postgres" && added.reference)
+          foreignKeys.push(...foreignKeysSql({ ...table, columns: [added] }));
         continue;
       }
       if (old.dataType !== column.dataType) {
@@ -518,7 +542,7 @@ export function diffSnapshots(
     const old = currentViews.get(`${view.schema}.${view.name}`);
     if (!old)
       statements.push(
-        `CREATE VIEW ${qualified(view.schema, view.name, dialect)} AS\n${view.query};`,
+        `CREATE VIEW ${qualified(view.schema, view.name, dialect)} AS\n${sourceViews.get(`${view.schema}.${view.name}`)!.query};`,
       );
     else if (old.query !== view.query) {
       if (dialect === "sqlite") {
@@ -828,13 +852,70 @@ async function writeArtifacts(
   await fs.writeFile(path.join(database.databaseDir, GENERATED_FILE), artifacts, "utf8");
 }
 
-/** Let PostgreSQL normalize types/expressions; roll back all probe DDL before diffing. */
-async function desiredPhysicalSnapshot(
-  database: LoadedDatabase,
+/** SQLite has no schemas, so a declared one cannot make a difference. */
+function comparable(database: LoadedDatabase, declared: SchemaSnapshot): SchemaSnapshot {
+  if (database.definition.dialect !== "sqlite") return declared;
+  return {
+    ...declared,
+    tables: declared.tables.map((table) => ({
+      ...table,
+      schema: "public",
+      columns: table.columns.map((column) =>
+        column.reference
+          ? { ...column, reference: { ...column.reference, schema: "public" } }
+          : column,
+      ),
+    })),
+    views: declared.views.map((view) => ({ ...view, schema: "public" })),
+  };
+}
+
+/** Adds the declared rename and conversion instructions to an introspected schema. */
+function withIntent(physical: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnapshot {
+  return {
+    ...physical,
+    tables: physical.tables.map((table) => {
+      const definition = declared.tables.find(
+        (entry) => entry.name === table.name && entry.schema === table.schema,
+      )!;
+      return {
+        ...table,
+        ...(definition.renamedFrom ? { renamedFrom: definition.renamedFrom } : {}),
+        columns: table.columns.map((column) => {
+          const original = definition.columns.find((entry) => entry.name === column.name)!;
+          return {
+            ...column,
+            ...(original.renamedFrom ? { renamedFrom: original.renamedFrom } : {}),
+            ...(original.convertUsing ? { convertUsing: original.convertUsing } : {}),
+          };
+        }),
+      };
+    }),
+  };
+}
+
+/** The declaration as SQLite reports it: rendered into an empty scratch database. */
+async function sqlitePhysicalSnapshot(
   scratch: DatabaseToolingAdapter,
-  current: SchemaSnapshot,
+  manifest: MigrationManifest,
   declared: SchemaSnapshot,
 ): Promise<SchemaSnapshot> {
+  await scratch.reset();
+  await scratch.execute(renderInitialSchema(activeSnapshot(declared), "sqlite"));
+  const physical = (await scratch.introspect()) as SchemaSnapshot;
+  await scratch.reset();
+  for (const migration of manifest.migrations) await scratch.execute(migration.sql);
+  return withIntent(physical, declared);
+}
+
+/** Let the database normalize types/expressions; PostgreSQL rolls back its probe DDL. */
+async function desiredPhysicalSnapshot(
+  database: LoadedDatabase,
+  { scratch, manifest, current }: Awaited<ReturnType<typeof replay>>,
+  declared: SchemaSnapshot,
+): Promise<SchemaSnapshot> {
+  if (database.definition.dialect === "sqlite")
+    return sqlitePhysicalSnapshot(scratch, manifest, declared);
   if (database.definition.dialect !== "postgres") return declared;
   await scratch.execute("BEGIN");
   let failed = false;
@@ -849,26 +930,7 @@ async function desiredPhysicalSnapshot(
       await scratch.execute(`DROP TYPE IF EXISTS ${qualified(value.schema, value.name)} CASCADE`);
     await scratch.execute(renderInitialSchema(activeSnapshot(declared), "postgres"));
     const physical = (await scratch.introspect()) as SchemaSnapshot;
-    result = {
-      ...physical,
-      tables: physical.tables.map((table) => {
-        const definition = declared.tables.find(
-          (entry) => entry.name === table.name && entry.schema === table.schema,
-        )!;
-        return {
-          ...table,
-          ...(definition.renamedFrom ? { renamedFrom: definition.renamedFrom } : {}),
-          columns: table.columns.map((column) => {
-            const original = definition.columns.find((entry) => entry.name === column.name)!;
-            return {
-              ...column,
-              ...(original.renamedFrom ? { renamedFrom: original.renamedFrom } : {}),
-              ...(original.convertUsing ? { convertUsing: original.convertUsing } : {}),
-            };
-          }),
-        };
-      }),
-    };
+    result = withIntent(physical, declared);
   } catch (error) {
     failed = true;
     primaryError = error;
@@ -926,19 +988,104 @@ function physicalIdentity(snapshot: SchemaSnapshot, declared: SchemaSnapshot): s
   });
 }
 
+const INSTRUCTIONS = new Set(["property", "name", "renamedFrom", "convertUsing"]);
+
+/** Names what a SQLite history and its definition disagree on. */
+function differences(history: SchemaSnapshot, definition: SchemaSnapshot): string {
+  const found: string[] = [];
+  const pair = <V extends { readonly name: string }>(
+    left: readonly V[],
+    right: readonly V[],
+    label: (name: string) => string,
+    compare: (left: V, right: V) => void,
+  ) => {
+    for (const entry of left) {
+      const other = right.find((candidate) => candidate.name === entry.name);
+      if (other) compare(entry, other);
+      else found.push(`${label(entry.name)} is in the migrations but not the definition`);
+    }
+    for (const entry of right) {
+      if (!left.some((candidate) => candidate.name === entry.name))
+        found.push(`${label(entry.name)} is in the definition but not the migrations`);
+    }
+  };
+  const values = (subject: string, left: object, right: object) => {
+    const a = left as Record<string, unknown>;
+    const b = right as Record<string, unknown>;
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (INSTRUCTIONS.has(key) || canonicalJson(a[key]) === canonicalJson(b[key])) continue;
+      found.push(
+        `${subject} ${key} is ${canonicalJson(a[key]) ?? "unset"} in the migrations and ${canonicalJson(b[key]) ?? "unset"} in the definition`,
+      );
+    }
+  };
+  pair(
+    history.tables,
+    definition.tables,
+    (name) => `table ${name}`,
+    (table, declared) => {
+      const { columns, constraints, renamedFrom: _left, ...rest } = table;
+      const {
+        columns: declaredColumns,
+        constraints: declaredConstraints,
+        renamedFrom: _right,
+        ...declaredRest
+      } = declared;
+      values(`table ${table.name}`, rest, declaredRest);
+      pair(
+        columns,
+        declaredColumns,
+        (name) => `column ${table.name}.${name}`,
+        (column, other) => values(`column ${table.name}.${column.name}`, column, other),
+      );
+      const migrated = constraints.map(canonicalJson);
+      const wanted = declaredConstraints.map(canonicalJson);
+      for (const entry of migrated.filter((value) => !wanted.includes(value)))
+        found.push(`table ${table.name} has ${entry} only in the migrations`);
+      for (const entry of wanted.filter((value) => !migrated.includes(value)))
+        found.push(`table ${table.name} has ${entry} only in the definition`);
+    },
+  );
+  pair(
+    history.views,
+    definition.views,
+    (name) => `view ${name}`,
+    (view, other) => values(`view ${view.name}`, view, other),
+  );
+  return found.join("; ");
+}
+
+/** An error message, naming the differences where the comparison can explain them. */
+function mismatch(
+  database: LoadedDatabase,
+  message: string,
+  history: SchemaSnapshot,
+  physical: SchemaSnapshot,
+  declared: SchemaSnapshot,
+): Error {
+  if (database.definition.dialect !== "sqlite") return new Error(message);
+  const found = differences(
+    comparisonSnapshot(history, declared),
+    comparisonSnapshot(physical, declared),
+  );
+  return new Error(found ? `${message} Differences: ${found}.` : message);
+}
+
 async function validateOne(database: LoadedDatabase): Promise<void> {
   const desired = activeSnapshot(snapshotDefinition(database.definition));
+  const declared = comparable(database, desired);
   const replayed = await replay(database);
   try {
     const actual = activeSnapshot(replayed.current);
-    const physical = await desiredPhysicalSnapshot(
-      database,
-      replayed.scratch,
-      replayed.current,
-      desired,
-    );
-    if (physicalIdentity(actual, desired) !== physicalIdentity(physical, desired)) {
-      throw new Error("Migration history does not produce the TypeScript schema definition.");
+    const physical = await desiredPhysicalSnapshot(database, replayed, declared);
+    if (physicalIdentity(actual, declared) !== physicalIdentity(physical, declared)) {
+      throw mismatch(
+        database,
+        "Migration history does not produce the TypeScript schema definition.",
+        actual,
+        physical,
+        declared,
+      );
     }
     const descriptions = await describeRegisteredQueries(database.definition, replayed.scratch);
     const expected = generatedArtifacts(database, desired, descriptions, replayed.manifest);
@@ -964,19 +1111,16 @@ function migrationContents(
 
 async function generateOne(database: LoadedDatabase): Promise<string | null> {
   const desired = snapshotDefinition(database.definition);
+  const declared = comparable(database, desired);
   const replayed = await replay(database);
   let created: string | null = null;
   try {
-    const physical = await desiredPhysicalSnapshot(
-      database,
-      replayed.scratch,
-      replayed.current,
-      desired,
-    );
+    const physical = await desiredPhysicalSnapshot(database, replayed, declared);
     const delta = diffSnapshots(
-      comparisonSnapshot(replayed.current, desired),
-      comparisonSnapshot(physical, desired),
+      comparisonSnapshot(replayed.current, declared),
+      comparisonSnapshot(physical, declared),
       database.definition.dialect,
+      database.definition.dialect === "sqlite" ? declared : undefined,
     );
     if (delta) {
       const id = ulid();
@@ -989,11 +1133,25 @@ async function generateOne(database: LoadedDatabase): Promise<string | null> {
       await fs.mkdir(directory, { recursive: true });
       created = path.join(directory, `${id}.sql`);
       await fs.writeFile(created, content, "utf8");
-      await replayed.scratch.execute(content);
+      try {
+        await replayed.scratch.execute(content);
+      } catch (error) {
+        if (database.definition.dialect !== "sqlite") throw error;
+        throw new Error(
+          `SQLite cannot apply the generated change (${(error as Error).message}); write a manual migration that rebuilds the table.`,
+          { cause: error },
+        );
+      }
     }
     const finalSnapshot = activeSnapshot((await replayed.scratch.introspect()) as SchemaSnapshot);
-    if (physicalIdentity(finalSnapshot, desired) !== physicalIdentity(physical, desired)) {
-      throw new Error("Generated migration did not produce the desired schema.");
+    if (physicalIdentity(finalSnapshot, declared) !== physicalIdentity(physical, declared)) {
+      throw mismatch(
+        database,
+        "Generated migration did not produce the desired schema.",
+        finalSnapshot,
+        physical,
+        declared,
+      );
     }
     const manifest = await readMigrations(database.databaseDir);
     const descriptions = await describeRegisteredQueries(database.definition, replayed.scratch);
@@ -1009,17 +1167,17 @@ async function generateOne(database: LoadedDatabase): Promise<string | null> {
 
 async function refreshGenerated(database: LoadedDatabase): Promise<void> {
   const desired = activeSnapshot(snapshotDefinition(database.definition));
+  const declared = comparable(database, desired);
   const replayed = await replay(database);
   try {
-    const physical = await desiredPhysicalSnapshot(
-      database,
-      replayed.scratch,
-      replayed.current,
-      desired,
-    );
-    if (physicalIdentity(replayed.current, desired) !== physicalIdentity(physical, desired)) {
-      throw new Error(
+    const physical = await desiredPhysicalSnapshot(database, replayed, declared);
+    if (physicalIdentity(replayed.current, declared) !== physicalIdentity(physical, declared)) {
+      throw mismatch(
+        database,
         "Manual migration history does not produce the TypeScript schema definition.",
+        replayed.current,
+        physical,
+        declared,
       );
     }
     const descriptions = await describeRegisteredQueries(database.definition, replayed.scratch);

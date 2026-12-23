@@ -1,0 +1,425 @@
+/**
+ * Reads the structure of a SQLite schema for tooling. The declaration is compared with the
+ * migration history by reading both through here, so everything SQLite reports counts and
+ * nothing else does. What the pragmas leave out is read from the stored `CREATE` statements.
+ */
+import type { DatabaseSync } from "node:sqlite";
+import type { TableConstraint } from "./schema";
+import type { SchemaSnapshot, SnapshotColumn, SnapshotTable } from "./tooling-impl";
+
+interface Token {
+  readonly kind: "word" | "quoted" | "string" | "number" | "punct";
+  readonly text: string;
+}
+
+const TOKEN =
+  /\s+|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|([xX]?'(?:[^']|'')*')|("(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])|((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[\w]*)|([\p{L}_][\p{L}\p{N}_$]*)|(<>|!=|==|<=|>=|\|\||<<|>>|->>|->|[\s\S])/gu;
+
+function tokenize(sql: string): Token[] {
+  const tokens: Token[] = [];
+  for (const [, string, quoted, number, word, punct] of sql.matchAll(TOKEN)) {
+    if (string !== undefined) tokens.push({ kind: "string", text: string });
+    else if (quoted !== undefined) tokens.push({ kind: "quoted", text: quoted });
+    else if (number !== undefined) tokens.push({ kind: "number", text: number });
+    else if (word !== undefined) tokens.push({ kind: "word", text: word });
+    else if (punct !== undefined) tokens.push({ kind: "punct", text: punct });
+  }
+  return tokens;
+}
+
+const KEYWORDS = new Set(
+  (
+    "all and as asc between by case cast check collate cross current_date current_time " +
+    "current_timestamp default desc distinct else end escape except exists false from full glob " +
+    "group having in inner intersect is isnull join key left like limit natural not notnull " +
+    "null offset on or order outer primary references right select table then to true union " +
+    "unique using values when where window with"
+  ).split(" "),
+);
+
+function unquote(token: Token): string {
+  if (token.kind !== "quoted" && token.kind !== "string") return token.text;
+  const inner = token.text.slice(1, -1);
+  const quote = token.text[0]!;
+  return quote === "[" ? inner : inner.replaceAll(quote + quote, quote);
+}
+
+function isWord(token: Token | undefined, word: string): boolean {
+  return token?.kind === "word" && token.text.toLowerCase() === word;
+}
+
+/** The index of the parenthesis that closes the one at `open`. */
+function closing(tokens: readonly Token[], open: number): number {
+  let depth = 0;
+  for (let index = open; index < tokens.length; index += 1) {
+    if (tokens[index]!.text === "(") depth += 1;
+    else if (tokens[index]!.text === ")" && --depth === 0) return index;
+  }
+  return tokens.length;
+}
+
+function splitList(tokens: readonly Token[]): Token[][] {
+  const items: Token[][] = [[]];
+  let depth = 0;
+  for (const token of tokens) {
+    if (token.text === "(") depth += 1;
+    else if (token.text === ")") depth -= 1;
+    if (token.text === "," && depth === 0) items.push([]);
+    else items.at(-1)!.push(token);
+  }
+  return items.filter((item) => item.length > 0);
+}
+
+/**
+ * One spelling for SQL that means the same: without spacing, comments, redundant outer
+ * parentheses or unneeded identifier quotes. Strings stay as written.
+ *
+ * - `expression`: identifiers are case-insensitive. A double-quoted word that names no column is
+ *   kept, because SQLite then reads it as a string.
+ * - `view`: identifiers keep their case, which names the result columns.
+ * - `default`: a double-quoted word is a string.
+ */
+function canonical(
+  input: readonly Token[],
+  mode: "expression" | "view" | "default",
+  columns: ReadonlySet<string> = new Set(),
+): string {
+  let tokens = input;
+  while (tokens[0]?.text === "(" && closing(tokens, 0) === tokens.length - 1)
+    tokens = tokens.slice(1, -1);
+  return tokens
+    .map((token) => {
+      if (token.kind === "punct") {
+        return token.text === "==" ? "=" : token.text === "!=" ? "<>" : token.text;
+      }
+      if (token.kind === "string")
+        return token.text[0] === "'" ? token.text : `x${token.text.slice(1)}`;
+      if (token.kind === "number") return token.text.toLowerCase();
+      if (token.kind === "word") {
+        const lower = token.text.toLowerCase();
+        return mode === "view" && !KEYWORDS.has(lower) ? token.text : lower;
+      }
+      const name = unquote(token);
+      const string =
+        token.text[0] === '"' &&
+        (mode === "default" || (mode === "expression" && !columns.has(name.toLowerCase())));
+      const bare = /^[a-z_][a-z0-9_]*$/i.test(name) && !KEYWORDS.has(name.toLowerCase());
+      if (string) return token.text;
+      const spelled = mode === "view" ? name : name.toLowerCase();
+      return bare ? spelled : `"${spelled.replaceAll('"', '""')}"`;
+    })
+    .join(" ");
+}
+
+/** A declared type as SQLite stores it for the ORM's column types; other names stay. */
+export function sqliteType(dataType: string): string {
+  const type = dataType
+    .toLowerCase()
+    .replace(/\s*([(),])\s*/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (type === "uuid" || type === "json" || type === "date" || type.startsWith("timestamp"))
+    return "text";
+  if (type === "boolean" || type === "bigint") return "integer";
+  if (type === "bytes" || type === "bytea") return "blob";
+  return type === "double precision" ? "real" : type;
+}
+
+interface TableClauses {
+  readonly checks: { readonly name?: string; readonly expression: string }[];
+  /** Constraint names of `UNIQUE` clauses, by their lower-cased column names. */
+  readonly uniqueNames: Map<string, string>;
+  readonly generated: Map<string, string>;
+  readonly collations: Map<string, string>;
+  /** Clauses a definition has no way to declare. */
+  readonly options: string[];
+}
+
+/** Reads what no pragma reports from a table's stored `CREATE TABLE` statement. */
+function tableClauses(sql: string, columns: ReadonlySet<string>): TableClauses {
+  const clauses: TableClauses = {
+    checks: [],
+    uniqueNames: new Map(),
+    generated: new Map(),
+    collations: new Map(),
+    options: [],
+  };
+  const tokens = tokenize(sql);
+  const open = tokens.findIndex((token) => token.text === "(");
+  // A virtual table need not list anything.
+  if (open < 0) return clauses;
+  for (const item of splitList(tokens.slice(open + 1, closing(tokens, open)))) {
+    const constraint = ["constraint", "primary", "unique", "check", "foreign"].some((word) =>
+      isWord(item[0], word),
+    );
+    const column = constraint ? undefined : unquote(item[0]!);
+    const subject = column ?? "the table";
+    let name: string | undefined;
+    for (let index = constraint ? 0 : 1; index < item.length; index += 1) {
+      const token = item[index]!;
+      const next = item[index + 1];
+      if (isWord(token, "constraint") && next) {
+        name = unquote(next);
+        index += 1;
+      } else if (isWord(token, "check") && next?.text === "(") {
+        const end = closing(item, index + 1);
+        clauses.checks.push({
+          ...(name === undefined ? {} : { name }),
+          expression: canonical(item.slice(index + 1, end + 1), "expression", columns),
+        });
+        name = undefined;
+        index = end;
+      } else if (isWord(token, "unique")) {
+        let names = column ?? "";
+        if (next?.text === "(") {
+          const end = closing(item, index + 1);
+          names = splitList(item.slice(index + 2, end))
+            .map((part) => unquote(part[0]!))
+            .join(",");
+          index = end;
+        }
+        if (name !== undefined) clauses.uniqueNames.set(names.toLowerCase(), name);
+        name = undefined;
+      } else if (column !== undefined && isWord(token, "as") && next?.text === "(") {
+        const end = closing(item, index + 1);
+        clauses.generated.set(
+          column,
+          canonical(item.slice(index + 1, end + 1), "expression", columns),
+        );
+        index = end;
+      } else if (column !== undefined && isWord(token, "collate") && next) {
+        const collation = unquote(next).toLowerCase();
+        if (collation !== "binary") clauses.collations.set(column, collation);
+        index += 1;
+      } else if (isWord(token, "conflict") && next && !isWord(next, "abort")) {
+        clauses.options.push(`on conflict ${next.text.toLowerCase()} on ${subject}`);
+      } else if (isWord(token, "autoincrement")) {
+        clauses.options.push(`autoincrement on ${subject}`);
+      } else if (isWord(token, "deferred") && isWord(item[index - 1], "initially")) {
+        clauses.options.push(`deferred foreign key on ${subject}`);
+      } else if (isWord(token, "default") && !isWord(item[index - 1], "set")) {
+        // The value is read from the pragma; skip it so it cannot look like a clause.
+        index = next?.text === "(" ? closing(item, index + 1) : index + 1;
+      } else if (token.text === "(") {
+        index = closing(item, index);
+      }
+    }
+  }
+  return clauses;
+}
+
+interface ColumnRow {
+  readonly name: string;
+  readonly type: string;
+  readonly notnull: number;
+  readonly dflt_value: string | null;
+  readonly pk: number;
+  readonly hidden: number;
+}
+
+interface IndexRow {
+  readonly name: string;
+  readonly unique: number;
+  readonly origin: string;
+  readonly partial: number;
+}
+
+interface ForeignKeyRow {
+  readonly id: number;
+  readonly table: string;
+  readonly from: string;
+  readonly to: string | null;
+  readonly on_update: string;
+  readonly on_delete: string;
+}
+
+interface SchemaObject {
+  readonly type: string;
+  readonly name: string;
+  readonly sql: string | null;
+}
+
+function quote(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
+function pragma<Row>(database: DatabaseSync, name: string, argument: string): Row[] {
+  return database.prepare(`PRAGMA ${name}(${quote(argument)})`).all() as unknown as Row[];
+}
+
+/** An index's expressions and predicate, from its `CREATE INDEX` statement. */
+function indexDefinition(sql: string, columns: ReadonlySet<string>) {
+  const tokens = tokenize(sql);
+  const open = tokens.findIndex((token) => token.text === "(");
+  const end = closing(tokens, open);
+  const expressions = splitList(tokens.slice(open + 1, end)).map((part) =>
+    canonical(isWord(part.at(-1), "asc") ? part.slice(0, -1) : part, "expression", columns),
+  );
+  const where = tokens.slice(end + 1);
+  return {
+    expressions,
+    ...(isWord(where[0], "where")
+      ? { where: canonical(where.slice(1), "expression", columns) }
+      : {}),
+  };
+}
+
+function readTable(
+  database: DatabaseSync,
+  entry: SchemaObject,
+  objects: readonly SchemaObject[],
+  tableNames: ReadonlyMap<string, string>,
+): SnapshotTable & { readonly options?: readonly string[] } {
+  const rows = pragma<ColumnRow>(database, "table_xinfo", entry.name);
+  const columnNames = new Set(rows.map((row) => row.name.toLowerCase()));
+  const clauses = tableClauses(entry.sql!, columnNames);
+  const options = [...clauses.options];
+  const [list] = pragma<{ wr: number; strict: number }>(database, "table_list", entry.name);
+  if (list?.wr) options.push("without rowid");
+  if (list?.strict) options.push("strict");
+
+  const constraints: TableConstraint[] = clauses.checks.map((check) => ({
+    kind: "check",
+    ...check,
+  }));
+  for (const index of pragma<IndexRow>(database, "index_list", entry.name)) {
+    const parts = pragma<{ name: string | null; desc: number; coll: string; key: number }>(
+      database,
+      "index_xinfo",
+      index.name,
+    ).filter((part) => part.key);
+    if (index.origin === "u") {
+      const columns = parts.map((part) => part.name!);
+      const name = clauses.uniqueNames.get(columns.join(",").toLowerCase());
+      constraints.push({
+        kind: "unique",
+        ...(name === undefined ? {} : { name }),
+        columns: parts.map(
+          (part) =>
+            `${part.name}${part.coll === "BINARY" ? "" : ` collate ${part.coll.toLowerCase()}`}${part.desc ? " desc" : ""}`,
+        ),
+      });
+    } else if (index.origin === "c") {
+      constraints.push({
+        kind: "index",
+        name: index.name,
+        unique: Boolean(index.unique),
+        ...indexDefinition(
+          objects.find((object) => object.type === "index" && object.name === index.name)!.sql!,
+          columnNames,
+        ),
+      });
+    } else if (parts.some((part) => part.desc)) {
+      options.push("descending primary key");
+    }
+  }
+
+  const foreignKeys = new Map<number, ForeignKeyRow[]>();
+  for (const row of pragma<ForeignKeyRow>(database, "foreign_key_list", entry.name)) {
+    foreignKeys.set(row.id, [...(foreignKeys.get(row.id) ?? []), row]);
+  }
+  const references = new Map<string, NonNullable<SnapshotColumn["reference"]>[]>();
+  for (const parts of foreignKeys.values()) {
+    const [first] = parts as [ForeignKeyRow];
+    const target = tableNames.get(first.table.toLowerCase()) ?? first.table;
+    const targetColumns = pragma<ColumnRow>(database, "table_xinfo", target);
+    const primary = targetColumns.filter((row) => row.pk).sort((a, b) => a.pk - b.pk);
+    const referenced = parts.map((part, position) => {
+      const name = part.to ?? primary[position]?.name ?? "";
+      return (
+        targetColumns.find((row) => row.name.toLowerCase() === name.toLowerCase())?.name ?? name
+      );
+    });
+    const actions = {
+      ...(first.on_delete === "NO ACTION" ? {} : { onDelete: first.on_delete.toLowerCase() }),
+      ...(first.on_update === "NO ACTION" ? {} : { onUpdate: first.on_update.toLowerCase() }),
+    };
+    if (parts.length === 1) {
+      const reference = { schema: "public", table: target, column: referenced[0]!, ...actions };
+      references.set(first.from, [...(references.get(first.from) ?? []), reference]);
+    } else {
+      options.push(
+        `foreign key (${parts.map((part) => part.from).join(", ")}) references ${target} (${referenced.join(", ")}) ${JSON.stringify(actions)}`,
+      );
+    }
+  }
+
+  const primary = rows.filter((row) => row.pk).sort((a, b) => a.pk - b.pk);
+  const columns = rows.map((row): SnapshotColumn => {
+    const fallback =
+      row.dflt_value === null ? "null" : canonical(tokenize(row.dflt_value), "default");
+    const collation = clauses.collations.get(row.name);
+    const [reference, ...others] = references.get(row.name) ?? [];
+    for (const other of others) options.push(`second foreign key ${JSON.stringify(other)}`);
+    if (row.hidden === 2) options.push(`virtual generated column ${row.name}`);
+    return {
+      property: row.name,
+      name: row.name,
+      dataType: sqliteType(row.type),
+      // SQLite lets a primary key hold NULL unless told otherwise; the ORM never writes one.
+      nullable: !row.notnull && !row.pk,
+      primaryKey: Boolean(row.pk),
+      unique: false,
+      ...(fallback === "null" ? {} : { default: fallback }),
+      ...(row.hidden === 2 || row.hidden === 3
+        ? { generated: clauses.generated.get(row.name)! }
+        : {}),
+      ...(collation === undefined ? {} : { collation }),
+      ...(reference === undefined ? {} : { reference }),
+    };
+  });
+
+  return {
+    schema: "public",
+    name: entry.name,
+    columns: columns.sort((left, right) => left.name.localeCompare(right.name)),
+    constraints: constraints.sort((left, right) =>
+      JSON.stringify(left).localeCompare(JSON.stringify(right)),
+    ),
+    ...(primary.length > 1 ? { primaryKeyColumns: primary.map((row) => row.name) } : {}),
+    ...(options.length === 0 ? {} : { options: options.sort() }),
+  };
+}
+
+/** The part of a `CREATE VIEW` statement after its name, without the `AS` of a plain view. */
+function viewQuery(sql: string): string {
+  const tokens = tokenize(sql);
+  let index = tokens.findIndex((token) => isWord(token, "view")) + 2;
+  let columns: Token[] = [];
+  for (; index < tokens.length && !isWord(tokens[index], "as"); index += 1) {
+    if (tokens[index]!.text !== "(") continue;
+    const end = closing(tokens, index);
+    columns = tokens.slice(index, end + 1);
+    index = end;
+  }
+  const query = tokens.slice(index + 1);
+  while (query.at(-1)?.text === ";") query.pop();
+  const body = canonical(query, "view");
+  return columns.length === 0 ? body : `${canonical(columns, "view")} as ${body}`;
+}
+
+export function readSqliteSchema(database: DatabaseSync): SchemaSnapshot {
+  const objects = database
+    .prepare(
+      "SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+    )
+    .all() as unknown as SchemaObject[];
+  const tables = objects.filter((entry) => entry.type === "table");
+  const tableNames = new Map(tables.map((entry) => [entry.name.toLowerCase(), entry.name]));
+  const order = (left: { name: string }, right: { name: string }) =>
+    left.name.localeCompare(right.name);
+  return {
+    version: 1,
+    enums: [],
+    tables: tables.map((entry) => readTable(database, entry, objects, tableNames)).sort(order),
+    views: objects
+      .filter((entry) => entry.type === "view")
+      .map((entry) => ({
+        kind: "view" as const,
+        schema: "public",
+        name: entry.name,
+        query: viewQuery(entry.sql!),
+      }))
+      .sort(order),
+  };
+}

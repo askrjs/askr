@@ -8,6 +8,8 @@
 
 ### Behavior changes
 
+- Compare the whole SQLite structure in `generate` and `validate`. A migration history with an index, check, unique constraint, foreign key or generated column that the definition does not declare is now reported. So are clauses a definition cannot express: foreign key actions, deferred foreign keys, `WITHOUT ROWID`, `STRICT`, `AUTOINCREMENT`, collations and conflict clauses. Earlier releases did not look at them.
+- Refuse to generate a SQLite migration that adds a stored generated column, or a column whose default is not a constant. It needs a table rebuild; `ADD COLUMN` failed on a table with rows.
 - Read database URLs and paths when they are first needed. `sqlite()` without a filename no longer throws when `DATABASE_PATH` is unset; opening the database does. SQLite `generate` and `validate` no longer need it.
 - Read the rest of a stream into memory when a query needs its connection. This includes a read inside a SQLite transaction, which previously did not buffer the stream.
 - Reject `NaN` and infinity as the value of a SQLite `json` column. They were stored as NULL and as text.
@@ -23,6 +25,8 @@
 
 - Import a database module without `DATABASE_SHADOW_URL`, or with no database URL set at all. Only `generate`, `validate` and `migration create` need the shadow database, and their error says what it is for.
 - Generate and validate a SQLite schema that has a view. Both reported that the schema did not match.
+- Generate and validate SQLite schemas with `uuid`, boolean, timestamp and JSON columns, camelCase properties, check constraints, foreign keys, composite keys, generated columns, indexes and expression defaults, and name what differs when they do not match.
+- Create no migration for a definition with no tables or views.
 - Keep the process running when PostgreSQL ends a new connection at once, and reject the call that was waiting for it.
 - Reject work waiting on a PostgreSQL connection that is lost while a stream is open, and return the pool to service. It waited for ever.
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.

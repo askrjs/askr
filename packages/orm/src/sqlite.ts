@@ -13,6 +13,7 @@ import type { DatabaseToolingAdapter } from "./definition";
 import type { SqlQuery } from "./sql";
 import { rewritePlaceholders, sqliteSql } from "./placeholders";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
+import { readSqliteSchema } from "./sqlite-structure";
 
 /** Options accepted by {@link sqlite}. */
 export interface SqliteOptions {
@@ -337,61 +338,7 @@ function tooling(filename: string): DatabaseToolingAdapter {
       database.exec(sqliteSql(sql));
     },
     async introspect() {
-      const objects = database
-        .prepare(
-          "SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name",
-        )
-        .all() as Array<{ type: string; name: string; sql: string | null }>;
-      const tables = objects
-        .filter((entry) => entry.type === "table")
-        .map((entry) => {
-          const safeName = entry.name.replaceAll('"', '""');
-          const columns = database.prepare(`PRAGMA table_info("${safeName}")`).all() as Array<{
-            name: string;
-            type: string;
-            notnull: number;
-            dflt_value: string | null;
-            pk: number;
-          }>;
-          const indexes = database.prepare(`PRAGMA index_list("${safeName}")`).all() as Array<{
-            name: string;
-            unique: number;
-            origin: string;
-          }>;
-          const uniqueColumns = new Set<string>();
-          for (const index of indexes.filter((value) => value.unique && value.origin === "u")) {
-            const safeIndex = index.name.replaceAll('"', '""');
-            const indexed = database.prepare(`PRAGMA index_info("${safeIndex}")`).all() as Array<{
-              name: string;
-            }>;
-            if (indexed.length === 1) uniqueColumns.add(indexed[0]!.name);
-          }
-          return {
-            schema: "public",
-            name: entry.name,
-            columns: columns
-              .map((column) => ({
-                property: column.name,
-                name: column.name,
-                dataType: column.type.toLowerCase(),
-                nullable: !column.notnull && !column.pk,
-                primaryKey: Boolean(column.pk),
-                unique: uniqueColumns.has(column.name),
-                ...(column.dflt_value === null ? {} : { default: column.dflt_value }),
-              }))
-              .sort((left, right) => left.name.localeCompare(right.name)),
-            constraints: [],
-          };
-        });
-      const views = objects
-        .filter((entry) => entry.type === "view")
-        .map((entry) => ({
-          kind: "view" as const,
-          schema: "public",
-          name: entry.name,
-          query: entry.sql?.replace(/^CREATE\s+VIEW\s+[^\s]+\s+AS\s+/i, "") ?? "",
-        }));
-      return { version: 1, enums: [], tables, views };
+      return readSqliteSchema(database);
     },
     async describe(sql, parameterNames) {
       const statement = database.prepare(

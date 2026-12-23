@@ -3,8 +3,11 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { runDatabaseCli } from "../../src/tooling-impl";
 
-/** A throwaway SQLite database project driven through the public CLI. */
-export async function sqliteProject() {
+/**
+ * A throwaway database project driven through the public CLI. It uses SQLite unless the URLs of
+ * a PostgreSQL target and shadow database are given.
+ */
+export async function sqliteProject(server?: { readonly url: string; readonly shadowUrl: string }) {
   const root = await fs.mkdtemp(
     path.join(path.resolve(import.meta.dirname, "../.."), ".orm-sqlite-project-"),
   );
@@ -32,8 +35,8 @@ export async function sqliteProject() {
       await fs.writeFile(
         path.join(directory, "index.ts"),
         `import * as orm from "../../src/index.ts";
-import { sqlite } from "../../src/sqlite.ts";
-const driver = sqlite({ filename: ${JSON.stringify(file)} });
+import { ${server ? "postgres" : "sqlite"} } from "../../src/${server ? "postgres" : "sqlite"}.ts";
+const driver = ${server ? `postgres(${JSON.stringify(server)})` : `sqlite({ filename: ${JSON.stringify(file)} })`};
 const { defineDatabase, table, view, index, unique, check, uuid, text, boolean, integer, bigInt, real, doublePrecision, numeric, json, date, timestamp, bytes } = orm;
 ${body}
 `,
