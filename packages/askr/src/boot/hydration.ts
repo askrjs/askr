@@ -26,45 +26,78 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
   );
   if (!patches.length) return;
 
-  const boundaries = new Map<string, Element[]>();
+  // Boundary comments by their text (`askr:d:0`, `/askr:d:0`).
+  const markers = new Map<string, Node[]>();
   const scripts = new Map<string, Element[]>();
-  function indexTargets(parent: ParentNode) {
-    for (const element of parent.querySelectorAll(
-      'askr-resolve[data-askr-deferred],script[data-askr-deferred-apply]'
+  function add<T>(index: Map<string, T[]>, key: string, node: T): void {
+    const matches = index.get(key);
+    if (matches) matches.push(node);
+    else index.set(key, [node]);
+  }
+  function indexTargets(parent: Node & ParentNode) {
+    for (const script of parent.querySelectorAll(
+      'script[data-askr-deferred-apply]'
     )) {
-      const script = element.localName === 'script';
-      const id = element.getAttribute(
-        script ? 'data-askr-deferred-apply' : 'data-askr-deferred'
-      );
-      if (!id) continue;
-      const index = script ? scripts : boundaries;
-      const matches = index.get(id);
-      if (matches) matches.push(element);
-      else index.set(id, [element]);
+      add(scripts, script.getAttribute('data-askr-deferred-apply')!, script);
     }
+    const comments = document.createTreeWalker(parent, NodeFilter.SHOW_COMMENT);
+    while (comments.nextNode()) {
+      const comment = comments.currentNode as Comment;
+      add(markers, comment.data, comment);
+    }
+  }
+  // Replacing a placeholder can detach earlier candidates or introduce a new
+  // nested target before an existing one. Preserve the first live match.
+  function firstLive(data: string, after?: Node): Node | undefined {
+    let first: Node | undefined;
+    for (const candidate of markers.get(data) ?? []) {
+      if (!rootElement.contains(candidate)) continue;
+      if (
+        after &&
+        !(
+          after.compareDocumentPosition(candidate) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        )
+      ) {
+        continue;
+      }
+      if (
+        !first ||
+        first.compareDocumentPosition(candidate) &
+          Node.DOCUMENT_POSITION_PRECEDING
+      ) {
+        first = candidate;
+      }
+    }
+    return first;
   }
 
   indexTargets(rootElement);
+  // One range for every patch: each live range is updated on every mutation.
+  // It covers markers the parser left in different parents, such as around
+  // rows it wrapped in an implied `tbody`.
+  const range = document.createRange();
   for (const template of patches) {
     const id = template.getAttribute('data-askr-deferred-patch');
     if (!id) continue;
-    // Replacing a fallback can detach earlier candidates or introduce a new
-    // nested target before an existing one. Preserve the first live match.
-    let boundary: Element | undefined;
-    for (const candidate of boundaries.get(id) ?? []) {
-      if (!rootElement.contains(candidate)) continue;
-      if (
-        !boundary ||
-        boundary.compareDocumentPosition(candidate) &
-          Node.DOCUMENT_POSITION_PRECEDING
-      ) {
-        boundary = candidate;
-      }
-    }
-    if (boundary) {
+    const start = firstLive(`askr:${id}`);
+    const end = start && firstLive(`/askr:${id}`, start);
+    if (start && end) {
       const content = template.content.cloneNode(true) as DocumentFragment;
-      if (content.firstElementChild) indexTargets(content);
-      boundary.replaceWith(content);
+      // Foreign content is written inside one or two wrapper elements.
+      const depth = template.getAttribute('data-askr-deferred-wrap');
+      if (depth) {
+        const outer = content.firstChild as Element;
+        const inner = depth === '2' ? (outer.firstChild as Element) : outer;
+        while (inner.firstChild) outer.before(inner.firstChild);
+        outer.remove();
+      }
+      indexTargets(content);
+      range.setStartBefore(start);
+      range.setEndAfter(end);
+      range.deleteContents();
+      range.insertNode(content);
+      range.setStart(template.content, 0);
     }
     template.remove();
     for (const script of scripts.get(id) ?? []) script.remove();

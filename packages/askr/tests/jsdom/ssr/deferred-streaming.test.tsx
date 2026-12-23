@@ -577,7 +577,7 @@ describe('deferred route streaming', () => {
     const decoder = new TextDecoder();
 
     const first = decoder.decode((await reader.read()).value);
-    expect(first).toContain('<askr-resolve data-askr-deferred="d:0">');
+    expect(first).toContain('<!--askr:d:0-->');
     expect(first).toContain('loading');
     expect(first).not.toContain('ready');
     expect(first).not.toContain('data-askr-render-data');
@@ -687,7 +687,7 @@ describe('deferred route streaming', () => {
     controller.abort();
     const reader = result.stream.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toContain(
-      '<askr-resolve data-askr-deferred="d:0">'
+      '<!--askr:d:0-->'
     );
     expect((await reader.read()).done).toBe(true);
   });
@@ -828,10 +828,9 @@ describe('deferred route streaming', () => {
       expect(inline.querySelector('#first')?.textContent).toBe('first');
       expect(inline.querySelector('#second')?.textContent).toBe('second');
       expect(
-        inline.querySelector(
-          'askr-resolve, template, [data-askr-deferred-apply]'
-        )
+        inline.querySelector('template, [data-askr-deferred-apply]')
       ).toBeNull();
+      expect(inline.body.innerHTML).not.toContain('askr:');
 
       container.innerHTML = streamed;
       await hydrateSPA({
@@ -841,7 +840,7 @@ describe('deferred route streaming', () => {
       });
       expect(container.querySelector('#first')?.textContent).toBe('first');
       expect(container.querySelector('#second')?.textContent).toBe('second');
-      expect(container.querySelector('askr-resolve')).toBeNull();
+      expect(container.innerHTML).not.toContain('askr:');
       expect(container.querySelector('template')).toBeNull();
     } finally {
       cleanup();
@@ -881,7 +880,7 @@ describe('deferred route streaming', () => {
       releaseOuter({ label: 'outer', inner: innerPromise });
       const outerPatch = decoder.decode((await reader.read()).value);
       expect(outerPatch).toContain('data-askr-deferred-patch="d:0"');
-      expect(outerPatch).toContain('<askr-resolve data-askr-deferred="d:0.0">');
+      expect(outerPatch).toContain('<!--askr:d:0.0-->');
       expect(outerPatch).toContain('inner loading');
 
       releaseInner('inner');
@@ -904,10 +903,9 @@ describe('deferred route streaming', () => {
       expect(inline.querySelector('#outer')?.textContent).toBe('outer');
       expect(inline.querySelector('#inner')?.textContent).toBe('inner|7');
       expect(
-        inline.querySelector(
-          'askr-resolve, template, [data-askr-deferred-apply]'
-        )
+        inline.querySelector('template, [data-askr-deferred-apply]')
       ).toBeNull();
+      expect(inline.body.innerHTML).not.toContain('askr:');
 
       container.innerHTML = streamed;
       await hydrateSPA({
@@ -917,7 +915,7 @@ describe('deferred route streaming', () => {
       });
       expect(container.querySelector('#outer')?.textContent).toBe('outer');
       expect(container.querySelector('#inner')?.textContent).toBe('inner|7');
-      expect(container.querySelector('askr-resolve')).toBeNull();
+      expect(container.innerHTML).not.toContain('askr:');
     } finally {
       window.history.replaceState({}, '', '/');
       cleanup();

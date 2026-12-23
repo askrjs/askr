@@ -7,7 +7,7 @@ it('should apply a backlog of patches with bounded root scans', () => {
   root.innerHTML = ids
     .map(
       (id) =>
-        `<askr-resolve data-askr-deferred="${id}">wait</askr-resolve><template data-askr-deferred-patch="${id}"><b>${id}</b></template><script data-askr-deferred-apply="${id}"></script>`
+        `<!--askr:${id}-->wait<!--/askr:${id}--><template data-askr-deferred-patch="${id}"><b>${id}</b></template><script data-askr-deferred-apply="${id}"></script>`
     )
     .join('');
   const scans = vi.spyOn(root, 'querySelectorAll');
@@ -19,9 +19,9 @@ it('should apply a backlog of patches with bounded root scans', () => {
 it('should resolve introduced boundaries in document order and ignore detached fallbacks', () => {
   const root = document.createElement('div');
   root.innerHTML = `
-    <askr-resolve data-askr-deferred="outer"><askr-resolve data-askr-deferred="inner">fallback</askr-resolve></askr-resolve>
-    <askr-resolve data-askr-deferred="inner">later</askr-resolve>
-    <template data-askr-deferred-patch="outer"><section><askr-resolve data-askr-deferred="inner"></askr-resolve><script data-askr-deferred-apply="inner"></script></section></template>
+    <!--askr:outer--><!--askr:inner-->fallback<!--/askr:inner--><!--/askr:outer-->
+    <!--askr:inner-->later<!--/askr:inner-->
+    <template data-askr-deferred-patch="outer"><section><!--askr:inner--><!--/askr:inner--><script data-askr-deferred-apply="inner"></script></section></template>
     <template data-askr-deferred-patch="inner"><b>first</b></template>
     <template data-askr-deferred-patch="inner"><i>second</i></template>
     <template data-askr-deferred-patch="missing">unused</template>
@@ -31,11 +31,39 @@ it('should resolve introduced boundaries in document order and ignore detached f
   applyDeferredStreamPatches(root);
   expect(root.querySelector('section > b')?.textContent).toBe('first');
   expect(root.querySelector(':scope > i')?.textContent).toBe('second');
-  expect(root.querySelectorAll('template, askr-resolve')).toHaveLength(0);
+  expect(root.querySelectorAll('template')).toHaveLength(0);
+  expect(root.innerHTML).not.toContain('askr:');
   expect(
     Array.from(
       root.querySelectorAll('script'),
       (s) => s.dataset.askrDeferredApply
     )
   ).toEqual(['unrelated']);
+});
+
+it('should replace a placeholder whose markers ended up in different parents', () => {
+  const root = document.createElement('div');
+  root.innerHTML =
+    '<table><!--askr:d:0--><tbody><tr><td>wait</td></tr><!--/askr:d:0--></tbody></table>' +
+    '<template data-askr-deferred-patch="d:0"><tr><td>one</td></tr></template>';
+  applyDeferredStreamPatches(root);
+  expect(root.querySelector('table')?.textContent).toBe('one');
+  expect(root.querySelector('table tr')?.textContent).toBe('one');
+});
+
+it('should unwrap a foreign-content patch into its parent namespace', () => {
+  const root = document.createElement('div');
+  root.innerHTML =
+    '<svg><!--askr:d:0--><!--/askr:d:0--></svg>' +
+    '<template data-askr-deferred-patch="d:0" data-askr-deferred-wrap="1"><svg><circle></circle><rect></rect></svg></template>';
+  applyDeferredStreamPatches(root);
+  expect(
+    Array.from(root.querySelector('svg')!.children, (node) => [
+      node.localName,
+      node.namespaceURI,
+    ])
+  ).toEqual([
+    ['circle', 'http://www.w3.org/2000/svg'],
+    ['rect', 'http://www.w3.org/2000/svg'],
+  ]);
 });

@@ -16,7 +16,12 @@ import { clarifyRenderOverflow } from '../common/render-depth';
 import { warnInvalidNesting } from '../common/dev-warnings';
 import { isDevelopmentEnvironment } from '../common/env';
 import { logger } from '../common/logger';
-import { getCurrentRenderData } from '../common/render-context';
+import {
+  getCurrentRenderData,
+  type DeferredBoundaryRegistration,
+  type DeferredBoundarySite,
+  type SelectSelection,
+} from '../common/render-context';
 import type { AuthContext } from '@askrjs/auth';
 import { DEFERRED_BOUNDARY } from '../common/deferred-value';
 import type { JSXElement } from '../common/jsx';
@@ -99,12 +104,6 @@ interface ServerRender {
   openTags: string[] | null;
   /** Set while writing the direct children of an xmp, iframe, noembed or noframes. */
   rawParent: { tailLt: boolean } | null;
-}
-
-interface SelectSelection {
-  values: Set<string>;
-  multiple: boolean;
-  matched: boolean;
 }
 
 let current: ServerRender | null = null;
@@ -334,13 +333,38 @@ export function renderValue(value: unknown, sink: SinkTarget): void {
     return;
   }
   if (isVNodeOf(value, DEFERRED_BOUNDARY)) {
-    const id = String(value.props?.id ?? '');
-    sink.write(`<askr-resolve data-askr-deferred="${id}">`);
-    renderValue(value.props?.pending, sink);
-    sink.write('</askr-resolve>');
+    renderDeferredBoundary(
+      value.props?.boundary as DeferredBoundaryRegistration,
+      value.props?.pending,
+      sink
+    );
     return;
   }
   for (const child of normalizeChildren(value)) renderChild(child, sink);
+}
+
+/**
+ * Write a pending boundary's placeholder between two comments. Comments stay
+ * where they are written in every parent, where an element would be moved out
+ * of a table or join SVG and MathML content.
+ */
+function renderDeferredBoundary(
+  boundary: DeferredBoundaryRegistration,
+  pending: unknown,
+  sink: SinkTarget
+): void {
+  const { namespace, selectSelections } = state();
+  const selection = selectSelections[selectSelections.length - 1];
+  boundary.site = { namespace, selection };
+  // The placeholder gives way to the content, so an option in it must not use
+  // up the select's value.
+  const matched = selection?.matched;
+  // The parser reads a comment here as text; no patch can find such a place.
+  const marked = namespace !== 'text';
+  if (marked) sink.write(`<!--askr:${boundary.id}-->`);
+  renderValue(pending, sink);
+  if (marked) sink.write(`<!--/askr:${boundary.id}-->`);
+  if (selection) selection.matched = matched!;
 }
 
 function renderChild(child: ChildDescriptor, sink: SinkTarget): void {
@@ -984,6 +1008,8 @@ export function renderToStringSync(
     route?: RenderRouteState;
     /** @internal Capture request-local registrations produced by this pass. */
     onContext?: (ctx: RenderContext) => void;
+    /** @internal Where a deferred pass's markup goes in the document. */
+    site?: DeferredBoundarySite;
   }
 ): string {
   const nonce = validateCspNonce(options?.cspNonce);
@@ -1000,6 +1026,11 @@ export function renderToStringSync(
     try {
       return withServerRender(ctx, () => {
         const sink = new StringSink();
+        const site = options?.site;
+        if (site) {
+          state().namespace = site.namespace;
+          if (site.selection) state().selectSelections.push(site.selection);
+        }
         renderValue(
           rootElement(
             component as ComponentFunction,

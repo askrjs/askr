@@ -180,12 +180,7 @@ describe('tier2 deferred stream hydration', () => {
       const root = document.createElement('div');
       const ids = Array.from({ length: count }, (_, i) => 'd:' + i);
       const markup =
-        ids
-          .map(
-            (id) =>
-              `<askr-resolve data-askr-deferred="${id}">wait</askr-resolve>`
-          )
-          .join('') +
+        ids.map((id) => `<!--askr:${id}-->wait<!--/askr:${id}-->`).join('') +
         ids
           .map(
             (id) =>

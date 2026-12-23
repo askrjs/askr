@@ -8,8 +8,23 @@ import {
 } from './page-render-envelope';
 import type { AuthContext } from '@askrjs/auth';
 
+/** The parsing and selection context of a boundary's place in the markup. */
+export interface DeferredBoundarySite {
+  readonly namespace: import('../ssr/namespace').SSRNamespace;
+  readonly selection: SelectSelection | undefined;
+}
+
+/** The value of the `<select>` being rendered, and whether an option took it. */
+export interface SelectSelection {
+  values: Set<string>;
+  multiple: boolean;
+  matched: boolean;
+}
+
 export interface DeferredBoundaryRegistration {
   id: string;
+  /** Set when the placeholder is written, so the patch renders in place. */
+  site?: DeferredBoundarySite;
   promise: Promise<unknown>;
   fulfilled(value: unknown): RenderableChild;
   rejected(error: unknown): RenderableChild;
@@ -113,12 +128,13 @@ export function setDeferredBoundaryParent(
 export function registerDeferredBoundary(
   context: ActiveRenderContext,
   registration: Omit<DeferredBoundaryRegistration, 'id'>
-): string {
+): DeferredBoundaryRegistration {
   const parent = deferredBoundaryParents.get(context);
   const index = context.deferredBoundaries.length;
   const id = parent === undefined ? `d:${index}` : `${parent}.${index}`;
-  context.deferredBoundaries.push({ id, ...registration });
-  return id;
+  const boundary: DeferredBoundaryRegistration = { id, ...registration };
+  context.deferredBoundaries.push(boundary);
+  return boundary;
 }
 
 /** Register request-local CSS produced during SSR without importing the SSR renderer in clients. */

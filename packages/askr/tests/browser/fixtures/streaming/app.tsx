@@ -1,0 +1,264 @@
+/**
+ * The page both sides of the streamed-boundary tests render: one deferred
+ * boundary inside every parent the HTML parser treats specially.
+ */
+import { state } from '../../../../src';
+import { For } from '../../../../src/control';
+import {
+  createRouteRegistry,
+  Resolve,
+  route,
+  routeData,
+  type Deferred,
+} from '../../../../src/router';
+
+export const HOSTILE =
+  '</template></script><!--/askr:d:0--><img src=x onerror="window.pwned=1">';
+
+/** What each deferred value resolves to; `rejected` fails instead. */
+export const VALUES = {
+  head: 'Name',
+  rows: ['one', 'two', 'three'],
+  foot: 'total',
+  cells: ['left', 'right'],
+  whole: 'body',
+  cols: ['narrow', 'wide'],
+  options: ['a', 'b'],
+  grouped: ['c', 'd'],
+  dots: [10, 30],
+  group: 'group',
+  inner: 7,
+  math: 'x',
+  note: 'html inside svg',
+  word: 'b',
+  none: [] as string[],
+  outer: 'outer',
+  deep: 'deep',
+  rejected: 'unused',
+  hostile: HOSTILE,
+};
+
+export type Values = typeof VALUES;
+export type Name = keyof Values;
+export type Data = { [K in Name]: Deferred<Values[K]> } & { only?: Name };
+
+export interface Probe {
+  clicks: string[];
+  refs: Element[];
+}
+
+export const probe: Probe = { clicks: [], refs: [] };
+
+function Rows(props: { initial: string[] }) {
+  const rows = state(props.initial);
+  return (
+    <For each={() => rows()} by={(row) => row}>
+      {(row) => (
+        <tr
+          data-row={row}
+          ref={(node: Element | null) => {
+            if (node) probe.refs.push(node);
+          }}
+        >
+          <td>{row}</td>
+          <td>
+            <button
+              data-rename={row}
+              onClick={() =>
+                rows.set(
+                  rows().map((value) =>
+                    value === row ? value.toUpperCase() : value
+                  )
+                )
+              }
+            >
+              rename
+            </button>
+            <button
+              data-up={row}
+              onClick={() =>
+                rows.set([row, ...rows().filter((value) => value !== row)])
+              }
+            >
+              up
+            </button>
+            <button
+              data-remove={row}
+              onClick={() => {
+                probe.clicks.push(row);
+                rows.set(rows().filter((value) => value !== row));
+              }}
+            >
+              remove
+            </button>
+          </td>
+        </tr>
+      )}
+    </For>
+  );
+}
+
+const pendingRow = (label: string) => (
+  <tr class="pending">
+    <td>{label}</td>
+  </tr>
+);
+
+export function Page(props: { data: Data }) {
+  const data = props.data;
+  return (
+    <main>
+      <table id="whole">
+        <Resolve
+          value={data.whole}
+          pending={<tbody class="pending">{pendingRow('whole')}</tbody>}
+        >
+          {(value) => (
+            <tbody>
+              <tr>
+                <td>{value}</td>
+              </tr>
+            </tbody>
+          )}
+        </Resolve>
+      </table>
+      <table id="grid">
+        <colgroup>
+          <Resolve value={data.cols}>
+            {(cols) => cols.map((col) => <col class={col} />)}
+          </Resolve>
+        </colgroup>
+        <thead>
+          <Resolve value={data.head} pending={pendingRow('head')}>
+            {(head) => (
+              <tr>
+                <th>{head}</th>
+              </tr>
+            )}
+          </Resolve>
+        </thead>
+        <tbody id="rows">
+          <Resolve value={data.rows} pending={pendingRow('rows')}>
+            {(rows) => <Rows initial={rows} />}
+          </Resolve>
+        </tbody>
+        <tbody id="cells">
+          <tr>
+            <Resolve value={data.cells} pending={<td class="pending">…</td>}>
+              {(cells) => cells.map((cell) => <td>{cell}</td>)}
+            </Resolve>
+          </tr>
+        </tbody>
+        <tbody id="nested">
+          <Resolve value={data.outer} pending={pendingRow('outer')}>
+            {(outer) => [
+              <tr>
+                <td>{outer}</td>
+              </tr>,
+              <Resolve value={data.deep} pending={pendingRow('deep')}>
+                {(deep) => (
+                  <tr>
+                    <td>{deep}</td>
+                  </tr>
+                )}
+              </Resolve>,
+            ]}
+          </Resolve>
+        </tbody>
+        <tbody id="failed">
+          <Resolve
+            value={data.rejected}
+            pending={pendingRow('rejected')}
+            rejected={
+              <tr>
+                <td>failed</td>
+              </tr>
+            }
+          >
+            {() => null}
+          </Resolve>
+        </tbody>
+        <tbody id="hostile">
+          <Resolve value={data.hostile} pending={pendingRow('hostile')}>
+            {(text) => (
+              <tr title={text}>
+                <td>{text}</td>
+              </tr>
+            )}
+          </Resolve>
+        </tbody>
+        <tfoot>
+          <Resolve value={data.foot} pending={pendingRow('foot')}>
+            {(foot) => (
+              <tr>
+                <td>{foot}</td>
+              </tr>
+            )}
+          </Resolve>
+        </tfoot>
+      </table>
+      <select id="chosen" value="b">
+        <Resolve value={data.options} pending={<option value="b">…</option>}>
+          {(options) =>
+            options.map((option) => <option value={option}>{option}</option>)
+          }
+        </Resolve>
+      </select>
+      <select id="groups">
+        <optgroup label="group">
+          <Resolve value={data.grouped}>
+            {(options) => options.map((option) => <option>{option}</option>)}
+          </Resolve>
+        </optgroup>
+      </select>
+      <svg id="drawing" width="100" height="100">
+        <Resolve value={data.dots}>
+          {(dots) => dots.map((x) => <circle cx={x} cy="10" r="5" />)}
+        </Resolve>
+        <g>
+          <Resolve value={data.group}>
+            {(label) => (
+              <g class={label}>
+                <style>{`.${label}{}/*</svg><img src=x onerror="window.pwned=1">*/`}</style>
+                <Resolve value={data.inner}>
+                  {(size) => <rect y="30" width={size} height={size} />}
+                </Resolve>
+              </g>
+            )}
+          </Resolve>
+        </g>
+        <foreignObject y="50" width="100" height="40">
+          <Resolve value={data.note}>
+            {(note) => <div class="note">{note}</div>}
+          </Resolve>
+        </foreignObject>
+      </svg>
+      <math id="formula">
+        <Resolve value={data.math} pending={<mi class="pending">…</mi>}>
+          {(name) => [<mi>{name}</mi>, <mo>=</mo>]}
+        </Resolve>
+      </math>
+      <p id="sentence">
+        a <Resolve value={data.word}>{(word) => word}</Resolve> c
+      </p>
+      <ul id="empty">
+        <Resolve value={data.none}>
+          {(items) => items.map((item) => <li>{item}</li>)}
+        </Resolve>
+      </ul>
+    </main>
+  );
+}
+
+export const PATH = '/__stream/page/{session}';
+
+export function createRegistry(
+  load: (session: string) => Data,
+  overrides?: Data
+) {
+  return createRouteRegistry(() => {
+    route(PATH, () => <Page data={overrides ?? routeData<Data>()} />, {
+      loader: ({ params }) => load(params.session!),
+    });
+  });
+}

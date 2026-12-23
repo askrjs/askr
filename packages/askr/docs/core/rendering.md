@@ -510,6 +510,25 @@ immediately and make the route-request result streamable; async components,
 async `resource()` loaders, and async document renderers still throw so output
 remains deterministic.
 
+### Streamed `Resolve` boundaries
+
+The first chunk of a streamed response holds each pending `Resolve` as its
+`pending` content between two comments. When a value settles, the response sends
+its content in a `<template>` with a small script that moves it into that place,
+so a boundary can sit in any parent, including `table`, `tbody`, `tr`,
+`colgroup`, `select`, `svg` and `math`. Under a content security policy, pass
+`cspNonce` so those scripts run; `hydrateSPA` applies any that did not.
+
+The `pending` content is ordinary markup, so it must be valid where it is
+written: use a row in a `tbody`, a cell in a `tr` and an option in a `select`.
+The browser moves a bare string such as `pending="Loading"` out of a table,
+where no patch can remove it. Do not put a `Resolve` inside `textarea`, `title`
+or another element that holds only text: no patch can reach it there, so the
+server writes only its `pending` content.
+
+No element wraps a pending boundary. To style the loading state, style the
+`pending` content. Without JavaScript the page keeps showing that content.
+
 ### URL-based rendering
 
 Use the URL-based helper when the server needs to resolve routes explicitly:
