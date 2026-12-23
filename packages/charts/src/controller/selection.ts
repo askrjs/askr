@@ -251,11 +251,26 @@ export function sourceKeysForHit<Row>(
   hit: HitRegion<Row>,
 ): readonly PlotKey[] {
   if (hit.sourceKeys && hit.sourceKeys.length > 0) return hit.sourceKeys;
-  return (
-    state.scene.transformedRows.find((candidate) => candidate.key === hit.key)?.sourceKeys ?? [
-      hit.key,
-    ]
-  );
+  return recordSourceKeys(state.scene, hit.key);
+}
+
+const sourceKeyIndexes = new WeakMap<object, ReadonlyMap<PlotKey, readonly PlotKey[]>>();
+
+/** The source rows behind a transformed record. Indexed once per scene, as brushing asks often. */
+export function recordSourceKeys<Row>(
+  scene: ControllerState<Row>["scene"],
+  key: PlotKey,
+): readonly PlotKey[] {
+  let index = sourceKeyIndexes.get(scene.transformedRows);
+  if (!index) {
+    const built = new Map<PlotKey, readonly PlotKey[]>();
+    for (const record of scene.transformedRows) {
+      if (!built.has(record.key)) built.set(record.key, record.sourceKeys);
+    }
+    index = built;
+    sourceKeyIndexes.set(scene.transformedRows, index);
+  }
+  return index.get(key) ?? [key];
 }
 
 export function toggleFocusedSelection<Row>(

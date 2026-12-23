@@ -50,6 +50,10 @@ export interface ScaleUse {
   band: boolean;
   ordinal?: boolean;
   includeZero: boolean;
+  /** Zeros in `values` that stacking or orientation implied, rather than the data. */
+  impliedZeros: number;
+  /** A bar or area starts at zero, which a log scale cannot place. */
+  zeroBaseline: boolean;
 }
 
 export interface MappedAreaDatum<Row> {
@@ -228,6 +232,19 @@ export function rectHit<Row>(
     series: datum.series,
     order,
   });
+}
+
+/** A log scale cannot place zero, so bars and areas rest on its domain minimum instead. */
+export function scaleBaseline(scale: ResolvedScale, baseline: unknown, value: unknown): unknown {
+  if (scale.type !== "log" || typeof baseline !== "number" || !(baseline <= 0)) return baseline;
+  const minimum = Math.min(Number(scale.domain[0]), Number(scale.domain[1]));
+  // Stay on the value's side of the minimum, so a bar below the domain is not drawn.
+  return typeof value === "number" && value > 0 ? Math.min(minimum, value) : minimum;
+}
+
+/** Stacking gives a zero or negative value a position, but a log scale still omits it. */
+export function omittedFromLogStack<Row>(scale: ResolvedScale, datum: PreparedDatum<Row>): boolean {
+  return scale.type === "log" && datum.stack1 != null && !(Number(datum.y) > 0);
 }
 
 export function mapped(scale: ResolvedScale, value: unknown, center = false): number | null {

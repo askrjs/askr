@@ -9,7 +9,9 @@ import {
   groupBySeries,
   mapped,
   markBase,
+  omittedFromLogStack,
   pointSourceKeys,
+  scaleBaseline,
   hitTitle,
   toCurve,
   type MappedAreaDatum,
@@ -34,9 +36,21 @@ export function compileAreas<Row>(
     let run: MappedAreaDatum<Row>[] | undefined;
     for (const datum of data) {
       const x = mapped(xScale, datum.x, true);
-      const y = mapped(yScale, datum.stack1 ?? datum.y, true);
-      const y0 = mapped(yScale, datum.stack0 ?? datum.y2 ?? finiteOr(mark.props.baseline, 0), true);
-      if (datum.defined === false || x == null || y == null || y0 == null) {
+      const top = datum.stack1 ?? datum.y;
+      const y = mapped(yScale, top, true);
+      // An explicit y2 is data, so a log scale omits a non-positive one.
+      const bottom =
+        datum.stack0 == null && datum.y2 != null
+          ? datum.y2
+          : scaleBaseline(yScale, datum.stack0 ?? finiteOr(mark.props.baseline, 0), top);
+      const y0 = mapped(yScale, bottom, true);
+      if (
+        datum.defined === false ||
+        omittedFromLogStack(yScale, datum) ||
+        x == null ||
+        y == null ||
+        y0 == null
+      ) {
         run = undefined;
         continue;
       }

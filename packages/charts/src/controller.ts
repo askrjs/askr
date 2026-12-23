@@ -1,7 +1,7 @@
 import { compilePlotScene } from "./compiler";
 import { textHeight, type MeasureText } from "./compiler/ticks";
 import type { PlotDescriptor } from "./descriptors";
-import { serializePlotData, serializePlotSvg } from "./export";
+import { createSvgColorResolver, serializePlotData, serializePlotSvg } from "./export";
 import { createHitIndex, projectHitRegions } from "./hit-index";
 import type {
   FollowLatest,
@@ -307,6 +307,7 @@ function createApi<Row>(state: ControllerState<Row>): PlotApi<Row> {
         hiddenSeries: state.hiddenSeries,
         selectedKeys: selectionKeys(state),
         overlays: options?.includeOverlays ? interactionOverlayState(state) : undefined,
+        resolveColor: createSvgColorResolver(state.marksCanvas),
       });
     },
     exportData(options?: PlotDataExportOptions) {

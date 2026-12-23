@@ -202,7 +202,10 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
       for (const datum of prepared.data) {
         const existing = exportRowsByKey.get(datum.key);
         if (existing) {
-          Object.assign(existing.values, datum.values);
+          for (const [name, value] of Object.entries(datum.values)) {
+            // A mark without this channel must not erase another mark's value.
+            if (value !== undefined || !(name in existing.values)) existing.values[name] = value;
+          }
           for (const key of datum.sourceKeys) existing.sourceKeys.add(key);
         } else {
           exportRowsByKey.set(datum.key, {
