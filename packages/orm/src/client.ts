@@ -6,7 +6,7 @@ import type {
   TelemetryOptions,
   TransactionOptions,
 } from "./adapter";
-import { encodeValue } from "./column-values";
+import { decodeValue, encodeValue } from "./column-values";
 import { normalizeDatabaseError } from "./errors";
 import type { AnyTable, ColumnValue, InferInsert, InferKey, InferPatch, InferRow } from "./schema";
 import { quoteIdentifier } from "./naming";
@@ -96,12 +96,16 @@ function qualifiedTable(table: AnyTable): string {
   return `${quoteIdentifier(table.$schema)}.${quoteIdentifier(table.$name)}`;
 }
 
-function decodeRow<T extends AnyTable>(table: T, row: Record<string, unknown>): InferRow<T> {
+function decodeRow<T extends AnyTable>(
+  table: T,
+  row: Record<string, unknown>,
+  sqlite: boolean,
+): InferRow<T> {
   return Object.freeze(
     Object.fromEntries(
       Object.entries(table.$columns).map(([property, column]) => [
         property,
-        column.ast.codec ? column.ast.codec.decode(row[column.ast.name]) : row[column.ast.name],
+        decodeValue(column, row[column.ast.name], sqlite),
       ]),
     ),
   ) as InferRow<T>;
@@ -266,7 +270,7 @@ export class TableClient<T extends AnyTable> {
       `${this.definition.$name}.get`,
     );
     const row = result.rows[0];
-    return row ? decodeRow(this.definition, row) : null;
+    return row ? decodeRow(this.definition, row, this.sqlite) : null;
   }
 
   /** Inserts a single row. Pass `{ returning: "row" }` to get the inserted row back. */
@@ -311,7 +315,7 @@ export class TableClient<T extends AnyTable> {
     if (!returning) return { rowsAffected: result.rowCount };
     const row = result.rows[0];
     if (!row) throw new Error("INSERT RETURNING did not return a row.");
-    return decodeRow(this.definition, row);
+    return decodeRow(this.definition, row, this.sqlite);
   }
 
   /**
@@ -375,7 +379,7 @@ export class TableClient<T extends AnyTable> {
     );
     if (!returning) return { rowsAffected: result.rowCount };
     const row = result.rows[0];
-    return row ? decodeRow(this.definition, row) : null;
+    return row ? decodeRow(this.definition, row, this.sqlite) : null;
   }
 
   /** Deletes the row matching the primary key. */
@@ -509,7 +513,7 @@ export class TableClient<T extends AnyTable> {
       rowsAffected += result.rowCount;
       if (!returning) return;
       if (!keyOnly || result.rows.length === group.length) {
-        rows.push(...result.rows.map((row) => decodeRow(this.definition, row)));
+        rows.push(...result.rows.map((row) => decodeRow(this.definition, row, sqlite)));
         return;
       }
       // Some rows were already stored. Read them instead of issuing an update that

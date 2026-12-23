@@ -68,12 +68,21 @@ const search = `%${escapeLikePattern(userInput)}%`;
 const matches = await db.users.where(({ users }) => like(users.email, search)).execute();
 ```
 
-On PostgreSQL, a `json` or `jsonb` column takes any JSON value: the ORM
+A `json` or `jsonb` column takes any JSON value on both databases: the ORM
 serializes it, so a string is stored as a JSON string, not parsed as JSON text,
-and `null` writes SQL NULL. A codec on such a column may return a JSON value or
-text it serialized itself; a returned string is always read as JSON text. Values
-in predicates, `sql` templates and registered queries are bound as given, so pass
-`JSON.stringify(value)` when comparing with `jsonb`.
+and `null` writes SQL NULL. SQLite stores the text and the ORM parses it when the
+column is read; text that is not JSON is returned as it is.
+
+A codec on a JSON column exchanges different database values with each driver.
+On PostgreSQL `decode` receives the parsed value, and `encode` may return a JSON
+value or text it serialized itself (a returned string is read as JSON text). On
+SQLite `decode` receives the stored text and `encode` must return that text. To
+use one codec with both, encode with `JSON.stringify` and parse in `decode` only
+when the value is a string.
+
+Values in predicates, `sql` templates and registered queries are bound as given
+and their results are not parsed, so pass `JSON.stringify(value)` when comparing
+a JSON column.
 
 Writes treat `undefined` as omitted; pass `null` to write NULL. An upsert that
 finds an existing row leaves its omitted columns unchanged. `upsertMany()` groups

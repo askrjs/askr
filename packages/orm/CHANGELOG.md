@@ -8,6 +8,7 @@
 
 ### Behavior changes
 
+- Parse SQLite `json` columns without a codec when reading them, and serialize what you write to them. Code that stringified or parsed these values itself should stop. A codec on such a column still receives the stored text.
 - Serialize what you write to a PostgreSQL `json` or `jsonb` column without a codec. A string that already holds JSON is now stored as a JSON string; pass the value itself instead.
 - Treat `undefined` as omitted in `insert`, `insertMany`, `update`, `upsert` and `upsertMany`. It previously wrote NULL. Pass `null` to write NULL.
 - Keep the columns an `upsertMany` row leaves out. Rows with different columns previously reset them to their defaults. Such a chunk now runs one statement per run of matching rows, in a transaction.
@@ -18,6 +19,7 @@
 - Run a query issued while a stream is open, such as one inside `for await`, instead of hanging. The stream first reads its remaining rows into memory when the connection is needed.
 - Keep the rows of other work on the same connection when a nested transaction fails. Concurrent PostgreSQL savepoints now run one after the other, and on both databases a statement on the outer client waits for the open savepoint.
 - Store arrays, strings and every other JSON value in PostgreSQL `json` and `jsonb` columns. An empty array was stored as `{}`.
+- Store and read JSON values in SQLite `json` columns. Objects and arrays could not be written, and reads returned the stored text.
 - Keep the process running when an idle pooled PostgreSQL connection fails.
 - Reject an object value that SQLite cannot bind. As the first value of a statement it was read as named parameters, which could shift the other values into the wrong columns.
 - Accept `preparedName` for a bulk write that needs several statements, by running those without a name.

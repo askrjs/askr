@@ -33,9 +33,8 @@ const rows = values.map((doc, index) => ({ id: String(index).padStart(2, "0"), d
 describeDatabases("json columns", ["orm_json_values", "orm_jsonb_values"], (open) => {
   let database: TestDatabase;
 
-  beforeEach(async (context) => {
+  beforeEach(async () => {
     database = await open();
-    if (database.dialect === "sqlite") context.skip();
   });
   afterEach(async () => {
     await database.close();
@@ -118,6 +117,16 @@ describeDatabases("json columns", ["orm_json_values", "orm_jsonb_values"], (open
     expect(await db.items.insert(row, { returning: "row" })).toEqual(row);
     expect(await db.items.get("codec")).toEqual(row);
     expect(await db.items.all()).toEqual([row]);
+  });
+
+  it("should read text that is not JSON from a SQLite column as it is", async () => {
+    if (database.dialect !== "sqlite") return;
+    const { db } = await create("json");
+    await database.adapter.execute({
+      text: "INSERT INTO orm_json_values VALUES ('old', 'plain text')",
+      values: [],
+    });
+    expect(await db.items.get("old")).toEqual({ id: "old", doc: "plain text" });
   });
 
   it("should encode arrays and objects that a codec returns", async () => {
