@@ -224,21 +224,37 @@ const styleCollisionCache = new Map<string, StyleRule>();
 type StyleRegistry = {
   root: ThemeRoot;
   element: HTMLStyleElement;
-  published: Set<string>;
   rules: Map<string, StyleRule>;
   leases: Map<string, number>;
 };
 const registries = new WeakMap<ThemeRoot, Map<string, StyleRegistry>>();
-// Class names of the rules in each style element, so publishing never searches its text. Several
-// registries can share one element; server-rendered rules are read from it once.
-const publishedClasses = new WeakMap<HTMLStyleElement, Set<string>>();
-function publishedIn(element: HTMLStyleElement): Set<string> {
-  let published = publishedClasses.get(element);
-  if (!published) {
-    const rules = element.textContent?.matchAll(/\.(ak-style-[a-z0-9]+)\{/g) ?? [];
-    published = new Set(Array.from(rules, (match) => match[1]!));
-    publishedClasses.set(element, published);
+// Class names of the rules in each style element, so publishing does not search its text. The
+// element is read again when something else has changed its children since the last write here.
+type PublishedRules = { classes: Set<string>; lastChild: ChildNode | null; childCount: number };
+const publishedRules = new WeakMap<HTMLStyleElement, PublishedRules>();
+function rememberChildren(element: HTMLStyleElement, published: PublishedRules): void {
+  published.lastChild = element.lastChild;
+  published.childCount = element.childNodes.length;
+}
+
+function publishedIn(element: HTMLStyleElement): PublishedRules {
+  const known = publishedRules.get(element);
+  if (
+    known &&
+    known.lastChild === element.lastChild &&
+    known.childCount === element.childNodes.length
+  ) {
+    return known;
   }
+
+  const rules = element.textContent?.matchAll(/\.(ak-style-[a-z0-9]+)\{/g) ?? [];
+  const published: PublishedRules = {
+    classes: new Set(Array.from(rules, (match) => match[1]!)),
+    lastChild: null,
+    childCount: 0,
+  };
+  rememberChildren(element, published);
+  publishedRules.set(element, published);
   return published;
 }
 
@@ -312,7 +328,9 @@ function evictUnusedStyleRule(registry: StyleRegistry): void {
       const end = index + entry.rule.length;
       const suffix = cssText[end] === "\n" ? end + 1 : end;
       registry.element.textContent = cssText.slice(0, index) + cssText.slice(suffix);
-      registry.published.delete(entry.className);
+      const published = publishedRules.get(registry.element)!;
+      published.classes.delete(entry.className);
+      rememberChildren(registry.element, published);
     }
     registry.rules.delete(declarations);
     return;
@@ -360,7 +378,6 @@ function ensureStyleRegistry(
   const registry: StyleRegistry = {
     root,
     element: styleElement,
-    published: publishedIn(styleElement),
     rules: new Map(),
     leases: new Map(),
   };
@@ -389,18 +406,20 @@ export function styleDeclarationsToClass(declarations: string | undefined): stri
 function publishStyleRule(entry: StyleRule, registry: StyleRegistry | null): void {
   const normalized = entry.declarations;
   const registered = registry?.rules.get(normalized);
-  if (registry && registered) {
+  const published = registry ? publishedIn(registry.element) : undefined;
+  if (registry && registered && published!.classes.has(entry.className)) {
     registry.rules.delete(normalized);
     registry.rules.set(normalized, registered);
     return;
   }
 
-  if (registry) {
-    if (!registry.published.has(entry.className)) {
+  if (registry && published) {
+    if (!published.classes.has(entry.className)) {
       // Keep rules still used by mounted elements; a later insertion can reclaim stale ones.
-      if (registry.published.size >= MAX_STYLE_RULES) evictUnusedStyleRule(registry);
-      registry.element.append(entry.rule, "\n");
-      registry.published.add(entry.className);
+      if (published.classes.size >= MAX_STYLE_RULES) evictUnusedStyleRule(registry);
+      registry.element.append(`${entry.rule}\n`);
+      published.classes.add(entry.className);
+      rememberChildren(registry.element, published);
     }
     registry.rules.set(normalized, entry);
   }

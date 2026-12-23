@@ -20,7 +20,7 @@
   `oklch(0.525 0 0)`. A theme copied from the template keeps its old value until
   you change it.
 - Keep the `aria-label` passed to `Close`. It was replaced by `label`, or by
-  "Close"; it now wins over both.
+  "Close"; unless blank, it now wins over both.
 - Darken the text of a hovered or focused destructive dropdown item so that it
   reaches 4.5:1 in the light theme. A theme copied from the template keeps the
   old `overlays/dropdown.css` rule until you change it.

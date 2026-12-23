@@ -188,6 +188,15 @@ test.describe("computed WCAG contrast", () => {
       await item.evaluate((node: HTMLElement) => node.blur());
       await item.hover();
       await readable(`${theme} hover`);
+      // Focus moved by a script after a pointer click matches :focus, not :focus-visible.
+      await item.click();
+      await page.mouse.move(0, 0);
+      await item.evaluate((node: HTMLElement) => {
+        node.blur();
+        node.focus();
+      });
+      await expect(item).toBeFocused();
+      await readable(`${theme} focus by script after a click`);
     }
   });
 

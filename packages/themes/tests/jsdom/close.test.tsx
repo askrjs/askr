@@ -15,6 +15,12 @@ it.each([
     props: { label: "Hide panel", "aria-label": "Dismiss notification" },
     expected: "Dismiss notification",
   },
+  { name: "ignores an empty aria-label", props: { "aria-label": "" }, expected: "Close" },
+  {
+    name: "ignores a blank aria-label",
+    props: { label: "Hide panel", "aria-label": "  " },
+    expected: "Hide panel",
+  },
 ])("should name the button: $name", ({ props, expected }) => {
   createIsland({ root, component: () => <Close {...props} /> });
 
