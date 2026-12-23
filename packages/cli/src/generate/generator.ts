@@ -9,7 +9,13 @@ import {
   swapStagedDirectoryLocked,
   withDirectoryTargetLock,
 } from "../directory-swap";
-import { addExternalSchemas, indexSchema, pascal, type ExternalSchema } from "./external-schemas";
+import {
+  addExternalSchemas,
+  indexSchema,
+  isAnnotation,
+  pascal,
+  type ExternalSchema,
+} from "./external-schemas";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CHECKED_STRING_FORMATS,
@@ -124,6 +130,33 @@ function declareShared(schemas: Json, source: string): string {
 }
 const omitted = (property: Json, direction: Direction) =>
   direction === "request" ? property.readOnly : property.writeOnly;
+/** The keywords that the validator reads as saying nothing about a value. */
+const ANNOTATION_KEYWORDS = [
+  "title",
+  "description",
+  "example",
+  "examples",
+  "default",
+  "deprecated",
+  "readOnly",
+  "writeOnly",
+  "format",
+  "contentEncoding",
+  "contentMediaType",
+];
+/** A schema such as `{}`, which every value matches. */
+const acceptsAnything = (schema: Json) =>
+  Object.keys(schema).every(
+    (key) => key === "nullable" || ANNOTATION_KEYWORDS.includes(key) || isAnnotation(key),
+  );
+// A schema that is left out is not `{}`: the document has not said what it holds.
+const given = (schema: Json | undefined, at: string): Json =>
+  schema ?? fail("Unsupported schema without a type", at);
+/**
+ * An `allOf` whose members declare every key that is accepted. `askr openapi`
+ * writes it for `schema.allOf` of objects that reject unknown keys.
+ */
+const closesMembers = (schema: Json) => !!schema.allOf && schema.unevaluatedProperties === false;
 /** Whether a schema's type is a union, which `&` would otherwise split. */
 function rendersUnion(schema: Json): boolean {
   if (schema.nullable === true) return true;
@@ -181,20 +214,22 @@ function schemaType(
         ),
       )
       .join(" | ");
-  if (schema.allOf)
-    return schema.allOf
-      .map((item: Json, i: number) => {
-        const type = schemaType(schemas, item, `${at}/allOf/${i}`, direction, references);
-        return schema.allOf.length > 1 && rendersUnion(item) ? `(${type})` : type;
-      })
-      .join(" & ");
+  if (schema.allOf) {
+    const types: string[] = schema.allOf.map((item: Json, i: number) => {
+      const type = schemaType(schemas, item, `${at}/allOf/${i}`, direction, references);
+      return schema.allOf.length > 1 && rendersUnion(item) ? `(${type})` : type;
+    });
+    // Members that declare nothing still only let an object through.
+    if (closesMembers(schema) && types.every((type) => type === "unknown")) return "{\n\n}";
+    return types.join(" & ");
+  }
   let type = "never";
   if (schema.type === "string") type = "string";
   else if (schema.type === "number" || schema.type === "integer") type = "number";
   else if (schema.type === "boolean") type = "boolean";
   else if (schema.type === "null") type = "null";
   else if (schema.type === "array" || schema.items)
-    type = `${ARRAY}<${schemaType(schemas, schema.items ?? {}, `${at}/items`, direction, references)}>`;
+    type = `${ARRAY}<${schemaType(schemas, given(schema.items, `${at}/items`), `${at}/items`, direction, references)}>`;
   else if (
     schema.type === "object" ||
     schema.properties ||
@@ -236,7 +271,8 @@ function schemaType(
     );
     if (signature) properties.push(signature);
     type = `{\n${properties.join("\n")}\n}`;
-  } else if (!schema.type) fail("Unsupported schema without a type", at);
+  } else if (!schema.type && acceptsAnything(schema)) type = "unknown";
+  else if (!schema.type) fail("Unsupported schema without a type", at);
   else fail(`Unsupported schema type ${schema.type}`, at);
   return type;
 }
@@ -323,51 +359,91 @@ function responseSchema(operation: Json, at: string, success: boolean) {
   return entries;
 }
 type Direction = "request" | "response";
-type ValidatorEmitter = (value: Json, at: string, direction: Direction) => string;
+// In a validator, `member` marks a schema inside an `allOf` that closes its
+// members: an object there accepts only the keys that it declares itself.
+type ValidatorEmitter = (value: Json, at: string, direction: Direction, member?: boolean) => string;
+const NUMERIC_KEYWORDS = [
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+];
+/** The keywords that constrain one type. */
+const TYPE_KEYWORDS: Record<string, { options: string[]; structural: string[] }> = {
+  string: { options: ["minLength", "maxLength", "pattern"], structural: [] },
+  number: { options: NUMERIC_KEYWORDS, structural: [] },
+  integer: { options: NUMERIC_KEYWORDS, structural: [] },
+  array: { options: ["minItems", "maxItems", "uniqueItems"], structural: ["items"] },
+  object: {
+    options: ["minProperties", "maxProperties"],
+    structural: ["properties", "additionalProperties", "required"],
+  },
+  boolean: { options: [], structural: [] },
+  null: { options: [], structural: [] },
+};
+/** The schema that the `null` of a type array is checked against. */
+function nullPart(schema: Json): Json {
+  const others = new Set(
+    schema.type.flatMap((type: string) => {
+      const keywords = type === "null" ? undefined : TYPE_KEYWORDS[type];
+      return keywords ? [...keywords.options, ...keywords.structural] : [];
+    }),
+  );
+  return {
+    ...Object.fromEntries(Object.entries(schema).filter(([key]) => !others.has(key))),
+    type: "null",
+  };
+}
 
 function validatorExpression(
   value: Json,
   at: string,
   direction: Direction,
-  reference: (ref: string, at: string, direction: Direction) => string,
+  reference: (ref: string, at: string, direction: Direction, member: boolean) => string,
+  member = false,
 ): string {
-  const render = (child: Json, path: string) =>
-    validatorExpression(child, path, direction, reference);
-  const annotations = [
-    "title",
-    "description",
-    "example",
-    "examples",
-    "default",
-    "deprecated",
-    "readOnly",
-    "writeOnly",
-    "format",
-    "contentEncoding",
-    "contentMediaType",
-  ];
+  const render = (child: Json, path: string, inMember = false) =>
+    validatorExpression(child, path, direction, reference, inMember);
   if (value.format !== undefined && typeof value.format !== "string")
     fail("Expected a string", at + "/format");
   const check = (...keys: string[]) => {
     for (const key of Object.keys(value)) {
-      if (!annotations.includes(key) && !keys.includes(key) && !key.startsWith("x-"))
+      if (!ANNOTATION_KEYWORDS.includes(key) && !keys.includes(key) && !key.startsWith("x-"))
         fail(`Unsupported JSON validation keyword ${key}`, at + pointer(key).slice(1));
     }
   };
   if (value.$ref) {
     check("$ref");
-    return reference(value.$ref, at, direction);
+    return reference(value.$ref, at, direction, member);
   }
+  if (
+    member &&
+    (value.nullable === true ||
+      value.oneOf ||
+      value.anyOf ||
+      "const" in value ||
+      value.enum ||
+      (value.type !== undefined && value.type !== "object") ||
+      value.items)
+  )
+    fail("allOf with unevaluatedProperties: false supports only object and allOf members", at);
   if (value.nullable === true) {
     const { nullable, ...rest } = value;
     return `s.nullable(${render(rest, at)})`;
   }
   if (Array.isArray(value.type))
-    return `s.anyOf(${value.type.map((type: string) => render({ ...value, type }, at)).join(", ")})`;
+    return `s.anyOf(${value.type.map((type: string) => render(type === "null" ? nullPart(value) : { ...value, type }, at)).join(", ")})`;
   for (const key of ["oneOf", "anyOf", "allOf"]) {
     if (!value[key]) continue;
-    check(key, "nullable");
-    return `s.${key}(${value[key].map((child: Json, i: number) => render(child, at + "/" + key + "/" + i)).join(", ")})`;
+    const closes = key === "allOf" && closesMembers(value);
+    if (closes) {
+      check(key, "nullable", "type", "unevaluatedProperties");
+      if (value.type !== "object")
+        fail("unevaluatedProperties: false needs type object beside allOf", at + "/type");
+    } else check(key, "nullable");
+    const inMember = closes || (key === "allOf" && member);
+    return `s.${key}(${value[key].map((child: Json, i: number) => render(child, at + "/" + key + "/" + i, inMember)).join(", ")})`;
   }
   if ("const" in value || value.enum) {
     check("type", "enum", "const", "nullable");
@@ -388,22 +464,10 @@ function validatorExpression(
     const literals = choices.map((v: unknown) => `s.literal(${JSON.stringify(v)})`);
     return literals.length === 1 ? literals[0] : `s.anyOf(${literals.join(", ")})`;
   }
+  if (!member && value.type === undefined && !value.items && acceptsAnything(value))
+    return "s.raw<unknown>({}, (data) => ({ success: true, data }))";
   const type = value.type ?? (value.items ? "array" : "object");
-  const keys: Record<string, string[]> = {
-    string: ["minLength", "maxLength", "pattern"],
-    number: ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"],
-    array: ["minItems", "maxItems", "uniqueItems"],
-    object: ["minProperties", "maxProperties"],
-    boolean: [],
-    null: [],
-  };
-  const options = keys[type === "integer" ? "number" : type] ?? [];
-  const structural =
-    type === "array"
-      ? ["items"]
-      : type === "object"
-        ? ["properties", "additionalProperties", "required"]
-        : [];
+  const { options, structural } = TYPE_KEYWORDS[type] ?? { options: [], structural: [] };
   check("type", "nullable", ...options, ...structural);
   const args = Object.fromEntries(options.filter((k) => k in value).map((k) => [k, value[k]]));
   // Any other format is only an annotation, so it is left out of the validator.
@@ -445,8 +509,13 @@ function validatorExpression(
         `[${JSON.stringify(name)}]: ${required.has(name) ? parsed : `s.optional(${parsed})`}`,
       ];
     });
-    // `{}` accepts anything, as `true` does.
-    const additional = indexSchema(value) ?? value.additionalProperties !== false;
+    // `{}` accepts anything, as `true` does. A member of an `allOf` that closes
+    // its members has to say so, or other keys are not its own.
+    const additional =
+      indexSchema(value) ??
+      (member && value.additionalProperties === undefined
+        ? false
+        : value.additionalProperties !== false);
     return `s.object({ ${fields.join(", ")} }, { ...${JSON.stringify(args)}, additionalProperties: ${typeof additional === "boolean" ? additional : render(additional, at + "/additionalProperties")} })`;
   }
   return `s.${type}(${JSON.stringify(args)})`;
@@ -469,12 +538,13 @@ function pickContent(
   if (entries.length > 1) imports.add("content");
   const types = entries.map(([mediaType, value]) => {
     const location = at + pointer("content", mediaType, "schema").slice(1);
-    const type = schemaType(schemas, value.schema ?? {}, location, direction, references);
+    const schema = given(value.schema, location);
+    const type = schemaType(schemas, schema, location, direction, references);
     const name = codecFor(mediaType);
     imports.add(name);
     const codec =
       name === "json"
-        ? `json(${validator(value.schema, location, direction)} as import("@askrjs/schema").Schema<${type}>)`
+        ? `json(${validator(schema, location, direction)} as import("@askrjs/schema").Schema<${type}>)`
         : name + "()";
     return { mediaType, type, codec };
   });
@@ -985,6 +1055,40 @@ export async function loadOpenApi(input: string, options: OpenApiLoadOptions = {
   const source = await readSource(uri, resolved);
   return new OpenApiBundler(source.document, source.uri, resolved).bundle();
 }
+// Ends the name of a component's validator for use as a closed `allOf` member.
+// No component name has `$` before a letter.
+const MEMBER = "$Member";
+/**
+ * Whether a component's validator serves as such a member too. It does not if an
+ * object in it leaves `additionalProperties` out, and no other schema can.
+ */
+function memberCheck(schemas: Json): (name: string) => boolean {
+  const known = new Map<string, boolean>();
+  const fits = (schema: Json): boolean => {
+    if (schema.nullable === true || Array.isArray(schema.type)) return false;
+    if (schema.$ref) return component(pointerPart(String(schema.$ref).split("/").at(-1)!));
+    if (schema.oneOf || schema.anyOf || "const" in schema || schema.enum || schema.items)
+      return false;
+    if (schema.allOf) return schema.allOf.every(fits);
+    return schema.type === "object" && schema.additionalProperties !== undefined;
+  };
+  const component = (name: string) => {
+    let result = known.get(name);
+    if (result === undefined)
+      known.set(name, (result = Object.hasOwn(schemas, name) && fits(schemas[name])));
+    return result;
+  };
+  return component;
+}
+
+/** The name of an operation's method on the client. */
+function methodName(operationId: string): string {
+  if (identifier.test(operationId)) return operationId;
+  const [first = "", ...rest] = operationId.split(/[^$\p{ID_Continue}]+/u).filter(Boolean);
+  const name = first + rest.map((part) => part.replace(/^./u, (c) => c.toUpperCase())).join("");
+  return /^[^$_\p{ID_Start}]/u.test(name) ? `_${name}` : name;
+}
+
 function endpointModule() {
   return {
     schemaReferences: new Set<string>(),
@@ -1009,10 +1113,10 @@ function renderEndpointDefinitions(module: EndpointModule, parent: string) {
       ([file, names]) =>
         `import type { ${[...names].sort().join(", ")} } from "${parent}/${file}";\n`,
     );
-  const validators = [...module.validators].map(
-    ([name, expression]) =>
-      `const validate${name}: import("@askrjs/schema").Schema<${name}> = ${expression} as import("@askrjs/schema").Schema<${name}>;`,
-  );
+  const validators = [...module.validators].map(([name, expression]) => {
+    const type = `import("@askrjs/schema").Schema<${name.replace(MEMBER, "")}>`;
+    return `const validate${name}: ${type} = ${expression} as ${type};`;
+  });
   const schemaImport = module.usesValidators
     ? 'import { schema as s } from "@askrjs/schema";\n'
     : "";
@@ -1037,6 +1141,7 @@ export function generateFiles(
     names.set(safe, name);
   }
   rejectCircularAliases(schemas);
+  const fitsMember = memberCheck(schemas);
   const schemaLines = [...names].map(
     ([safe, original]) =>
       `export type ${safe} = ${schemaType(schemas, schemas[original], pointer("components", "schemas", original))};`,
@@ -1077,17 +1182,29 @@ export function generateFiles(
   const orderedEndpoints: { id: string; group?: string; expression: string }[] = [];
   const operationTypes: string[] = [];
   const seen = new Set<string>();
+  const methodNames = new Map<string, string>();
   for (const path of Object.keys(document.paths ?? {}).sort())
     for (const method of METHODS) {
       const operation = document.paths[path]?.[method];
       if (!operation) continue;
       const at = pointer("paths", path, method);
       const id = operation.operationId;
-      if (!id || !identifier.test(id))
-        fail("A unique JavaScript-identifier operationId is required", `${at}/operationId`, id);
+      if (!id || typeof id !== "string")
+        fail("A unique operationId is required", `${at}/operationId`);
       if (seen.has(id)) fail("Duplicate operationId", `${at}/operationId`, id);
       seen.add(id);
       if (redirectsOnly(operation)) continue;
+      const clientMethod = methodName(id);
+      // As an object key, `__proto__` sets the prototype instead of naming a method.
+      if (!clientMethod || (clientMethod !== id && clientMethod === "__proto__"))
+        fail("operationId gives no usable client method name", `${at}/operationId`, id);
+      const other = methodNames.get(clientMethod);
+      if (other !== undefined)
+        fail(
+          `operationIds ${JSON.stringify(other)} and ${JSON.stringify(id)} both name the client method ${clientMethod}`,
+          `${at}/operationId`,
+        );
+      methodNames.set(clientMethod, id);
       const group: unknown = operation["x-adapter-group"];
       let module = ungrouped;
       if (group !== undefined) {
@@ -1113,23 +1230,31 @@ export function generateFiles(
           schemaReferences.add(name);
         },
       };
-      const emitValidator: ValidatorEmitter = (value, at, direction) => {
+      const emitValidator: ValidatorEmitter = (value, at, direction, member) => {
         module.usesValidators = true;
-        return validatorExpression(value, at, direction, (ref, location, usage) => {
+        const reference = (ref: string, location: string, usage: Direction, inMember: boolean) => {
           const original = pointerPart(ref.split("/").at(-1)!);
           const base = pascal(original);
           const name = usage === "request" ? (requestNames.get(base) ?? base) : base;
           if (!Object.hasOwn(schemas, original)) fail("Unknown component reference", location);
           schemaReferences.add(name);
-          if (!validators.has(name)) {
-            validators.set(name, "");
+          const closed = inMember && !fitsMember(original);
+          const validator = closed ? name + MEMBER : name;
+          if (!validators.has(validator)) {
+            validators.set(validator, "");
             validators.set(
-              name,
-              emitValidator(schemas[original], pointer("components", "schemas", original), usage),
+              validator,
+              emitValidator(
+                schemas[original],
+                pointer("components", "schemas", original),
+                usage,
+                closed,
+              ),
             );
           }
-          return `s.raw<${name}>({}, value => validate${name}.safeParse(value))`;
-        });
+          return `s.raw<${name}>({}, value => validate${validator}.safeParse(value))`;
+        };
+        return validatorExpression(value, at, direction, reference, member);
       };
       if (operation.callbacks) fail("Callbacks are unsupported", `${at}/callbacks`, id);
       const parametersByIdentity = new Map<string, Json>();
@@ -1178,7 +1303,7 @@ export function generateFiles(
         const name = operationType(pascal(location));
         operationReferences.add(name);
         operationTypes.push(
-          `export type ${name} = {\n${list.map((p) => `  ${JSON.stringify(p.name)}${p.required || location === "path" ? "" : "?"}: ${schemaType(schemas, p.schema ?? {}, `${at}/parameters`, "request", { requestNames, add: (name) => operationSchemaReferences.add(name) })};`).join("\n")}\n};`,
+          `export type ${name} = {\n${list.map((p) => `  ${JSON.stringify(p.name)}${p.required || location === "path" ? "" : "?"}: ${schemaType(schemas, given(p.schema, `${at}/parameters`), `${at}/parameters`, "request", { requestNames, add: (name) => operationSchemaReferences.add(name) })};`).join("\n")}\n};`,
         );
         const defaultStyle = location === "query" ? "form" : "simple";
         const spec = `{ ${list
@@ -1254,8 +1379,8 @@ export function generateFiles(
       if (operation.security ?? document.security)
         chain.push(`security(${JSON.stringify(operation.security ?? document.security)})`);
       const expression = chain.join("\n    .");
-      if (group !== undefined) module.endpoints.push({ id, expression });
-      orderedEndpoints.push({ id, group, expression });
+      if (group !== undefined) module.endpoints.push({ id: clientMethod, expression });
+      orderedEndpoints.push({ id: clientMethod, group, expression });
     }
   const metadata = JSON.stringify(
     {

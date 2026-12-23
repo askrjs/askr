@@ -17,11 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr generate` no longer fails on the `uri-reference` format of the `Problem`
   schema that `@askrjs/server` adds to every document. The generated client
   checks that format, so update `@askrjs/schema` together with the CLI. Some
-  documents that the server writes are still rejected: `schema.allOf` of objects
-  that reject unknown keys, a schema without a type such as `schema.raw({}, ...)`,
-  an `operationId` that is not a JavaScript identifier, cookie parameters, `2XX`
+  documents that the server writes are still rejected: cookie parameters, `2XX`
   response keys, and media types other than JSON, text, URL-encoded, multipart
   and `application/octet-stream`.
+- `askr generate` accepts `schema.allOf` of objects that reject unknown keys,
+  which the server writes with `unevaluatedProperties: false`. The client still
+  rejects a key that no member declares.
+- `askr generate` accepts `{}` and types it as `unknown`.
+- `askr generate` accepts an `operationId` such as `users.list` and names the
+  client method `usersList`. Two ids that would get the same name are an error.
+- `askr generate` accepts keywords such as `minLength` beside a type array with
+  `null`, and applies them to values that are not `null`.
 - A format never stops `askr generate`. An unknown string or numeric format,
   `contentEncoding` and `contentMediaType` are left unchecked, with one warning
   for each different value. `int32`, `int64`, `float` and `double` are accepted

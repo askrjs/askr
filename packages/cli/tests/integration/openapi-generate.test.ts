@@ -213,6 +213,19 @@ api
   .ok(Every)
   .badRequest();
 
+const Base = api.schema("Base", s.object({ a: s.string() }));
+const accept = (data) => ({ success: true as const, data });
+api
+  .get("/composed", (ctx) => ctx.ok({ all: { a: "a", b: "b" }, anything: [1], text: null }))
+  .operationId("composed.get-all")
+  .ok(
+    s.object({
+      all: s.allOf(Base, s.object({ b: s.string() })),
+      anything: s.raw({}, accept),
+      text: s.raw({ type: ["string", "null"], minLength: 1 }, accept),
+    }),
+  );
+
 export default api;
 `;
 
@@ -258,8 +271,6 @@ describe("askr openapi then askr generate", () => {
     120_000,
   );
 
-  // `allOf` of objects that reject unknown keys is left out: the server writes
-  // `unevaluatedProperties` for it, which the generator does not support yet.
   it("should accept every keyword and format of the schema builders", async () => {
     const entry = join(root, "every-keyword.ts");
     await writeFile(entry, everyKeyword);
@@ -267,7 +278,16 @@ describe("askr openapi then askr generate", () => {
     const files = await clientFor("every-keyword", entry);
 
     await expectClientToTypecheck(files);
-    await loadClient(files);
+    const createApiClient = await loadClient(files);
+    const call = (body: unknown) =>
+      createApiClient({
+        baseUrl: "http://example.test",
+        fetch: async () => Response.json(body),
+      }).composedGetAll();
+    const body = { all: { a: "a", b: "b" }, anything: [1], text: null };
+    expect(await call(body)).toMatchObject({ ok: true, data: body });
+    expect(await call({ ...body, all: { ...body.all, c: 1 } })).toMatchObject({ kind: "decode" });
+    expect(await call({ ...body, text: "" })).toMatchObject({ kind: "decode" });
   }, 120_000);
 
   it("should decode the problem responses that the server sends", async () => {
