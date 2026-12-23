@@ -1014,11 +1014,29 @@ function settle(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnaps
         entry.schema === table.schema &&
         (entry.name === table.name || entry.renamedFrom === table.name),
     );
+  // A definition that leaves a partitioned table out cannot declare a foreign key to it.
+  const hidden = snapshot.tables.filter((table) => table.unmanaged && !find(table));
+  const visible = (reference: SnapshotColumn["reference"]) =>
+    reference &&
+    !hidden.some((table) => table.schema === reference.schema && table.name === reference.table);
+  const withoutHidden = (table: SnapshotTable): SnapshotTable => {
+    if (hidden.length === 0) return table;
+    const others = (table.otherReferences ?? []).filter((other) => visible(other.reference));
+    const columns = table.columns.map((column): SnapshotColumn => {
+      if (!column.reference || visible(column.reference)) return column;
+      const { reference: _hidden, ...plain } = column;
+      const next = others.findIndex((other) => other.column === column.name);
+      return next < 0 ? plain : { ...plain, reference: others.splice(next, 1)[0]!.reference };
+    });
+    const { otherReferences: _others, ...rest } = table;
+    return { ...rest, columns, ...(others.length > 0 ? { otherReferences: others } : {}) };
+  };
   return {
     ...snapshot,
     tables: snapshot.tables
       .filter((table) => (!table.virtual && !table.unmanaged) || find(table))
-      .map((table) => {
+      .map((entry) => {
+        const table = withoutHidden(entry);
         const { otherReferences, ...rest } = table;
         if (!otherReferences) return rest;
         const notes = [...(table.notes ?? [])];

@@ -152,7 +152,11 @@ export function guardFeatures(history: SchemaSnapshot, desired: SchemaSnapshot):
         // PostgreSQL rewrites expressions on a rename, so the final comparison checks those.
         const renamed =
           after!.name !== table.name ||
-          table.columns.some((column) => mapped([column.name])[0] !== column.name);
+          // Any column of the table, so also one that the definition no longer has.
+          table.columns.some((column) => {
+            const next = renamedColumn(table, after!, column.name)?.name;
+            return next !== undefined && next !== column.name;
+          });
         if (!renamed && !after!.constraints.some((entry) => unnamed(entry) === unnamed(declared)))
           dropped();
       }

@@ -686,6 +686,71 @@ const posts = table("posts", { id: integer().primaryKey(), userId: integer().nam
     }
   });
 
+  it.each([
+    [
+      "an INCLUDE index",
+      "CREATE INDEX i ON t (a) INCLUDE (b)",
+      'index(["a"], { name: "i" })',
+      /t has INCLUDE.*index i\b/,
+    ],
+    [
+      "a NOT VALID check",
+      "ALTER TABLE t ADD CONSTRAINT i CHECK (b > 0) NOT VALID",
+      'check("(b > 0)", "i")',
+      /t has NOT VALID.*constraint i\b/,
+    ],
+  ])(
+    "tells a dropped column of %s from an unrelated one",
+    async (_name, sql, constraint, error) => {
+      const project = await historyProject(
+        `CREATE TABLE t (id integer PRIMARY KEY, a integer, b integer, extra integer); ${sql}`,
+      );
+      const declare = (columns: string, kept = constraint) =>
+        project.declare(
+          `import { index, check } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), a: integer(), ${columns} }, { constraints: [${kept}] });`,
+          "t",
+        );
+      try {
+        await declare("b: integer()");
+        expect(await project.run("generate")).toBe(1);
+        expect(project.output()).toContain(
+          "Dropping t.extra requires an explicit manual migration.",
+        );
+        // A check that names the dropped column has to go with it.
+        await declare("extra: integer()", constraint.startsWith("check") ? "" : constraint);
+        expect(await project.run("generate")).toBe(1);
+        expect(project.output()).toMatch(error);
+        expect(await project.migrations()).toHaveLength(1);
+      } finally {
+        await project.remove();
+      }
+    },
+  );
+
+  it("keeps a foreign key to a partitioned table that the definition leaves out", async () => {
+    const project = await historyProject(`
+      CREATE TABLE e (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+      CREATE TABLE t (id integer PRIMARY KEY, y integer REFERENCES e ON DELETE CASCADE)`);
+    const declare = (extra: string) =>
+      project.declare(
+        `const t = table("t", { id: integer().primaryKey(), y: integer()${extra} });`,
+        "t",
+      );
+    try {
+      await declare("");
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect(project.output()).toContain("default: unchanged");
+      expect(await project.run("validate"), project.output()).toBe(0);
+      await declare(", body: text()");
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect((await project.migrations()).at(-1)!).not.toMatch(/DROP|REFERENCES/);
+      expect(await project.run("validate"), project.output()).toBe(0);
+    } finally {
+      await project.remove();
+    }
+  }, 30_000);
+
   it("stops before dropping a table that has them or that they reference", async () => {
     const project = await historyProject(featureHistory);
     try {

@@ -97,7 +97,7 @@ renames keep these features.
 Make such a change by hand with `migration create`, repeating in the SQL what
 should stay. For example, `ALTER COLUMN ... TYPE` needs its `COLLATE` clause
 again. A partitioned table or materialized view that the definition leaves out
-is ignored.
+is ignored, as are foreign keys to such a partitioned table or partition.
 
 Index ordering, operator classes and index collations are neither compared nor
 reported.
