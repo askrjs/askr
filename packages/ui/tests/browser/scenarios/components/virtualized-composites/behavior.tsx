@@ -1,3 +1,4 @@
+import { state } from '@askrjs/askr';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   Dropdown,
@@ -64,7 +65,7 @@ async function scrollViewport(
   top: number,
   flushes: number
 ): Promise<number> {
-  viewport.scrollTop = top;
+  viewport.scrollTo({ top, behavior: 'instant' });
   const scrolledTo = viewport.scrollTop;
   viewport.dispatchEvent(new Event('scroll'));
   await flushTimes(flushes);
@@ -357,21 +358,36 @@ const many = Array.from({ length: 10_000 }, (_, index) => index);
 /** A virtualized list whose items between `from` and `to` are disabled. */
 export async function disabledBoundary(
   root: HTMLElement,
-  options: { name: string; from: number; to: number; header?: number }
+  options: {
+    name: string;
+    from: number;
+    to: number;
+    header?: number;
+    scrollBehavior?: 'smooth';
+  }
 ) {
-  const { name, from, to, header } = options;
+  const { name, from, to, header, scrollBehavior = 'auto' } = options;
+  let setRowHeight: (height: number) => void = () => {};
+  const list = (row: (index: number) => JSX.Element) => {
+    // One component for every render, or focusing a row would replace it.
+    const Row = ({ item }: { item: number }) =>
+      item === header ? <div>Section</div> : row(item);
+    const List = () => {
+      const [rowHeight, set] = state(20);
+      setRowHeight = set;
+      return (
+        <VirtualList
+          style={{ height: '60px', overflowY: 'auto', scrollBehavior }}
+          items={many}
+          rowHeight={rowHeight()}
+          getKey={(index) => String(index)}
+          rowComponent={Row}
+        />
+      );
+    };
+    return <List />;
+  };
   const off = (index: number) => index >= from && index <= to;
-  const list = (row: (index: number) => JSX.Element) => (
-    <VirtualList
-      style={{ height: '60px', overflowY: 'auto' }}
-      items={many}
-      rowHeight={20}
-      getKey={(index) => String(index)}
-      rowComponent={({ item }) =>
-        item === header ? <div>Section</div> : row(item)
-      }
-    />
-  );
   const menubarItems = () =>
     list((index) => (
       <MenubarItem disabled={off(index)}>{`Item ${index}`}</MenubarItem>
@@ -478,5 +494,6 @@ export async function disabledBoundary(
       return activeText();
     },
     focused: () => ({ text: activeText(), lost }),
+    setRowHeight: (height: number) => setRowHeight(height),
   };
 }

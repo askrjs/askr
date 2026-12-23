@@ -120,6 +120,48 @@ test.describe('virtualized composite navigation', () => {
     }
   }
 
+  for (const name of ['Menu', 'Select', 'Dropdown', 'Menubar']) {
+    test(`should move ${name} focus with End and Home in a list that scrolls smoothly`, async ({
+      page,
+      render,
+      run,
+    }) => {
+      await render('disabledBoundary', {
+        name,
+        from: 9700,
+        to: 9999,
+        scrollBehavior: 'smooth',
+      });
+      expect(await run('start', 2)).toBe('Item 2');
+
+      await page.keyboard.press('End');
+      await expect
+        .poll(() => run('focused'), { timeout: 30_000 })
+        .toEqual({ text: 'Item 9699', lost: 0 });
+
+      await page.keyboard.press('Home');
+      await expect
+        .poll(() => run('focused'), { timeout: 30_000 })
+        .toEqual({ text: 'Item 0', lost: 0 });
+    });
+  }
+
+  test('should finish an End search when the row height changes meanwhile', async ({
+    page,
+    render,
+    run,
+  }) => {
+    await render('disabledBoundary', { name: 'Menu', from: 5000, to: 9999 });
+    expect(await run('start', 2)).toBe('Item 2');
+
+    await page.keyboard.press('End');
+    await run('setRowHeight', 30);
+
+    await expect
+      .poll(() => run('focused'), { timeout: 30_000 })
+      .toEqual({ text: 'Item 4999', lost: 0 });
+  });
+
   test('should preserve dataset indices inside a virtualized Menubar menu surface', async ({
     page,
     render,

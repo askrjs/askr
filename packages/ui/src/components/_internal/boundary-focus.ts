@@ -96,6 +96,16 @@ function pickIndex(
   return { index, mounted: index !== undefined && mounted.has(index) };
 }
 
+/** The current height of a row, which can change while a search runs. */
+function rowHeightOf(viewport: Element): number {
+  const row = viewport.querySelector(
+    `[${LIST_ROW_HEIGHT}], [${TABLE_ROW_HEIGHT}]`
+  );
+  return Number(
+    row?.getAttribute(LIST_ROW_HEIGHT) ?? row?.getAttribute(TABLE_ROW_HEIGHT)
+  );
+}
+
 /**
  * Scrolls a virtualized list until an enabled item is mounted, starting at
  * `first`. Focus waits on the viewport meanwhile, because the row holding it
@@ -104,7 +114,6 @@ function pickIndex(
 function searchRows(
   options: BoundaryOptions,
   viewport: HTMLElement,
-  rowHeight: number,
   target: Element,
   first: number,
   step: 1 | -1
@@ -135,16 +144,19 @@ function searchRows(
   viewport.focus({ preventScroll: true });
 
   const scroll = (top: number) => {
-    viewport.scrollTop = Math.max(0, top);
+    // A list that scrolls smoothly would still be at the old position.
+    viewport.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
     viewport.dispatchEvent(new Event('scroll'));
   };
   // Bring the row in at the far edge, so the window covers the rows inward.
-  const reveal = (index: number) =>
+  const reveal = (index: number) => {
+    const rowHeight = rowHeightOf(viewport);
     scroll(
       step === 1
         ? index * rowHeight
         : (index + 1) * rowHeight - viewport.clientHeight
     );
+  };
 
   let index = first;
   let returning = false;
@@ -153,7 +165,7 @@ function searchRows(
   let sliceStart = ownerWindow.performance.now();
 
   // Rows mount within microtasks. A long disabled run yields a frame between
-  // slices, so another key can end the search.
+  // slices, so the page stays responsive.
   const later = (frame: boolean) => {
     if (!frame && ownerWindow.performance.now() - sliceStart < 50) {
       queueMicrotask(tick);
@@ -167,7 +179,8 @@ function searchRows(
 
   const tick = () => {
     const root = viewport.getRootNode() as Document | ShadowRoot;
-    // Another key, a pointer or a closing popup took over.
+    // Home or End again, a pointer or a closing popup took over. Other keys do
+    // not: without the search, focus would stay on the list with no item.
     if (searches.get(viewport) !== origin || root.activeElement !== viewport) {
       return;
     }
@@ -259,15 +272,8 @@ export function handleBoundaryKeyDown(
     ? null
     : (element.closest<HTMLElement>(VIEWPORT) ??
       (event.currentTarget as Element).querySelector<HTMLElement>(VIEWPORT));
-  const row = viewport?.querySelector(
-    `[${LIST_ROW_HEIGHT}], [${TABLE_ROW_HEIGHT}]`
-  );
-  const rowHeight = Number(
-    row?.getAttribute(LIST_ROW_HEIGHT) ?? row?.getAttribute(TABLE_ROW_HEIGHT)
-  );
-
-  if (viewport && rowHeight > 0) {
-    searchRows(options, viewport, rowHeight, element, first.index, step);
+  if (viewport && rowHeightOf(viewport) > 0) {
+    searchRows(options, viewport, element, first.index, step);
   } else {
     options.onNavigate(first.index);
   }
