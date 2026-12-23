@@ -68,6 +68,13 @@ const search = `%${escapeLikePattern(userInput)}%`;
 const matches = await db.users.where(({ users }) => like(users.email, search)).execute();
 ```
 
+On PostgreSQL, a `json` or `jsonb` column takes any JSON value: the ORM
+serializes it, so a string is stored as a JSON string, not parsed as JSON text,
+and `null` writes SQL NULL. A codec on such a column may return a JSON value or
+text it serialized itself; a returned string is always read as JSON text. Values
+in predicates, `sql` templates and registered queries are bound as given, so pass
+`JSON.stringify(value)` when comparing with `jsonb`.
+
 Writes treat `undefined` as omitted; pass `null` to write NULL. An upsert that
 finds an existing row leaves its omitted columns unchanged. `upsertMany()` groups
 neighboring rows that set the same columns into one statement, so order mixed
