@@ -1027,3 +1027,35 @@ describe("fetch contracts", () => {
     expect(validator.safeParse).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("apiKeyAuth in the query of a request with a body", () => {
+  it("should keep the body in a browser that does not expose Request.body", async () => {
+    // Firefox has no `Request.body`, so copying a request as an init object drops the body there.
+    const body = vi.spyOn(Request.prototype, "body", "get").mockReturnValue(undefined as never);
+    try {
+      let sent!: Request;
+      const result = await createFetch({
+        middleware: [apiKeyAuth({ key: "api_key", value: "secret", in: "query" })],
+        fetch: async (request) => {
+          sent = request;
+          return new Response(null, { status: 204 });
+        },
+      })({
+        url: "https://example.test/items?page=1",
+        method: "POST",
+        headers: { "x-trace": "1" },
+        body: { name: "a" },
+        bodyCodec: json(),
+        response: empty(),
+      });
+      expect(result.ok).toBe(true);
+      expect(sent.url).toBe("https://example.test/items?page=1&api_key=secret");
+      expect(sent.method).toBe("POST");
+      expect(sent.headers.get("content-type")).toBe("application/json");
+      expect(sent.headers.get("x-trace")).toBe("1");
+      expect(await sent.text()).toBe('{"name":"a"}');
+    } finally {
+      body.mockRestore();
+    }
+  });
+});

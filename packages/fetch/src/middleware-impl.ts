@@ -20,6 +20,28 @@ const markSensitive = (
     }),
   });
 };
+/**
+ * Browsers cannot copy a request's body by passing the request as `RequestInit`, so
+ * a buffered body is read and passed on as bytes.
+ */
+const replaceUrl = async (context: RequestContext, url: URL): Promise<Request> => {
+  const request = context.request;
+  if (context.replayableBody !== true) return new Request(url, request);
+  return new Request(url, {
+    method: request.method,
+    headers: request.headers,
+    body: await request.arrayBuffer(),
+    cache: request.cache,
+    credentials: request.credentials,
+    integrity: request.integrity,
+    keepalive: request.keepalive,
+    mode: request.mode,
+    redirect: request.redirect,
+    referrer: request.referrer,
+    referrerPolicy: request.referrerPolicy,
+    signal: request.signal,
+  });
+};
 const replaceHeaders = (
   context: RequestContext,
   mutate: (headers: Headers) => void,
@@ -67,13 +89,8 @@ export function apiKeyAuth({
       );
     const url = new URL(context.request.url);
     url.searchParams.set(key, resolved);
-    return next(
-      markSensitive(
-        Object.freeze({ ...context, request: new Request(url, context.request) }),
-        "query",
-        key,
-      ),
-    );
+    const request = await replaceUrl(context, url);
+    return next(markSensitive(Object.freeze({ ...context, request }), "query", key));
   };
 }
 /** Options controlling the {@link retry} middleware's behavior. */

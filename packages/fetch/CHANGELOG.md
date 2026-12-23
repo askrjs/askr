@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fail with a `request` result, before sending, when a path parameter is empty, `null`, or turns a
   path segment into `.` or `..`. Such values previously sent the request to a different address.
+- Keep the request body when `apiKeyAuth` adds the key to the query in a browser. Such requests
+  previously failed with a `network` result.
 
 ## 0.7.0 - 2026-12-12
 
