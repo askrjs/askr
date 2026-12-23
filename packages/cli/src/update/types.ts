@@ -79,6 +79,8 @@ export interface PlannedOccurrence {
   breakingTarget?: string | null;
   /** The peer search ran out of budget, so a newer compatible set may exist. */
   searchIncomplete?: boolean;
+  /** A newer deprecated or prerelease version that was passed over. */
+  skipped?: string;
 }
 
 export interface PackageDecision {

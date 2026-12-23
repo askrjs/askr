@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exist. It now advances as many dependencies as it can before preferring newer
   versions by package name, keeps the peer ranges of local workspaces satisfied,
   and reports a dependency that is ahead of its dist-tag as current.
+- `update` and `upgrade` only assume versions that npm would install for the
+  specification left in `package.json`. A package that needs an older peer than
+  that is reported as `manual` instead of being written. A `||` range no longer
+  loses or lowers its highest clause, and skipped deprecated or prerelease
+  versions are named.
 
 ## [0.7.0] - 2026-12-12
 

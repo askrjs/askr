@@ -3,7 +3,7 @@ import { analyzeRange, isBreakingChange, rewriteRange } from "./range";
 import { solve, type SolverConstraint, type SolverVariable } from "./solver";
 import { parseDependencySpecification } from "./specification";
 import {
-  DEPENDENCY_SECTIONS,
+  type DependencySection,
   type DependencyOccurrence,
   type LocalPackage,
   type PackageDecision,
@@ -49,14 +49,89 @@ const STATUS_PRIORITY: Record<UpdateStatus, number> = {
   error: 5,
 };
 
-const publishedVersions = (packument: Packument): string[] =>
-  Object.keys(packument.versions ?? {})
-    .filter((version) => semver.valid(version) !== null)
-    .sort(semver.compare);
+const parsedVersions = new WeakMap<Packument, readonly semver.SemVer[]>();
+const sortedVersions = new WeakMap<Packument, readonly string[]>();
+
+/** Oldest first. */
+function publishedVersions(packument: Packument): readonly string[] {
+  let versions = sortedVersions.get(packument);
+  if (!versions) {
+    versions = Object.keys(packument.versions ?? {})
+      .filter((version) => semver.valid(version) !== null)
+      .sort(semver.compare);
+    sortedVersions.set(packument, versions);
+  }
+  return versions;
+}
+
+function parsedPublishedVersions(packument: Packument): readonly semver.SemVer[] {
+  let versions = parsedVersions.get(packument);
+  if (!versions) {
+    versions = publishedVersions(packument).map((version) => new semver.SemVer(version));
+    parsedVersions.set(packument, versions);
+  }
+  return versions;
+}
 
 function selectedTarget(packument: Packument, tag: string): string | null {
   const value = packument["dist-tags"]?.[tag];
   return typeof value === "string" && semver.valid(value) ? value : null;
+}
+
+/**
+ * The version npm installs for a range: `latest` when it fits, otherwise the
+ * highest that does, passing over deprecated versions while another fits.
+ */
+function installedByNpm(packument: Packument, range: string): string | null {
+  if (semver.valid(range)) return metadata(packument, semver.valid(range)!) && semver.valid(range);
+  const wanted = new semver.Range(range, { loose: true });
+  const usable = (version: string): boolean => !metadata(packument, version)?.deprecated;
+  const latest = selectedTarget(packument, "latest");
+  if (
+    latest &&
+    metadata(packument, latest) &&
+    usable(latest) &&
+    (range === "*" || wanted.test(latest))
+  )
+    return latest;
+  const floor = semver.minVersion(wanted);
+  const published = parsedPublishedVersions(packument);
+  let deprecated: string | null = null;
+  for (let index = published.length - 1; index >= 0; index -= 1) {
+    const version = published[index];
+    if (floor && version.compare(floor) < 0) break;
+    if (!wanted.test(version)) continue;
+    const name = publishedVersions(packument)[index];
+    if (usable(name)) return name;
+    deprecated ??= name;
+  }
+  return deprecated;
+}
+
+/**
+ * Whether npm installs exactly `version`. Looking upwards from it rejects most
+ * candidates at once, where finding npm's pick would rescan every newer release.
+ */
+function npmInstalls(packument: Packument, range: string, version: string): boolean {
+  const latest = selectedTarget(packument, "latest");
+  const published = publishedVersions(packument);
+  const index = published.indexOf(version);
+  if (
+    index === -1 ||
+    semver.valid(range) ||
+    metadata(packument, version)?.deprecated ||
+    (latest && semver.satisfies(latest, range, { loose: true }))
+  )
+    return installedByNpm(packument, range) === version;
+  const wanted = new semver.Range(range, { loose: true });
+  const parsed = parsedPublishedVersions(packument);
+  if (!wanted.test(parsed[index])) return false;
+  // A rewritten caret, tilde, x-range or interval never reaches the next major.
+  const lastMajor = range.includes("||") ? Number.POSITIVE_INFINITY : parsed[index].major;
+  for (let above = index + 1; above < parsed.length && parsed[above].major <= lastMajor; above += 1)
+    if (wanted.test(parsed[above]) && !metadata(packument, published[above])?.deprecated)
+      return false;
+  return true;
 }
 
 function resolveSpecificationVersion(specification: string, packument: Packument): string | null {
@@ -66,8 +141,7 @@ function resolveSpecificationVersion(specification: string, packument: Packument
     return typeof value === "string" && semver.valid(value) ? value : null;
   }
   if (parsed.type === "version") return semver.valid(parsed.rawSpec);
-  if (parsed.type === "range")
-    return semver.maxSatisfying(publishedVersions(packument), parsed.rawSpec);
+  if (parsed.type === "range") return installedByNpm(packument, parsed.rawSpec);
   return null;
 }
 
@@ -99,6 +173,69 @@ function eligible(
   });
 }
 
+/** The lowest version of the highest `||` clause, which no rewrite may go under. */
+function highestClauseFloor(specification: string): string | null {
+  const { shape } = analyzeRange(specification);
+  if (shape?.kind !== "union") return null;
+  return semver.minVersion(shape.sourceClauses[shape.highestIndex])!.version;
+}
+
+interface Rewrite {
+  /** The specification to write. Absent when the current one stays. */
+  proposed?: string;
+  /** Set when the rewrite was refused because npm would install this instead. */
+  refused?: string;
+}
+
+/**
+ * What choosing `version` writes for an occurrence. A range is only rewritten
+ * when npm would then install that very version. A peer range declared beside
+ * another section only has to admit it, because that section decides the install.
+ */
+function rewriteFor(
+  occurrence: DependencyOccurrence,
+  packument: Packument,
+  allowed: string,
+  version: string,
+  declaredOnly: boolean,
+): Rewrite {
+  const specification = occurrence.currentSpecification;
+  if (
+    occurrence.section === "peerDependencies" &&
+    semver.satisfies(version, specification, { includePrerelease: true })
+  )
+    return {};
+  const floor = highestClauseFloor(specification);
+  if (floor && semver.lt(version, floor)) return {};
+  const declared = semver.minVersion(specification)?.version ?? allowed;
+  const { shape } = analyzeRange(specification);
+  if (!shape || !semver.gt(version, declared)) return {};
+  const proposed = rewriteRange(shape, version, isBreakingChange(allowed, version));
+  if (proposed === specification) return {};
+  if (!declaredOnly && !npmInstalls(packument, proposed, version)) return { refused: proposed };
+  return { proposed };
+}
+
+/** The newest release passed over for being deprecated or a prerelease. */
+function skippedRelease(
+  packument: Packument,
+  above: string,
+  target: string,
+  declared: string,
+  within: (version: string) => boolean,
+): string | null {
+  const newestFirst = [...publishedVersions(packument)].reverse();
+  const version = newestFirst.find(
+    (candidate) =>
+      semver.gt(candidate, above) &&
+      semver.lte(candidate, target) &&
+      within(candidate) &&
+      !eligible(packument, candidate, target, declared),
+  );
+  if (!version) return null;
+  return `${metadata(packument, version)?.deprecated ? "deprecated" : "prerelease"} ${version}`;
+}
+
 function baseOccurrence(
   occurrence: DependencyOccurrence,
 ): Omit<PlannedOccurrence, "status" | "reason"> {
@@ -123,6 +260,7 @@ function planOne(
   chosen?: string,
   blocker?: string,
   unproven?: boolean,
+  declaredOnly = false,
 ): { occurrence: PlannedOccurrence; targetVersion: string | null } {
   const base = baseOccurrence(occurrence);
   if (occurrence.kind === "local")
@@ -173,16 +311,34 @@ function planOne(
       },
     };
   const selected = chosen ?? target;
-  const withVersions = { ...base, allowedVersion: allowed, selectedVersion: selected };
+  const declared = semver.minVersion(occurrence.currentSpecification)?.version ?? allowed;
+  const skipped =
+    mode === "force"
+      ? null
+      : skippedRelease(
+          packument,
+          selected,
+          target,
+          declared,
+          (version) => mode === "upgrade" || !isBreakingChange(allowed, version),
+        );
+  const withVersions = {
+    ...base,
+    allowedVersion: allowed,
+    selectedVersion: selected,
+    ...(skipped ? { skipped } : {}),
+  };
   // `update` stays inside the current line, but still reports a newer breaking one.
   const breakingTarget =
     mode === "update" && semver.gt(target, allowed) && isBreakingChange(allowed, target)
       ? target
       : null;
-  const withBudget = (reason: string): string =>
-    unproven
-      ? `${reason}; the peer search stopped at its budget, so a newer compatible set may exist`
-      : reason;
+  const withBudget = (reason: string): string => {
+    const complete = skipped ? `${reason}; skipped ${skipped}` : reason;
+    return unproven
+      ? `${complete}; the peer search stopped at its budget, so a newer compatible set may exist`
+      : complete;
+  };
   const withBreaking = (reason: string): string => {
     const complete = withBudget(reason);
     return breakingTarget
@@ -199,11 +355,33 @@ function planOne(
         }
       : { ...withVersions, status: "current", reason: withBudget(reason) },
   });
-  if (blocker)
-    return {
-      targetVersion: target,
-      occurrence: { ...withVersions, status: "manual", reason: withBreaking(blocker) },
-    };
+  const manual = (reason: string): ReturnType<typeof planOne> => ({
+    targetVersion: target,
+    occurrence: { ...withVersions, status: "manual", reason: withBreaking(reason) },
+  });
+  const rewrite = (version: string): Rewrite =>
+    rewriteFor(occurrence, packument, allowed, version, declaredOnly);
+  const refusal = ({ refused }: Rewrite): string =>
+    `npm would install ${installedByNpm(packument, refused!) ?? "nothing"} for ${refused}`;
+  // Nothing is written. Say so loudly if npm is what stands between us and the tag.
+  const kept = (reason: string): ReturnType<typeof planOne> => {
+    if (!breakingTarget && semver.gt(target, allowed)) {
+      const toTarget = rewrite(target);
+      if (toTarget.refused) return manual(`${refusal(toTarget)}, not ${tag}@${target}`);
+    }
+    return unchanged(reason);
+  };
+  if (blocker) return manual(blocker);
+  const floor = highestClauseFloor(occurrence.currentSpecification);
+  if (
+    floor &&
+    semver.lt(target, floor) &&
+    !(
+      occurrence.section === "peerDependencies" &&
+      semver.satisfies(selected, occurrence.currentSpecification, { includePrerelease: true })
+    )
+  )
+    return manual(`${tag}@${target} is below the highest clause, which a rewrite would drop`);
   if (semver.gt(selected, target))
     return unchanged(`allowed version ${selected} is ahead of ${tag}@${target}`);
   if (
@@ -211,20 +389,15 @@ function planOne(
     semver.satisfies(selected, occurrence.currentSpecification, { includePrerelease: true })
   )
     return unchanged("the selected version remains supported by the declared peer range");
-  const declared = semver.minVersion(occurrence.currentSpecification)?.version ?? allowed;
   if (!semver.gt(selected, declared)) {
-    return unchanged(
+    return kept(
       selected === target
         ? "the declared version is current"
         : `compatible version ${selected} selected below ${tag}@${target}`,
     );
   }
   const analysis = analyzeRange(occurrence.currentSpecification);
-  if (!analysis.shape)
-    return {
-      targetVersion: target,
-      occurrence: { ...withVersions, status: "manual", reason: analysis.reason },
-    };
+  if (!analysis.shape) return manual(analysis.reason);
   const breaking = isBreakingChange(allowed, selected);
   if (mode === "update" && breaking)
     return {
@@ -235,9 +408,14 @@ function planOne(
         reason: "breaking update is available via askr upgrade",
       },
     };
-  const proposedSpecification = rewriteRange(analysis.shape, selected, breaking);
-  if (proposedSpecification === occurrence.currentSpecification) {
-    return unchanged("the selected version cannot further rebase this range style");
+  const change = rewrite(selected);
+  const proposedSpecification = change.proposed;
+  if (!proposedSpecification) {
+    return kept(
+      change.refused
+        ? refusal(change)
+        : "the selected version cannot further rebase this range style",
+    );
   }
   return {
     targetVersion: target,
@@ -286,7 +464,9 @@ const byCodeUnit = (left: string, right: string): number =>
 
 /** Peer ranges first, then the ranges of direct dependencies, each by name. */
 function requirementsOf(meta: VersionMetadata, local: boolean): Requirement[] {
-  return [meta.peerDependencies, meta.dependencies].flatMap((section, index) =>
+  // npm can install a second copy for a local workspace's ordinary dependencies.
+  const sections = [meta.peerDependencies, local ? undefined : meta.dependencies];
+  return sections.flatMap((section, index) =>
     Object.entries(section ?? {})
       .sort(([left], [right]) => byCodeUnit(left, right))
       .flatMap(([dependency, range]) => {
@@ -298,6 +478,14 @@ function requirementsOf(meta: VersionMetadata, local: boolean): Requirement[] {
       }),
   );
 }
+
+/** Which section decides what npm installs, when a project names a package twice. */
+const INSTALL_PRECEDENCE: readonly DependencySection[] = [
+  "devDependencies",
+  "optionalDependencies",
+  "dependencies",
+  "peerDependencies",
+];
 
 interface Solved {
   choices: Map<string, string>;
@@ -324,7 +512,7 @@ function solveWorkspace(
     .sort(
       (left, right) =>
         byCodeUnit(left.package, right.package) ||
-        DEPENDENCY_SECTIONS.indexOf(left.section) - DEPENDENCY_SECTIONS.indexOf(right.section) ||
+        INSTALL_PRECEDENCE.indexOf(left.section) - INSTALL_PRECEDENCE.indexOf(right.section) ||
         byCodeUnit(left.currentSpecification, right.currentSpecification),
     ))
     if (!byName.has(item.package)) byName.set(item.package, item);
@@ -342,18 +530,19 @@ function solveWorkspace(
       const target = selectedTarget(packument, options.cliTag ?? tags[name] ?? "latest");
       const minimum = semver.minVersion(occurrence.currentSpecification)?.version ?? current;
       if (target)
-        domain = publishedVersions(packument)
-          .filter(
-            (version) =>
-              semver.gte(version, minimum) &&
-              semver.lte(version, target) &&
-              eligible(packument, version, target, minimum) &&
-              (mode === "upgrade" || !isBreakingChange(current, version)),
-          )
-          .reverse();
-      advancing = domain.filter((version) => semver.gt(version, current)).length;
+        domain = publishedVersions(packument).filter(
+          (version) =>
+            semver.gte(version, minimum) &&
+            semver.lte(version, target) &&
+            eligible(packument, version, target, minimum) &&
+            (mode === "upgrade" || !isBreakingChange(current, version)) &&
+            // Only versions that npm would actually install can be assumed.
+            rewriteFor(occurrence, packument, current, version, false).proposed !== undefined,
+        );
       // Staying put is always possible, even above the tag target.
       if (!domain.includes(current)) domain.push(current);
+      domain.sort(semver.compareBuild).reverse();
+      advancing = domain.indexOf(current);
     }
     states.set(name, { selected, current, domain, advancing });
   }
@@ -621,6 +810,13 @@ export function planUpdates(options: PlannerOptions): UpdatePlan {
         solution?.choices.get(name),
         solution?.blockers.get(name),
         solution?.unproven.has(name),
+        occurrence.section === "peerDependencies" &&
+          context.some(
+            (entry) =>
+              entry.workspace === workspace &&
+              entry.package === name &&
+              entry.section !== "peerDependencies",
+          ),
       );
       if (solution?.unproven.has(name)) result.occurrence.searchIncomplete = true;
       results.set(occurrence, result);

@@ -93,9 +93,18 @@ function fixtures(seed: number): Fixture[] {
     );
     const published = releases.map((release) => release.version);
     const floor = published[next(published.length)];
+    const higher = published[next(published.length)];
+    const style = next(6);
     return {
       name,
-      spec: next(3) === 0 ? floor : `^${floor}`,
+      spec:
+        style === 0
+          ? floor
+          : style === 1
+            ? `~${floor}`
+            : style === 2 && semver.gt(higher, floor)
+              ? `^${floor} || ^${higher}`
+              : `^${floor}`,
       selected: next(6) !== 0,
       target: published[next(3) === 0 ? next(published.length) : published.length - 1],
       releases,
@@ -103,17 +112,33 @@ function fixtures(seed: number): Fixture[] {
   });
 }
 
+/** What npm installs for a range: `latest` if it fits, else the best fit. */
+function npmInstalls(entry: Fixture, range: string): string {
+  const fits = entry.releases.filter(({ version }) => semver.satisfies(version, range));
+  const current = fits.filter((release) => !release.deprecated);
+  const latest = current.find((release) => release.version === entry.target);
+  return (
+    latest?.version ??
+    (current.length > 0 ? current : fits).map((release) => release.version).sort(semver.rcompare)[0]
+  );
+}
+
+/** The range that choosing `version` writes, for the specification styles used here. */
+function written(entry: Fixture, version: string): string {
+  if (!semver.gt(version, semver.minVersion(entry.spec)!)) return entry.spec;
+  const current = npmInstalls(entry, entry.spec);
+  const clauses = entry.spec.split(" || ");
+  const highest = clauses[clauses.length - 1];
+  if (semver.lt(version, semver.minVersion(highest)!)) return entry.spec;
+  const operator = /^[~^]/.exec(highest)?.[0] ?? "";
+  const next = `${operator}${version}`;
+  if (clauses.length === 1 || semver.major(version) !== semver.major(current)) return next;
+  return [...clauses.slice(0, -1), next].join(" || ");
+}
+
 /** The documented rules, applied by trying every combination. */
 function exhaustive(entries: Fixture[], mode: "update" | "upgrade"): Record<string, string> {
-  const current = new Map(
-    entries.map((entry) => [
-      entry.name,
-      semver.maxSatisfying(
-        entry.releases.map((release) => release.version),
-        entry.spec,
-      )!,
-    ]),
-  );
+  const current = new Map(entries.map((entry) => [entry.name, npmInstalls(entry, entry.spec)]));
   const domains = entries.map((entry) => {
     const now = current.get(entry.name)!;
     if (!entry.selected) return [now];
@@ -124,11 +149,11 @@ function exhaustive(entries: Fixture[], mode: "update" | "upgrade"): Record<stri
           semver.gte(version, floor) &&
           semver.lte(version, entry.target) &&
           (!deprecated || version === floor || version === entry.target) &&
-          (mode === "upgrade" || semver.major(version) === semver.major(now)),
+          (mode === "upgrade" || semver.major(version) === semver.major(now)) &&
+          npmInstalls(entry, written(entry, version)) === version,
       )
-      .map(({ version }) => version)
-      .sort(semver.rcompare);
-    return versions.includes(now) ? versions : [...versions, now];
+      .map(({ version }) => version);
+    return [...new Set([...versions, now])].sort(semver.rcompare);
   });
   const valid = (versions: string[]): boolean => {
     const installed = new Map(entries.map((entry, index) => [entry.name, versions[index]]));
@@ -172,15 +197,40 @@ function exhaustive(entries: Fixture[], mode: "update" | "upgrade"): Record<stri
   );
 }
 
+/** Installs every range the plan leaves behind and looks for a newly broken peer. */
+function brokenPeers(entries: Fixture[], result: ReturnType<typeof planUpdates>): string[] {
+  const before = new Map(entries.map((entry) => [entry.name, npmInstalls(entry, entry.spec)]));
+  const after = new Map(
+    entries.map((entry) => {
+      const proposed = result.decisions.find((decision) => decision.package === entry.name)
+        ?.occurrences[0].proposedSpecification;
+      return [entry.name, npmInstalls(entry, proposed ?? entry.spec)];
+    }),
+  );
+  return entries.flatMap((entry) => {
+    const release = entry.releases.find((item) => item.version === after.get(entry.name))!;
+    return Object.entries(release.peerDependencies ?? {}).flatMap(([peer, range]) => {
+      const version = after.get(peer);
+      if (after.get(entry.name) === before.get(entry.name) && version === before.get(peer))
+        return [];
+      const held = version
+        ? semver.satisfies(version, range)
+        : release.peerDependenciesMeta?.[peer]?.optional === true;
+      return held ? [] : [`${entry.name}@${release.version} with ${peer}@${version}`];
+    });
+  });
+}
+
 describe("update peer solver", () => {
   test.each(["update", "upgrade"] as const)(
-    "%s agrees with an exhaustive search on 3,000 small sets",
+    "%s agrees with an exhaustive search and breaks no peer on 3,000 sets",
     (mode) => {
       for (let seed = 1; seed <= 3000; seed += 1) {
         const entries = fixtures(seed);
         if (!entries.some((entry) => entry.selected)) continue;
         const result = plan(entries, mode);
         expect(chosen(result), `seed ${seed}`).toEqual(exhaustive(entries, mode));
+        expect(brokenPeers(entries, result), `seed ${seed}`).toEqual([]);
       }
     },
     60_000,
@@ -357,5 +407,157 @@ describe("peer ranges of local workspaces", () => {
     expect(
       result.decisions[0].occurrences.map((entry) => entry.proposedSpecification).sort(),
     ).toEqual(["^19.0.0", "^19.0.0"]);
+  });
+});
+
+describe("versions npm would install", () => {
+  const plugin: Fixture = {
+    name: "plugin",
+    spec: "1.0.0",
+    selected: true,
+    target: "1.1.0",
+    releases: [
+      { version: "1.0.0", peerDependencies: { host: "*" } },
+      { version: "1.1.0", peerDependencies: { host: "<18.3.0" } },
+    ],
+  };
+  const host = (spec: string): Fixture => ({
+    name: "host",
+    spec,
+    selected: true,
+    target: "18.3.1",
+    releases: [{ version: "18.2.0" }, { version: "18.3.1" }],
+  });
+
+  test.each([
+    ["update", "^18.2.0"],
+    ["upgrade", "^18.2.0"],
+    ["update", "18.x"],
+    ["update", ">=18.2.0 <19.0.0"],
+  ] as const)("%s holds a plugin back rather than assume an older host for %s", (mode, spec) => {
+    const result = plan([host(spec), plugin], mode);
+
+    expect(result.decisions[1].occurrences[0]).toMatchObject({
+      status: "manual",
+      proposedSpecification: null,
+      reason: "plugin@1.1.0 requires host@<18.3.0",
+    });
+    expect(result.decisions[0].occurrences[0].selectedVersion).toBe("18.3.1");
+  });
+
+  test("holds the plugin back when the host is only a peer dependency", () => {
+    const entries = [host("^18.2.0"), plugin];
+    const occurrences = [
+      occurrence("host", "^18.2.0", { section: "peerDependencies" }),
+      occurrence("plugin", "1.0.0"),
+    ];
+    const result = planUpdates({
+      mode: "upgrade",
+      occurrences,
+      packuments: new Map(
+        entries.map((entry) => [entry.name, packument(entry.target, entry.releases)]),
+      ),
+    });
+
+    expect(result.decisions[1].occurrences[0].status).toBe("manual");
+  });
+
+  test("moves an exactly pinned host to the version the plugin needs", () => {
+    const pinned = host("18.2.0");
+    pinned.releases.splice(1, 0, { version: "18.2.5" });
+
+    expect(chosen(plan([pinned, plugin], "upgrade"))).toEqual({
+      host: "18.2.5",
+      plugin: "1.1.0",
+    });
+  });
+
+  test("reports a tag target that npm would not install for the rewritten range", () => {
+    const releases = [{ version: "1.0.0" }, { version: "2.0.0" }, { version: "2.1.0" }];
+    for (const mode of ["upgrade", "force"] as const) {
+      const result = planUpdates({
+        mode,
+        cliTag: "next",
+        occurrences: [occurrence("a", "^1.0.0")],
+        packuments: new Map([
+          [
+            "a",
+            { ...packument("1.0.0", releases), "dist-tags": { latest: "1.0.0", next: "2.0.0" } },
+          ],
+        ]),
+      });
+
+      expect(result.decisions[0].occurrences[0]).toMatchObject({
+        status: "manual",
+        proposedSpecification: null,
+      });
+      expect(result.decisions[0].reason).toContain("npm would install 2.1.0 for ^2.0.0");
+    }
+  });
+
+  test.each([
+    ["update", "^1.0.0 || ^3.0.0", ["1.0.0", "1.5.0"]],
+    ["upgrade", "^1.0.0 || ^2.0.0", ["1.0.0", "1.5.0", "2.0.0"]],
+    ["force", "^1.0.0 || ^2.0.0", ["1.0.0", "1.5.0", "2.0.0"]],
+  ] as const)("%s leaves %s alone rather than drop its highest clause", (mode, spec, published) => {
+    const result = planUpdates({
+      mode,
+      occurrences: [occurrence("a", spec)],
+      packuments: new Map([
+        [
+          "a",
+          packument(
+            "1.5.0",
+            published.map((version) => ({ version })),
+          ),
+        ],
+      ]),
+    });
+
+    expect(result.decisions[0].occurrences[0]).toMatchObject({
+      status: "manual",
+      proposedSpecification: null,
+    });
+  });
+
+  test("lets a consumer move past a local workspace's ordinary dependencies", () => {
+    const result = planUpdates({
+      mode: "upgrade",
+      occurrences: [occurrence("react", "^18.0.0")],
+      contextOccurrences: [
+        occurrence("react", "^18.0.0"),
+        occurrence("lib", "workspace:^", { kind: "local", registryManaged: false }),
+      ],
+      packuments: new Map([
+        ["react", packument("19.0.0", [{ version: "18.0.0" }, { version: "19.0.0" }])],
+      ]),
+      localVersions: new Map([["lib", "1.0.0"]]),
+      localPackages: new Map([["lib", { dependencies: { react: "^18.0.0" } }]]),
+    });
+
+    expect(result.decisions[0].occurrences[0].selectedVersion).toBe("19.0.0");
+  });
+
+  test.each([
+    ["deprecated 1.5.0", { version: "1.5.0", deprecated: "broken" }],
+    ["prerelease 1.5.0-rc.1", { version: "1.5.0-rc.1" }],
+  ])("names a skipped %s", (description, skipped) => {
+    const result = planUpdates({
+      occurrences: [occurrence("a", "^1.0.0")],
+      packuments: new Map([
+        [
+          "a",
+          packument("2.0.0", [
+            { version: "1.0.0" },
+            { version: "1.4.0" },
+            skipped,
+            { version: "2.0.0" },
+          ]),
+        ],
+      ]),
+    });
+
+    expect(result.decisions[0].reason).toContain(`skipped ${description}`);
+    expect(result.decisions[0].occurrences[0].proposedSpecification).toBe("^1.4.0");
   });
 });

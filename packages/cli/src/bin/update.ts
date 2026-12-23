@@ -303,6 +303,15 @@ function emitHuman(
     );
   }
 
+  const skipped = decisions.flatMap((decision) => {
+    const release = decision.occurrences.find((occurrence) => occurrence.skipped)?.skipped;
+    return release ? [`${decision.package} ${release}`] : [];
+  });
+  if (skipped.length > 0) {
+    io.log("");
+    io.log(`Skipped: ${skipped.join(", ")}`);
+  }
+
   io.log("");
   io.log(
     `Scanned ${summary.packages} package${summary.packages === 1 ? "" : "s"}${counts ? `: ${counts}` : "."}`,

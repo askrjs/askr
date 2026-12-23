@@ -267,7 +267,7 @@ describe("update range planner", () => {
     });
   });
 
-  test("should select a compatible direct dependency set below latest when updating", () => {
+  test("should not assume an older release than npm installs when updating", () => {
     const vitePlus = occurrence("0.2.8", "vite-plus");
     const vitest = occurrence("^4.1.10", "vitest");
     const coverage = occurrence("^4.1.10", "@vitest/coverage-v8");
@@ -299,11 +299,11 @@ describe("update range planner", () => {
       ),
     ).toEqual({
       "@vitest/coverage-v8": "4.1.11",
-      "vite-plus": "0.2.9",
-      vitest: "4.1.10",
+      "vite-plus": "0.2.8",
+      vitest: "4.1.11",
     });
-    expect(plan.decisions.find((decision) => decision.package === "vitest")?.reason).toContain(
-      "compatible version 4.1.10 selected below latest@4.1.11",
+    expect(plan.decisions.find((decision) => decision.package === "vite-plus")?.reason).toBe(
+      "vite-plus@0.2.9 requires vitest@4.1.10",
     );
   });
 
@@ -379,7 +379,7 @@ describe("update range planner", () => {
   });
 
   test("should choose an older compatible release below latest when upgrading", () => {
-    const app = occurrence("^1.0.0", "app");
+    const app = occurrence("1.0.0", "app");
     const peer = occurrence("^1.0.0", "peer");
     const plan = planUpdates({
       occurrences: [app],
@@ -403,7 +403,7 @@ describe("update range planner", () => {
     expect(plan.decisions[0]).toMatchObject({ targetVersion: "2.1.0" });
     expect(plan.decisions[0].occurrences[0]).toMatchObject({
       selectedVersion: "2.0.0",
-      proposedSpecification: "^2.0.0",
+      proposedSpecification: "2.0.0",
     });
   });
 

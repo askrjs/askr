@@ -71,8 +71,8 @@ default `latest` tag.
 
 ## Compatibility and range changes
 
-The selected dist-tag is compared with the highest published version currently
-allowed by each range. A stable-package major change is breaking. Before `1.0`,
+The selected dist-tag is compared with the version npm installs for each
+current specification. A stable-package major change is breaking. Before `1.0`,
 a minor change is breaking and a patch change is compatible.
 
 `update` chooses the newest non-breaking release up to the tag target, and
@@ -81,10 +81,28 @@ breaking release is still reported: the row is `safe` and names it when there is
 something to write, and `breaking` when there is not. `outdated` previews exactly
 what `update` would write.
 
+### Only versions npm would install
+
+The command never assumes an installed version that npm would not pick. For a
+range, npm installs the `latest` tag when it satisfies the range, and otherwise
+the highest version that does, passing over deprecated ones while another fits.
+A version is chosen only if npm would install exactly it from the specification
+left in `package.json`, rewritten or not. So a range is never resolved to an
+older release to satisfy a peer: the package asking for it is held back and
+reported as `manual`. An exact pin can take any eligible version. The `allowed`
+version in the output is npm's pick for the current specification. A tag other
+than `latest` that npm would not install for the rewritten range is `manual`.
+When a project names a package in several sections, `devDependencies`, then
+`optionalDependencies`, `dependencies`, and `peerDependencies` decide what is
+installed.
+
+A `||` range never loses or lowers its highest clause. If the tag target is
+below that clause, the range is left alone and reported as `manual`.
+
 A release newer than the tag target is never chosen. `update` and `upgrade` do
 not choose a prerelease or a deprecated release unless it is the tag target or
 the declared version; a prerelease in either place also admits other prereleases
-of the same version.
+of the same version. The output names the newest release passed over this way.
 
 | Current specification    | `askr update` result                                      | `askr upgrade` result                              |
 | ------------------------ | --------------------------------------------------------- | -------------------------------------------------- |
@@ -97,8 +115,9 @@ of the same version.
 
 `update`, `outdated`, and normal `upgrade` solve required peer dependencies, and
 the ranges of direct dependencies on one another, jointly within each workspace.
-`upgrade` considers every published version from the declared floor up to the
-selected tag target; `update` considers only those that are not breaking. Missing
+`upgrade` considers the versions from the declared floor up to the selected tag
+target that npm could install; `update` considers only those that are not
+breaking. Missing
 optional peers are allowed. A missing required peer holds back the package that
 asks for it.
 
@@ -106,16 +125,16 @@ A chosen set never breaks a range that was satisfied before. A range is only
 ignored while neither the package declaring it nor the one it names changes.
 Local workspaces count: their versions satisfy ranges, and the
 `peerDependencies` of a workspace the project depends on constrain that project.
+Its `dependencies` do not, because npm can install a second copy.
 When the same run rewrites one of those peer ranges, the new range applies.
 `overrides` and `resolutions` are not read.
 
 Among the sets that satisfy these rules, the command prefers, in order:
 
-1. the most dependencies moved above the version their range currently allows;
+1. the most dependencies moved above the version npm installs for them now;
 2. then, taking packages in name order, the newest version for each.
 
-A dependency whose allowed version is already ahead of the tag target can always
-stay where it is. Compatible independent groups advance even when another group
+A dependency can always stay where it is. Compatible independent groups advance even when another group
 is blocked, and blocked rows report the concrete peer requirement.
 
 The search is bounded. When a tightly conflicting group exhausts its budget, the
