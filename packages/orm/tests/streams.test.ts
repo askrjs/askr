@@ -206,6 +206,63 @@ describeDatabases("open streams", ["orm_stream_items"], (open) => {
     await second.return!();
   });
 
+  it.each([
+    "two first reads",
+    "two loops that query",
+    "a query behind a first read",
+    "a first read behind a query",
+  ])("should settle %s started together in a transaction", async (race) => {
+    const { adapter } = database;
+    const one = { text: "SELECT 1 AS one", values: [] };
+    await settlesWithin(
+      adapter.transaction(async (tx) => {
+        const iterate = () => tx.stream!<{ id: string }>(select)[Symbol.asyncIterator]();
+        const loop = async () => {
+          let rows = 0;
+          for await (const _ of tx.stream!(select)) {
+            rows += 1;
+            await tx.execute(one);
+          }
+          expect(rows).toBe(ids.length);
+        };
+        const first = iterate();
+        const second = iterate();
+        if (race === "two first reads") await Promise.all([first.next(), second.next()]);
+        if (race === "two loops that query") await Promise.all([loop(), loop()]);
+        if (race === "a query behind a first read")
+          await Promise.all([first.next(), tx.execute(one), tx.execute(one)]);
+        if (race === "a first read behind a query")
+          await Promise.all([tx.execute(one), first.next(), tx.execute(one), second.next()]);
+        await tx.execute(one);
+      }),
+    );
+  });
+
+  it.each(["aborted", "left"])(
+    "should settle a stream %s while it waits for a statement",
+    async (how) => {
+      const { adapter, dialect } = database;
+      const slow = {
+        text: dialect === "postgres" ? "SELECT pg_sleep(0.1)" : "SELECT 1",
+        values: [],
+      };
+      await settlesWithin(
+        adapter.transaction(async (tx) => {
+          const controller = new AbortController();
+          const stream = tx.stream!(select, { signal: controller.signal })[Symbol.asyncIterator]();
+          const statement = tx.execute(slow);
+          const read = stream.next().catch((error: unknown) => error);
+          await new Promise((resolve) => setImmediate(resolve));
+          if (how === "aborted") controller.abort(new Error("stop"));
+          else void stream.return!();
+          await Promise.all([statement, read]);
+          await tx.execute(slow);
+        }),
+      );
+      await settlesWithin(connect().items.insert({ id: "after" }));
+    },
+  );
+
   it("should not let an abandoned stream block the connection", async () => {
     await settlesWithin(
       connect().transaction(async (tx) => {

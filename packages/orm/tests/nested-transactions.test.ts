@@ -170,7 +170,7 @@ describeDatabases("nested transactions", ["orm_nested_items"], (open) => {
     ).rejects.toThrow("first fails");
     expect((await settlesWithin(Promise.allSettled(results))).map(({ status }) => status)).toEqual([
       "rejected",
-      "fulfilled",
+      "rejected",
     ]);
     expect(await stored()).toEqual([]);
   });

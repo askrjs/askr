@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setMaxListeners } from "node:events";
 import type { Pool as PoolType, PoolConfig, QueryResult } from "pg";
 import type {
   DatabaseAdapter,
@@ -35,11 +36,18 @@ interface Scope {
   readonly parent?: Scope | undefined;
   readonly inTransaction: boolean;
   active: boolean;
+  /** Aborted when this level or an enclosing one is abandoned: its callback failed. */
+  readonly ended: AbortSignal;
+  readonly end: AbortController;
 }
 const context = new AsyncLocalStorage<Scope>();
 
 function createScope(inTransaction: boolean, parent?: Scope): Scope {
-  return { queue: new SerialQueue(), parent, inTransaction, active: true };
+  const end = new AbortController();
+  const ended = parent ? AbortSignal.any([parent.ended, end.signal]) : end.signal;
+  // Every queued sibling listens, so the default limit would warn about a busy transaction.
+  setMaxListeners(0, ended);
+  return { queue: new SerialQueue(), parent, inTransaction, active: true, ended, end };
 }
 
 class PgAdapter implements DatabaseAdapter {
@@ -70,6 +78,7 @@ class PgAdapter implements DatabaseAdapter {
 
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) throw options.signal.reason;
+    this.scope.ended.throwIfAborted();
     const result = await this.request(
       this.executor.query({
         text: query.text,
@@ -84,6 +93,7 @@ class PgAdapter implements DatabaseAdapter {
 
   async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
     if (options.signal?.aborted) throw options.signal.reason;
+    this.scope.ended.throwIfAborted();
     await this.request(
       this.executor.query({
         text: sql,
@@ -95,6 +105,7 @@ class PgAdapter implements DatabaseAdapter {
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
     if (options.signal?.aborted) throw options.signal.reason;
+    this.scope.ended.throwIfAborted();
     if (!this.client && !this.pool) throw new Error("PostgreSQL streaming requires a pool.");
     const owned = this.client
       ? undefined
@@ -114,7 +125,7 @@ class PgAdapter implements DatabaseAdapter {
       const { default: QueryStream } = await import("pg-query-stream");
       if (options.signal?.aborted) throw options.signal.reason;
       cursor = new QueryStream(query.text, [...query.values]);
-      rows = await client.openStream<Row>(cursor, end);
+      rows = await client.openStream<Row>(cursor, end, this.scope.ended);
     } catch (error) {
       owned?.release();
       throw error;
@@ -124,15 +135,14 @@ class PgAdapter implements DatabaseAdapter {
         this.streams.add(rows);
         this.relieve();
       }
-      abort = () => {
-        cursor.destroy(options.signal?.reason);
-        void rows.drain();
-      };
+      abort = () => rows.stop(options.signal?.reason);
       options.signal?.addEventListener("abort", abort, { once: true });
       if (options.signal?.aborted) abort();
       while (true) {
+        this.scope.ended.throwIfAborted();
         const part = await rows.next();
         if (part.done) return;
+        this.scope.ended.throwIfAborted();
         if (options.signal?.aborted) throw options.signal.reason;
         yield part.value;
       }
@@ -155,22 +165,19 @@ class PgAdapter implements DatabaseAdapter {
     for (const stream of [...this.streams].slice(0, Math.max(waiting, 0))) void stream.drain();
   }
 
-  async transaction<T>(
+  transaction<T>(
     callback: (adapter: DatabaseAdapter) => Promise<T>,
     options: TransactionOptions = {},
   ): Promise<T> {
-    if (this.client) {
-      const parent = this.currentScope();
-      // Sibling calls share one connection, so each must finish before the next one starts.
-      // Statements do not queue: they belong to whichever savepoint is open.
-      return parent.queue.run(
-        () =>
-          parent.inTransaction
-            ? this.savepoint(this.client!, parent, callback)
-            : this.begin(this.client!, parent, callback, options),
-        options.signal,
-      );
-    }
+    // Not `async`: the caller must get the promise that `queued` marks as handled.
+    if (this.client) return this.queued(this.client, callback, options);
+    return this.pooled(callback, options);
+  }
+
+  private async pooled<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions,
+  ): Promise<T> {
     if (!this.pool) throw new Error("PostgreSQL transactions require a pool.");
     const owned = new CheckedOutClient(await this.request(this.pool.connect()));
     try {
@@ -178,6 +185,31 @@ class PgAdapter implements DatabaseAdapter {
     } finally {
       owned.release();
     }
+  }
+
+  /**
+   * Runs a transaction on the pinned connection after its siblings: they share it, so each must
+   * finish before the next one starts. Statements do not queue: they belong to whichever
+   * savepoint is open.
+   */
+  private queued<T>(
+    client: CheckedOutClient,
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions,
+  ): Promise<T> {
+    const parent = this.currentScope();
+    const result = parent.queue.run(
+      async () => {
+        parent.ended.throwIfAborted();
+        return parent.inTransaction
+          ? this.savepoint(client, parent, callback)
+          : this.begin(client, parent, callback, options);
+      },
+      options.signal ? AbortSignal.any([options.signal, parent.ended]) : parent.ended,
+    );
+    // Once the enclosing level is abandoned, its rejection is expected even if nobody waits.
+    parent.ended.addEventListener("abort", () => void result.catch(() => undefined));
+    return result;
   }
 
   private async begin<T>(
@@ -211,17 +243,25 @@ class PgAdapter implements DatabaseAdapter {
     const savepoint = `askr_${Math.random().toString(36).slice(2)}`;
     await client.query(`SAVEPOINT ${savepoint}`);
     try {
+      parent.ended.throwIfAborted();
       const value = await this.level(client, parent, callback);
+      parent.ended.throwIfAborted();
       await client.query(`RELEASE SAVEPOINT ${savepoint}`);
       return value;
     } catch (error) {
-      await client.cleanup(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-      await client.cleanup(`RELEASE SAVEPOINT ${savepoint}`);
+      // An abandoned level is rolled back by its parent, and the connection may be reused.
+      if (!parent.ended.aborted) {
+        await client.cleanup(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+        await client.cleanup(`RELEASE SAVEPOINT ${savepoint}`);
+      }
       throw error;
     }
   }
 
-  /** Runs a transaction callback, and returns only once the work it started has finished. */
+  /**
+   * Runs a transaction callback. A successful one returns only once the nested transactions it
+   * started have finished, so their writes stay inside. A failed one abandons them instead.
+   */
   private async level<T>(
     client: CheckedOutClient,
     parent: Scope | undefined,
@@ -230,9 +270,14 @@ class PgAdapter implements DatabaseAdapter {
     const scope = createScope(true, parent);
     const adapter = new PgAdapter(client, this.identity, undefined, client, scope);
     try {
-      return await context.run(scope, () => callback(adapter));
-    } finally {
+      const value = await context.run(scope, () => callback(adapter));
       await scope.queue.drained();
+      return value;
+    } catch (error) {
+      scope.end.abort(new Error("The transaction has ended because its callback failed."));
+      client.stopAbandonedStream();
+      throw error;
+    } finally {
       scope.active = false;
     }
   }

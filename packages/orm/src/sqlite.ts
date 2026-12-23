@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setMaxListeners } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import type {
@@ -20,6 +21,9 @@ export interface SqliteOptions {
 
 interface QueueContext {
   active: boolean;
+  /** Aborted when this level or an enclosing one is abandoned: its callback failed. */
+  readonly ended: AbortSignal;
+  readonly end: AbortController;
   readonly parent?: QueueContext | undefined;
   readonly adapter: SqliteAdapter;
   readonly nestedQueue: SerialQueue;
@@ -58,6 +62,21 @@ class SqliteAdapter implements DatabaseAdapter {
     database.exec("PRAGMA foreign_keys = ON");
   }
 
+  /**
+   * The reason to refuse a call from a callback that is still running although its transaction
+   * was abandoned. Work left behind by a finished callback still runs on its own.
+   */
+  private abandoned(): { readonly reason: unknown } | undefined {
+    const owner = context.getStore();
+    if (owner?.adapter !== this || !owner.active || !owner.ended.aborted) return undefined;
+    return { reason: owner.ended.reason };
+  }
+
+  private assertNotAbandoned(): void {
+    const abandoned = this.abandoned();
+    if (abandoned) throw abandoned.reason;
+  }
+
   private currentOwner(): QueueContext | undefined {
     const owner = context.getStore();
     if (owner?.adapter !== this) return undefined;
@@ -69,18 +88,23 @@ class SqliteAdapter implements DatabaseAdapter {
 
   private withOwner<T>(operation: () => Promise<T>, sharedQueue?: SerialQueue): Promise<T> {
     const nestedQueue = sharedQueue ?? new SerialQueue();
-    const owner = {
-      adapter: this,
-      nestedQueue,
-      active: true,
-      parent: sharedQueue ? this.currentOwner() : undefined,
-    };
+    const parent = this.currentOwner();
+    const end = new AbortController();
+    const ended = parent ? AbortSignal.any([parent.ended, end.signal]) : end.signal;
+    setMaxListeners(0, ended);
+    const owner = { adapter: this, nestedQueue, active: true, parent, ended, end };
     return context.run(owner, async () => {
       try {
-        return await operation();
-      } finally {
+        const result = await operation();
         // A started savepoint must finish before its parent releases the connection.
         if (!sharedQueue) await nestedQueue.drained();
+        return result;
+      } catch (error) {
+        // A failed callback does not wait: whatever it started is refused from here on.
+        if (!sharedQueue)
+          end.abort(new Error("The transaction has ended because its callback failed."));
+        throw error;
+      } finally {
         this.settleStreams();
         owner.active = false;
       }
@@ -138,6 +162,8 @@ class SqliteAdapter implements DatabaseAdapter {
 
   execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) return Promise.reject(options.signal.reason);
+    const abandoned = this.abandoned();
+    if (abandoned) return Promise.reject(abandoned.reason);
     if (this.currentOwner()) return Promise.resolve(this.perform<Row>(query));
     return this.queue.run(async () => {
       if (options.signal?.aborted) throw options.signal.reason;
@@ -146,6 +172,7 @@ class SqliteAdapter implements DatabaseAdapter {
   }
 
   async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
+    this.assertNotAbandoned();
     const perform = () => {
       this.assertOpen();
       if (options.signal?.aborted) throw options.signal.reason;
@@ -157,6 +184,7 @@ class SqliteAdapter implements DatabaseAdapter {
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
+    this.assertNotAbandoned();
     const owner = this.currentOwner();
     const release = owner ? undefined : await this.queue.acquire();
     let cursor: Iterator<unknown> | undefined;
@@ -204,6 +232,7 @@ class SqliteAdapter implements DatabaseAdapter {
           return;
         }
         if (options.signal?.aborted) throw options.signal.reason;
+        owner?.ended.throwIfAborted();
         yield rows[position++] as Row;
       }
     } finally {
@@ -218,14 +247,22 @@ class SqliteAdapter implements DatabaseAdapter {
     callback: (adapter: DatabaseAdapter) => Promise<T>,
     options?: TransactionOptions,
   ): Promise<T> {
+    const abandoned = this.abandoned();
+    if (abandoned) return Promise.reject(abandoned.reason);
     const current = this.currentOwner();
     if (current) {
-      return current.nestedQueue
+      const result = current.nestedQueue
         .run(
-          async () => (this.currentOwner() ? { result: await this.nested(callback) } : undefined),
-          options?.signal,
+          async () => {
+            current.ended.throwIfAborted();
+            return this.currentOwner() ? { result: await this.nested(callback) } : undefined;
+          },
+          options?.signal ? AbortSignal.any([options.signal, current.ended]) : current.ended,
         )
         .then((completed) => (completed ? completed.result : this.transaction(callback)));
+      // Once the enclosing level is abandoned, its rejection is expected even if nobody waits.
+      current.ended.addEventListener("abort", () => void result.catch(() => undefined));
+      return result;
     }
     return this.queue.run(async () => {
       this.assertOpen();
@@ -262,14 +299,19 @@ class SqliteAdapter implements DatabaseAdapter {
     this.assertOpen();
     this.settleStreams();
     const name = `askr_${++this.savepoint}`;
+    const parent = this.currentOwner();
     this.database.exec(`SAVEPOINT ${name}`);
     try {
       const result = await this.withOwner(() => callback(this));
+      parent?.ended.throwIfAborted();
       this.database.exec(`RELEASE SAVEPOINT ${name}`);
       return result;
     } catch (error) {
-      this.bestEffortExec(`ROLLBACK TO SAVEPOINT ${name}`);
-      this.bestEffortExec(`RELEASE SAVEPOINT ${name}`);
+      // An abandoned level was already rolled back with its parent.
+      if (!parent?.ended.aborted) {
+        this.bestEffortExec(`ROLLBACK TO SAVEPOINT ${name}`);
+        this.bestEffortExec(`RELEASE SAVEPOINT ${name}`);
+      }
       throw error;
     }
   }
