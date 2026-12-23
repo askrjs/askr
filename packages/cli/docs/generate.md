@@ -47,6 +47,10 @@ has `items`, and as an object when it has `properties` or
 `{ minLength: 1 }`, are rejected, as are empty `oneOf`, `anyOf` and `allOf`
 lists.
 
+`discriminator` and `externalDocs` are accepted and do not change validation.
+`type: object` beside `allOf` rejects what is not an object. Content of type
+`application/octet-stream` needs no schema and is typed as `ArrayBuffer`.
+
 `unevaluatedProperties: false` is supported beside `allOf` on a schema with
 `type: object`, which is what `askr openapi` writes for `schema.allOf` of objects
 that reject unknown keys. The members are objects and further `allOf` schemas,

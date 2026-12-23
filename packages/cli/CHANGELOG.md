@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr generate` accepts `discriminator` and `externalDocs`, `type: object`
+  beside `allOf`, and `application/octet-stream` content without a schema, which
+  it types as `ArrayBuffer`.
 - `askr add page --force` replaces a page that is already registered instead of
   failing with "already registered".
 - `askr generate` no longer fails on the `uri-reference` format of the `Problem`

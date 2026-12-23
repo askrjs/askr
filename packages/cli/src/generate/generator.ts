@@ -166,6 +166,9 @@ const given = (schema: Json | undefined, at: string): Json =>
  * writes it for `schema.allOf` of objects that reject unknown keys.
  */
 const closesMembers = (schema: Json) => !!schema.allOf && schema.unevaluatedProperties === false;
+/** Whether an `allOf` is an object, whatever its members let through. */
+const isObjectAllOf = (schema: Json) =>
+  closesMembers(schema) || (!!schema.allOf && schema.type === "object");
 /** Per document: which components accept `null`, so that each is looked at once. */
 const nullableComponents = new WeakMap<Json, Map<string, boolean>>();
 /** Whether `null` is accepted, as far as the members of an `allOf` can be. */
@@ -185,17 +188,16 @@ function acceptsNull(schemas: Json, schema: Json): boolean {
   }
   const branches = schema.oneOf ?? schema.anyOf;
   if (branches) return branches.some((branch: Json) => acceptsNull(schemas, branch));
-  // An `allOf` that closes its members is an object.
   if (schema.allOf)
-    return !closesMembers(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
+    return !isObjectAllOf(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
   return schema.type === "null" || (Array.isArray(schema.type) && schema.type.includes("null"));
 }
 /**
- * Whether an `allOf` that closes its members needs telling that it is an object,
- * because every one of them would let `null` through.
+ * Whether an `allOf` that is an object needs telling so, because every one of
+ * its members would let `null` through.
  */
 const losesType = (schemas: Json, schema: Json) =>
-  closesMembers(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
+  isObjectAllOf(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
 /**
  * The types of a type array that an `enum` or `const` beside it leaves possible,
  * so that `null` is not one unless they list it.
@@ -281,7 +283,7 @@ function schemaType(
       return schema.allOf.length > 1 && rendersUnion(item) ? `(${type})` : type;
     });
     // Members that declare nothing still only let an object through.
-    if (closesMembers(schema) && types.every((type) => type === "unknown")) return "{\n\n}";
+    if (isObjectAllOf(schema) && types.every((type) => type === "unknown")) return "{\n\n}";
     const joined = types.join(" & ");
     return losesType(schemas, schema) ? `(${joined}) & object` : joined;
   }
@@ -496,7 +498,9 @@ function validatorExpression(
     fail("Expected a string", at + "/format");
   const check = (...keys: string[]) => {
     for (const key of Object.keys(value)) {
-      if (!ANNOTATION_KEYWORDS.includes(key) && !keys.includes(key) && !key.startsWith("x-"))
+      // `discriminator` only helps a client choose among `oneOf` or `anyOf`.
+      const ignored = isAnnotation(key) || key === "discriminator";
+      if (!ANNOTATION_KEYWORDS.includes(key) && !keys.includes(key) && !ignored)
         fail(`Unsupported JSON validation keyword ${key}`, at + pointer(key).slice(1));
     }
   };
@@ -530,13 +534,14 @@ function validatorExpression(
       check(key, "nullable", "type", "unevaluatedProperties");
       if (value.type !== "object")
         fail("unevaluatedProperties: false needs type object beside allOf", at + "/type");
-    } else check(key, "nullable");
+    } else if (key === "allOf" && value.type === "object") check(key, "nullable", "type");
+    else check(key, "nullable");
     const inMember = closes || (key === "allOf" && member);
     const rendered = value[key].map((child: Json, i: number) =>
       render(child, at + "/" + key + "/" + i, inMember),
     );
     // Rejects what is not an object, and accepts no key on another member's behalf.
-    if (closes && members.losesType(value))
+    if (closes ? members.losesType(value) : key === "allOf" && value.type === "object")
       rendered.push("s.object({}, { additionalProperties: false })");
     return `s.${key}(${rendered.join(", ")})`;
   }
@@ -633,6 +638,11 @@ function pickContent(
   if (entries.length > 1) imports.add("content");
   const types = entries.map(([mediaType, value]) => {
     const location = at + pointer("content", mediaType, "schema").slice(1);
+    // Bytes need no schema.
+    if (mediaType === "application/octet-stream" && value.schema === undefined) {
+      imports.add("arrayBuffer");
+      return { mediaType, type: "globalThis.ArrayBuffer", codec: "arrayBuffer()" };
+    }
     const schema = given(value.schema, location);
     const type = schemaType(schemas, schema, location, direction, references);
     const name = codecFor(mediaType);
