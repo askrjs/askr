@@ -68,6 +68,8 @@ const search = `%${escapeLikePattern(userInput)}%`;
 const matches = await db.users.where(({ users }) => like(users.email, search)).execute();
 ```
 
+A column codec never receives `null`: NULL is written and read as `null`.
+
 A `json` or `jsonb` column takes any JSON value on both databases: the ORM
 serializes it, so a string is stored as a JSON string, not parsed as JSON text,
 and `null` writes SQL NULL. SQLite stores the text and the ORM parses it when the

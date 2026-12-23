@@ -10,11 +10,17 @@ function jsonText(value: unknown): string {
   return text;
 }
 
+/** SQL NULL is not a column value, so it never reaches a codec. */
+function isNull(value: unknown): value is null | undefined {
+  return value === null || value === undefined;
+}
+
 /** Converts an application value into the value bound for a column. */
 export function encodeValue(column: AnyColumn, value: unknown, sqlite: boolean): unknown {
+  if (isNull(value)) return value;
   const codec = column.ast.codec;
   const encoded = codec ? codec.encode(value) : value;
-  if (!isJson(column) || encoded === null || encoded === undefined) return encoded;
+  if (!isJson(column) || isNull(encoded)) return encoded;
   // A codec may serialize for itself. On SQLite it exchanges the stored text with the database;
   // on PostgreSQL only the values `pg` would misread are converted.
   if (codec && (sqlite || typeof encoded !== "object")) return encoded;
@@ -23,6 +29,7 @@ export function encodeValue(column: AnyColumn, value: unknown, sqlite: boolean):
 
 /** Converts a value the database returned for a column into its application value. */
 export function decodeValue(column: AnyColumn, value: unknown, sqlite: boolean): unknown {
+  if (isNull(value)) return value;
   if (column.ast.codec) return column.ast.codec.decode(value);
   // `pg` parses JSON itself; SQLite returns the stored text.
   if (!sqlite || !isJson(column) || typeof value !== "string") return value;

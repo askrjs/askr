@@ -20,6 +20,7 @@
 - Keep the rows of other work on the same connection when a nested transaction fails. Concurrent PostgreSQL savepoints now run one after the other, and on both databases a statement on the outer client waits for the open savepoint.
 - Store arrays, strings and every other JSON value in PostgreSQL `json` and `jsonb` columns. An empty array was stored as `{}`.
 - Store and read JSON values in SQLite `json` columns. Objects and arrays could not be written, and reads returned the stored text.
+- Stop passing `null` to column codecs. `get()` and `returning` no longer decode a NULL column, and writing `null` no longer calls `encode`.
 - Keep the process running when an idle pooled PostgreSQL connection fails.
 - Reject an object value that SQLite cannot bind. As the first value of a statement it was read as named parameters, which could shift the other values into the wrong columns.
 - Accept `preparedName` for a bulk write that needs several statements, by running those without a name.

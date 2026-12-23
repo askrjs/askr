@@ -177,7 +177,7 @@ function mapRow<Row>(
     Object.fromEntries(
       fields.map(({ alias, column }) => {
         const value = row[alias];
-        return [alias, column && value !== null ? decodeValue(column, value, sqlite) : value];
+        return [alias, column ? decodeValue(column, value, sqlite) : value];
       }),
     ),
   ) as Row;
