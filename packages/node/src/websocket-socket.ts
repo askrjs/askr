@@ -53,6 +53,26 @@ export function socketLike(
   let closeHold: NodeJS.Timeout | undefined;
   let failure: Error | undefined;
   let closed: CloseEvent | undefined;
+  /** Sends whose bytes `ws` has not reported as written, and the callers waiting for them. */
+  let unsent = 0;
+  const drains = new Set<() => void>();
+
+  // Never resolves in a microtask: a loop of send and drain must leave room for socket events.
+  const drained = () => {
+    for (const resolve of drains) setImmediate(resolve);
+    drains.clear();
+  };
+  // While closing, a failed send reports back at once, so only the close ends the wait.
+  const sent = () => {
+    if (--unsent === 0 && socket.readyState === WebSocket.OPEN) drained();
+  };
+  socket.once("close", drained);
+  const drain = () =>
+    new Promise<void>((resolve) => {
+      const idle = socket.readyState === WebSocket.OPEN && unsent === 0;
+      if (idle || socket.readyState === WebSocket.CLOSED) setImmediate(resolve);
+      else drains.add(resolve);
+    });
 
   const deliver = <Value>(listeners: Set<{ listener: Listener<Value> }>, value: Value) => {
     for (const { listener } of [...listeners]) void notify(socket, listener, value);
@@ -131,7 +151,14 @@ export function socketLike(
 
   return {
     socket: {
-      send: (data) => socket.send(data),
+      send: (data) => {
+        socket.send(data, sent);
+        unsent += 1;
+      },
+      get bufferedAmount() {
+        return socket.bufferedAmount;
+      },
+      drain,
       close: (code, reason) => socket.close(code, reason),
       onMessage: (listener) => register(messages, { listener }, backlog),
       onClose: (listener) => register(closes, { listener }, closed),

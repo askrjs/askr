@@ -6,6 +6,7 @@
 
 ### Added
 
+- `bufferedAmount` and `drain()` on WebSocket connections, for backpressure towards slow readers.
 - The `shutdownTimeout` option for `serve()` and `listen()`.
 - `ETag` and `Last-Modified` on static files served by `serve()`. A matching `If-None-Match` or
   `If-Modified-Since` is answered 304, so unchanged `no-cache` files are no longer sent again.

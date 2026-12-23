@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `@askrjs/auth` from this release, `context.auth.scopes` comes only from
   the token's `scope` claim. See that package's changelog before upgrading.
 
+### Added
+
+- `WebSocketLike` has `bufferedAmount` and `drain()`, so a handler can stop sending to a slow
+  reader instead of queuing without limit. Your own implementations of `WebSocketLike`, such as
+  test doubles, must add both.
+
 ### Fixed
 
 - The OpenAPI document for `schema.allOf` no longer makes standard validators

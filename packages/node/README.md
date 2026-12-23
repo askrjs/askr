@@ -94,6 +94,21 @@ seconds to complete the close handshake by default, then terminates any remainin
 A request offering another protocol, such as `Upgrade: h2c`, is answered over HTTP/1.1 unless you
 add your own `upgrade` listener to the server.
 
+`send` queues without blocking. A handler that can produce data faster than a client reads it
+should wait, or memory grows with the backlog:
+
+```ts
+router.ws("/feed", async (socket, context) => {
+  for await (const update of updates(context.signal)) {
+    socket.send(update);
+    if (socket.bufferedAmount > 1_048_576) await socket.drain();
+  }
+});
+```
+
+`drain()` resolves once everything sent so far has been written, and also when the connection
+closes, so stop on `context.signal`.
+
 Upgrades require an `Origin`. The request origin is allowed by default; set
 `websocket.allowedOrigins` to a canonical allowlist when trusted browser origins differ from the
 application origin.

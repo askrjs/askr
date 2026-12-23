@@ -144,6 +144,13 @@ export interface ChallengeOptions {
 /** Transport-neutral interface for an upgraded WebSocket connection. */
 export interface WebSocketLike {
   send(data: string | ArrayBufferLike | ArrayBufferView): void;
+  /**
+   * Bytes accepted by `send` that the transport has not yet written. `send` never blocks, so a
+   * handler that outpaces its reader should check this and await {@link WebSocketLike.drain}.
+   */
+  readonly bufferedAmount: number;
+  /** Resolves once everything sent so far has been written, or the connection has closed. */
+  drain(): Promise<void>;
   close(code?: number, reason?: string): void;
   onMessage(listener: (data: string | Uint8Array) => void): () => void;
   onClose(listener: (event: WebSocketCloseEvent) => void): () => void;
