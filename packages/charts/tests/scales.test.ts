@@ -376,6 +376,117 @@ describe("local time ticks around daylight saving", () => {
   });
 });
 
+describe("time boundaries around clock changes", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  function scaleOf(zone: string, start: number, stop: number, nice: false | number = false) {
+    vi.stubEnv("TZ", zone);
+    return createScale({
+      type: "time",
+      domain: [new Date(start), new Date(stop)],
+      range: [0, 100],
+      nice,
+    });
+  }
+  const times = (values: unknown) => (values as readonly Date[]).map(Number);
+  const iso = (values: unknown) =>
+    times(values).map((time) => new Date(time).toISOString().slice(5, 16).replace("T", " "));
+
+  it("should keep the data inside a nice domain that ends after the spring change", () => {
+    const start = Date.parse("2026-03-28T10:35Z");
+    const stop = Date.parse("2026-03-29T01:11Z");
+
+    const [minimum, maximum] = times(scaleOf("Europe/London", start, stop, 5).domain);
+
+    expect(minimum).toBeLessThanOrEqual(start);
+    expect(maximum).toBeGreaterThanOrEqual(stop);
+  });
+
+  it.each([
+    ["Europe/London", "2026-03-29T01:30Z", "2026-03-29T12:00Z"],
+    ["Europe/Dublin", "2026-03-29T01:30Z", "2026-03-29T12:00Z"],
+    ["America/New_York", "2026-03-08T07:30Z", "2026-03-08T18:00Z"],
+  ])("should not tick before the domain in %s", (zone, start, stop) => {
+    const ticks = times(scaleOf(zone, Date.parse(start), Date.parse(stop)).ticks(5));
+
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(Math.min(...ticks)).toBeGreaterThanOrEqual(Date.parse(start));
+  });
+
+  it("should tick the moment a skipped local midnight passes", () => {
+    const scale = scaleOf(
+      "America/Havana",
+      Date.parse("2026-03-07T17:30Z"),
+      Date.parse("2026-03-08T10:30Z"),
+    );
+
+    expect(iso(scale.ticks(2))).toEqual(["03-08 05:00"]);
+  });
+
+  it("should restart two-day ticks with each month", () => {
+    const scale = scaleOf("UTC", Date.UTC(2026, 2, 27), Date.UTC(2026, 3, 4));
+
+    expect(iso(scale.ticks(4))).toEqual(
+      ["03-27", "03-29", "03-31", "04-01", "04-03"].map((day) => `${day} 00:00`),
+    );
+  });
+
+  it.each([
+    "America/Havana",
+    "America/New_York",
+    "America/Santiago",
+    "America/Sao_Paulo",
+    "America/Goose_Bay",
+    "America/St_Johns",
+    "Asia/Beirut",
+    "Asia/Kathmandu",
+    "Australia/Lord_Howe",
+    "Europe/Dublin",
+    "Europe/London",
+    "Pacific/Apia",
+    "Pacific/Chatham",
+    "UTC",
+  ])("should keep ticks and nice domains consistent over random domains in %s", (zone) => {
+    vi.stubEnv("TZ", zone);
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // Every instant in these years at which the zone changes its clocks.
+    const changes: number[] = [Date.UTC(2026, 5, 1)];
+    for (const year of [2010, 2011, 2018, 2026]) {
+      let offset = new Date(Date.UTC(year, 0, 1)).getTimezoneOffset();
+      for (let time = Date.UTC(year, 0, 1); time < Date.UTC(year + 1, 0, 1); time += 900_000) {
+        const next = new Date(time).getTimezoneOffset();
+        if (next !== offset) changes.push(time);
+        offset = next;
+      }
+    }
+    const spans = [5e2, 4e4, 18e5, 72e5, 2e7, 4e7, 7e7, 1.2e8, 3e8, 1e9, 4e9, 4e10];
+    const failures: string[] = [];
+
+    for (const change of changes) {
+      for (let run = 0; run < 100; run += 1) {
+        const span = Math.round(spans[run % spans.length]! * (0.5 + random()));
+        const start = Math.floor(change - span * random() + (random() - 0.5) * 7_200_000);
+        const stop = start + span;
+        const count = [2, 5, 10, 20][run % 4]!;
+        const fail = (problem: string) =>
+          failures.push(`${problem}: ${new Date(start).toISOString()} +${span} count ${count}`);
+
+        const ticks = times(scaleOf(zone, start, stop).ticks(count));
+        if (ticks.some((time) => time < start || time > stop)) fail("tick outside domain");
+        if (ticks.some((time, i) => i > 0 && time <= ticks[i - 1]!)) fail("ticks out of order");
+        // With five or more ticks requested, the interval is well inside the span.
+        if (count >= 5 && ticks.length === 0) fail("no ticks");
+
+        const [minimum, maximum] = times(scaleOf(zone, start, stop, count).domain);
+        if (minimum! > start || maximum! < stop) fail("nice domain loses data");
+      }
+    }
+
+    expect(failures.slice(0, 5)).toEqual([]);
+  });
+});
+
 describe("time scales", () => {
   it("should align local calendar ticks given uneven local times when nice is enabled", () => {
     const start = new Date(2024, 0, 1, 1, 20);

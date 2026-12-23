@@ -741,104 +741,144 @@ function createCategoricalScale(
 }
 
 const CLOCK_UNIT_DURATION = { second: 1_000, minute: 60_000, hour: 3_600_000 } as const;
+const DAY_DURATION = 86_400_000;
 
-// How far the wall clock is past a multiple of the step, counted from midnight.
-// Steps below a day are handled as elapsed time: the local Date setters resolve
-// the hour repeated in autumn to its first occurrence, an hour too early.
-function clockRemainder(timestamp: number, size: number, utc: boolean): number {
-  const date = new Date(timestamp);
-  const sinceMidnight = utc
-    ? date.getUTCHours() * 3_600_000 +
-      date.getUTCMinutes() * 60_000 +
-      date.getUTCSeconds() * 1_000 +
-      date.getUTCMilliseconds()
-    : date.getHours() * 3_600_000 +
-      date.getMinutes() * 60_000 +
-      date.getSeconds() * 1_000 +
-      date.getMilliseconds();
-  return sinceMidnight % size;
+// Time intervals are boundaries of the wall clock. A wall-clock time that the
+// clocks skip passes at the moment they jump; one that they repeat is ticked
+// both times below a day, and the first time for a day or longer. A floor is
+// the last boundary at or before a timestamp and a ceiling the first at or
+// after it, which the local Date setters do not guarantee around a change.
+
+/** The local date and time of an instant, encoded as if it were UTC. */
+function wallClock(timestamp: number, utc: boolean): number {
+  if (utc) return timestamp;
+  const local = new Date(timestamp);
+  const wall = new Date(0);
+  wall.setUTCFullYear(local.getFullYear(), local.getMonth(), local.getDate());
+  return wall.setUTCHours(
+    local.getHours(),
+    local.getMinutes(),
+    local.getSeconds(),
+    local.getMilliseconds(),
+  );
+}
+
+function clockOffset(timestamp: number, utc: boolean): number {
+  return wallClock(timestamp, utc) - timestamp;
+}
+
+/** The first instant in `(before, after]` that has `reached` a state. */
+function firstInstant(
+  before: number,
+  after: number,
+  reached: (timestamp: number) => boolean,
+): number {
+  let low = before;
+  let high = after;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (reached(middle)) high = middle;
+    else low = middle;
+  }
+  return high;
+}
+
+function isClockBoundary(timestamp: number, size: number, utc: boolean): boolean {
+  const wall = wallClock(timestamp, utc);
+  if (wall % size === 0) return true;
+  // The clocks may have just jumped over a boundary.
+  return Math.ceil((wallClock(timestamp - 1, utc) + 1) / size) * size < wall;
+}
+
+// Steps below a day divide it evenly, so their boundaries are multiples of the step.
+function floorClock(timestamp: number, size: number, utc: boolean): number {
+  if (isClockBoundary(timestamp, size, utc)) return timestamp;
+  const floor = timestamp - (((wallClock(timestamp, utc) % size) + size) % size);
+  const offset = clockOffset(timestamp, utc);
+  if (clockOffset(floor, utc) === offset) return floor;
+  const change = firstInstant(floor, timestamp, (time) => clockOffset(time, utc) === offset);
+  return isClockBoundary(change, size, utc) ? change : floorClock(change - 1, size, utc);
+}
+
+function ceilClock(timestamp: number, size: number, utc: boolean): number {
+  if (isClockBoundary(timestamp, size, utc)) return timestamp;
+  const ceiling = timestamp + size - (((wallClock(timestamp, utc) % size) + size) % size);
+  const offset = clockOffset(ceiling, utc);
+  if (clockOffset(timestamp, utc) === offset) return ceiling;
+  const change = firstInstant(timestamp, ceiling, (time) => clockOffset(time, utc) === offset);
+  return ceilClock(change, size, utc);
+}
+
+/** The first instant of a date, given as its midnight in wall-clock encoding. */
+function startOfDate(date: number, utc: boolean): number {
+  const earlier = date - clockOffset(date - 1.5 * DAY_DURATION, utc);
+  const later = date - clockOffset(date + 1.5 * DAY_DURATION, utc);
+  const midnights = [earlier, later].filter((time) => wallClock(time, utc) === date);
+  if (midnights.length > 0) return Math.min(...midnights);
+  return firstInstant(
+    Math.min(earlier, later),
+    Math.max(earlier, later),
+    (time) => wallClock(time, utc) >= date,
+  );
+}
+
+/** The dates that start the calendar interval holding a wall-clock time, and the next one. */
+function calendarPeriod(wall: number, interval: TimeInterval): { start: number; next: number } {
+  const date = new Date(wall);
+  date.setUTCHours(0, 0, 0, 0);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const day = date.getUTCDate();
+  const at = (y: number, m: number, d: number) => new Date(date).setUTCFullYear(y, m, d);
+  const { step, unit } = interval;
+
+  if (unit === "day") {
+    const first = day - ((day - 1) % step);
+    const following = at(year, month, first + step);
+    // Each month starts counting again.
+    const next = new Date(following).getUTCMonth() === month ? following : at(year, month + 1, 1);
+    return { start: at(year, month, first), next };
+  }
+  if (unit === "week") {
+    const sunday = day - date.getUTCDay();
+    return { start: at(year, month, sunday), next: at(year, month, sunday + 7 * step) };
+  }
+  if (unit === "month") {
+    const first = month - (month % step);
+    return { start: at(year, first, 1), next: at(year, first + step, 1) };
+  }
+  const first = Math.floor(year / step) * step;
+  return { start: at(first, 0, 1), next: at(first + step, 0, 1) };
+}
+
+function calendarBounds(timestamp: number, interval: TimeInterval, utc: boolean) {
+  let period = calendarPeriod(wallClock(timestamp, utc), interval);
+  // Clocks set back over midnight can show the previous date after the next one began.
+  while (startOfDate(period.next, utc) <= timestamp) {
+    period = calendarPeriod(period.next, interval);
+  }
+  return { floor: startOfDate(period.start, utc), next: period.next };
 }
 
 function floorTime(timestamp: number, interval: TimeInterval, utc: boolean): number {
   if (interval.unit === "millisecond") {
     return Math.floor(timestamp / interval.step) * interval.step;
   }
-
   if (interval.unit === "second" || interval.unit === "minute" || interval.unit === "hour") {
-    const size = CLOCK_UNIT_DURATION[interval.unit] * interval.step;
-    let floor = timestamp;
-    // A clock change between the two can leave the first step back unaligned.
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const remainder = clockRemainder(floor, size, utc);
-      if (remainder === 0) break;
-      floor -= remainder;
-    }
-    return floor;
+    return floorClock(timestamp, CLOCK_UNIT_DURATION[interval.unit] * interval.step, utc);
   }
-
-  const date = new Date(timestamp);
-  const get = (local: keyof Date, universal: keyof Date): (() => number) =>
-    date[utc ? universal : local].bind(date) as () => number;
-  const set = (local: keyof Date, universal: keyof Date): ((...values: number[]) => number) =>
-    date[utc ? universal : local].bind(date) as (...values: number[]) => number;
-
-  if (interval.unit === "day") {
-    const day = get("getDate", "getUTCDate")();
-    set("setHours", "setUTCHours")(0, 0, 0, 0);
-    set("setDate", "setUTCDate")(Math.floor((day - 1) / interval.step) * interval.step + 1);
-  } else if (interval.unit === "week") {
-    const weekday = get("getDay", "getUTCDay")();
-    set("setHours", "setUTCHours")(0, 0, 0, 0);
-    set("setDate", "setUTCDate")(get("getDate", "getUTCDate")() - weekday);
-  } else if (interval.unit === "month") {
-    const month = get("getMonth", "getUTCMonth")();
-    set("setDate", "setUTCDate")(1);
-    set("setHours", "setUTCHours")(0, 0, 0, 0);
-    set("setMonth", "setUTCMonth")(Math.floor(month / interval.step) * interval.step);
-  } else {
-    const year = get("getFullYear", "getUTCFullYear")();
-    set("setMonth", "setUTCMonth")(0, 1);
-    set("setHours", "setUTCHours")(0, 0, 0, 0);
-    set("setFullYear", "setUTCFullYear")(Math.floor(year / interval.step) * interval.step);
-  }
-
-  return date.getTime();
-}
-
-function offsetTime(timestamp: number, interval: TimeInterval, utc: boolean): number {
-  if (interval.unit === "millisecond") return timestamp + interval.step;
-  if (interval.unit === "second" || interval.unit === "minute" || interval.unit === "hour") {
-    const size = CLOCK_UNIT_DURATION[interval.unit] * interval.step;
-    const next = timestamp + size;
-    const remainder = clockRemainder(next, size, utc);
-    if (remainder === 0) return next;
-    // The clocks changed on the way. Take the nearest boundary after `timestamp`.
-    const earlier = next - remainder;
-    if (earlier > timestamp && clockRemainder(earlier, size, utc) === 0) return earlier;
-    return next + size - remainder;
-  }
-
-  const date = new Date(timestamp);
-
-  if (interval.unit === "day" || interval.unit === "week") {
-    const days = interval.unit === "week" ? interval.step * 7 : interval.step;
-    if (utc) date.setUTCDate(date.getUTCDate() + days);
-    else date.setDate(date.getDate() + days);
-  } else if (interval.unit === "month") {
-    if (utc) date.setUTCMonth(date.getUTCMonth() + interval.step);
-    else date.setMonth(date.getMonth() + interval.step);
-  } else if (utc) {
-    date.setUTCFullYear(date.getUTCFullYear() + interval.step);
-  } else {
-    date.setFullYear(date.getFullYear() + interval.step);
-  }
-
-  return date.getTime();
+  return calendarBounds(timestamp, interval, utc).floor;
 }
 
 function ceilTime(timestamp: number, interval: TimeInterval, utc: boolean): number {
-  const floor = floorTime(timestamp, interval, utc);
-  return floor === timestamp ? floor : offsetTime(floor, interval, utc);
+  if (interval.unit === "millisecond") {
+    return Math.ceil(timestamp / interval.step) * interval.step;
+  }
+  if (interval.unit === "second" || interval.unit === "minute" || interval.unit === "hour") {
+    return ceilClock(timestamp, CLOCK_UNIT_DURATION[interval.unit] * interval.step, utc);
+  }
+  const { floor, next } = calendarBounds(timestamp, interval, utc);
+  return floor === timestamp ? floor : startOfDate(next, utc);
 }
 
 function chooseTimeInterval(start: number, stop: number, count: number): TimeInterval {
@@ -873,8 +913,8 @@ function timeTicks(start: number, stop: number, count: number, utc: boolean): re
 
   while (current <= maximum && guard < 10_000) {
     ticks.push(new Date(current));
-    const next = offsetTime(current, interval, utc);
-    if (next <= current) break;
+    const next = ceilTime(current + 1, interval, utc);
+    if (!(next > current)) break;
     current = next;
     guard += 1;
   }

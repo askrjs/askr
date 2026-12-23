@@ -18,7 +18,7 @@
 - Rework the interactive catalog around 14 responsive checkout examples.
 - Enforce the tier 3 and tier 4 benchmark limits again. Vitest 5 skipped the reporter that checks them, so a breach still passed.
 - Fix `createBins` adding an extra, almost empty bin that held the maximum, for example eleven bins for an interval of `0.1` over `[0, 1]`.
-- Fix time axis ticks around a daylight saving change. In the repeated autumn hour ticks could all fall before the domain or be missing; both occurrences of the hour now get ticks.
+- Fix time axes around a daylight saving change. Ticks could fall outside the domain or be missing, and a `nice` domain could leave out data. Both occurrences of a repeated hour get ticks, and a skipped time is ticked when the clocks jump. Two-day ticks now restart on the first of each month.
 - Fix a full-circle arc drawing nothing with `padAngle={0}`, such as a pie with one non-zero slice or a gauge at 100%.
 - Fix `sortRows` leaving rows unsorted when a column holds `NaN`. `NaN`, infinite numbers, invalid dates, `null` and `undefined` now sort last in both directions; a descending sort used to put `null` first.
 - Compile a mounted chart once for each data update or opening of the data table, instead of two or three times. A zoomed chart now compiles twice for a data update rather than three times, and once when a zoom settles. A `summary` function or tick formatter is called correspondingly less often.
