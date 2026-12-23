@@ -37,6 +37,8 @@ vi.mock("pg", async () => {
         throw new Error("unlock failed");
       if (state.failDeallocate && statement === "DEALLOCATE askr_describe")
         throw new Error("deallocate failed");
+      if (statement.startsWith("SELECT pg_try_advisory_lock(4707438161740729)"))
+        return { rows: [{ locked: true }], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     }
 

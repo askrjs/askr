@@ -27,6 +27,16 @@ an interactive answer or `--yes`. It pins a session, obtains the package
 advisory lock, and rechecks history. Each normal migration and its successful
 ledger write run in one transaction.
 
+A runner that finds the lock taken asks again, at growing intervals of up to
+half a second, and holds no snapshot in between, so several instances can apply
+at once even while one builds an index concurrently. The wait has no time limit
+of its own: `statement_timeout` and `lock_timeout` do not end it, but the
+`signal` passed to `apply()` does. The lock belongs to the database session, so
+connect directly or through a session pooler, not a transaction pooler. Call
+`apply()` without a `plan()` first when instances may start together: while a
+non-transactional migration runs, `plan()` and `migration status` report its
+`applying` entry as an error.
+
 A file marked `transactional false` is recorded as `applying` before execution.
 On an observed error it becomes `failed`; an interruption leaves it
 `applying`. Both states block all subsequent plans and applies. After inspecting

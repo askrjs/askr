@@ -1367,8 +1367,15 @@ export async function runDatabaseCli(
         const adapter = await targetAdapter(database);
         try {
           const manifest = await readMigrations(database.databaseDir);
-          const client = (await import("./migrations")).createMigrationsApi(adapter, manifest);
-          const plan = await client.plan();
+          const { createMigrationsApi } = await import("./migrations");
+          const client = createMigrationsApi(adapter, manifest);
+          // Before applying, wait for a running apply: its unfinished entry is not a failure.
+          const plan =
+            action === "migration apply" && adapter.migrationLock
+              ? await adapter.migrationLock((session) =>
+                  createMigrationsApi(session, manifest).plan(),
+                )
+              : await client.plan();
           if (action === "migration apply") {
             if (!parsed.json) {
               io.log(

@@ -219,22 +219,25 @@ export function createMigrationsApi(
         throw new Error("Migration apply requires dialect migration locking support.");
       }
       try {
-        return await adapter.migrationLock(async (session) => {
-          options.onEvent?.({ type: "lock-acquired" });
-          const applied: string[] = [];
-          const plan = buildPlan(manifest, await history(session, options));
-          for (const migration of plan.pending) {
-            try {
-              await applyOne(session, migration, options);
-              applied.push(migration.id);
-            } catch (error) {
-              options.onEvent?.({ type: "failed", migration: migration.id });
-              throw error;
+        return await adapter.migrationLock(
+          async (session) => {
+            options.onEvent?.({ type: "lock-acquired" });
+            const applied: string[] = [];
+            const plan = buildPlan(manifest, await history(session, options));
+            for (const migration of plan.pending) {
+              try {
+                await applyOne(session, migration, options);
+                applied.push(migration.id);
+              } catch (error) {
+                options.onEvent?.({ type: "failed", migration: migration.id });
+                throw error;
+              }
             }
-          }
-          options.onEvent?.({ type: "complete" });
-          return { applied };
-        });
+            options.onEvent?.({ type: "complete" });
+            return { applied };
+          },
+          options.signal ? { signal: options.signal } : {},
+        );
       } catch (error) {
         throw normalizeDatabaseError(error);
       }

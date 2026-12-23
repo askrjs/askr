@@ -32,7 +32,11 @@ export interface DatabaseAdapter {
     options?: TransactionOptions,
   ): Promise<T>;
   session?<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T>;
-  migrationLock?<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T>;
+  /** A `signal` ends the wait for the lock; it does not interrupt the callback. */
+  migrationLock?<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options?: Pick<QueryOptions, "signal">,
+  ): Promise<T>;
   close?(): Promise<void>;
 }
 

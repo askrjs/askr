@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setMaxListeners } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Pool as PoolType, PoolConfig, QueryResult } from "pg";
 import type {
   DatabaseAdapter,
@@ -305,15 +306,42 @@ class PgAdapter implements DatabaseAdapter {
     }
   }
 
-  async migrationLock<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {
+  async migrationLock<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: Pick<QueryOptions, "signal"> = {},
+  ): Promise<T> {
     return this.session(async (session) => {
-      await session.execute({ text: `SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`, values: [] });
+      await session.acquireMigrationLock(options.signal);
       try {
+        options.signal?.throwIfAborted();
         return await callback(session);
       } finally {
         await session.client!.cleanup(`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
       }
     });
+  }
+
+  /**
+   * Asks for the lock until it is free. A statement that blocks on it would hold a snapshot, and
+   * `CREATE INDEX CONCURRENTLY` in the runner that has the lock waits for every older snapshot:
+   * PostgreSQL would end the deadlock by failing one of the two, often the index build.
+   */
+  async acquireMigrationLock(signal?: AbortSignal): Promise<void> {
+    for (let wait = 10; ; wait = Math.min(wait * 2, 500)) {
+      signal?.throwIfAborted();
+      const { rows } = await this.execute<{ locked: boolean }>({
+        text: `SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS locked`,
+        values: [],
+      });
+      if (rows[0]?.locked) return;
+      // Jitter keeps many waiting runners from asking in step.
+      await sleep(wait * (0.5 + Math.random() / 2), undefined, signal ? { signal } : {}).catch(
+        (error: unknown) => {
+          signal?.throwIfAborted();
+          throw error;
+        },
+      );
+    }
   }
 
   async close(): Promise<void> {
