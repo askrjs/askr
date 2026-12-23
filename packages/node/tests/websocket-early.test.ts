@@ -2,7 +2,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createServerApp, type ServerContext, type WebSocketLike } from "@askrjs/server";
 import { createRouter } from "@askrjs/server/router";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import WebSocket from "ws";
 import { listen } from "../src/index.js";
 
@@ -10,8 +10,8 @@ interface Connection {
   readonly client: WebSocket;
   readonly socket: WebSocketLike;
   readonly context: ServerContext;
-  /** Lets the handler return. */
-  finish(): Promise<void>;
+  /** Lets the handler return, or fail with `error`. */
+  finish(error?: Error): Promise<void>;
   /** Resolves once the server has read everything sent so far. */
   received(): Promise<void>;
 }
@@ -20,8 +20,10 @@ interface Connection {
 async function connect(run: (connection: Connection) => Promise<void>): Promise<void> {
   let upgraded!: (value: [WebSocketLike, ServerContext]) => void;
   const handled = new Promise<[WebSocketLike, ServerContext]>((resolve) => (upgraded = resolve));
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
+  let release!: (error?: Error) => void;
+  const released = new Promise<void>((resolve, reject) => {
+    release = (error) => (error ? reject(error) : resolve());
+  });
   const router = createRouter();
   router.ws("/", async (socket, context) => {
     upgraded([socket, context]);
@@ -38,8 +40,8 @@ async function connect(run: (connection: Connection) => Promise<void>): Promise<
       client,
       socket,
       context,
-      async finish() {
-        release();
+      async finish(error) {
+        release(error);
         await new Promise((resolve) => setImmediate(resolve));
       },
       async received() {
@@ -167,6 +169,94 @@ describe("WebSocket events before the first subscription", () => {
       await turn();
       expect(messages).toEqual([]);
       expect(closes).toBe(1);
+    });
+  });
+
+  it("should not let a close subscribed first overtake held messages", async () => {
+    await connect(async (connection) => {
+      const { client, socket } = connection;
+      const events: unknown[] = [];
+      socket.onClose(() => void events.push("close"));
+      client.send("one");
+      client.send("two");
+      client.close();
+      await disconnected(connection);
+      await turn();
+      socket.onMessage((message) => void events.push(message));
+      await turn();
+      expect(events).toEqual(["one", "two", "close"]);
+    });
+  });
+
+  it("should hold a close subscribed after the disconnect behind held messages", async () => {
+    await connect(async (connection) => {
+      const { client, socket } = connection;
+      client.send("one");
+      client.close();
+      await disconnected(connection);
+      const events: unknown[] = [];
+      socket.onClose(() => void events.push("close"));
+      await turn();
+      socket.onMessage((message) => void events.push(message));
+      await turn();
+      expect(events).toEqual(["one", "close"]);
+    });
+  });
+
+  it.each([
+    ["returns", undefined],
+    ["fails", new Error("boom")],
+  ])("should deliver the close once a handler that %s never subscribed", async (_name, error) => {
+    await connect(async (connection) => {
+      const { client, socket, finish } = connection;
+      let closes = 0;
+      socket.onClose(() => void (closes += 1));
+      client.send("unread");
+      client.close();
+      await disconnected(connection);
+      await turn();
+      expect(closes).toBe(0);
+      await finish(error);
+      await expect.poll(() => closes).toBe(1);
+    });
+  });
+
+  it("should not hold the close forever for a handler that waits for it", async () => {
+    await connect(async (connection) => {
+      const { client, socket } = connection;
+      let closes = 0;
+      socket.onClose(() => void (closes += 1));
+      client.send("unread");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        client.close();
+        await disconnected(connection);
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(closes).toBe(0);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(closes).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+      const messages: unknown[] = [];
+      socket.onMessage((message) => void messages.push(message));
+      await turn();
+      expect(messages).toEqual([]);
+    });
+  });
+
+  it("should discard messages once a handler has returned without subscribing", async () => {
+    await connect(async ({ client, socket, finish, received }) => {
+      client.send("before");
+      await finish();
+      for (let index = 0; index < 300; index += 1) client.send("unwanted");
+      await received();
+      expect(client.readyState).toBe(WebSocket.OPEN);
+
+      const messages: unknown[] = [];
+      socket.onMessage((message) => void messages.push(message));
+      client.send("after");
+      await expect.poll(() => messages).toEqual(["after"]);
     });
   });
 });

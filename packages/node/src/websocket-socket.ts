@@ -5,6 +5,8 @@ import { WebSocket } from "ws";
 const maxBufferedMessages = 256;
 /** Smallest byte limit for held messages; a larger `maxPayload` raises it to fit one message. */
 const minBufferedBytes = 1_048_576;
+/** How long a close waits behind held messages for a handler that neither subscribes nor returns. */
+const maxCloseHold = 30_000;
 
 type Listener<Value> = (value: Value) => void | Promise<void>;
 type Message = string | Uint8Array;
@@ -32,7 +34,8 @@ function decode(data: WebSocket.RawData, binary: boolean): Message {
 /**
  * Adapts a `ws` socket for an application handler. A handler may await before it subscribes, so
  * listening starts here: messages are held until the first `onMessage`, and an error or close
- * until someone asks for it.
+ * until someone asks for it. A close never overtakes held messages. Once the handler has
+ * settled without subscribing to messages, they are no longer held.
  */
 export function socketLike(
   socket: WebSocket,
@@ -46,8 +49,8 @@ export function socketLike(
   let backlog: Message[] | undefined = [];
   let backlogBytes = 0;
   let overflowed = false;
-  let settled = false;
   let flushing = false;
+  let closeHold: NodeJS.Timeout | undefined;
   let failure: Error | undefined;
   let closed: CloseEvent | undefined;
 
@@ -55,7 +58,8 @@ export function socketLike(
     for (const { listener } of [...listeners]) void notify(socket, listener, value);
   };
   const deliverClose = () => {
-    if (!closed) return;
+    if (!closed || backlog?.length) return;
+    clearTimeout(closeHold);
     for (const registration of [...closes]) {
       if (registration.notified) continue;
       registration.notified = true;
@@ -80,9 +84,6 @@ export function socketLike(
     if (flushing) return;
     flushing = true;
     queueMicrotask(flush);
-  };
-  const dropUnclaimed = () => {
-    if (settled && closed && !messages.size) backlog = undefined;
   };
 
   socket.on("message", (data: WebSocket.RawData, binary: boolean) => {
@@ -112,8 +113,14 @@ export function socketLike(
   });
   socket.once("close", (code: number, reason: Buffer) => {
     closed = { code, reason: reason.toString(), wasClean: code !== 1006 };
+    if (backlog?.length) {
+      // A handler may be waiting for this very event before it subscribes or returns.
+      closeHold = setTimeout(() => {
+        backlog = undefined;
+        deliverClose();
+      }, maxCloseHold).unref();
+    }
     if (!flushing) deliverClose();
-    dropUnclaimed();
   });
 
   const register = <Entry>(entries: Set<Entry>, entry: Entry, pending: unknown): (() => void) => {
@@ -131,8 +138,9 @@ export function socketLike(
       onError: (listener) => register(errors, { listener }, failure),
     },
     handlerSettled() {
-      settled = true;
-      dropUnclaimed();
+      if (messages.size) return;
+      backlog = undefined;
+      deliverClose();
     },
   };
 }

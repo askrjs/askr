@@ -18,6 +18,8 @@
 - Deliver WebSocket messages and close events that arrive before the handler subscribes. A
   socket that sends more than 256 messages or 1 MiB (or `maxPayload`, if larger) before
   `onMessage` is subscribed now closes with code 1008.
+  A close is delivered after the held messages, and waits for them at most 30 seconds. Once a
+  handler has returned without subscribing to messages, they are discarded instead.
 - Close the socket with 1011 when an asynchronous WebSocket listener rejects. The unhandled rejection previously ended the process.
 
 ### Changed

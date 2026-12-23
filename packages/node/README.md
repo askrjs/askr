@@ -90,10 +90,15 @@ Upgrades require an `Origin`. The request origin is allowed by default; set
 application origin.
 
 A handler may await before it subscribes. Messages received before the first `onMessage` are held
-and then delivered in order, followed by a close that happened meanwhile. Up to 256 messages and
-1 MiB (or `maxPayload`, if larger) are held; past either limit the socket closes with code 1008
-and the held messages are dropped. They are also dropped if the socket closes and the handler has
-returned without subscribing.
+and then delivered in order, and a close that happened meanwhile is delivered after them, whichever
+listener was subscribed first. Up to 256 messages and 1 MiB (or `maxPayload`, if larger) are held;
+past either limit the socket closes with code 1008 and the held messages are dropped.
+
+Once the handler has returned or failed without subscribing to messages, they are no longer held:
+they are discarded, the socket stays open, and a later `onMessage` receives only what arrives
+after it. A handler that subscribes from a timer or callback should return a promise that resolves
+after it has subscribed. A close waits at most 30 seconds behind held messages; after that they are
+dropped and the close is delivered.
 
 ```ts
 router.ws("/echo", (socket) => {
