@@ -60,7 +60,8 @@ characters and shorten long names.
 
 Branches of a `oneOf` that differ only in what is not checked, such as two
 strings with the formats `ipv4` and `ipv6`, accept the same values. They are
-validated as `anyOf`, because `oneOf` would reject every one of them.
+validated as `anyOf`, because `oneOf` would reject every one of them. Branches are
+compared through their references, exactly, also for recursive components.
 
 `uri-reference` needs an `@askrjs/schema` release that implements it, which is
 newer than 0.7.0. Update it together with the CLI.

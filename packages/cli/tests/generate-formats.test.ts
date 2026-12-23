@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { runGenerateCli } from "../src/bin/generate";
+import { relaxUncheckedOneOf } from "../src/generate/formats";
 import {
   expectClientToTypecheck,
   generateFrom,
@@ -287,6 +288,21 @@ describe("oneOf branches that differ only in what is not checked", () => {
     120_000,
   );
 
+  it("should compare recursive components", async () => {
+    const tree = (name: string, format: string) => ({
+      type: "object",
+      required: ["address"],
+      properties: { address: text(format), next: ref(name) },
+    });
+    const accepts = await checker(
+      { oneOf: [ref("Four"), ref("Six")] },
+      { Four: tree("Four", "ipv4"), Six: tree("Six", "ipv6") },
+    );
+
+    expect(await accepts("getValue", { address: "a", next: { address: "b" } })).toBe(true);
+    expect(await accepts("getValue", { address: "a", next: {} })).toBe(false);
+  }, 120_000);
+
   it("should still require exactly one of the branches that do differ", async () => {
     const accepts = await checker({
       oneOf: [text("ipv4"), text("ipv6"), { type: "integer" }, { type: "number" }],
@@ -297,6 +313,86 @@ describe("oneOf branches that differ only in what is not checked", () => {
     // Both an integer and a number.
     expect(await accepts("getValue", 1)).toBe(false);
   }, 120_000);
+});
+
+// Counted as reads of the document, so that the speed of the machine does not matter.
+describe("the work of comparing oneOf branches", () => {
+  function counted(document: Json) {
+    const work = { reads: 0, size: 0 };
+    const wrap = (value: any): any => {
+      if (!value || typeof value !== "object") return value;
+      const target: any = Array.isArray(value) ? [] : {};
+      for (const [key, child] of Object.entries(value)) {
+        const wrapped = wrap(child);
+        work.size++;
+        Object.defineProperty(target, key, {
+          enumerable: true,
+          get: () => (work.reads++, wrapped),
+        });
+      }
+      return target;
+    };
+    return { document: wrap(document) as Json, work };
+  }
+  const nullable = (name: string) => ({ oneOf: [ref(name), { type: "null" }] });
+  const object = (properties: Json) => ({ type: "object", properties });
+  /** Each component has two properties that refer to the one before it. */
+  const chain = (prefix: string, length: number, leaf: Json) =>
+    Object.fromEntries(
+      Array.from({ length: length + 1 }, (_, i) => [
+        `${prefix}${i}`,
+        i ? object({ a: ref(`${prefix}${i - 1}`), b: ref(`${prefix}${i - 1}`) }) : leaf,
+      ]),
+    );
+  /** Ten components that all refer to each other. */
+  const knot = (prefix: string, leaf: Json) => {
+    const names = Array.from({ length: 10 }, (_, i) => `${prefix}${i}`);
+    const properties = Object.fromEntries(names.map((name) => [name, ref(name)]));
+    return Object.fromEntries(names.map((name) => [name, object({ ...properties, leaf })]));
+  };
+  const host = (format: string) => ({ type: "string", format });
+  const many = (branches: (i: number) => Json[]) =>
+    object(Object.fromEntries(Array.from({ length: 100 }, (_, i) => [i, { oneOf: branches(i) }])));
+
+  it.each<[string, Json]>([
+    ["a long chain", { ...chain("C", 16, { type: "string" }), Value: nullable("C16") }],
+    ["a long chain with a format", { ...chain("C", 16, host("a")), Value: nullable("C16") }],
+    [
+      "two long chains",
+      {
+        ...chain("A", 16, host("a")),
+        ...chain("B", 16, host("b")),
+        Value: { oneOf: [ref("A16"), ref("B16")] },
+      },
+    ],
+    ["components that refer to each other", { ...knot("C", host("a")), Value: nullable("C0") }],
+    [
+      "two sets of components that refer to each other",
+      {
+        ...knot("A", host("a")),
+        ...knot("B", host("b")),
+        Value: { oneOf: [ref("A0"), ref("B0")] },
+      },
+    ],
+    [
+      "many oneOfs over the same components",
+      {
+        ...chain("A", 100, host("a")),
+        ...chain("B", 100, host("b")),
+        Value: many((i) => [ref(`A${i + 1}`), ref(`B${i + 1}`)]),
+      },
+    ],
+  ])(
+    "should grow with the size of the document for %s",
+    (_name, schemas) => {
+      const { document, work } = counted(spec(schemas));
+
+      relaxUncheckedOneOf(document);
+
+      expect(work.reads).toBeLessThan(10 * work.size);
+    },
+    120_000,
+  );
 });
 
 describe("operations that only redirect", () => {

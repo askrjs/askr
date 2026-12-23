@@ -127,35 +127,162 @@ function mapSchemas(document: Json, visit: Visit): Json {
   return result;
 }
 
-/**
- * A schema reduced to what constrains its values once formats and other
- * annotations are gone, and a list of those that the generator does not check.
- */
-function reduce(
-  schema: any,
-  schemas: Json,
-  at: string,
-  unchecked: string[],
-  seen: ReadonlySet<string>,
-): unknown {
-  if (!isObject(schema)) return schema;
+/** The schemas directly inside a schema, with properties in name order. */
+function children(schema: Json): unknown[] {
+  return [
+    ...(isObject(schema.properties)
+      ? Object.keys(schema.properties)
+          .sort()
+          .map((name) => schema.properties[name])
+      : []),
+    ...[schema.items, schema.additionalProperties].filter(isObject),
+    ...["oneOf", "anyOf", "allOf"].flatMap((key) => schema[key] ?? []),
+  ];
+}
+
+/** The annotations of one schema object that the generator does not check. */
+function uncheckedAnnotations(schema: Json): string[] {
+  const found: string[] = [];
   if (schema.format !== undefined && (schema.$ref || !isChecked(schema)))
-    unchecked.push(`${at}/format/${schema.format}`);
+    found.push(`format ${schema.format}`);
   for (const key of CONTENT_KEYWORDS)
-    if (schema[key] !== undefined) unchecked.push(`${at}/${key}/${schema[key]}`);
-  if (typeof schema.$ref === "string") {
-    const name = schema.$ref.split("/").at(-1)!.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (seen.has(name) || !Object.hasOwn(schemas, name)) return { $ref: name };
-    return reduce(schemas[name], schemas, at, unchecked, new Set(seen).add(name));
+    if (schema[key] !== undefined) found.push(`${key} ${schema[key]}`);
+  return found;
+}
+
+const componentName = (reference: string) =>
+  reference.split("/").at(-1)!.replace(/~1/g, "/").replace(/~0/g, "~");
+
+/** A function that remembers its result for each object. */
+function remembered<T>(compute: (key: Json) => T): (key: Json) => T {
+  const results = new WeakMap<Json, T>();
+  return (key) => {
+    if (!results.has(key)) results.set(key, compute(key));
+    return results.get(key)!;
+  };
+}
+
+/** Whether a schema can reach, also through references, something unchecked. */
+function uncheckedReach(schemas: Json): (schema: unknown) => boolean {
+  // Each component is read once, then what reaches is passed back to its users.
+  const users = new Map<string, string[]>();
+  const reaching = new Set<string>();
+  for (const [name, component] of Object.entries(schemas)) {
+    const pending: unknown[] = [component];
+    while (pending.length) {
+      const schema = pending.pop();
+      if (!isObject(schema)) continue;
+      if (uncheckedAnnotations(schema).length) reaching.add(name);
+      if (typeof schema.$ref === "string") {
+        const target = componentName(schema.$ref);
+        if (!users.has(target)) users.set(target, []);
+        users.get(target)!.push(name);
+      } else for (const child of children(schema)) pending.push(child);
+    }
   }
-  const reduced = mapChildren(schema, at, (child, path) =>
-    reduce(child, schemas, path, unchecked, seen),
+  // A set iterates over what is added to it on the way.
+  for (const name of reaching) for (const user of users.get(name) ?? []) reaching.add(user);
+  const reaches: (schema: Json) => boolean = remembered(
+    (schema) =>
+      uncheckedAnnotations(schema).length > 0 ||
+      (typeof schema.$ref === "string"
+        ? reaching.has(componentName(schema.$ref))
+        : children(schema).some((child) => isObject(child) && reaches(child))),
   );
-  return Object.fromEntries(
-    Object.entries(reduced)
-      .filter(([key]) => !ANNOTATIONS.has(key) && !key.startsWith("x-"))
-      .sort(([a], [b]) => a.localeCompare(b)),
+  return (schema) => isObject(schema) && reaches(schema);
+}
+
+/** What one schema object says by itself, without annotations or inner schemas. */
+function ownShape(schema: Json): string {
+  const { properties, items, additionalProperties, oneOf, anyOf, allOf, ...rest } = schema;
+  const keywords = Object.entries(rest).filter(
+    ([key]) => !ANNOTATIONS.has(key) && !key.startsWith("x-"),
   );
+  return JSON.stringify(
+    [
+      Object.fromEntries(keywords),
+      isObject(properties) ? Object.keys(properties).sort() : null,
+      isObject(items) ? "schema" : items,
+      isObject(additionalProperties) ? "schema" : additionalProperties,
+      [oneOf?.length, anyOf?.length, allOf?.length],
+    ],
+    (_key, value) =>
+      isObject(value) && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+        : value,
+  );
+}
+
+/**
+ * Compares schemas as the generator validates them, or also by what it does not
+ * check. References are followed but never expanded: both schemas are walked in
+ * step, and a pair that was already compared is not walked again. That is exact
+ * for recursive components too.
+ */
+function schemaComparison(schemas: Json) {
+  const follow = remembered((schema) => {
+    const unchecked = uncheckedAnnotations(schema);
+    const seen = new Set<Json>();
+    let target = schema;
+    while (typeof target.$ref === "string" && !seen.has(target)) {
+      seen.add(target);
+      const next = schemas[componentName(target.$ref)];
+      if (!isObject(next)) break;
+      target = next;
+      unchecked.push(...uncheckedAnnotations(target));
+    }
+    return { target, unchecked: JSON.stringify(unchecked) };
+  });
+  const shape = remembered(ownShape);
+  let count = 0;
+  const identify = remembered(() => ++count);
+  const known = new Map<string, boolean>();
+  type Pair = { left: unknown; right: unknown; key?: string; parent?: Pair };
+
+  return function equal(first: unknown, second: unknown, strict: boolean): boolean {
+    // Union-find over the schemas assumed equal while their contents are compared.
+    const classes = new Map<Json, Json>();
+    const find = (schema: Json): Json => {
+      let root = schema;
+      while (classes.has(root)) root = classes.get(root)!;
+      if (root !== schema) classes.set(schema, root);
+      return root;
+    };
+    const pending: Pair[] = [{ left: first, right: second }];
+    const assumed: string[] = [];
+    // Whatever led to a difference differs too.
+    const differ = (pair: Pair | undefined) => {
+      for (; pair; pair = pair.parent) if (pair.key) known.set(pair.key, false);
+      return false;
+    };
+    while (pending.length) {
+      const pair = pending.pop()!;
+      const { left, right } = pair;
+      if (!isObject(left) || !isObject(right)) {
+        if (left !== right) return differ(pair.parent);
+        continue;
+      }
+      const a = follow(left);
+      const b = follow(right);
+      if (strict && a.unchecked !== b.unchecked) return differ(pair.parent);
+      if (a.target === b.target) continue;
+      pair.key = `${identify(a.target)} ${identify(b.target)} ${strict}`;
+      const before = known.get(pair.key);
+      if (before === false) return differ(pair.parent);
+      const one = find(a.target);
+      const other = find(b.target);
+      if (before || one === other) continue;
+      if (shape(a.target) !== shape(b.target)) return differ(pair);
+      classes.set(one, other);
+      assumed.push(pair.key);
+      const others = children(b.target);
+      children(a.target).forEach((child, index) =>
+        pending.push({ left: child, right: others[index], parent: pair }),
+      );
+    }
+    for (const key of assumed) known.set(key, true);
+    return true;
+  };
 }
 
 /**
@@ -164,22 +291,23 @@ function reduce(
  */
 export function relaxUncheckedOneOf(document: Json): Json {
   const schemas: Json = document.components?.schemas ?? {};
+  const reaches = uncheckedReach(schemas);
+  const equal = schemaComparison(schemas);
   const relax: Visit = (schema, at) => {
     if (!isObject(schema)) return schema;
     const result = mapChildren(schema, at, relax);
-    if (!Array.isArray(schema.oneOf) || schema.anyOf) return result;
-    const alike = new Map<string, { branch: unknown; unchecked: string }[]>();
+    if (!Array.isArray(schema.oneOf) || schema.anyOf || !schema.oneOf.some(reaches)) return result;
+    const alike: number[][] = [];
     schema.oneOf.forEach((branch, index) => {
-      const unchecked: string[] = [];
-      const shape = JSON.stringify(reduce(branch, schemas, "", unchecked, new Set()));
-      const group = alike.get(shape) ?? [];
-      group.push({ branch: result.oneOf[index], unchecked: JSON.stringify(unchecked) });
-      alike.set(shape, group);
+      const group = alike.find(([first]) => equal(schema.oneOf[first!], branch, false));
+      if (group) group.push(index);
+      else alike.push([index]);
     });
     let relaxed = false;
-    const branches = [...alike.values()].flatMap((group) => {
-      const values = group.map(({ branch }) => branch);
-      if (new Set(group.map(({ unchecked }) => unchecked)).size === 1) return values;
+    const branches = alike.flatMap((group) => {
+      const values = group.map((index) => result.oneOf[index]);
+      const first = schema.oneOf[group[0]!];
+      if (group.every((index) => equal(first, schema.oneOf[index], true))) return values;
       relaxed = true;
       return [{ anyOf: values }];
     });
