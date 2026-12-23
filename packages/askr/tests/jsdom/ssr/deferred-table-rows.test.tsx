@@ -147,7 +147,15 @@ async function streamed(shape: (slot: Slot) => unknown, lastFirst: boolean) {
 
 /** The table without the comments that only the transport needs. */
 function table(root: ParentNode): string {
-  return root.querySelector('table')!.outerHTML.replace(/<!--.*?-->/g, '');
+  const copy = root.querySelector('table')!.cloneNode(true) as Element;
+  const walker = copy.ownerDocument.createTreeWalker(
+    copy,
+    NodeFilter.SHOW_COMMENT
+  );
+  const comments: Comment[] = [];
+  while (walker.nextNode()) comments.push(walker.currentNode as Comment);
+  for (const comment of comments) comment.remove();
+  return copy.outerHTML;
 }
 
 describe('streamed rows written directly in a table', () => {

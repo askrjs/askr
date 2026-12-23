@@ -31,9 +31,14 @@ export function tableRowsMarker(token: string): string {
   return `<!--askr:${token}:rows-->`;
 }
 
+/** A string literal that cannot end the inline script it is written in. */
+function scriptString(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
 /** The name the response's apply function has on `self` while it streams. */
 function applyName(token: string): string {
-  return JSON.stringify(`askr:${token}`);
+  return scriptString(`askr:${token}`);
 }
 
 /**
@@ -59,7 +64,7 @@ function applyName(token: string): string {
  * `applyDeferredStreamPatches` does the same for patches this never ran for.
  */
 function applyDefinition(token: string): string {
-  return `(function(){var m=new Map,T=new Map,g,r;function x(p){var w=document.createTreeWalker(p,128),n;while(n=w.nextNode())m.has(n.data)||m.set(n.data,n)}function y(M,t){if(M.parentNode!==t)return;M.remove();var c,k,n=t.firstChild,v,h;for(;n;n=v){v=n.nextSibling;if(n.nodeType!==1){if(n.data===${JSON.stringify(`askr:${token}:rows`)}){k=1;n.remove()}else c&&c.append(n);continue}h=n.localName;if(h==='tr'){c||n.before(c=document.createElement('tbody'));c.append(n)}else if(h==='tbody'&&k){if(!n.firstElementChild){v=n.firstChild||v;while(n.firstChild)n.before(n.firstChild);n.remove()}else if(c){while(n.firstChild)c.append(n.firstChild);n.remove()}else c=n}else c=0;k=0}}x(document);(self[${applyName(token)}]=function(l){var s=document.currentScript,t=s.previousElementSibling,i=t&&t.getAttribute('data-askr-deferred-patch');s.remove();if(i){var c=t.previousElementSibling;if(c&&c.hasAttribute('data-askr-deferred-style')){r=r||document.querySelector('style[data-askr-style-registry="true"]:not([data-askr-deferred-style])');if(r){r.append(c.textContent);c.remove()}else c.removeAttribute('data-askr-deferred-style')}var a=m.get('askr:'+i),z=m.get('/askr:'+i);if(a&&z&&a.isConnected&&z.isConnected){var p=t.content.cloneNode(true),d=t.getAttribute('data-askr-deferred-wrap');if(d){var o=p.firstChild,e=d>1?o.firstChild:o;while(e.firstChild)o.before(e.firstChild);o.remove()}x(p);var q=a.parentNode,f=p.firstElementChild,b=z,n=null,h;if(q.localName==='table'&&!T.has(q)){h=document.createComment(${JSON.stringify(`askr:${token}:group`)});q.append(h);T.set(q,h)}if(q===z.parentNode)while(a.nextSibling!==z)a.nextSibling.remove();else{g=g||new Range;g.setStartAfter(a);g.setEndBefore(z);g.deleteContents();g.setStart(t.content,0);var h=z.parentNode;if(h.localName==='tbody'){if(f&&f.localName!=='tr')b=h;n=document.createComment(${JSON.stringify(`askr:${token}:rows`)})}}b.before(p);n&&h.before(n);a.remove();z.remove()}t.remove()}l&&T.forEach(y)}).group=function(o){T.forEach(function(M,t){o.contains(t)&&(y(M,t),T.delete(t))})};document.currentScript.remove()})()`;
+  return `(function(){var m=new Map,T=new Map,g,r;function x(p){var w=document.createTreeWalker(p,128),n;while(n=w.nextNode())m.has(n.data)||m.set(n.data,n)}function y(M,t){if(M.parentNode!==t)return;M.remove();var c,k,n=t.firstChild,v,h;for(;n;n=v){v=n.nextSibling;if(n.nodeType!==1){if(n.data===${scriptString(`askr:${token}:rows`)}){k=1;n.remove()}else c&&c.append(n);continue}h=n.localName;if(h==='tr'){c||n.before(c=document.createElement('tbody'));c.append(n)}else if(h==='tbody'&&k){if(!n.firstElementChild){v=n.firstChild||v;while(n.firstChild)n.before(n.firstChild);n.remove()}else if(c){while(n.firstChild)c.append(n.firstChild);n.remove()}else c=n}else c=0;k=0}}x(document);(self[${applyName(token)}]=function(l){var s=document.currentScript,t=s.previousElementSibling,i=t&&t.getAttribute('data-askr-deferred-patch');s.remove();if(i){var c=t.previousElementSibling;if(c&&c.hasAttribute('data-askr-deferred-style')){r=r||document.querySelector('style[data-askr-style-registry="true"]:not([data-askr-deferred-style])');if(r){r.append(c.textContent);c.remove()}else c.removeAttribute('data-askr-deferred-style')}var a=m.get('askr:'+i),z=m.get('/askr:'+i);if(a&&z&&a.isConnected&&z.isConnected){var p=t.content.cloneNode(true),d=t.getAttribute('data-askr-deferred-wrap');if(d){var o=p.firstChild,e=d>1?o.firstChild:o;while(e.firstChild)o.before(e.firstChild);o.remove()}x(p);var q=a.parentNode,f=p.firstElementChild,b=z,n=null,h;if(q.localName==='table'&&!T.has(q)){h=document.createComment(${scriptString(`askr:${token}:group`)});q.append(h);T.set(q,h)}if(q===z.parentNode)while(a.nextSibling!==z)a.nextSibling.remove();else{g=g||new Range;g.setStartAfter(a);g.setEndBefore(z);g.deleteContents();g.setStart(t.content,0);var h=z.parentNode;if(h.localName==='tbody'){if(f&&f.localName!=='tr')b=h;n=document.createComment(${scriptString(`askr:${token}:rows`)})}}b.before(p);n&&h.before(n);a.remove();z.remove()}t.remove()}l&&T.forEach(y)}).group=function(o){T.forEach(function(M,t){o.contains(t)&&(y(M,t),T.delete(t))})};document.currentScript.remove()})()`;
 }
 
 /**
