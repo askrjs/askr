@@ -195,11 +195,11 @@ describe("built CLI entry points under Node ESM", () => {
 
     expect(result.stderr).toBe("");
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("Updated 1 manifest occurrence.");
+    expect(result.stdout).toContain("Updated 2 manifest occurrences.");
     const manifest = await fs.readFile(path.join(root, "package.json"), "utf8");
     expect(manifestDependencies(manifest)).toEqual({
       "fixture-plain": "^1.1.0",
-      "@fixture/scoped": "^3.0.0",
+      "@fixture/scoped": "^3.2.0",
     });
   }, 60_000);
 

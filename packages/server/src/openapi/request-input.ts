@@ -2,7 +2,8 @@ import type { Issue } from "@askrjs/schema";
 import type { ServerContext } from "../contracts";
 import { hasBufferedRequestBody, readRequestFormData, readRequestText } from "../body-limit";
 import { contentType } from "../http/media-types";
-import type { ApiBodyInput, ApiInput, InferApiInput } from "./types";
+import { declaredHeaders, parseSource } from "./input-types";
+import type { ApiBodyInput, ApiInput, InferApiInput, JsonSchema } from "./types";
 
 export type OperationInputResult<Input extends ApiInput> =
   | { readonly success: true; readonly data: InferApiInput<Input> }
@@ -97,6 +98,7 @@ export async function readOperationInput<Input extends ApiInput>(
   context: ServerContext,
   input: Input,
   bodyRequired = false,
+  components: ReadonlyMap<string, JsonSchema> = new Map(),
 ): Promise<OperationInputResult<Input>> {
   const sources: Partial<Record<keyof ApiInput, unknown>> = {};
   if (input.params) sources.params = context.params;
@@ -113,12 +115,23 @@ export async function readOperationInput<Input extends ApiInput>(
   for (const source of ["params", "query", "headers", "body"] as const) {
     const value = source === "body" ? input.body?.schema : input[source];
     if (!value) continue;
-    const result = value.safeParse(sources[source]);
+    const received = sources[source] as Record<string, unknown>;
+    let result;
+    if (source === "body") result = value.safeParse(sources.body);
+    else if (source === "headers") {
+      const declared = () => declaredHeaders(context.headers, value.jsonSchema);
+      result = parseSource(value, received, components, "header", declared);
+    } else {
+      result = parseSource(value, received, components, source === "params" ? "path" : "query");
+    }
     if (result.success) {
       data[source] = result.data;
     } else {
+      const reasons: readonly Issue[] = result.issues.length
+        ? result.issues
+        : [{ path: [], code: "invalid_value", message: "Invalid value." }];
       issues.push(
-        ...result.issues.map((entry: Issue) =>
+        ...reasons.map((entry) =>
           Object.freeze({
             ...entry,
             path: Object.freeze([source, ...entry.path]),

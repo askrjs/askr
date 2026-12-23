@@ -6,6 +6,9 @@ import {
 } from "./provider-session-error";
 import type { ProviderSessionRecord, ProviderSessionStore } from "./provider-session-types";
 
+/** The longest sealed value that can be read back. */
+const maxSealedLength = 1_048_576;
+
 export function checkCancellation(signal: AbortSignal): void {
   if (signal.aborted) throw cancellationError();
 }
@@ -126,11 +129,14 @@ export function sessionSealer(origin: string, secrets: readonly string[]) {
         current.key,
         bytes(JSON.stringify(value)),
       );
-      return `1.${current.id}.${encode(iv)}.${encode(new Uint8Array(encrypted))}`;
+      const sealed = `1.${current.id}.${encode(iv)}.${encode(new Uint8Array(encrypted))}`;
+      // `open` refuses longer values, so saving one would silently sign the user out.
+      if (sealed.length > maxSealedLength) throw new ProviderSessionError("session-oversize");
+      return sealed;
     },
     async open<T>(purpose: string, value: string | null): Promise<T | null> {
       try {
-        if (!value || value.length > 1_048_576) return null;
+        if (!value || value.length > maxSealedLength) return null;
         const parts = value.split(".");
         if (parts.length !== 4 || parts[0] !== "1") return null;
         const key = (await keys).find((k) => k.id === parts[1]);

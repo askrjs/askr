@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Stop `askr ssg`, `askr create` and `askr generate` from publishing folders
+  that only their owner can read. A new folder now follows the umask, and an
+  existing one keeps its group and mode, so change the mode once on a folder that 0.7.0
+  left owner-only. A new `askr ssg` output also needs the matching
+  `@askrjs/askr` update.
+- `askr ssg` no longer replaces a folder it did not generate. When `--output` is
+  not empty and holds no earlier generated site, such as `./src`, `./docs` or a
+  client build, it exits with an error and changes nothing. Choose another
+  folder, or empty that one. A folder holding only `.gitkeep`, `.keep` or
+  `.DS_Store` counts as empty. Output from 0.7.0 is recognized. A `gh-pages`
+  checkout holding only `.git` or `CNAME` is refused; build elsewhere and copy
+  the site there.
 - `askr add action` adds to `src/server/action-registry.ts` and
   `src/action-authorizations.ts` instead of rewriting them, so hand-written code
   survives. It registers only the named action. When a file cannot be edited
@@ -34,6 +46,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pages from `askr add page` typecheck and build. They use valid `gap` values,
   show braces in `--title` and `--route` as text, and get a distinct component
   name when the route file already uses theirs, as with `ops-log` and `ops/log`.
+- `askr update` writes the newest non-breaking release when a newer major
+  exists, instead of writing nothing, and still reports the major. `outdated`
+  previews the same rows. `update` and `upgrade` no longer choose a prerelease or
+  a deprecated release unless the dist-tag or the declared range names it.
+- The peer search in `update`, `outdated` and `upgrade` upgrades large
+  compatible sets instead of giving up on small ones. When it does run out of
+  budget, it applies the best compatible set found and says a newer one may
+  exist. It now advances as many dependencies as it can before preferring newer
+  versions by package name, keeps the peer ranges of local workspaces satisfied,
+  and reports a dependency that is ahead of its dist-tag as current.
+- `update` and `upgrade` only assume versions that npm would install for the
+  specification left in `package.json`. A package that needs an older peer than
+  that is reported as `manual` instead of being written. A `||` range no longer
+  loses or lowers its highest clause, and skipped deprecated or prerelease
+  versions are named.
+- A registry package's ordinary `dependencies` no longer hold it back. An exactly
+  pinned dependency is still matched to the version the chosen packages depend
+  on, where peers allow.
+- `askr upgrade --force` writes the same targets as before, and now says when npm
+  would install a different version for a range it writes.
 
 ## [0.7.0] - 2026-12-12
 

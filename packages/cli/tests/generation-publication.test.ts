@@ -367,20 +367,23 @@ describe("generated directory ownership and recovery", () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-create-ownership-"));
     roots.push(root);
     const target = path.join(root, "shared");
-    const mkdtemp = fs.mkdtemp.bind(fs);
+    const mkdir = fs.mkdir.bind(fs);
     const rename = fs.rename.bind(fs);
     let arrivals = 0;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    vi.spyOn(fs, "mkdtemp").mockImplementation(async (...args) => {
-      const stage = await mkdtemp(...args);
-      if (String(args[0]).startsWith(path.join(root, ".shared.askr-create-"))) {
+    vi.spyOn(fs, "mkdir").mockImplementation(async (...args) => {
+      const created = await mkdir(...args);
+      const directory = String(args[0]);
+      // Only the stage itself is created without `recursive`.
+      const options = args[1] as { recursive?: boolean } | undefined;
+      if (!options?.recursive && path.basename(directory).startsWith(".shared.askr-create-")) {
         if (++arrivals === 2) release();
         await gate;
       }
-      return stage;
+      return created;
     });
     let publications = 0;
     vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {

@@ -140,21 +140,25 @@ waiters. Identity retirement or engine closure cancels the shared operation.
 ## Session storage and authority
 
 The default is an AES-GCM encrypted `__Host-askr-session` cookie plus a bounded
-in-process authority. It is NOT a stateless deployment mode. Cookie ciphertext
-may contain the private envelope; page JavaScript never receives plaintext
-tokens. In store mode, the cookie contains only an encrypted opaque locator and
-identity epoch; the sealed private envelope lives in the configured store.
-Both modes use the same state transitions and response finalizer.
+in-process authority. It is NOT a stateless deployment mode. In both modes the
+cookie contains only an encrypted opaque locator (authority id, identity epoch,
+revision and login generation). It never contains tokens or identity data, so
+its size does not depend on them. The sealed private envelope lives in the
+in-process authority or in the configured store; page JavaScript never receives
+plaintext tokens. Both modes use the same state transitions and response
+finalizer. Cookies that 0.7.0 issued without a store also carried the private
+envelope. It is ignored.
 
 Session keys are explicit base64url encodings of 32 cryptographically random
 bytes, current first then previous keys. Use a new random 96-bit IV for every
 AES-GCM seal, an explicit algorithm allow-list, a versioned envelope and AAD
 binding its purpose, cookie name and configured application origin. Old keys
 only decrypt; new writes use the current key. Tampered/unknown-key/expired
-cookies resolve anonymously and cannot enroll their payload into authority.
+cookies resolve anonymously and cannot enroll anything into authority.
 The serialized cookie has a 3,800-byte UTF-8 budget including its attributes.
-Oversize is a typed `session-oversize` error recommending a configured store,
-not truncation or a fallback to unsigned storage. Session expiry defaults to
+Oversize is a typed `session-oversize` error, not truncation or a fallback to
+unsigned storage; the engine's own cookies stay well within the budget. A stored
+session over 1,048,576 characters fails the same way before anything is saved. Session expiry defaults to
 8 hours, measured from the successful code exchange start; cache hits and
 renewal never move it forward. Session maxAgeSeconds is an integer 1..2,592,000 (30 days); leewaySeconds is
 0..300 (default 30) and only shortens usable access-token life. maxEntries is an
@@ -177,7 +181,8 @@ make multiple processes share this authority.
 The new `ProviderSessionStore` is distinct from the existing read-only
 `SessionStore.get` auth lookup API. It exposes `read`, `compareAndSwap`, and
 `withLock`. Its opaque record contains revision, absolute expiry, retired flag
-and engine-sealed value. CAS is atomic and linearizable, including creation
+and engine-sealed value. The value holds the tokens of every grant: a store must
+keep it whole, and the engine reads values of up to 1,048,576 characters. CAS is atomic and linearizable, including creation
 (expected revision null). Revisions only increase; retirement leaves a tombstone
 until the maximum credential/transaction expiry plus accepted clock skew.
 An old revision cannot recreate a retired or removed record. Store adapters

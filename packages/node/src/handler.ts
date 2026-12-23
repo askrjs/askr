@@ -3,6 +3,7 @@ import type { ServerApp } from "@askrjs/server";
 import type { NodeHandler, NodeHandlerOptions } from "./contracts.js";
 import { NodeRequestError, prepareNodeHandlerOptions, requestFromNode } from "./request.js";
 import { writeNodeResponse } from "./response.js";
+import type { ActiveRequests } from "./shutdown.js";
 
 function minimalError(response: ServerResponse, error: unknown): void {
   if (response.headersSent || response.destroyed) {
@@ -49,11 +50,13 @@ async function handleNodeRequest(
   response: ServerResponse,
   signal: AbortSignal,
   cleanup: () => void,
+  respond: (result: Response) => void,
   next?: (error?: unknown) => void,
 ): Promise<void> {
   try {
     const webRequest = requestFromNode(request, preparedOptions, signal);
     const webResponse = await app.fetch(webRequest);
+    respond(webResponse);
     await writeNodeResponse(webResponse, response, request.method);
   } catch (error) {
     if (!next) {
@@ -83,10 +86,24 @@ async function handleNodeRequest(
  * @returns A handler usable with `http.createServer` or Connect-style middleware.
  */
 export function createNodeHandler(app: ServerApp, options: NodeHandlerOptions): NodeHandler {
+  return trackedNodeHandler(app, options);
+}
+
+/** {@link createNodeHandler}, reporting each active request for shutdown. */
+export function trackedNodeHandler(
+  app: ServerApp,
+  options: NodeHandlerOptions,
+  active?: ActiveRequests,
+): NodeHandler {
   const preparedOptions = prepareNodeHandlerOptions(options);
   return (request, response, next) => {
     const controller = new AbortController();
-    const cleanup = attachAbort(request, response, controller);
+    const detach = attachAbort(request, response, controller);
+    active?.add(controller, response);
+    const cleanup = () => {
+      detach();
+      active?.delete(controller);
+    };
     void handleNodeRequest(
       app,
       preparedOptions,
@@ -94,6 +111,7 @@ export function createNodeHandler(app: ServerApp, options: NodeHandlerOptions): 
       response,
       controller.signal,
       cleanup,
+      (result) => active?.respond(controller, result),
       next,
     );
   };

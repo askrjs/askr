@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Sign-in and token refresh without a session store no longer fail with
+  `session-oversize` when the provider's tokens are long. The session cookie no
+  longer carries the session contents, only an encrypted reference to them, so
+  its size no longer depends on the tokens. Sessions without a store still live
+  in one process's memory and are lost when it restarts.
+- A session too large to read back, over 1 MiB once encrypted, now fails with
+  `session-oversize` instead of being saved and then treated as signed out.
 - SAML `AuthnRequest` messages and service provider metadata no longer declare
   their root namespace twice, so strict XML parsers accept them. Each namespace
   is now declared once, on the root element.

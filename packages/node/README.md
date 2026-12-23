@@ -68,6 +68,24 @@ bodies instead of relying on Node's much slower default checking interval. Use e
 
 Pass an `AbortSignal` to integrate shutdown with your process lifecycle.
 
+### Shutdown
+
+`server.close()`, `serve().close()`, an aborted `signal` and the OS signals handled by `serve`
+all shut down the same way. The server stops accepting connections, closes idle ones, and closes
+each remaining connection after its response.
+
+An event stream answering a `GET` is an open-ended subscription, which `EventSource` reconnects,
+so its `request.signal` aborts as soon as shutdown starts. This includes `context.sse()` on a
+`GET` route and the MCP notification stream. All other in-flight requests, including a
+`text/event-stream` answer to a `POST` such as a streamed reply, have `shutdownTimeout`
+milliseconds (default 5 000) to finish before their signals abort. Either way, a connection still
+open one second after the abort is destroyed.
+
+So `close()` settles within `shutdownTimeout` plus one second (six seconds by default), or
+`websocket.closeTimeout` if that is longer, plus the time your application's own `close()` takes.
+With only `GET` event streams open it does not wait for `shutdownTimeout`. A second delivery of the
+same OS signal exits immediately.
+
 Enable the built-in `ws` transport with `websocket: true`. It defaults to a
 1 MiB maximum message payload with compression disabled; pass
 `websocket: { closeTimeout, maxPayload, maxRejectionBodyBytes, perMessageDeflate }` to override
@@ -76,6 +94,17 @@ seconds to complete the close handshake by default, then terminates any remainin
 Upgrades require an `Origin`. The request origin is allowed by default; set
 `websocket.allowedOrigins` to a canonical allowlist when trusted browser origins differ from the
 application origin.
+
+A handler may await before it subscribes. Messages received before the first `onMessage` are held
+and then delivered in order, and a close that happened meanwhile is delivered after them, whichever
+listener was subscribed first. Up to 256 messages and 1 MiB (or `maxPayload`, if larger) are held;
+past either limit the socket closes with code 1008 and the held messages are dropped.
+
+Once the handler has returned or failed without subscribing to messages, they are no longer held:
+they are discarded, the socket stays open, and a later `onMessage` receives only what arrives
+after it. A handler that subscribes from a timer or callback should return a promise that resolves
+after it has subscribed. A close waits at most 30 seconds behind held messages; after that they are
+dropped and the close is delivered.
 
 ```ts
 router.ws("/echo", (socket) => {

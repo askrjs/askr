@@ -7,9 +7,10 @@ import { pipeline } from "node:stream";
 import type { ServerApp } from "@askrjs/server";
 import type { ServeOptions, ServedApplication } from "./contracts.js";
 import { formatHostForUrl, handlerOptionsForHost, resolveBindHost } from "./bind.js";
-import { createNodeHandler } from "./handler.js";
+import { trackedNodeHandler } from "./handler.js";
 import { prepareNodeHandlerOptions, resolveNodeRequestUrl } from "./request.js";
 import { applyServerTimeouts, resolveServerOptions } from "./server-options.js";
+import { installGracefulClose } from "./shutdown.js";
 import { installWebSockets } from "./websocket.js";
 
 const mimeTypes: Readonly<Record<string, string>> = {
@@ -57,6 +58,10 @@ function isWithinRoot(root: string, candidate: string): boolean {
  * asset serving, WebSocket support, and graceful shutdown on OS signals or an
  * abort signal.
  *
+ * Closing stops new connections, aborts event streams answering a GET and gives other in-flight
+ * requests `options.shutdownTimeout` milliseconds to finish. Then their signals abort, and connections
+ * still open one second later are destroyed. The application's `close()` runs after that.
+ *
  * Requests for paths with a file extension are first checked against
  * `options.assets.root` (path-traversal safe, following symlinks) and served
  * directly with appropriate `content-type`/`cache-control` headers before
@@ -81,7 +86,18 @@ export async function serve(
   const root = options.assets ? await realpath(resolve(options.assets.root)) : undefined;
   const handlerOptions = handlerOptionsForHost(options, host);
   const preparedHandlerOptions = prepareNodeHandlerOptions(handlerOptions);
-  const applicationHandler = createNodeHandler(
+  const server = createServer(resolveServerOptions(options));
+  applyServerTimeouts(server, options);
+  const webSockets = options.websocket
+    ? installWebSockets(
+        server,
+        app,
+        options.websocket === true ? {} : options.websocket,
+        handlerOptions,
+      )
+    : undefined;
+  const requests = installGracefulClose(server, options, webSockets);
+  const applicationHandler = trackedNodeHandler(
     {
       async fetch(request, dispatchOptions) {
         const result = await app.fetch(request, dispatchOptions);
@@ -99,8 +115,9 @@ export async function serve(
       },
     },
     handlerOptions,
+    requests,
   );
-  const server = createServer(resolveServerOptions(options), async (request, response) => {
+  server.on("request", async (request, response) => {
     if (!root) {
       applicationHandler(request, response);
       return;
@@ -174,16 +191,6 @@ export async function serve(
     }
     applicationHandler(request, response);
   });
-  applyServerTimeouts(server, options);
-  const webSockets = options.websocket
-    ? installWebSockets(
-        server,
-        app,
-        options.websocket === true ? {} : options.websocket,
-        handlerOptions,
-      )
-    : undefined;
-
   let closing: Promise<void> | undefined;
   let serverClosed = false;
   server.once("close", () => {
@@ -191,13 +198,18 @@ export async function serve(
   });
   const signals = options.signals === false ? [] : (options.signals ?? ["SIGINT", "SIGTERM"]);
   let abortListener: Disposable | undefined;
+  // Signal listeners stay until close settles: a signal during a programmatic close must not
+  // kill the process while requests drain. A repeated signal still does, because of `once`.
+  const removeSignalListeners = () => {
+    for (const signal of signals) process.removeListener(signal, shutdown);
+  };
   const removeListeners = () => {
     abortListener?.[Symbol.dispose]();
-    for (const signal of signals) process.removeListener(signal, shutdown);
+    removeSignalListeners();
   };
   const close = () =>
     (closing ??= (async () => {
-      removeListeners();
+      abortListener?.[Symbol.dispose]();
       const closeServer = new Promise<void>((resolveClose, rejectClose) => {
         if (serverClosed) {
           resolveClose();
@@ -205,15 +217,18 @@ export async function serve(
         }
         server.close((error) => (error ? rejectClose(error) : resolveClose()));
       });
-      const results = await Promise.allSettled([closeServer, webSockets?.close()]);
-      const errors = results
-        .filter((result): result is PromiseRejectedResult => result.status === "rejected")
-        .map((result) => result.reason);
+      const errors: unknown[] = [];
+      try {
+        await closeServer;
+      } catch (error) {
+        errors.push(error);
+      }
       try {
         await app.close?.();
       } catch (error) {
         errors.push(error);
       }
+      removeSignalListeners();
       if (errors.length === 1) throw errors[0];
       if (errors.length > 1)
         throw new AggregateError(errors, "Failed to close served application.");

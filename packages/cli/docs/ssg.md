@@ -29,6 +29,42 @@ retrying. Caller-owned abandoned stages are retained after abrupt termination.
 This covers tested process termination at the rename checkpoints, not power-loss
 durability or uncooperative concurrent filesystem changes.
 
+## Output directory
+
+A build replaces the whole `--output` directory, so the command only writes to a
+directory that is missing, empty (`.gitkeep`, `.keep` and `.DS_Store` are
+ignored) or holds an earlier static generation, including one made by 0.7.0. It
+recognizes that by `metadata.json` or `.askr/ssg-manifest.json`: more than half
+of the pages listed there must still exist as files, though you may edit or
+minify them. If you deleted half of the pages or more, the directory is accepted
+only when at least one page is left, both records are there, and it holds nothing
+but listed pages and the files Askr writes itself; copied assets count as other
+files. Anything else, such as a source folder or a client build, is refused
+before anything changes. The command checks again just before publishing. Choose
+another directory, or delete that one yourself.
+
+Build client assets into a separate directory, such as `.askr/client`, and copy
+them with `assets`. A later client build into the output directory removes the
+generated files, and the next `askr ssg` then refuses it. Files you add to a
+generated directory are removed by the next full build.
+
+### GitHub Pages and other repository folders
+
+A folder holding only `.git`, `.gitignore`, `.nojekyll` or `CNAME`, such as a new
+`gh-pages` worktree, is refused: the build would delete those files. Build into a
+separate directory, then copy the result into the worktree. Keep `CNAME` and
+`.nojekyll` in your project and add them to the site with `assets`:
+
+```ts
+assets: [
+  { from: "./CNAME", to: "CNAME" },
+  { from: "./.nojekyll", to: ".nojekyll" },
+];
+```
+
+A published directory keeps the group and mode of the one it replaces. If you
+cannot restore the group, the build continues without the setgid bit.
+
 ## Sitemap ownership
 
 Unless `sitemap: false` is explicit, config must provide an absolute HTTP(S)

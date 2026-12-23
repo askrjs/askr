@@ -75,17 +75,69 @@ describe("update range planner", () => {
   });
 
   test("should skip a stable major change given force is absent when planning", () => {
-    expect(proposal("^1.4.0", "2.1.0", ["1.9.0", "2.1.0"])).toMatchObject({
+    expect(proposal("^1.4.0", "2.1.0", ["1.4.0", "2.1.0"])).toMatchObject({
       status: "breaking",
       proposedSpecification: null,
     });
   });
 
   test("should skip a pre-one minor change given force is absent when planning", () => {
-    expect(proposal(">=0.0.53 <0.1.0", "0.1.4", ["0.0.61", "0.1.4"])).toMatchObject({
+    expect(proposal(">=0.0.53 <0.1.0", "0.1.4", ["0.0.53", "0.1.4"])).toMatchObject({
       status: "breaking",
       proposedSpecification: null,
     });
+  });
+
+  test.each([
+    ["^1.0.0", "^1.5.0"],
+    ["~1.0.0", "~1.5.0"],
+    ["1.0.0", "1.5.0"],
+    ["1.0.x", "1.5.x"],
+    [">=1.0.0 <2.0.0", ">=1.5.0 <2.0.0"],
+    ["^0.9.0 || ^1.0.0", "^0.9.0 || ^1.5.0"],
+  ])("writes the newest safe release for %s when a newer major exists", (spec, proposed) => {
+    const result = proposal(spec, "2.0.0", ["1.0.0", "1.5.0", "2.0.0"]);
+    expect(result).toMatchObject({
+      status: "safe",
+      selectedVersion: "1.5.0",
+      proposedSpecification: proposed,
+    });
+    expect(result.reason).toContain("latest@2.0.0");
+    expect(result.reason).toContain("askr upgrade");
+  });
+
+  test("reports a newer major for a peer range that already covers the safe release", () => {
+    const plan = planUpdates({
+      occurrences: [peerOccurrence("^1.0.0", "fixture")],
+      packuments: new Map([["fixture", packument("2.0.0", ["1.0.0", "1.5.0", "2.0.0"])]]),
+    });
+    expect(plan.decisions[0].occurrences[0]).toMatchObject({
+      status: "breaking",
+      proposedSpecification: null,
+    });
+  });
+
+  test("stays at or below a dist-tag that trails the newest release", () => {
+    expect(proposal("^1.0.0", "1.3.0", ["1.0.0", "1.3.0", "1.5.0"])).toMatchObject({
+      status: "safe",
+      proposedSpecification: "^1.3.0",
+    });
+  });
+
+  test("does not write a prerelease that the dist-tag does not name", () => {
+    expect(proposal("^1.0.0", "2.0.0", ["1.0.0", "1.5.0", "1.6.0-beta.1", "2.0.0"])).toMatchObject({
+      proposedSpecification: "^1.5.0",
+    });
+  });
+
+  test("does not write a deprecated release below the dist-tag", () => {
+    const fixture = packument("2.0.0", ["1.0.0", "1.4.0", "1.5.0", "2.0.0"]);
+    fixture.versions!["1.5.0"] = { version: "1.5.0", deprecated: "broken" };
+    const plan = planUpdates({
+      occurrences: [occurrence("^1.0.0")],
+      packuments: new Map([["fixture", fixture]]),
+    });
+    expect(plan.decisions[0].occurrences[0].proposedSpecification).toBe("^1.4.0");
   });
 
   test("should rebase a bounded range given a breaking target and force when planning", () => {
@@ -215,7 +267,7 @@ describe("update range planner", () => {
     });
   });
 
-  test("should select a compatible direct dependency set below latest when updating", () => {
+  test("should move a provider even though npm installs 4.1.11 for the ^4.1.10 it pins at 4.1.10", () => {
     const vitePlus = occurrence("0.2.8", "vite-plus");
     const vitest = occurrence("^4.1.10", "vitest");
     const coverage = occurrence("^4.1.10", "@vitest/coverage-v8");
@@ -248,10 +300,33 @@ describe("update range planner", () => {
     ).toEqual({
       "@vitest/coverage-v8": "4.1.11",
       "vite-plus": "0.2.9",
-      vitest: "4.1.10",
+      vitest: "4.1.11",
     });
-    expect(plan.decisions.find((decision) => decision.package === "vitest")?.reason).toContain(
-      "compatible version 4.1.10 selected below latest@4.1.11",
+  });
+
+  test("should line an exact pin up with a provider that depends on it", () => {
+    const vitePlus = occurrence("0.2.8", "vite-plus");
+    const vitest = occurrence("4.1.9", "vitest");
+    const plan = planUpdates({
+      occurrences: [vitePlus, vitest],
+      mode: "upgrade",
+      packuments: new Map([
+        [
+          "vite-plus",
+          {
+            "dist-tags": { latest: "0.2.9" },
+            versions: {
+              "0.2.8": { dependencies: { vitest: "4.1.9" } },
+              "0.2.9": { dependencies: { vitest: "4.1.10" } },
+            },
+          },
+        ],
+        ["vitest", packument("4.1.11", ["4.1.9", "4.1.10", "4.1.11"])],
+      ]),
+    });
+
+    expect(plan.decisions.map((decision) => decision.occurrences[0].proposedSpecification)).toEqual(
+      ["0.2.9", "4.1.10"],
     );
   });
 
@@ -327,7 +402,7 @@ describe("update range planner", () => {
   });
 
   test("should choose an older compatible release below latest when upgrading", () => {
-    const app = occurrence("^1.0.0", "app");
+    const app = occurrence("1.0.0", "app");
     const peer = occurrence("^1.0.0", "peer");
     const plan = planUpdates({
       occurrences: [app],
@@ -351,7 +426,7 @@ describe("update range planner", () => {
     expect(plan.decisions[0]).toMatchObject({ targetVersion: "2.1.0" });
     expect(plan.decisions[0].occurrences[0]).toMatchObject({
       selectedVersion: "2.0.0",
-      proposedSpecification: "^2.0.0",
+      proposedSpecification: "2.0.0",
     });
   });
 
@@ -429,9 +504,9 @@ describe("update range planner", () => {
     });
   });
 
-  test("should leave a dense component unchanged when the exact search budget is exhausted", () => {
-    const names = Array.from({ length: 7 }, (_, index) => `dense-${index}`);
-    const versions = Array.from({ length: 8 }, (_, index) => `1.${index}.0`);
+  test("should upgrade a dense component in which every combination is compatible", () => {
+    const names = Array.from({ length: 24 }, (_, index) => `dense-${index}`);
+    const versions = Array.from({ length: 10 }, (_, index) => `1.${index}.0`);
     const occurrences = names.map((name) => occurrence("1.0.0", name));
     const packuments = new Map(
       names.map((name) => [
@@ -459,13 +534,9 @@ describe("update range planner", () => {
       packuments,
     });
 
-    expect(
-      plan.decisions.every((decision) => decision.occurrences[0].selectedVersion === "1.0.0"),
-    ).toBe(true);
-    expect(
-      plan.decisions.every((decision) =>
-        decision.occurrences[0].reason.includes("50,000-state budget"),
-      ),
-    ).toBe(true);
-  }, 60_000);
+    expect(plan.decisions.map((decision) => decision.occurrences[0].selectedVersion)).toEqual(
+      names.map(() => "1.9.0"),
+    );
+    expect(plan.decisions.some((decision) => decision.reason.includes("budget"))).toBe(false);
+  });
 });
