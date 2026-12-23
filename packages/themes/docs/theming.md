@@ -269,6 +269,9 @@ system `Canvas`, `CanvasText`, `ButtonText`, `GrayText`, `Highlight`, and
 `HighlightText` colors. These preserve control boundaries, disabled states,
 overlay separation, and focus without disabling native adjustment. Add
 `forced-color-adjust: none` only for a documented, tested semantic exception.
+The exceptions are checkbox marks, pressed toggles, the switch position, progress
+and slider values, and the current or selected tab, pill, nav item, pagination
+link, calendar day, select item and command item.
 
 Normal browser CI covers the light/dark matrix. A Chromium context runs with
 forced colors active, and structural stylesheet/template tests protect the

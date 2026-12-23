@@ -1166,6 +1166,12 @@ separation, and focus. Native system-color adjustment remains enabled; do not
 add `forced-color-adjust: none` unless a specific semantic image would
 otherwise lose meaning and the exception is documented and tested.
 
+The documented exceptions are state that only a fill can show: checkbox marks,
+pressed toggles, the switch position, progress and slider values, and the current
+or selected tab, pill, nav item, pagination link, calendar day, select item and
+command item. They use the system colors above, and `Highlight` with
+`HighlightText` for the selected state.
+
 Normal browser CI resolves every canonical pairing in light and dark mode.
 Chromium CI also runs a real forced-colors context, while the stylesheet and
 template parity test protects the same contract for engines that cannot
