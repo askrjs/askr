@@ -45,6 +45,55 @@ during a component render, or from a mounted component's `task()`, `watch()`
 callback, or event handler, these wrappers are cancelled when that component
 unmounts.
 
+Each call to `debounceEvent`, `throttleEvent`, or `rafEvent` makes a wrapper
+with its own timer. When a render puts a new wrapper directly into an event prop
+(`onInput={debounceEvent(200, save)}`) over an older one of the same kind on the
+same element, the new wrapper takes over that timer. Nothing changes until the
+render commits. A pending call runs the handler that received its event; the
+next event uses the new handler and replaces the pending call. A changed delay
+or edge option applies from the next event, and `cancel()` and `flush()` on the
+old or the new wrapper act on the same timer.
+
+A handler composed with `composeHandlers` or `mergeProps`, including the
+composition `@askrjs/ui` does for a DOM handler you pass to a component, keeps
+the timer too. When one side of a rerender is composed differently from the
+other, the timer moves only if exactly one wrapper of that kind can match.
+
+These do not take over, so a wrapper created on every render restarts its window
+on every render:
+
+- A wrapper called inside your own closure, such as
+  `onInput={(event) => { save(event); ... }}`.
+- `onClick` and `onPress` of `<Link>`, and `onClick` of `NavLink` from
+  `@askrjs/themes`, which call your handler from a closure.
+- `onInput` of `DebouncedInput` from `@askrjs/ui`, likewise.
+- Component props that are not DOM event props, such as `onPress`, `onSelect`,
+  `onValueChange`, `onCheckedChange`, `onOpenChange`, `onDismiss`,
+  `onPointerDownOutside`, and `onRowClick`.
+
+In those cases create the wrapper once instead, and read current values through
+state getters inside it:
+
+```tsx
+const [query, setQuery] = state('');
+const [debounced] = state(debounceEvent(200, () => search(query())));
+const searchLater = debounced();
+
+return (
+  <input
+    value={query()}
+    onInput={(event) => {
+      searchLater(event);
+      setQuery((event.target as HTMLInputElement).value);
+    }}
+  />
+);
+```
+
+The timer belongs to the element, so an element reused for another item shares
+it: a new event there replaces the previous item's pending call. Give each item
+its own `key`, or call `flush()` before switching, to keep them apart.
+
 `scheduleTimeout`, `scheduleIdle`, and `scheduleRetry` throw when called during
 render. Call them from a mounted component's `task()`, `watch()` callback, or
 event handler: the pending work is then cancelled automatically when that

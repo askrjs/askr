@@ -15,6 +15,10 @@
  * like an uncaught listener exception.
  */
 
+import {
+  TAKE_OVER,
+  type TakesOverListener,
+} from '../../common/listener-takeover';
 import { warnUnknownEventProp } from '../../common/dev-warnings';
 import { reportUncaughtError } from '../../common/report-error';
 import { runWithOwner, type Owner } from '../reactive/owner';
@@ -427,6 +431,8 @@ export function setListener(
 ): void {
   const existing = listeners.get(propName);
   if (existing) {
+    const next = handler as TakesOverListener;
+    if (handler !== existing.handler) next[TAKE_OVER]?.(existing.handler);
     existing.handler = handler;
     return;
   }
