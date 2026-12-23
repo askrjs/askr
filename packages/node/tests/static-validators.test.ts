@@ -9,9 +9,14 @@ let root: string;
 let served: ServedApplication;
 let agent: Agent;
 
+/** A file changed in the current second has no date yet. */
+const nextSecond = () =>
+  new Promise((resolve) => setTimeout(resolve, 1_010 - (Date.now() % 1_000)));
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "askr-node-validators-"));
   await writeFile(join(root, "page.txt"), "first");
+  await nextSecond();
   served = await serve(
     { fetch: async () => new Response("app") },
     { assets: { root }, signals: false },
@@ -101,9 +106,9 @@ describe("static file validators", () => {
     const path = join(root, "page.txt");
     const fixed = new Date("1985-10-26T08:15:00Z");
     await utimes(path, fixed, fixed);
+    await nextSecond();
     const first = await get();
     // Builds that normalize timestamps give every revision the same size and time.
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
     await writeFile(path, "later");
     await utimes(path, fixed, fixed);
     expect((await stat(path)).mtimeMs).toBe(fixed.getTime());
@@ -115,11 +120,24 @@ describe("static file validators", () => {
     }
   });
 
-  it("should not date a file in the future", async () => {
+  it("should not date a file that a later write in the same second could match", async () => {
+    await nextSecond();
+    await writeFile(join(root, "page.txt"), "early");
+    const first = await get();
+    expect(first.headers["last-modified"]).toBeUndefined();
+    expect(first.headers.etag).toBeDefined();
+    const now = new Date().toUTCString();
+    await writeFile(join(root, "page.txt"), "again");
+    expect(await get({ "if-modified-since": now })).toMatchObject({ status: 200, body: "again" });
+    expect(await get({ "if-none-match": first.headers.etag! })).toMatchObject({ status: 200 });
+  });
+
+  it("should not date a file modified in the future", async () => {
     const later = new Date("2100-01-01T00:00:00Z");
     await utimes(join(root, "page.txt"), later, later);
     const answer = await get();
-    expect(Date.parse(answer.headers["last-modified"]!)).toBeLessThanOrEqual(Date.now());
+    expect(answer.headers["last-modified"]).toBeUndefined();
+    expect(await get({ "if-none-match": answer.headers.etag! })).toMatchObject({ status: 304 });
   });
 
   it("should still answer a range request with the whole file", async () => {

@@ -59,17 +59,23 @@ function isWithinRoot(root: string, candidate: string): boolean {
  */
 function validators(size: number, mtimeMs: number, ctimeMs: number) {
   const tag = [size, mtimeMs, ctimeMs].map((part) => Math.trunc(part).toString(16)).join("-");
-  // HTTP dates have whole seconds and may not lie in the future.
-  const seconds = Math.floor(Math.min(Date.now(), Math.max(mtimeMs, ctimeMs)) / 1_000);
-  const modified = seconds * 1_000;
+  // HTTP dates have whole seconds, so a later write in the current second would share its date.
+  // Such a file, or one dated in the future, gets no date until that second has passed.
+  const seconds = Math.floor(Math.max(mtimeMs, ctimeMs) / 1_000);
+  const modified = seconds < Math.floor(Date.now() / 1_000) ? seconds * 1_000 : undefined;
   return { etag: `W/"${tag}"`, modified };
 }
 
 /** Whether the request's conditions show that the client already holds this file. */
-function isNotModified(headers: IncomingHttpHeaders, etag: string, modified: number): boolean {
+function isNotModified(
+  headers: IncomingHttpHeaders,
+  etag: string,
+  modified: number | undefined,
+): boolean {
   const tags = headers["if-none-match"];
   // A date is only consulted when no entity tag was sent. Tags compare weakly.
-  if (tags === undefined) return modified <= Date.parse(headers["if-modified-since"] ?? "");
+  if (tags === undefined)
+    return modified !== undefined && modified <= Date.parse(headers["if-modified-since"] ?? "");
   return tags.split(",").some((value) => {
     const candidate = value.trim();
     return candidate === "*" || candidate.replace(/^W\//, "") === etag.slice(2);
@@ -199,7 +205,7 @@ export async function serve(
       );
       const headers = {
         etag,
-        "last-modified": new Date(modified).toUTCString(),
+        ...(modified !== undefined && { "last-modified": new Date(modified).toUTCString() }),
         "cache-control":
           pathname.startsWith("/assets/") && /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(pathname)
             ? "public, max-age=31536000, immutable"

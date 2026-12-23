@@ -81,6 +81,32 @@ describe("WebSocket send backpressure", () => {
     },
   );
 
+  it("should settle a drain while other sends keep the queue busy", async () => {
+    await connect(async ({ client, socket }) => {
+      client.pause();
+      // Larger than the network takes at once, so a write stays in flight for several turns.
+      const large = new Uint8Array(8 * mebibyte);
+      socket.send(large);
+      let drained = false;
+      void socket.drain().then(() => (drained = true));
+      let producing = true;
+      // Another producer that never lets the queue empty.
+      const produce = () => {
+        if (!producing) return;
+        if (socket.bufferedAmount < 32 * mebibyte) socket.send(large);
+        setImmediate(produce);
+      };
+      produce();
+      client.resume();
+      try {
+        await vi.waitFor(() => expect(drained).toBe(true), 2_000);
+        expect(socket.bufferedAmount).toBeGreaterThan(0);
+      } finally {
+        producing = false;
+      }
+    });
+  });
+
   it("should let other events run between an idle drain and its caller", async () => {
     await connect(async ({ socket }) => {
       let ran = false;
