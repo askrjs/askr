@@ -40,6 +40,8 @@ interface PackageJson {
   name?: string;
   version?: string;
   exports?: unknown;
+  types?: string;
+  typings?: string;
 }
 
 const text = (parts: readonly ts.SymbolDisplayPart[]): string =>
@@ -172,6 +174,8 @@ async function declarationEntrypoints(
 ): Promise<{ name: string; file: string }[]> {
   const targets: string[] = [];
   resolveTypes(pkg.exports, targets);
+  const declared = pkg.types ?? pkg.typings;
+  if (targets.length === 0 && declared) targets.push(declared);
   if (targets.length === 0)
     targets.push("./dist/index.d.ts", "./dist/index.d.mts", "./dist/index.d.cts");
   const files = await walk(root);
@@ -190,6 +194,10 @@ async function declarationEntrypoints(
       if (files.includes(file)) result.push({ name: target, file });
     }
   }
+  if (result.length === 0)
+    throw new Error(
+      `No declaration file found in ${root} (looked for ${[...new Set(targets)].join(", ")}). Build the package, or point a "types" condition in "exports", or "types", at its .d.ts file.`,
+    );
   return result;
 }
 

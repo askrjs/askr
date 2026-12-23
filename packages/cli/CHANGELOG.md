@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr docs check` and `docs snapshot` fail when they find no declaration file,
+  instead of passing with 0 symbols; build the package first. They also read the
+  `types` or `typings` field of a package whose `exports` names no types.
 - `askr ssg` keeps the `Sitemap:` lines of other sitemaps in `robots.txt`, and
   publishes a route such as `/tag:news` instead of failing. After a change of
   `siteUrl`, an incremental build over output of an earlier CLI can keep the old
