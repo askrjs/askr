@@ -34,6 +34,12 @@ import {
   toggleDisclosureValue,
 } from '../_internal/disclosure';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
+import { createControlledPart } from '../_internal/controlled-part';
+import {
+  registerSsrPartId,
+  setSsrIdAssociation,
+  ssrAttributeRootProps,
+} from '../_internal/ssr-id-association';
 import type {
   AccordionContentAsChildProps,
   AccordionContentProps,
@@ -347,6 +353,7 @@ export function AccordionItem(props: AccordionItemProps): JSX.Element {
     itemId,
     triggerId,
     contentId,
+    controlled: createControlledPart(contentId),
   };
   const finalProps = mergeProps(rest, {
     ref: composeRefs(ref, (node: HTMLDivElement | null) => {
@@ -368,7 +375,7 @@ export function AccordionItem(props: AccordionItemProps): JSX.Element {
   });
 
   return (
-    <AccordionItemContext value={itemContext}>
+    <AccordionItemContext value={itemContext} {...ssrAttributeRootProps}>
       <div {...finalProps}>{children}</div>
     </AccordionItemContext>
   );
@@ -473,6 +480,10 @@ export function AccordionTrigger(
     ref as Ref<HTMLElement>,
     childRef,
     (node: HTMLElement | null) => {
+      item.controlled.setTriggerNode(
+        node,
+        (rest as Record<string, unknown>)['aria-controls'] === undefined
+      );
       const nextPlacement = node
         ? resolveVirtualCompositePlacement(node)
         : null;
@@ -513,13 +524,19 @@ export function AccordionTrigger(
     ref: triggerRef,
     id: item.triggerId,
     'data-slot': 'accordion-trigger',
-    'aria-controls': item.contentId,
+    'aria-controls': item.controlled.controlledContentId,
     'aria-expanded': open ? 'true' : 'false',
     'data-state': open ? 'open' : 'closed',
     'data-disabled': isDisabled ? 'true' : undefined,
     tabIndex: isDisabled ? -1 : 0,
     ...focusRepairProps,
   });
+  setSsrIdAssociation(
+    finalProps,
+    'aria-controls',
+    item.controlled.ssrContent,
+    (rest as Record<string, unknown>)['aria-controls'] === undefined
+  );
 
   if (asChild) {
     return (
@@ -558,9 +575,12 @@ export function AccordionContent(
   const open = isDisclosureValueOpen(root.type, root.value, item.itemValue);
   const motion = motionSurface(open, forceMount);
   const finalProps = mergeProps(rest, {
-    ref: asChild
-      ? resolveAsChildRef(children, ref as Ref<Element> | undefined)
-      : ref,
+    ref: composeRefs(
+      (asChild
+        ? resolveAsChildRef(children, ref as Ref<Element> | undefined)
+        : ref) as Ref<Element> | undefined,
+      (node: Element | null) => item.controlled.setContentNode(node)
+    ),
     id: item.contentId,
     role: 'region',
     'aria-labelledby': item.triggerId,
@@ -568,6 +588,10 @@ export function AccordionContent(
     'data-state': open ? 'open' : 'closed',
   });
   motion.bind(finalProps);
+  // Only rendered content is a target for the trigger's `aria-controls`.
+  if (motion.mounted) {
+    registerSsrPartId(finalProps, item.controlled.ssrContent);
+  }
 
   return (
     <Presence present={motion.mounted}>

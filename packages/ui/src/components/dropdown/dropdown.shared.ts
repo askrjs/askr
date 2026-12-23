@@ -32,6 +32,7 @@ export type DropdownRootContextValue = {
   open: boolean;
   setOpen: (open: boolean) => void;
   contentId: string;
+  controlledContentId: () => string | undefined;
   portal: OverlayPortal;
   currentIndexCandidate: number;
   setCurrentIndex: (index: number) => void;

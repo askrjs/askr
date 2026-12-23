@@ -4,7 +4,10 @@ import { watch } from '@askrjs/askr/resources';
 import { controllableState } from '@askrjs/askr/foundations/state';
 import { formResetRef } from '../_internal/form-reset';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
-import { syncIdAssociation } from '../_internal/id-association';
+import {
+  controlledPartId,
+  syncControlsAssociation,
+} from '../_internal/id-association';
 import {
   createSsrIdRegistration,
   ssrAttributeRootProps,
@@ -64,20 +67,14 @@ export function Select(props: SelectProps) {
   const selectId = resolveCompoundId('select', id, children);
   const overlayIdentity = state(createOverlayIdentity())();
   const automaticIds = state({ controls: true })();
-  const ssrContentId = state(
-    createSsrIdRegistration(resolvePartId(selectId, 'content'))
-  )();
+  const ssrContentId = state(createSsrIdRegistration())();
+  const contentId = resolvePartId(selectId, 'content');
   const syncPartIds = () => {
     const nodes = getOverlayNodes(overlayIdentity);
-    if (!nodes.content) {
-      if (automaticIds.controls)
-        nodes.trigger?.removeAttribute('aria-controls');
-      return;
-    }
-    syncIdAssociation(
+    syncControlsAssociation(
       nodes.trigger,
       nodes.content,
-      'aria-controls',
+      contentId,
       automaticIds.controls
     );
   };
@@ -258,7 +255,9 @@ export function Select(props: SelectProps) {
       return openState();
     },
     setOpen,
-    contentId: resolvePartId(selectId, 'content'),
+    contentId,
+    controlledContentId: () =>
+      controlledPartId(getOverlayNodes(overlayIdentity).content, contentId),
     portal: getPersistentPortal(overlayIdentity),
     setValue: valueState.set,
     setCurrentIndex,

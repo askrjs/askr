@@ -1,6 +1,7 @@
 import { defineScope, readScope } from '@askrjs/askr';
 import type { getCompositeCollection } from '../_internal/composite';
 import type { PendingCollectionFocus } from '../_internal/focus';
+import type { ControlledPart } from '../_internal/controlled-part';
 import {
   readVirtualCompositeIdentity,
   type CompositePlacement,
@@ -41,6 +42,7 @@ export type AccordionItemContextValue = {
   itemId: string;
   triggerId: string;
   contentId: string;
+  controlled: ControlledPart;
 };
 
 export const AccordionRootContext =

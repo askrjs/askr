@@ -303,7 +303,7 @@ export async function accordionIdentity(
     setItems = items.set;
 
     return (
-      <Accordion type="multiple" key={mode} defaultValue={[]}>
+      <Accordion type="multiple" key={mode} defaultValue={['alpha', 'beta']}>
         <DynamicItems mode={mode} each={items()} by={(item) => item.value}>
           {(item) => (
             <AccordionItem key={item.value} value={item.value}>
@@ -474,14 +474,19 @@ export async function menubarIdentity(root: HTMLElement) {
   };
 
   return {
-    controls: () => ({
-      alpha: getTrigger('Alpha')?.getAttribute('aria-controls') ?? null,
-      beta: getTrigger('Beta')?.getAttribute('aria-controls') ?? null,
+    // A closed trigger has no `aria-controls`, so identity is its own ID.
+    triggers: () => ({
+      alpha: getTrigger('Alpha')?.id ?? null,
+      beta: getTrigger('Beta')?.id ?? null,
     }),
-    menuContentCount: (contentId: string) =>
+    menuContentCount: (triggerId: string) =>
       Array.from(document.body.querySelectorAll('[role="menu"]')).filter(
-        (node) => node.id === contentId
+        (node) => node.getAttribute('aria-labelledby') === triggerId
       ).length,
+    betaControlsItsMenu: () => {
+      const id = getTrigger('Beta')?.getAttribute('aria-controls');
+      return Boolean(id && document.getElementById(id));
+    },
     bodyText: () => document.body.textContent ?? '',
     clickBeta: async () => {
       getTrigger('Beta')?.click();

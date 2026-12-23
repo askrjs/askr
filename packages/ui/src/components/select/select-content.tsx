@@ -196,14 +196,17 @@ export function SelectContent(
       );
     }
   }
-  registerSsrPartId(finalProps, root.idAssociation.ssrContentId);
-  const nativeId = (finalProps as Record<string, unknown>).id;
-  if (typeof nativeId === 'function') {
-    (finalProps as Record<string, unknown>).id = () => {
-      const id = nativeId();
-      queueMicrotask(root.idAssociation.sync);
-      return id;
-    };
+  // Only rendered content is a target for the trigger's `aria-controls`.
+  if (motion.mounted) {
+    registerSsrPartId(finalProps, root.idAssociation.ssrContentId);
+    const nativeId = (finalProps as Record<string, unknown>).id;
+    if (typeof nativeId === 'function') {
+      (finalProps as Record<string, unknown>).id = () => {
+        const id = nativeId();
+        queueMicrotask(root.idAssociation.sync);
+        return id;
+      };
+    }
   }
   const contentNode = asChild ? (
     <Slot asChild {...finalProps} children={children} />

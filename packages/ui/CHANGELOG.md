@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Server-rendered pages with a `Select` or `Dropdown` hydrate with markup
+  verification on. `aria-controls` on the triggers of `Select`, `Dropdown`,
+  `Popover`, `HoverCard`, `Dialog`, `AlertDialog`, `Menubar`, `Collapsible` and
+  `Accordion` is now present only while the content is rendered, including
+  force-mounted content, so it never names a missing element. Code that read it
+  from a closed trigger to find the content ID now gets nothing. With `asChild`,
+  a component used as the trigger receives this `aria-controls` as a getter
+  function, which it must pass to its element.
 - Pressing an open `Menubar` trigger closes its menu instead of closing and
   reopening it. A click or tap that follows pointing at a trigger or submenu
   trigger, which opens its menu, leaves that menu open. A press that closes a

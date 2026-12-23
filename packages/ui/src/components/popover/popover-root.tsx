@@ -19,7 +19,11 @@ import {
 } from './popover.shared';
 import type { PopoverProps } from './popover.types';
 import { OverlayPortalHost } from '../_internal/overlay-portal-host';
-import { syncIdAssociation } from '../_internal/id-association';
+import {
+  controlledPartId,
+  syncControlsAssociation,
+  syncIdAssociation,
+} from '../_internal/id-association';
 import {
   createSsrIdRegistration,
   ssrAttributeRootProps,
@@ -47,7 +51,7 @@ export function Popover(props: PopoverProps) {
   const triggerId = resolvePartId(popoverId, 'trigger');
   const contentId = resolvePartId(popoverId, 'content');
   const ssrTrigger = state(createSsrIdRegistration(triggerId))();
-  const ssrContent = state(createSsrIdRegistration(contentId))();
+  const ssrContent = state(createSsrIdRegistration())();
   const portal = getPersistentPortal(overlayIdentity);
   const overlayNodes = getOverlayNodes(overlayIdentity);
   const associations = state({ controls: true, label: true })();
@@ -57,7 +61,7 @@ export function Popover(props: PopoverProps) {
   const syncAssociations = () => {
     const trigger = overlayNodes.trigger;
     const content = overlayNodes.content;
-    syncIdAssociation(trigger, content, 'aria-controls', associations.controls);
+    syncControlsAssociation(trigger, content, contentId, associations.controls);
     syncIdAssociation(content, trigger, 'aria-labelledby', associations.label);
   };
 
@@ -98,6 +102,8 @@ export function Popover(props: PopoverProps) {
     },
     triggerId,
     contentId,
+    controlledContentId: () =>
+      controlledPartId(overlayNodes.content, contentId),
     ssrTrigger: withCommittedIdSync(ssrTrigger),
     ssrContent: withCommittedIdSync(ssrContent),
     portal,

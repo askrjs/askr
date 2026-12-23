@@ -89,7 +89,7 @@ export function DialogContent(
   motion.bind(finalProps);
   (finalProps as Record<PropertyKey, unknown>)[SSR_CHILDREN_BEFORE_ATTRS] =
     true;
-  registerSsrPartId(finalProps, root.ssrContent);
+  if (motion.mounted) registerSsrPartId(finalProps, root.ssrContent);
   setSsrIdAssociation(
     finalProps,
     'aria-labelledby',

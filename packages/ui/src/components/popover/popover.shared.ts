@@ -19,6 +19,7 @@ export type PopoverRootContextValue = {
   setOpen: (open: boolean) => void;
   triggerId: string;
   contentId: string;
+  controlledContentId: () => string | undefined;
   ssrTrigger: SsrIdRegistration;
   ssrContent: SsrIdRegistration;
   portal: OverlayPortal;

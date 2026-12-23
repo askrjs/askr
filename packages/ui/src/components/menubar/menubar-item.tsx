@@ -434,7 +434,7 @@ export function MenubarSubTrigger(
     'aria-haspopup': 'menu',
     'aria-expanded': isOpen() ? 'true' : 'false',
     'aria-disabled': disabled ? 'true' : undefined,
-    'aria-controls': sub.contentId,
+    'aria-controls': sub.idAssociation.controlledContentId,
     'data-slot': 'menubar-sub-trigger',
     'data-state': isOpen() ? 'open' : 'closed',
     'data-disabled': disabled ? 'true' : undefined,

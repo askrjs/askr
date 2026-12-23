@@ -108,7 +108,7 @@ export function SelectTrigger(
     ),
     'aria-haspopup': 'listbox',
     'aria-expanded': root.open ? 'true' : 'false',
-    'aria-controls': root.contentId,
+    'aria-controls': root.controlledContentId,
     ...(asChild && disabled === undefined && !root.disabled
       ? {}
       : { disabled: isDisabled ? true : undefined }),

@@ -102,7 +102,7 @@ export function PopoverContent(
     'data-width': width,
   });
   motion.bind(finalProps);
-  registerSsrPartId(finalProps, root.ssrContent);
+  if (motion.mounted) registerSsrPartId(finalProps, root.ssrContent);
   setSsrIdAssociation(
     finalProps,
     'aria-labelledby',

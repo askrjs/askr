@@ -9,7 +9,7 @@
  * ## Required ARIA
  * - Trigger: role="button" (native or explicit)
  * - Trigger: aria-expanded="true" | "false"
- * - Trigger: aria-controls={contentId}
+ * - Trigger: aria-controls={contentId} while the content is rendered
  * - Content: id attribute for aria-controls reference
  *
  * ## Keyboard Support
@@ -56,7 +56,8 @@ export const COLLAPSIBLE_A11Y_CONTRACT = {
   /**
    * Controls attribute (on trigger)
    *
-   * MUST reference the id of the content region.
+   * MUST reference the id of the content region while that region is in the
+   * document, and be absent otherwise.
    */
   CONTROLS_ATTRIBUTE: 'aria-controls' as const,
 

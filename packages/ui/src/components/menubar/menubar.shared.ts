@@ -1,6 +1,10 @@
 import { defineScope, readScope, state } from '@askrjs/askr';
 import { getOverlayNodes } from '../_internal/overlay';
-import { syncIdAssociation } from '../_internal/id-association';
+import {
+  controlledPartId,
+  syncControlsAssociation,
+  syncIdAssociation,
+} from '../_internal/id-association';
 import {
   createSsrIdRegistration,
   type SsrIdRegistration,
@@ -79,6 +83,7 @@ export type MenubarIdAssociation = {
   sync: () => void;
   ssrTriggerId: SsrIdRegistration;
   ssrContentId: SsrIdRegistration;
+  controlledContentId: () => string | undefined;
 };
 
 export function createMenubarIdAssociation(
@@ -88,17 +93,19 @@ export function createMenubarIdAssociation(
 ): MenubarIdAssociation {
   const automatic = state({ controls: true, labelledBy: true })();
   const ssrTriggerId = state(createSsrIdRegistration(triggerId))();
-  const ssrContentId = state(createSsrIdRegistration(contentId))();
+  const ssrContentId = state(createSsrIdRegistration())();
   return {
     automatic,
     ssrTriggerId,
     ssrContentId,
+    controlledContentId: () =>
+      controlledPartId(getOverlayNodes(identity).content, contentId),
     sync: () => {
       const nodes = getOverlayNodes(identity);
-      syncIdAssociation(
+      syncControlsAssociation(
         nodes.trigger,
         nodes.content,
-        'aria-controls',
+        contentId,
         automatic.controls
       );
       syncIdAssociation(

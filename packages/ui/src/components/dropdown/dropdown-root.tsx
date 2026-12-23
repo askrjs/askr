@@ -9,7 +9,10 @@ import {
   getPersistentPortal,
   syncOverlayStackActive,
 } from '../_internal/overlay';
-import { syncIdAssociation } from '../_internal/id-association';
+import {
+  controlledPartId,
+  syncControlsAssociation,
+} from '../_internal/id-association';
 import {
   createSsrIdRegistration,
   ssrAttributeRootProps,
@@ -50,20 +53,14 @@ export function Dropdown(props: DropdownProps) {
   const dropdownId = resolveCompoundId('dropdown', id, children);
   const overlayIdentity = state(createOverlayIdentity())();
   const automaticIds = state({ controls: true })();
-  const ssrContentId = state(
-    createSsrIdRegistration(resolvePartId(dropdownId, 'content'))
-  )();
+  const ssrContentId = state(createSsrIdRegistration())();
+  const contentId = resolvePartId(dropdownId, 'content');
   const syncPartIds = () => {
     const nodes = getOverlayNodes(overlayIdentity);
-    if (!nodes.content) {
-      if (automaticIds.controls)
-        nodes.trigger?.removeAttribute('aria-controls');
-      return;
-    }
-    syncIdAssociation(
+    syncControlsAssociation(
       nodes.trigger,
       nodes.content,
-      'aria-controls',
+      contentId,
       automaticIds.controls
     );
   };
@@ -120,7 +117,9 @@ export function Dropdown(props: DropdownProps) {
     ...rootContextBase,
     open: openState(),
     setOpen,
-    contentId: resolvePartId(dropdownId, 'content'),
+    contentId,
+    controlledContentId: () =>
+      controlledPartId(getOverlayNodes(overlayIdentity).content, contentId),
     portal: getPersistentPortal(overlayIdentity),
     setCurrentIndex,
     focusItem,

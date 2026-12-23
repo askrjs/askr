@@ -154,10 +154,6 @@ test.describe('dynamic children context contract', () => {
         expect(alphaControls).toBeTruthy();
         expect(betaControls).not.toBe(alphaControls);
 
-        await root
-          .getByRole('button', { name: `Beta ${mode}`, exact: true })
-          .click();
-
         await expect(root).toContainText(`Beta content ${mode}`);
 
         await run('reorderAndAppend');
@@ -233,7 +229,7 @@ test.describe('dynamic children context contract', () => {
     await render('menubarIdentity');
     await parkPointer(page);
 
-    const initialControls = await run<Controls>('controls');
+    const initialControls = await run<Controls>('triggers');
     expect(initialControls.alpha).not.toBe(initialControls.beta);
     expect(initialControls.alpha).toBeTruthy();
     expect(initialControls.beta).toBeTruthy();
@@ -244,18 +240,19 @@ test.describe('dynamic children context contract', () => {
 
     expect(await run<string>('bodyText')).not.toContain('Alpha action');
     expect(await run<number>('menuContentCount', betaControls)).toBe(1);
+    expect(await run<boolean>('betaControlsItsMenu')).toBe(true);
 
     await run('reorder');
 
     expect(await run<string>('bodyText')).not.toContain('Alpha action');
-    expect(await run<Controls>('controls')).toEqual({
+    expect(await run<Controls>('triggers')).toEqual({
       alpha: alphaControls,
       beta: betaControls,
     });
 
     await run('removeBeta');
 
-    expect((await run<Controls>('controls')).alpha).toBe(alphaControls);
+    expect((await run<Controls>('triggers')).alpha).toBe(alphaControls);
     const afterRemoval = await run<string>('bodyText');
     expect(afterRemoval).not.toContain('Alpha action');
     expect(afterRemoval).not.toContain('Beta action');
@@ -263,7 +260,7 @@ test.describe('dynamic children context contract', () => {
 
     await run('restore');
 
-    expect(await run<Controls>('controls')).toEqual({
+    expect(await run<Controls>('triggers')).toEqual({
       alpha: alphaControls,
       beta: betaControls,
     });

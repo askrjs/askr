@@ -77,7 +77,7 @@ export function PopoverTrigger(
     'aria-haspopup': 'dialog',
     'aria-expanded': root.open ? 'true' : 'false',
     'aria-disabled': disabled ? 'true' : undefined,
-    'aria-controls': root.contentId,
+    'aria-controls': root.controlledContentId,
     'data-slot': 'popover-trigger',
     'data-disabled': disabled ? 'true' : undefined,
     'data-state': root.open ? 'open' : 'closed',

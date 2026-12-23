@@ -15,6 +15,15 @@ import {
 } from '@askrjs/askr/foundations/utilities';
 import { pressable } from '@askrjs/askr/foundations/interactions';
 import { resolveCompoundId } from '../_internal/id';
+import {
+  createControlledPart,
+  type ControlledPart,
+} from '../_internal/controlled-part';
+import {
+  registerSsrPartId,
+  setSsrIdAssociation,
+  ssrAttributeRootProps,
+} from '../_internal/ssr-id-association';
 import type {
   CollapsibleContentAsChildProps,
   CollapsibleContentProps,
@@ -28,6 +37,7 @@ type CollapsibleRootContextValue = {
   setOpen: (open: boolean) => void;
   disabled: boolean;
   contentId: string;
+  controlled: ControlledPart;
 };
 
 const CollapsibleRootContext = defineScope<CollapsibleRootContextValue | null>(
@@ -87,10 +97,11 @@ export function Collapsible(props: CollapsibleProps) {
     setOpen: openState.set,
     disabled,
     contentId,
+    controlled: createControlledPart(contentId),
   };
 
   return (
-    <CollapsibleRootContext value={rootContext}>
+    <CollapsibleRootContext value={rootContext} {...ssrAttributeRootProps}>
       {children as JSX.Element}
     </CollapsibleRootContext>
   );
@@ -145,14 +156,30 @@ export function CollapsibleTrigger(
   });
   const finalProps = mergeComponentProps(rest, {
     ...interactionProps,
-    ref: composeRefs(ref as Ref<Element>, childRef, restoreFocusRef),
+    ref: composeRefs(
+      ref as Ref<Element>,
+      childRef,
+      restoreFocusRef,
+      (node: Element | null) => {
+        root.controlled.setTriggerNode(
+          node,
+          (rest as Record<string, unknown>)['aria-controls'] === undefined
+        );
+      }
+    ),
     'data-slot': 'collapsible-trigger',
     'data-collapsible-trigger': 'true',
     'aria-expanded': root.open ? 'true' : 'false',
-    'aria-controls': root.contentId,
+    'aria-controls': root.controlled.controlledContentId,
     'data-state': root.open ? 'open' : 'closed',
     'data-disabled': root.disabled ? 'true' : undefined,
   });
+  setSsrIdAssociation(
+    finalProps,
+    'aria-controls',
+    root.controlled.ssrContent,
+    (rest as Record<string, unknown>)['aria-controls'] === undefined
+  );
 
   if (asChild) {
     return (
@@ -190,16 +217,20 @@ export function CollapsibleContent(
   const childRef = asChild ? readCollapsibleChildRef(children) : undefined;
   const motion = motionSurface(root.open, forceMount);
   const finalProps = mergeProps(rest, {
-    ...(asChild && ref === undefined
-      ? childRef === undefined
-        ? {}
-        : { ref: composeRefs(childRef) }
-      : { ref: asChild ? composeRefs(ref as Ref<Element>, childRef) : ref }),
+    ref: composeRefs(
+      ref as Ref<Element> | undefined,
+      childRef,
+      (node: Element | null) => root.controlled.setContentNode(node)
+    ),
     id: root.contentId,
     'data-slot': 'collapsible-content',
     'data-state': root.open ? 'open' : 'closed',
   });
   motion.bind(finalProps);
+  // Only rendered content is a target for the trigger's `aria-controls`.
+  if (motion.mounted) {
+    registerSsrPartId(finalProps, root.controlled.ssrContent);
+  }
 
   return (
     <Presence present={motion.mounted}>

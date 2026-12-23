@@ -26,7 +26,7 @@ export function recycledVirtualRow(root: HTMLElement) {
               onOpenChange={() => rows.set(rows().slice(1))}
             >
               <CollapsibleTrigger>Toggle</CollapsibleTrigger>
-              <CollapsibleContent>Content</CollapsibleContent>
+              <CollapsibleContent forceMount>Content</CollapsibleContent>
             </Collapsible>
           </div>
         )}

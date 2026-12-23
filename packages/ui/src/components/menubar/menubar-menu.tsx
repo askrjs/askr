@@ -286,7 +286,7 @@ export function MenubarTrigger(
     'aria-haspopup': 'menu',
     'aria-expanded': isOpen() ? 'true' : 'false',
     'aria-disabled': disabled ? 'true' : undefined,
-    'aria-controls': menu.contentId,
+    'aria-controls': menu.idAssociation.controlledContentId,
     'data-slot': 'menubar-trigger',
     'data-disabled': disabled ? 'true' : undefined,
     'data-state': isOpen() ? 'open' : 'closed',

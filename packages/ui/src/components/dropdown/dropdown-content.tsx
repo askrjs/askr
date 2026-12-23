@@ -165,7 +165,8 @@ export function DropdownContent(
     },
   });
   motion.bind(finalProps);
-  registerSsrPartId(finalProps, root.idAssociation.ssrContentId);
+  if (motion.mounted)
+    registerSsrPartId(finalProps, root.idAssociation.ssrContentId);
   const nativeId = (finalProps as Record<string, unknown>).id;
   if (typeof nativeId === 'function') {
     (finalProps as Record<string, unknown>).id = () => {

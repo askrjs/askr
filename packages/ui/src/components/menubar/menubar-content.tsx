@@ -355,7 +355,8 @@ function renderMenubarSurfaceContent(
     },
   });
   motion.bind(finalProps);
-  registerSsrPartId(finalProps, owner.idAssociation.ssrContentId);
+  if (motion.mounted)
+    registerSsrPartId(finalProps, owner.idAssociation.ssrContentId);
   setSsrIdAssociation(
     finalProps,
     'aria-labelledby',

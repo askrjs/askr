@@ -21,7 +21,11 @@ import {
 } from './hover-card.shared';
 import type { HoverCardProps } from './hover-card.types';
 import { OverlayPortalHost } from '../_internal/overlay-portal-host';
-import { syncIdAssociation } from '../_internal/id-association';
+import {
+  controlledPartId,
+  syncControlsAssociation,
+  syncIdAssociation,
+} from '../_internal/id-association';
 import {
   createSsrIdRegistration,
   ssrAttributeRootProps,
@@ -69,15 +73,15 @@ export function HoverCard(props: HoverCardProps) {
   const triggerId = resolvePartId(hoverCardId, 'trigger');
   const contentId = resolvePartId(hoverCardId, 'content');
   const ssrTrigger = state(createSsrIdRegistration(triggerId))();
-  const ssrContent = state(createSsrIdRegistration(contentId))();
+  const ssrContent = state(createSsrIdRegistration())();
   const portal = getPersistentPortal(overlayIdentity);
   const overlayNodes = getOverlayNodes(overlayIdentity);
   const associations = state({ controls: true, label: true })();
   const syncAssociations = () => {
-    syncIdAssociation(
+    syncControlsAssociation(
       overlayNodes.trigger,
       overlayNodes.content,
-      'aria-controls',
+      contentId,
       associations.controls
     );
     syncIdAssociation(
@@ -223,6 +227,8 @@ export function HoverCard(props: HoverCardProps) {
     cancelClose: clearCloseTimer,
     triggerId,
     contentId,
+    controlledContentId: () =>
+      controlledPartId(overlayNodes.content, contentId),
     ssrTrigger: withCommittedIdSync(ssrTrigger),
     ssrContent: withCommittedIdSync(ssrContent),
     portal,
