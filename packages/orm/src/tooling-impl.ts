@@ -768,16 +768,25 @@ function generatedArtifacts(
   ].join("\n");
 }
 
+/**
+ * The identity a command compares its own connection with. The other database need not be
+ * configured: then nothing can collide with it, and reading its identity throws.
+ */
+function configuredIdentity(read: () => string | undefined): string | undefined {
+  try {
+    return read() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function replay(database: LoadedDatabase): Promise<{
   readonly scratch: DatabaseToolingAdapter;
   readonly manifest: MigrationManifest;
   readonly current: SchemaSnapshot;
 }> {
   const scratch = await database.definition.scratch();
-  if (
-    database.definition.targetIdentity &&
-    scratch.identity === database.definition.targetIdentity
-  ) {
+  if (scratch.identity === configuredIdentity(() => database.definition.targetIdentity)) {
     await scratch.close?.();
     throw new Error("Scratch and target database identities are equal; refusing to reset target.");
   }
@@ -1121,10 +1130,8 @@ async function defaultConfirm(message: string): Promise<boolean> {
 
 async function targetAdapter(database: LoadedDatabase): Promise<DatabaseAdapter> {
   const adapter = await database.definition.target();
-  if (
-    database.definition.scratchIdentity &&
-    adapter.identity === database.definition.scratchIdentity
-  ) {
+  const shadow = configuredIdentity(() => database.definition.scratchIdentity);
+  if (shadow !== undefined && adapter.identity === shadow) {
     await adapter.close?.();
     throw new Error(
       "Target and scratch database identities are equal; refusing migration command.",

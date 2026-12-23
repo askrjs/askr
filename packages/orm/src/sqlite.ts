@@ -416,20 +416,27 @@ function tooling(filename: string): DatabaseToolingAdapter {
 
 /**
  * Creates a SQLite {@link DatabaseDriver} backed by `node:sqlite`. The filename defaults to
- * `DATABASE_PATH`; its in-memory shadow database is used for migration tooling.
- *
- * @throws If no filename is configured and `DATABASE_PATH` is unset.
+ * `DATABASE_PATH`; its in-memory shadow database is used for migration tooling. The filename is
+ * read when it is first needed, so `open()` rejects, not this call, when none is configured.
  */
 export function sqlite(options: SqliteOptions = {}): DatabaseDriver {
   const configured = options.filename ?? (() => process.env.DATABASE_PATH ?? "");
-  const filename = typeof configured === "function" ? configured() : configured;
-  if (!filename) throw new Error("SQLite requires DATABASE_PATH or an explicit filename.");
-  const identity = filename === ":memory:" ? filename : path.resolve(filename);
+  const target = () => {
+    const filename = typeof configured === "function" ? configured() : configured;
+    if (!filename)
+      throw new Error(
+        "SQLite requires DATABASE_PATH or the filename option: the application database file.",
+      );
+    return { filename, identity: filename === ":memory:" ? filename : path.resolve(filename) };
+  };
   return {
     dialect: "sqlite",
-    targetIdentity: identity,
+    get targetIdentity() {
+      return target().identity;
+    },
     shadowIdentity: ":memory:",
     async open() {
+      const { filename, identity } = target();
       const database = new DatabaseSync(filename);
       if (identity === ":memory:") return new SqliteAdapter(database, identity);
       const shared = sharedQueues.get(identity) ?? { queue: new SerialQueue(), users: 0 };

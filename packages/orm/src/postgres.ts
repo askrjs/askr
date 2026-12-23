@@ -24,9 +24,20 @@ export interface PostgresOptions {
   readonly pool?: Omit<PoolConfig, "connectionString">;
 }
 
-function lazy(value: string | (() => string) | undefined, environment: string): string {
+const URLS = {
+  DATABASE_URL: { option: "url", use: "the application database" },
+  DATABASE_SHADOW_URL: {
+    option: "shadowUrl",
+    use: "a disposable database that generate, validate and migration create erase and rebuild",
+  },
+} as const;
+
+function lazy(value: string | (() => string) | undefined, environment: keyof typeof URLS): string {
   const result = typeof value === "function" ? value() : (value ?? process.env[environment]);
-  if (!result) throw new Error(`PostgreSQL requires ${environment} or an explicit lazy URL.`);
+  if (!result) {
+    const { option, use } = URLS[environment];
+    throw new Error(`PostgreSQL requires ${environment} or the ${option} option: ${use}.`);
+  }
   return result;
 }
 

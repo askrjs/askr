@@ -8,6 +8,7 @@
 
 ### Behavior changes
 
+- Read database URLs and paths when they are first needed. `sqlite()` without a filename no longer throws when `DATABASE_PATH` is unset; opening the database does. SQLite `generate` and `validate` no longer need it.
 - Read the rest of a stream into memory when a query needs its connection. This includes a read inside a SQLite transaction, which previously did not buffer the stream.
 - Reject `NaN` and infinity as the value of a SQLite `json` column. They were stored as NULL and as text.
 - Roll back at once when a transaction callback rejects, on both databases: nested callbacks still running can no longer use their transaction (the root client still works), and queued nested transactions reject.
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- Import a database module without `DATABASE_SHADOW_URL`, or with no database URL set at all. Only `generate`, `validate` and `migration create` need the shadow database, and their error says what it is for.
 - Keep the process running when PostgreSQL ends a new connection at once, and reject the call that was waiting for it.
 - Reject work waiting on a PostgreSQL connection that is lost while a stream is open, and return the pool to service. It waited for ever.
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.
