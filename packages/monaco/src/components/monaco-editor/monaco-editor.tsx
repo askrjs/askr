@@ -16,13 +16,21 @@ import type {
   MonacoUri,
 } from './monaco-editor.types';
 import { updateImperativeHost } from './imperative-host';
+import {
+  createOwnedModels,
+  releaseAll,
+  releaseShown,
+  saveShownViewState,
+  showOwnedModel,
+  shownViewState,
+  type OwnedModels,
+} from './owned-models';
 
 type MonacoController = {
   host: HTMLDivElement | null;
   editor: MonacoEditorInstance | null;
   monaco: MonacoNamespace | null;
-  ownedModel: MonacoTextModel | null;
-  ownedModelPath: string | null;
+  models: OwnedModels;
   currentProps: MonacoEditorProps;
   ref: (node: HTMLDivElement | null) => void;
   scheduled: boolean;
@@ -51,8 +59,7 @@ function createController(
     host: null,
     editor: null,
     monaco: null,
-    ownedModel: null,
-    ownedModelPath: null,
+    models: createOwnedModels(),
     currentProps: initialProps,
     ref: (node) => {
       const attached = updateImperativeHost(controller, node, () => {
@@ -143,14 +150,6 @@ function syncMonacoRef(controller: MonacoController) {
   setRef(controller.lastMonacoRef, controller.monaco);
 }
 
-function normalizePath(path: MonacoEditorProps['path']): string | null {
-  if (typeof path === 'string') {
-    return path;
-  }
-
-  return path ? path.toString() : null;
-}
-
 function resolveUri(
   monaco: MonacoNamespace,
   path: MonacoEditorProps['path']
@@ -162,103 +161,49 @@ function resolveUri(
   return path ?? undefined;
 }
 
-function assertOwnedPathAvailable(
-  controller: MonacoController,
-  monaco: MonacoNamespace,
-  uri: MonacoUri | undefined
-) {
-  if (!uri) {
-    return;
-  }
-
-  const existingModel = monaco.editor.getModel(uri);
-
-  if (existingModel && existingModel !== controller.ownedModel) {
-    throw new Error(
-      `@askrjs/monaco: path "${uri.toString()}" already has a Monaco model. ` +
-        'Pass that model through the model prop when sharing is intentional.'
-    );
-  }
-}
-
-function createOwnedModel(
-  controller: MonacoController,
-  monaco: MonacoNamespace,
-  value: string
-) {
-  const uri = resolveUri(monaco, controller.currentProps.path);
-  assertOwnedPathAvailable(controller, monaco, uri);
-  const model = monaco.editor.createModel(
-    value,
-    controller.currentProps.language,
-    uri
-  );
-
-  controller.ownedModel = model;
-  controller.ownedModelPath = normalizePath(controller.currentProps.path);
-  return model;
-}
-
-function disposeOwnedModel(controller: MonacoController) {
-  controller.ownedModel?.dispose();
-  controller.ownedModel = null;
-  controller.ownedModelPath = null;
-}
-
-function recreateOwnedModel(
-  controller: MonacoController,
-  monaco: MonacoNamespace,
-  value: string
-) {
-  const uri = resolveUri(monaco, controller.currentProps.path);
-  assertOwnedPathAvailable(controller, monaco, uri);
-  disposeOwnedModel(controller);
-  return createOwnedModel(controller, monaco, value);
-}
-
+/** The model the props ask for, and whether this call created it. */
 function resolveModel(
   controller: MonacoController,
   monaco: MonacoNamespace
-): MonacoTextModel | null {
+): { model: MonacoTextModel | null; created: boolean } {
   const { model, value, defaultValue, language, path } =
     controller.currentProps;
 
+  saveShownViewState(controller.models, controller.editor);
+
   if (model !== undefined) {
-    disposeOwnedModel(controller);
-    return model;
+    controller.models.shown = null;
+    return { model, created: false };
   }
 
-  if (controller.ownedModel === null) {
-    return createOwnedModel(controller, monaco, value ?? defaultValue ?? '');
+  const uri = resolveUri(monaco, path);
+  const created = showOwnedModel(controller.models, monaco, uri, () =>
+    monaco.editor.createModel(value ?? defaultValue ?? '', language, uri)
+  );
+  const owned = controller.models.shown!;
+
+  if (created) {
+    return { model: owned, created };
   }
 
-  const nextPath = normalizePath(path);
-  const controlledValue = value;
-
-  if (controller.ownedModelPath !== nextPath) {
-    const nextValue = controlledValue ?? controller.ownedModel.getValue();
-    return recreateOwnedModel(controller, monaco, nextValue);
+  if (language && owned.getLanguageId() !== language) {
+    monaco.editor.setModelLanguage(owned, language);
   }
 
-  if (language && controller.ownedModel.getLanguageId() !== language) {
-    monaco.editor.setModelLanguage(controller.ownedModel, language);
-  }
-
-  if (
-    controlledValue !== undefined &&
-    controller.ownedModel.getValue() !== controlledValue
-  ) {
+  // A model that is not attached yet takes its value before it is, so editor
+  // change listeners never report one file's text for another.
+  if (value !== undefined && owned.getValue() !== value) {
     const viewState =
-      controller.editor?.getModel() === controller.ownedModel
+      controller.editor?.getModel() === owned
         ? controller.editor.saveViewState()
         : null;
-    controller.ownedModel.setValue(controlledValue);
+    owned.setValue(value);
     if (viewState) {
       controller.editor?.restoreViewState(viewState);
     }
   }
 
-  return controller.ownedModel;
+  return { model: owned, created };
 }
 
 function getCreateOnlyNodes(options: MonacoEditorOptions | undefined) {
@@ -344,17 +289,18 @@ function isApplyCurrent(
 function disposeEditor(
   controller: MonacoController,
   clearMonaco: boolean,
-  preserveOwnedModel = false
+  preserveOwnedModels = false
 ) {
   if (controller.editor !== null) {
+    saveShownViewState(controller.models, controller.editor);
     runMountHandler(controller.currentProps.onUnmount, controller);
     controller.editor.dispose();
     controller.editor = null;
   }
 
   syncEditorRef(controller);
-  if (!preserveOwnedModel) {
-    disposeOwnedModel(controller);
+  if (!preserveOwnedModels) {
+    releaseAll(controller.models);
   }
   controller.lastOverrideServices = undefined;
   controller.lastOverflowWidgetsDomNode = undefined;
@@ -382,6 +328,15 @@ function needsEditorRecreate(controller: MonacoController) {
   );
 }
 
+function restoreShownViewState(
+  controller: MonacoController,
+  model: MonacoTextModel | null
+) {
+  if (model !== controller.models.shown) return;
+  const viewState = shownViewState(controller.models);
+  if (viewState) controller.editor?.restoreViewState(viewState);
+}
+
 async function ensureEditor(
   controller: MonacoController,
   monaco: MonacoNamespace,
@@ -390,10 +345,18 @@ async function ensureEditor(
   const shouldRecreate = needsEditorRecreate(controller);
 
   if (!shouldRecreate && controller.editor !== null) {
-    const model = resolveModel(controller, monaco);
+    let model: MonacoTextModel | null;
+    try {
+      model = resolveModel(controller, monaco).model;
+    } catch (error) {
+      // The previous file must not pass for the one that was asked for.
+      controller.editor.setModel(null);
+      throw error;
+    }
 
     if (controller.editor.getModel() !== model) {
       controller.editor.setModel(model);
+      restoreShownViewState(controller, model);
     }
 
     return;
@@ -407,7 +370,7 @@ async function ensureEditor(
     return;
   }
 
-  const model = resolveModel(controller, monaco);
+  const { model, created } = resolveModel(controller, monaco);
 
   if (controller.currentProps.theme) {
     monaco.editor.setTheme(controller.currentProps.theme);
@@ -421,7 +384,8 @@ async function ensureEditor(
       controller.currentProps.overrideServices
     );
   } catch (error) {
-    disposeOwnedModel(controller);
+    // A model kept from before may hold unsaved text.
+    if (created) releaseShown(controller.models);
     throw error;
   }
 
@@ -433,6 +397,7 @@ async function ensureEditor(
     controller.currentProps.options?.ariaContainerElement;
   controller.lastOptions = controller.currentProps.options;
   controller.lastTheme = controller.currentProps.theme;
+  restoreShownViewState(controller, model);
   syncEditorRef(controller);
   runMountHandler(controller.currentProps.onMount, controller);
 }

@@ -45,6 +45,7 @@ function createTextModel(
       currentValue = typeof nextValue === 'string' ? nextValue : currentValue;
     },
     getLanguageId: () => model.languageId ?? 'plaintext',
+    isDisposed: () => model.disposed,
     dispose: () => {
       model.disposed = true;
       model.disposeCalls += 1;

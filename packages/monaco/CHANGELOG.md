@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- Changing `path` shows the new file's `value` or `defaultValue` instead of the
+  previous file's text. Each path now keeps its own model, so returning to it
+  restores unsaved text, undo history and view state. These models are disposed
+  when the editor unmounts, not when `path` changes. Another editor may show a
+  path this one has left, and shares its model. If `path` names a model that
+  cannot be used, the editor shows no model instead of the previous file.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

@@ -521,6 +521,80 @@ function createHarness() {
     },
 
     /* ---------------------------------------------------------------- */
+    /* Real Monaco - file switching                                     */
+    /* ---------------------------------------------------------------- */
+
+    async switchFiles() {
+      const reported: Array<[string, string]> = [];
+      let mountedEditor!: MonacoEditorInstance;
+      let show!: (path: string) => void;
+      let current = 'file:///switch/a.sql';
+      function Harness() {
+        const path = state(current);
+        show = (next) => {
+          current = next;
+          path.set(next);
+        };
+        return (
+          <MonacoEditor
+            aria-label="Files"
+            monaco={monaco}
+            options={editorOptions}
+            path={path()}
+            defaultValue={longValue(path())}
+            onMount={(editor) => {
+              mountedEditor = editor;
+              editor.onDidChangeModelContent(() => {
+                reported.push([current, editor.getValue()]);
+              });
+            }}
+          />
+        );
+      }
+      container = mount(<Harness />);
+      await settle();
+      const first = mountedEditor.getModel()!;
+      mountedEditor.executeEdits('test', [
+        { range: new monaco.Range(1, 1, 1, 1), text: 'edited ' },
+      ]);
+      mountedEditor.setSelection(new monaco.Selection(40, 2, 40, 5));
+      mountedEditor.setScrollTop(500);
+      const edited = mountedEditor.getValue();
+      reported.length = 0;
+
+      show('file:///switch/b.sql');
+      await settle();
+      const second = mountedEditor.getModel()!;
+      const secondValue = mountedEditor.getValue();
+
+      show('file:///switch/a.sql');
+      await settle();
+      const restored = {
+        sameModel: mountedEditor.getModel() === first,
+        value: mountedEditor.getValue(),
+        selection: mountedEditor.getSelection()!.toString(),
+        scrollTop: mountedEditor.getScrollTop(),
+      };
+      const reportedBySwitching = reported.length;
+      await first.undo();
+      const undone = first.getValue();
+      unmount(container);
+      container = undefined;
+
+      return {
+        edited,
+        secondValue,
+        expectedSecond: longValue('file:///switch/b.sql'),
+        expectedUndone: longValue('file:///switch/a.sql'),
+        expectedSelection: new monaco.Selection(40, 2, 40, 5).toString(),
+        ...restored,
+        reportedBySwitching,
+        undone,
+        disposed: [first.isDisposed(), second.isDisposed()],
+      };
+    },
+
+    /* ---------------------------------------------------------------- */
     /* Shared probes                                                    */
     /* ---------------------------------------------------------------- */
 
