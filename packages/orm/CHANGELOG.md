@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- Reject work waiting on a PostgreSQL connection that is lost while a stream is open, and return the pool to service. It waited for ever.
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.
 - Run a query issued while a stream is open, such as one inside `for await`, instead of hanging. The stream first reads its remaining rows into memory when the connection is needed.
 - Keep the rows of a nested transaction when a sibling nested transaction fails on PostgreSQL. A nested transaction waiting for its turn now honors its abort signal on both databases.
