@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr skills review` no longer stops on a large lockfile. It does not read the
+  lockfiles of a project.
 - `askr docs check` and `docs snapshot` fail when they find no declaration file,
   instead of passing with 0 symbols; build the package first. They also read the
   `types` or `typings` field of a package whose `exports` names no types.
