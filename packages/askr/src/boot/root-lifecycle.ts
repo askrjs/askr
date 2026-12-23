@@ -24,7 +24,7 @@ import { Pass } from '../core/dom/pass';
 import { createRoot, type Root } from '../core/dom/root';
 import type { HydrationOptions } from '../core/dom/hydration';
 import { ROOT, type Parent } from '../core/dom/tree';
-import { flushSync } from '../core/reactive/scheduler';
+import { flushSync, getHeldBatchCount } from '../core/reactive/scheduler';
 import { validateCspNonce } from '../csp-nonce';
 import {
   assertDataRuntimeActive,
@@ -43,6 +43,7 @@ import { wrapRootRouteHandler } from './root-handler';
 import type { BootAppRouteSource } from './types';
 import {
   attachSessionAuthRoot,
+  detachSessionAuthRoot,
   isSessionDataRuntime,
 } from './session-auth-runtime';
 import { getSessionAuthState } from '../router/session-auth-state';
@@ -190,8 +191,57 @@ export interface MountOptions {
   hydrate?: boolean;
   /** How hydration treats server markup: strict attributes, mismatch reports. */
   hydrateOptions?: HydrationOptions;
+  /** Navigation is registered for this root once it has mounted. */
+  routed?: boolean;
   /** Runs after the render commits, before the work it scheduled flushes. */
   onCommit?: () => void;
+}
+
+/**
+ * Run work that follows a commit. The page already shows that commit, so a
+ * failure is reported and the caller carries on to leave the app complete.
+ */
+export function finishCommit(work: () => void): void {
+  try {
+    work();
+  } catch (error) {
+    reportUncaughtErrorLater(error);
+  }
+}
+
+/**
+ * Commit the app's view. Throws when nothing was committed; an app that
+ * fails that way on its first render is removed. A failing ref is reported for
+ * a routed app, which still has to start its navigation, and thrown otherwise.
+ */
+function commitView(app: AppRoot, created: boolean, routed: boolean): void {
+  let prepared: ReturnType<Root['prepare']>;
+  try {
+    prepared = app.root.prepare(app.view());
+    prepared.apply();
+  } catch (error) {
+    if (created) {
+      try {
+        disposeAppRoot(app);
+        detachSessionAuthRoot(app);
+      } catch (cleanup) {
+        reportUncaughtErrorLater(cleanup);
+      }
+    }
+    throw error;
+  }
+  if (routed) finishCommit(() => prepared.publish());
+  else prepared.publish();
+}
+
+/**
+ * Render what a commit scheduled. A failure is reported for a routed app, and
+ * for a write by a handler or `batch()` during the commit, which would have
+ * been reported like any handler's. Anything else is thrown to the caller.
+ */
+function flushCommit(routed: boolean, heldBefore: number): void {
+  if (routed || getHeldBatchCount() !== heldBefore) finishCommit(flushSync);
+  else flushSync();
 }
 
 /** Mount `component` at `rootElement`, or re-render the app already there. */
@@ -203,6 +253,7 @@ export function mountOrUpdate(
   ensureBrowserRuntime();
   const nonce = validateCspNonce(options?.cspNonce);
   let app = appRoots.get(rootElement);
+  const created = app === undefined;
   const replacingIsland =
     app !== undefined && app.component !== component && !app.routed;
   if (!app) {
@@ -226,9 +277,11 @@ export function mountOrUpdate(
   if (typeof options?.cleanupStrict === 'boolean') {
     app.cleanupStrict = options.cleanupStrict;
   }
-  app.root.render(app.view());
+  const routed = options?.routed === true || app.routed;
+  const heldBefore = getHeldBatchCount();
+  commitView(app, created, routed);
   options?.onCommit?.();
-  flushSync();
+  flushCommit(routed, heldBefore);
   if (replacingIsland) {
     const callbacks = Array.from(app.callbacks);
     app.callbacks.clear();
@@ -289,8 +342,11 @@ export function activateHydrationBoundary(
     for (const failure of pass.discard()) reportUncaughtErrorLater(failure);
     throw clarifyRenderOverflow(error);
   }
+  const heldBefore = getHeldBatchCount();
   pass.commit();
-  flushSync();
+  // Activation is routed boot work, but its callers take a throw as a failed
+  // activation, so only a write during the commit is reported.
+  flushCommit(false, heldBefore);
   return true;
 }
 
@@ -339,13 +395,14 @@ export function replaceDataRuntime(
     app.appRuntime = previous;
     throw error;
   }
+  const heldBefore = getHeldBatchCount();
   try {
     prepared.publish();
   } catch (error) {
     if (prepared.aborted) app.appRuntime = previous;
     throw error;
   }
-  flushSync();
+  flushCommit(app.routed, heldBefore);
 }
 
 /** Check whether an app is currently mounted at `root`. */

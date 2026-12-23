@@ -11,6 +11,7 @@
 import { clarifyRenderOverflow } from '../../common/render-depth';
 import { reportUncaughtErrorLater } from '../../common/report-error';
 import { Owner, getOwner, runWithOwner } from '../reactive/owner';
+import { holdFlushes } from '../reactive/scheduler';
 import { createRenderContext, domNodes, namespaceAt } from './nodes';
 import { CommitMutationError, Pass } from './pass';
 import { reconcileChildren } from './reconcile';
@@ -256,13 +257,17 @@ export function createRoot(
     },
     dispose() {
       const errors: unknown[] = [];
-      for (const child of node.children) {
-        for (const dom of collectDom(child)) dom.parentNode?.removeChild(dom);
-        domNodes.release(child, errors);
-      }
-      node.children = [];
-      mounted = false;
-      owner.dispose(errors);
+      // Removing a focused element runs its blur handler, which must not
+      // render content that is being disposed.
+      holdFlushes(() => {
+        for (const child of node.children) {
+          for (const dom of collectDom(child)) dom.parentNode?.removeChild(dom);
+          domNodes.release(child, errors);
+        }
+        node.children = [];
+        mounted = false;
+        owner.dispose(errors);
+      });
       releaseEvents?.();
       releaseEvents = null;
       return errors;

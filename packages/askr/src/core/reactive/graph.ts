@@ -199,7 +199,15 @@ export class Computation<T = unknown> extends Owner implements Source {
   /** Bring this computation up to date, running it only if a source changed. */
   update(): void {
     if (this.disposed) return;
-    if (this._state === CHECK) checkSources(this as Computation);
+    if (this._state === CHECK) {
+      try {
+        checkSources(this as Computation);
+      } catch (error) {
+        // Nothing is queued for it now, so the next change has to ask again.
+        this.dropScheduled();
+        throw error;
+      }
+    }
     if (this._state === DIRTY) {
       this.run();
     } else {
@@ -269,6 +277,7 @@ export class Computation<T = unknown> extends Owner implements Source {
         // Keep the new value unpublished and retry on the next read. The
         // source walk may have consumed this invalidation already.
         this._state = DIRTY;
+        this._dropped = true;
         throw caught;
       } finally {
         this._running = false;
@@ -349,12 +358,35 @@ export class Computation<T = unknown> extends Owner implements Source {
     this._sources = next.size ? next : null;
   }
 
+  /** Schedule a stale computation whose queued run was skipped. */
+  reschedule(): void {
+    if (this.disposed || this._state === CLEAN) return;
+    this._dropped = false;
+    this._wake();
+  }
+
   /**
-   * The scheduler dropped this computation's pending run (loop guard or
-   * clear). It stays stale, and the next change schedules it again.
+   * This computation's pending run was abandoned (loop guard, clear, or a
+   * source that threw). It stays stale, and the next change schedules it
+   * again. A stale derived value below it must pass that change on, or it
+   * would stop there.
    */
   dropScheduled(): void {
-    if (!this.disposed && this._state !== CLEAN) this._dropped = true;
+    if (this.disposed || this._state === CLEAN) return;
+    const pending: Computation[] = [this as Computation];
+    for (const computation of pending) {
+      computation._dropped = true;
+      for (const source of computation._sources ?? EMPTY) {
+        if (
+          source instanceof Computation &&
+          !source._schedule &&
+          source.stale &&
+          !source._dropped
+        ) {
+          pending.push(source);
+        }
+      }
+    }
   }
 
   _mark(state: NodeState, from?: Source): void {

@@ -26,7 +26,7 @@ import {
 } from '../component/journal';
 import type { RenderJournal } from '../component/journal';
 import type { Owner } from '../reactive/owner';
-import { queueTask } from '../reactive/scheduler';
+import { holdFlushes, queueTask } from '../reactive/scheduler';
 
 type Op = () => void;
 
@@ -72,7 +72,7 @@ export class Pass {
 
   /** Run render work with this pass's provisional undo journal active. */
   run<T>(render: () => T): T {
-    return withRenderJournal(this.journal, render);
+    return holdFlushes(() => withRenderJournal(this.journal, render));
   }
 
   /** Record an operation on committed state. */
@@ -171,6 +171,10 @@ export class Pass {
 
   /** Apply reversible operations while retaining undo work for rollback. */
   apply(): void {
+    holdFlushes(() => this.applyOperations());
+  }
+
+  private applyOperations(): void {
     if (this.phase === 'applied') return;
     if (this.phase !== 'prepared') {
       throw new Error('[Askr] Cannot apply a settled render pass.');
@@ -204,6 +208,10 @@ export class Pass {
 
   /** Publish applied work and run irreversible cleanup, refs, and lifecycles. */
   publish(): void {
+    holdFlushes(() => this.publishOperations());
+  }
+
+  private publishOperations(): void {
     if (this.phase === 'prepared') this.apply();
     if (this.phase !== 'applied') {
       throw new Error(
@@ -243,6 +251,10 @@ export class Pass {
 
   /** Undo applied operations and discard every provisional render mutation. */
   rollback(): unknown[] {
+    return holdFlushes(() => this.undoOperations());
+  }
+
+  private undoOperations(): unknown[] {
     if (this.phase === 'published' || this.phase === 'discarded') return [];
     const errors: unknown[] = [];
     if (this.phase === 'applied') {
@@ -269,6 +281,8 @@ export class Pass {
 /** Mark an instance committed and schedule its post-commit work. */
 function mount(instance: ComponentInstance): void {
   instance.mounted = true;
+  // An explicit flush during this commit skipped it: it was not mounted yet.
+  instance.computation.reschedule();
   const syncQueue = instance.commitSyncQueue;
   instance.commitSyncQueue = null;
   for (const fn of syncQueue ?? []) fn();

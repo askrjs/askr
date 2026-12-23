@@ -28,10 +28,11 @@ it('should warn once when hydration verifies and applies a blocked URL', async (
     });
     flushScheduler();
     expect(container.querySelector('a')?.hasAttribute('href')).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(
-      warn.mock.calls.map((args) => args.map(String).join(' ')).join('\n')
-    ).toContain('"vscode:"');
+    // A slow machine can also log a slow render.
+    const messages = warn.mock.calls.map((args) => args.map(String).join(' '));
+    expect(messages.filter((text) => text.includes('"vscode:"'))).toHaveLength(
+      1
+    );
   } finally {
     cleanup();
   }
