@@ -71,9 +71,39 @@ default `latest` tag.
 
 ## Compatibility and range changes
 
-The selected dist-tag is compared with the highest published version currently
-allowed by each range. A stable-package major change is breaking. Before `1.0`,
+The selected dist-tag is compared with the version npm installs for each
+current specification. A stable-package major change is breaking. Before `1.0`,
 a minor change is breaking and a patch change is compatible.
+
+`update` chooses the newest non-breaking release up to the tag target, and
+rewrites the range to it even when the target itself is breaking. The newer
+breaking release is still reported: the row is `safe` and names it when there is
+something to write, and `breaking` when there is not. `outdated` previews exactly
+what `update` would write.
+
+### Only versions npm would install
+
+The command never assumes an installed version that npm would not pick. For a
+range, npm installs the `latest` tag when it satisfies the range, and otherwise
+the highest version that does, passing over deprecated ones while another fits.
+A version is chosen only if npm would install exactly it from the specification
+left in `package.json`, rewritten or not. So a range is never resolved to an
+older release to satisfy a peer: the package asking for it is held back and
+reported as `manual`. An exact pin can take any eligible version. The `allowed`
+version in the output is npm's pick for the current specification. A tag other
+than `latest` that npm would not install for the rewritten range is `manual`.
+When a project names a package in several sections, `devDependencies`, then
+`optionalDependencies`, `dependencies`, and `peerDependencies` decide what is
+installed.
+
+A `||` range never loses or lowers its highest clause under `update` or
+`upgrade`. If the tag target is
+below that clause, the range is left alone and reported as `manual`.
+
+A release newer than the tag target is never chosen. `update` and `upgrade` do
+not choose a prerelease or a deprecated release unless it is the tag target or
+the declared version; a prerelease in either place also admits other prereleases
+of the same version. The output names the newest release passed over this way.
 
 | Current specification    | `askr update` result                                      | `askr upgrade` result                              |
 | ------------------------ | --------------------------------------------------------- | -------------------------------------------------- |
@@ -84,18 +114,48 @@ a minor change is breaking and a patch change is compatible.
 | Wildcard or tracking tag | No manifest change                                        | No manifest change                                 |
 | Complex or hyphen range  | Manual review                                             | Manual review                                      |
 
-Normal `upgrade` considers every published version between the currently allowed
-version and the selected tag target. It solves required peer dependencies jointly
-within each workspace, including discovered local-workspace versions; missing
-optional peers are allowed. It first maximizes the number of selected dependencies
-that advance, then prefers versions closest to their targets with deterministic
-package-name ordering. Compatible independent groups can advance even when another
-group is blocked, and blocked rows report the concrete peer requirement.
+`update`, `outdated`, and normal `upgrade` solve required peer dependencies
+jointly within each workspace.
+`upgrade` considers the versions from the declared floor up to the selected tag
+target that npm could install; `update` considers only those that are not
+breaking. Missing
+optional peers are allowed. A missing required peer holds back the package that
+asks for it.
 
-`askr upgrade --force` bypasses peer conflicts and missing-peer checks and writes
-each selected tag target directly. It still preserves supported range styles and
-the manifest-only, strict-selection, transactional-failure boundaries. `--tag`
-continues to select the target used by force mode.
+A chosen set never breaks a range that was satisfied before. A range is only
+ignored while neither the package declaring it nor the one it names changes.
+Local workspaces count: their versions satisfy ranges, and the
+`peerDependencies` of a workspace the project depends on constrain that project.
+Its `dependencies` do not, because npm can install a second copy.
+
+The ordinary `dependencies` of a registry package never hold it back either. For
+a dependency declared with a range, npm's choice decides and they are ignored.
+They can decide the version of an exactly pinned dependency. After peers are
+solved, a pin takes the newest eligible version that every chosen package
+depending on it accepts, even when that leaves it where it is, and the output says
+which package asked. Other exact pins tied to it by peer ranges move with it. If
+those packages disagree, or a peer range rules the version out, the pin takes the
+newest version that peers allow.
+
+Among the sets that satisfy these rules, the command prefers, in order:
+
+1. the most dependencies moved above the version npm installs for them now;
+2. then, taking packages in name order, the newest version for each.
+
+A dependency can always stay where it is. Compatible independent groups advance even when another group
+is blocked, and blocked rows report the concrete peer requirement.
+
+The search is bounded. When a tightly conflicting group exhausts its budget, the
+best compatible set found is still used. The output names the affected packages,
+and their JSON reasons say that a newer set may exist. The result depends only on the manifests and registry metadata,
+not on their order or on timing.
+
+`askr upgrade --force` bypasses these checks and writes each selected tag target
+directly: peer conflicts, missing peers, what npm would install, and the highest
+`||` clause. When npm would install another version for a range it writes, the
+row says which. It still preserves supported range styles and the manifest-only,
+strict-selection, transactional-failure boundaries. `--tag` continues to select
+the target used by force mode.
 
 ## npm configuration and failures
 

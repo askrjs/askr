@@ -32,6 +32,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   safely, including when the action is authorized on another route, it writes
   nothing and prints the manual steps. It no longer overwrites an existing action
   test without `--force`.
+- `askr update` writes the newest non-breaking release when a newer major
+  exists, instead of writing nothing, and still reports the major. `outdated`
+  previews the same rows. `update` and `upgrade` no longer choose a prerelease or
+  a deprecated release unless the dist-tag or the declared range names it.
+- The peer search in `update`, `outdated` and `upgrade` upgrades large
+  compatible sets instead of giving up on small ones. When it does run out of
+  budget, it applies the best compatible set found and says a newer one may
+  exist. It now advances as many dependencies as it can before preferring newer
+  versions by package name, keeps the peer ranges of local workspaces satisfied,
+  and reports a dependency that is ahead of its dist-tag as current.
+- `update` and `upgrade` only assume versions that npm would install for the
+  specification left in `package.json`. A package that needs an older peer than
+  that is reported as `manual` instead of being written. A `||` range no longer
+  loses or lowers its highest clause, and skipped deprecated or prerelease
+  versions are named.
+- A registry package's ordinary `dependencies` no longer hold it back. An exactly
+  pinned dependency is still matched to the version the chosen packages depend
+  on, where peers allow.
+- `askr upgrade --force` writes the same targets as before, and now says when npm
+  would install a different version for a range it writes.
 
 ## [0.7.0] - 2026-12-12
 

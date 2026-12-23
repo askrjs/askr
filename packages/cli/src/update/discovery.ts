@@ -10,6 +10,7 @@ import {
   type DependencyOccurrence,
   type DiscoveredProject,
   type DiscoveredWorkspaceProject,
+  type LocalPackage,
   type UpdatePolicy,
   type WorkspaceManifest,
 } from "./types";
@@ -444,6 +445,9 @@ export async function discoverProject(options: DiscoveryOptions): Promise<Discov
         : [],
     ),
   );
+  const localPackages = new Map(
+    workspaces.map((workspace) => [workspace.name, workspace.manifest as LocalPackage]),
+  );
   return {
     root,
     workspaces,
@@ -464,5 +468,6 @@ export async function discoverProject(options: DiscoveryOptions): Promise<Discov
       [],
     ),
     localVersions,
+    localPackages,
   };
 }

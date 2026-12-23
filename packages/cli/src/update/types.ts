@@ -43,6 +43,7 @@ export interface DiscoveredProject {
   occurrences: DependencyOccurrence[];
   contextOccurrences: DependencyOccurrence[];
   localVersions: Map<string, string>;
+  localPackages: Map<string, LocalPackage>;
 }
 
 export interface DiscoveredWorkspaceProject {
@@ -50,6 +51,12 @@ export interface DiscoveredWorkspaceProject {
   workspaces: WorkspaceManifest[];
   selectedWorkspaces: WorkspaceManifest[];
   policy: UpdatePolicy;
+}
+
+/** The parts of a workspace manifest that constrain the workspaces using it. */
+export interface LocalPackage extends Record<string, unknown> {
+  peerDependencies?: Record<string, unknown>;
+  peerDependenciesMeta?: Record<string, unknown>;
 }
 
 export interface Packument {
@@ -68,6 +75,14 @@ export interface PlannedOccurrence {
   reason: string;
   allowedVersion: string | null;
   selectedVersion: string | null;
+  /** Newer breaking release that `update` leaves for `upgrade`, beside a safe change. */
+  breakingTarget?: string | null;
+  /** The peer search ran out of budget, so a newer compatible set may exist. */
+  searchIncomplete?: boolean;
+  /** A newer deprecated or prerelease version that was passed over. */
+  skipped?: string;
+  /** What npm installs for a range written by `--force`, when not the target. */
+  npmInstalls?: string;
 }
 
 export interface PackageDecision {
