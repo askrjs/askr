@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Match route paths that contain spaces, non-ASCII or other characters that a
+  URL percent-encodes, such as `/café` and `/a b`. They answered 404 before.
 - The OpenAPI document for `schema.allOf` no longer makes standard validators
   refuse data that the server accepts. A component that rejects unknown keys is
   written inline and open where it is a member of the `allOf`, which then has

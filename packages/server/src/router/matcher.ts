@@ -43,6 +43,22 @@ function node(): Node {
   return { static: new Map(), leaves: [] };
 }
 
+function upperCaseEscapes(value: string): string {
+  return value.includes("%")
+    ? value.replace(/%[0-9a-f]{2}/gi, (escape) => escape.toUpperCase())
+    : value;
+}
+
+/**
+ * A static segment as it appears in a request pathname: percent-encoded by the
+ * URL parser, so `café` is stored as `caf%C3%A9`. A segment that the parser
+ * would split or collapse is kept as written.
+ */
+export function encodeStaticSegment(segment: string): string {
+  const encoded = new URL(`http://host/_/${segment}`).pathname.slice(3);
+  return encoded && !encoded.includes("/") ? upperCaseEscapes(encoded) : segment;
+}
+
 function pathnameSegments(pathname: string): string[] | undefined {
   if (pathname === "/") return [];
   if (pathname.charCodeAt(0) !== 47) return undefined;
@@ -54,7 +70,7 @@ function pathnameSegments(pathname: string): string[] | undefined {
   for (let index = 1; index <= end; index += 1) {
     if (index !== end && pathname.charCodeAt(index) !== 47) continue;
     if (index === start) return undefined;
-    parts.push(pathname.slice(start, index));
+    parts.push(upperCaseEscapes(pathname.slice(start, index)));
     start = index + 1;
   }
   return parts;
@@ -85,11 +101,12 @@ function addRoute(root: Node, route: ApiRoute, order: number): void {
       current = parameterChild(current);
       continue;
     }
-    const existing = current.static.get(segment.value);
+    const value = encodeStaticSegment(segment.value);
+    const existing = current.static.get(value);
     if (existing) current = existing;
     else {
       const child = node();
-      current.static.set(segment.value, child);
+      current.static.set(value, child);
       current = child;
     }
   }

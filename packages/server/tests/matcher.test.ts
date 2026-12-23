@@ -9,6 +9,21 @@ const route = (path: string, method: string, label: string): ApiRoute => ({
 });
 
 describe("compiled route matcher", () => {
+  it.each([
+    ["/caf\u00e9/a b", "/café/a b"],
+    ["/caf\u00e9/a b", "/caf%c3%a9/a%20b"],
+    ["/caf%C3%A9/a%20b", "/café/a b"],
+    ['/a/"<>`^', '/a/"<>`^'],
+    ["/100%/x", "/100%/x"],
+  ])("should match the static path %s requested as %s", (path, requested) => {
+    const found = route(path, "GET", "static");
+    const matcher = createMatcher([found]);
+    const pathname = new URL(`http://example.test${requested}`).pathname;
+
+    expect(matcher.match(pathname, "GET").match?.route).toBe(found);
+    expect(matcher.match(pathname, "POST").allowed).toEqual(["GET", "HEAD"]);
+  });
+
   it("should prefer static then parameter then wildcard routes", () => {
     const wildcard = route("/objects/{*key}", "GET", "wildcard");
     const parameter = route("/objects/{id}", "GET", "parameter");
