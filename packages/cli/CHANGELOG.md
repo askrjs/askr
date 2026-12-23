@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `askr generate` compiles a `pattern` with the regular expression `u` flag, as
+  `@askrjs/schema` now does, so update them together. It stops with the location
+  of a pattern that the flag rejects, such as one with `\-` outside a class;
+  remove the needless escape in the document.
+
 - Create projects with Vite+ 1.11.1, TypeScript 7.1 and jsdom 31.3.
 - Refresh the `js-yaml`, `minimatch` and `tsx` dependencies.
 
@@ -55,8 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `anyOf`.
 - `askr generate` accepts operations that only redirect. They are left out of the
   client and named in one warning.
-- `askr generate` accepts a `pattern` that `@askrjs/schema` accepts but that is
-  invalid with the regular expression `u` flag.
 - Stop `askr ssg`, `askr create` and `askr generate` from publishing folders
   that only their owner can read. A new folder now follows the umask, and an
   existing one keeps its group and mode, so change the mode once on a folder that 0.7.0

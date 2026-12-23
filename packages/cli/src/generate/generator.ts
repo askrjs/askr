@@ -569,10 +569,13 @@ function validatorExpression(
   if (type === "string" && CHECKED_STRING_FORMATS.has(value.format)) args.format = value.format;
   if (type === "string" && "pattern" in value) {
     try {
-      // Without flags, as `@askrjs/schema` compiles it.
-      new RegExp(value.pattern);
-    } catch {
-      fail("Invalid regular expression", at + "/pattern");
+      // With the `u` flag, as `@askrjs/schema` compiles it.
+      new RegExp(value.pattern, "u");
+    } catch (error) {
+      fail(
+        `Invalid regular expression with the u flag (${(error as Error).message})`,
+        at + "/pattern",
+      );
     }
   }
   for (const key of options) {

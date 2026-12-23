@@ -6,6 +6,12 @@
 
 ### Breaking changes
 
+- Compile `schema.string({ pattern })` with the regular expression `u` flag, as
+  validators of the published JSON Schema do. `\p{L}` now matches letters and
+  `.` matches one code point. A pattern that the flag rejects throws a
+  `SyntaxError` when the schema is defined. Remove needless escapes such as `\-`
+  outside a class or `\_`, and escape a literal `{`, `}` or `]`.
+
 - Limit `email` strings to 254 characters by default. Longer addresses now fail
   wherever the schema runs, including response validation of stored accounts.
   The JSON Schema and OpenAPI projection gains `maxLength: 254`, so committed

@@ -368,6 +368,18 @@ function stringFormat(format: string | undefined, value: string): boolean {
   return true;
 }
 
+// With the `u` flag, as validators of the published JSON Schema read it.
+function compilePattern(pattern: string): RegExp {
+  try {
+    return new RegExp(pattern, "u");
+  } catch (error) {
+    throw new SyntaxError(
+      `schema.string pattern ${JSON.stringify(pattern)} is not a valid regular expression with the u flag: ${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+}
+
 function string(options: StringOptions = {}): Schema<string> {
   options = { ...options };
   finiteConstraints(options, ["minLength", "maxLength"], "schema.string", true);
@@ -391,7 +403,7 @@ function string(options: StringOptions = {}): Schema<string> {
       `Unsupported string format: ${String(options.format)}. Use schema.raw() for custom formats.`,
     );
   }
-  const expression = options.pattern === undefined ? undefined : new RegExp(options.pattern);
+  const expression = options.pattern === undefined ? undefined : compilePattern(options.pattern);
   return make({ type: "string", ...options }, (value, path) => {
     if (typeof value !== "string") return bad([issue(path, "invalid_type", "Expected string.")]);
     // A code point is at most two UTF-16 units, so a value this long is over both
