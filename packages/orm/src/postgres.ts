@@ -8,6 +8,7 @@ import type {
   TransactionOptions,
 } from "./adapter";
 import type { SqlQuery } from "./sql";
+import type { BufferedStream } from "./buffered-stream";
 import { CheckedOutClient } from "./postgres-client";
 import { createPostgresTooling } from "./postgres-tooling";
 import { SerialQueue } from "./serial-queue";
@@ -44,6 +45,8 @@ function createScope(inTransaction: boolean, parent?: Scope): Scope {
 class PgAdapter implements DatabaseAdapter {
   readonly identity: string;
   private closed = false;
+  /** Streams that each hold a connection of their own from the pool. */
+  private readonly streams = new Set<BufferedStream<unknown>>();
   constructor(
     private readonly executor: { query(config: unknown): Promise<QueryResult> },
     identity: string,
@@ -70,7 +73,7 @@ class PgAdapter implements DatabaseAdapter {
    * otherwise take this operation with it.
    */
   private ordered<T>(operation: () => Promise<T>): Promise<T> {
-    return this.client ? this.currentScope().queue.run(operation) : operation();
+    return this.client ? this.currentScope().queue.run(operation) : this.request(operation());
   }
 
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
@@ -103,32 +106,63 @@ class PgAdapter implements DatabaseAdapter {
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
     if (options.signal?.aborted) throw options.signal.reason;
     if (!this.client && !this.pool) throw new Error("PostgreSQL streaming requires a pool.");
-    const owned = this.client ? undefined : new CheckedOutClient(await this.pool!.connect());
+    const owned = this.client
+      ? undefined
+      : new CheckedOutClient(await this.request(this.pool!.connect()));
     const client = this.client ?? owned;
     if (!client) throw new Error("PostgreSQL streaming requires a pinned client.");
+    let abort: (() => void) | undefined;
+    let cursor: import("pg-query-stream");
+    let rows: BufferedStream<Row> | undefined;
+    const end = () => {
+      if (abort) options.signal?.removeEventListener("abort", abort);
+      if (rows) this.streams.delete(rows);
+      owned?.release();
+    };
     try {
       if (options.signal?.aborted) throw options.signal.reason;
       const { default: QueryStream } = await import("pg-query-stream");
       if (options.signal?.aborted) throw options.signal.reason;
-      const stream = await this.ordered(async () =>
-        client.startStream(new QueryStream(query.text, [...query.values])),
-      );
-      const abort = () => stream.destroy(options.signal?.reason);
+      cursor = new QueryStream(query.text, [...query.values]);
+      rows = await this.ordered(() => client.openStream<Row>(cursor, end));
+    } catch (error) {
+      owned?.release();
+      throw error;
+    }
+    try {
+      if (owned) {
+        this.streams.add(rows);
+        this.relieve();
+      }
+      abort = () => {
+        cursor.destroy(options.signal?.reason);
+        void rows.drain();
+      };
       options.signal?.addEventListener("abort", abort, { once: true });
       if (options.signal?.aborted) abort();
-      try {
-        for await (const row of stream) yield row as Row;
-        client.assertHealthy();
-      } catch (error) {
-        client.recordStatementFailure(error);
-        throw error;
-      } finally {
-        options.signal?.removeEventListener("abort", abort);
-        stream.destroy();
+      while (true) {
+        const part = await rows.next();
+        if (part.done) return;
+        if (options.signal?.aborted) throw options.signal.reason;
+        yield part.value;
       }
     } finally {
-      owned?.release();
+      await rows.close();
     }
+  }
+
+  /** Awaits a request that may queue for a pool connection which an open stream holds. */
+  private request<T>(pending: Promise<T>): Promise<T> {
+    this.relieve();
+    return pending;
+  }
+
+  /** Finishes reading root streams while the exhausted pool has requests waiting. */
+  private relieve(): void {
+    const pool = this.pool;
+    if (!pool || this.streams.size === 0 || pool.totalCount < pool.options.max) return;
+    const waiting = pool.waitingCount - pool.idleCount;
+    for (const stream of [...this.streams].slice(0, Math.max(waiting, 0))) void stream.drain();
   }
 
   async transaction<T>(
@@ -145,7 +179,7 @@ class PgAdapter implements DatabaseAdapter {
       );
     }
     if (!this.pool) throw new Error("PostgreSQL transactions require a pool.");
-    const owned = new CheckedOutClient(await this.pool.connect());
+    const owned = new CheckedOutClient(await this.request(this.pool.connect()));
     try {
       return await this.begin(owned, undefined, callback, options);
     } finally {
@@ -213,7 +247,7 @@ class PgAdapter implements DatabaseAdapter {
   async session<T>(callback: (adapter: PgAdapter) => Promise<T>): Promise<T> {
     if (this.client) return callback(this);
     if (!this.pool) throw new Error("PostgreSQL sessions require a pool.");
-    const client = new CheckedOutClient(await this.pool.connect());
+    const client = new CheckedOutClient(await this.request(this.pool.connect()));
     const adapter = new PgAdapter(client, this.identity, undefined, client);
     try {
       const value = await callback(adapter);
@@ -239,6 +273,7 @@ class PgAdapter implements DatabaseAdapter {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    for (const stream of this.streams) void stream.drain();
     await this.pool?.end();
   }
 }

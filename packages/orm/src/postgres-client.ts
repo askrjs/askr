@@ -1,9 +1,12 @@
+import type { Readable } from "node:stream";
 import type { PoolClient, QueryResult } from "pg";
+import { BufferedStream } from "./buffered-stream";
 import { DatabaseError, normalizeDatabaseError } from "./errors";
 
 export class CheckedOutClient {
   private failure: DatabaseError | undefined;
   private statementFailure: DatabaseError | undefined;
+  private stream: BufferedStream<unknown> | undefined;
 
   private readonly onError = (error: Error): void => {
     this.failure ??= normalizeDatabaseError(error);
@@ -18,6 +21,8 @@ export class CheckedOutClient {
   }
 
   async query(config: unknown): Promise<QueryResult> {
+    // A cursor holds the connection, so a query behind an unread stream would never run.
+    while (this.stream) await this.stream.drain();
     this.assertHealthy();
     try {
       const result = await this.client.query(config as never);
@@ -50,9 +55,34 @@ export class CheckedOutClient {
     );
   }
 
+  /** Submits a query object that reports through its own callbacks. */
   startStream<T>(query: T): T {
     this.assertHealthy();
     return this.client.query(query as never) as T;
+  }
+
+  /** Starts a cursor. `onEnd` runs once, when the cursor no longer needs the connection. */
+  async openStream<Row>(cursor: Readable, onEnd: () => void): Promise<BufferedStream<Row>> {
+    while (this.stream) await this.stream.drain();
+    this.assertHealthy();
+    this.client.query(cursor as never);
+    const stream: BufferedStream<Row> = new BufferedStream<Row>(this.read<Row>(cursor), () => {
+      if (this.stream === stream) this.stream = undefined;
+      cursor.destroy();
+      onEnd();
+    });
+    this.stream = stream;
+    return stream;
+  }
+
+  private async *read<Row>(cursor: Readable): AsyncGenerator<Row> {
+    try {
+      for await (const row of cursor) yield row as Row;
+      this.assertHealthy();
+    } catch (error) {
+      this.recordStatementFailure(error);
+      throw error;
+    }
   }
 
   async cleanup(statement: string): Promise<void> {

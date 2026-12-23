@@ -98,6 +98,21 @@ joins, and expose preparation, streaming, and `toSQL()`. Dynamic identifiers
 must use the identifier API; arbitrary SQL requires the explicit unsafe
 boundary.
 
+### Queries while a stream is open
+
+You can query, write and open transactions inside `for await` over `stream()`.
+A stream reads rows as you consume them only while nothing else needs its
+connection. When something does, the ORM first reads all remaining rows into
+memory, then runs the other operation. The stream still yields the rows it
+selected, and does not see the later writes.
+
+A connection is needed by any statement in the same PostgreSQL transaction or
+session, by any statement on a SQLite connection (also from unrelated callers),
+and, outside a transaction on PostgreSQL, by a request that finds the pool
+exhausted. In these cases memory grows with the number of unread rows, as it does
+with `execute()`. To keep memory bounded for a large result, read it in pages
+with `limit()` and a key predicate.
+
 ## Tooling and migrations
 
 ```text

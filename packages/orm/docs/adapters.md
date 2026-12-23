@@ -20,7 +20,9 @@ The runtime and tooling adapters are deliberately separate.
 - `migrationLock` holds the dialect lock for the full plan and apply operation:
   PostgreSQL uses an advisory lock and SQLite uses its serialized connection.
 - `stream` is optional. Calling `.stream()` fails clearly when the adapter does
-  not provide a cursor-backed implementation.
+  not provide a cursor-backed implementation. A query issued while a stream is
+  open must not wait for the stream's consumer. The built-in adapters read the
+  remaining rows into memory first.
 - `close` is optional and idempotent.
 
 An adapter must pass values to the driver separately from SQL text and never

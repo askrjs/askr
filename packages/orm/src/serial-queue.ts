@@ -2,6 +2,7 @@
 export class SerialQueue {
   private tail: Promise<void> = Promise.resolve();
   private pending = 0;
+  private giveUp: (() => void) | undefined;
 
   get idle(): boolean {
     return this.pending === 0;
@@ -15,14 +16,22 @@ export class SerialQueue {
     const previous = this.tail;
     this.tail = previous.then(() => next);
     this.pending += 1;
+    this.giveUp?.();
     await previous;
     let released = false;
     return () => {
       if (released) return;
       released = true;
+      this.giveUp = undefined;
       this.pending -= 1;
       finish();
     };
+  }
+
+  /** Asks the current holder to release as soon as another operation is waiting. */
+  onWaiter(giveUp: () => void): void {
+    this.giveUp = giveUp;
+    if (this.pending > 1) giveUp();
   }
 
   async run<T>(operation: () => Promise<T>): Promise<T> {

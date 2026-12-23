@@ -14,6 +14,7 @@
 ### Fixed
 
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.
+- Run a query issued while a stream is open, such as one inside `for await`, instead of hanging. The stream first reads its remaining rows into memory when the connection is needed.
 - Keep the rows of other work on the same connection when a nested transaction fails. Concurrent PostgreSQL savepoints now run one after the other, and on both databases a statement on the outer client waits for the open savepoint.
 - Keep the process running when an idle pooled PostgreSQL connection fails.
 - Reject an object value that SQLite cannot bind. As the first value of a statement it was read as named parameters, which could shift the other values into the wrong columns.
