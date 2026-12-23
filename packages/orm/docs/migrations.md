@@ -40,7 +40,9 @@ askr database migration resolve 01J... --database app --rolled-back
 
 Generated diffs fail closed for table/column drops, renames, required-column
 additions, enum value removal/reordering, type conversions, and constraint
-changes unless the definition carries supported explicit intent. Use
+changes unless the definition carries supported explicit intent. PostgreSQL
+diffs do set and drop column defaults and add a foreign key to an existing column;
+changing or removing a foreign key is manual. Use
 `migration create` for data movement or unsupported PostgreSQL objects.
 
 ## Concurrent runners

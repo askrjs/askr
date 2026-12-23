@@ -423,6 +423,23 @@ function byName<T extends { readonly schema: string; readonly name: string }>(
   return new Map(values.map((value) => [`${value.schema}.${value.name}`, value]));
 }
 
+/** A foreign key's target under its new names: PostgreSQL carries the key through a rename. */
+function renamedReference(
+  reference: NonNullable<SnapshotColumn["reference"]>,
+  desired: SchemaSnapshot,
+): NonNullable<SnapshotColumn["reference"]> {
+  const inSchema = desired.tables.filter((table) => table.schema === reference.schema);
+  const table =
+    inSchema.find((entry) => entry.renamedFrom === reference.table) ??
+    inSchema.find((entry) => entry.name === reference.table);
+  const column = table?.columns.find((entry) => entry.renamedFrom === reference.column);
+  return {
+    schema: reference.schema,
+    table: table?.name ?? reference.table,
+    column: column?.name ?? reference.column,
+  };
+}
+
 /**
  * Generates a migration's SQL by diffing a `current` schema snapshot against a `desired` one
  * (an empty `current` produces the full initial-schema SQL instead of a diff). New objects are
@@ -548,6 +565,16 @@ export function diffSnapshots(
           foreignKeys.push(...foreignKeysSql({ ...table, columns: [added] }));
         continue;
       }
+      const alter = `ALTER TABLE ${qualified(table.schema, table.name, dialect)} ALTER COLUMN ${quoteIdentifier(column.name)}`;
+      // A sequence default is named after its column, which a definition cannot choose.
+      const redefault =
+        dialect === "postgres" &&
+        old.default !== column.default &&
+        !/\bnextval\(/i.test(`${old.default} ${column.default}`);
+      // Before a type change, which may have no cast for the old default.
+      if (redefault && old.default !== undefined)
+        if (column.default === undefined || old.dataType !== column.dataType)
+          statements.push(`${alter} DROP DEFAULT;`);
       if (old.dataType !== column.dataType) {
         if (dialect === "sqlite") {
           throw new Error(
@@ -560,8 +587,20 @@ export function diffSnapshots(
           );
         }
         statements.push(
-          `ALTER TABLE ${qualified(table.schema, table.name, dialect)} ALTER COLUMN ${quoteIdentifier(column.name)} TYPE ${physicalType(column.dataType, dialect)} USING ${column.convertUsing};`,
+          `${alter} TYPE ${physicalType(column.dataType, dialect)} USING ${column.convertUsing};`,
         );
+      }
+      if (redefault && column.default !== undefined)
+        statements.push(`${alter} SET DEFAULT ${column.default};`);
+      if (dialect === "postgres") {
+        const before = old.reference && renamedReference(old.reference, desired);
+        if (canonicalJson(before) !== canonicalJson(column.reference)) {
+          if (before)
+            throw new Error(
+              `Changing or removing the foreign key on ${table.name}.${column.name} requires a manual migration.`,
+            );
+          foreignKeys.push(...foreignKeysSql({ ...table, columns: [column] }));
+        }
       }
       if (old.nullable && !column.nullable) {
         throw new Error(
@@ -574,9 +613,7 @@ export function diffSnapshots(
             `Changing ${table.name}.${column.name} nullability requires a reviewed SQLite table rebuild or manual migration.`,
           );
         }
-        statements.push(
-          `ALTER TABLE ${qualified(table.schema, table.name, dialect)} ALTER COLUMN ${quoteIdentifier(column.name)} DROP NOT NULL;`,
-        );
+        statements.push(`${alter} DROP NOT NULL;`);
       }
     }
     for (const old of existing.columns) {
@@ -1161,7 +1198,7 @@ function physicalIdentity(snapshot: SchemaSnapshot, declared: SchemaSnapshot): s
 
 const INSTRUCTIONS = new Set(["property", "name", "renamedFrom", "convertUsing"]);
 
-/** Names what a SQLite history and its definition disagree on. */
+/** Names what a history and its definition disagree on. */
 function differences(history: SchemaSnapshot, definition: SchemaSnapshot): string {
   const found: string[] = [];
   const pair = <V extends { readonly name: string }>(
@@ -1250,7 +1287,7 @@ function mismatch(
         ? [`${tableLabel(table)} has ${describeFeatures(features)}`]
         : [];
     });
-    return new Error(found.length === 0 ? message : `${message} ${found.join("; ")}. ${BY_HAND}`);
+    if (found.length > 0) return new Error(`${message} ${found.join("; ")}. ${BY_HAND}`);
   }
   const found = differences(
     comparisonSnapshot(history, declared),
