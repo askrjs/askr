@@ -70,9 +70,19 @@ export interface PlotRuntimeConfig<Row> {
   readonly descriptors: readonly PlotDescriptor[];
   readonly props: RootProps<Row>;
   readonly initialScene?: PlotScene<Row>;
+  /** The mounted environment `initialScene` was compiled for, on a re-render. */
+  readonly compiledFor?: PlotCompileEnvironment & { readonly view: PlotView | undefined };
   /** Internal immutable handoff used when Askr replaces a reactive Root frame. */
   readonly transitionFromScene?: PlotScene<Row>;
   readonly runtimeSnapshot?: PlotRuntimeSnapshot<Row>;
+}
+
+export interface PlotCompileEnvironment {
+  readonly width: number;
+  readonly height: number;
+  readonly pixelRatio: number;
+  readonly font: string;
+  readonly measureText: MeasureText | undefined;
 }
 
 export interface PlotRuntimeSnapshot<Row> {
@@ -87,6 +97,8 @@ export interface PlotRuntimeSnapshot<Row> {
 }
 
 export interface PlotController<Row> {
+  /** What the next compilation will measure, so a re-render can compile the same scene. */
+  environment(width: number | undefined, height: number | undefined): PlotCompileEnvironment;
   update(config: PlotRuntimeConfig<Row>): void;
   destroy(): void;
   toggleSeries(series: string): void;
@@ -210,6 +222,8 @@ export function createPlotController<Row>(
     inspectionFrameHandle: null,
     pendingInspectionPoint: null,
     pendingDataTransition: false,
+    renderedConfig: null,
+    fullViewSource: null,
     hasPaintedScene: config.transitionFromScene !== undefined,
     transitionScene: null,
     transitionFrameHandle: null,
@@ -219,6 +233,10 @@ export function createPlotController<Row>(
     activeDiagnosticSignatures: new Set<string>(),
     cleanups: [],
   } satisfies Partial<ControllerState<Row>>);
+
+  if (snapshotRows === undefined && (config.props.view ?? state.internalView) === undefined) {
+    state.fullViewSource = { config, width: initialWidth, height: initialHeight, paused: false };
+  }
 
   try {
     bindController(state);
@@ -242,12 +260,25 @@ export function createPlotController<Row>(
   }
 
   return Object.freeze({
+    environment(width: number | undefined, height: number | undefined) {
+      const context = state.chromeCanvas.getContext("2d");
+      return {
+        width: measureWidth(state.host, width),
+        height: measureHeight(state.host, height),
+        pixelRatio: devicePixelRatioValue(),
+        font: state.theme.smallFont,
+        measureText: context?.measureText
+          ? canvasTextMeasure(context, state.theme.smallFont)
+          : undefined,
+      };
+    },
     update(nextConfig: PlotRuntimeConfig<Row>) {
       if (state.destroyed) return;
       const previousApiChange = state.currentApiChange;
       const notificationErrors: unknown[] = [];
       state.pendingDataTransition ||= state.config.sourceRows !== nextConfig.sourceRows;
       state.config = nextConfig;
+      state.renderedConfig = nextConfig.compiledFor ? nextConfig : null;
       state.currentApiChange = nextConfig.props.onApiChange;
       if (previousApiChange !== state.currentApiChange) {
         if (state.currentApiChange) {
@@ -382,6 +413,8 @@ function bindController<Row>(state: ControllerState<Row>): void {
       const font = state.theme.smallFont;
       state.theme = resolvePlotTheme(state.host);
       if (font !== state.theme.smallFont) {
+        // A scene rendered for the old font no longer fits.
+        state.renderedConfig = null;
         scheduleCompile(state);
         return;
       }
@@ -416,8 +449,11 @@ function bindController<Row>(state: ControllerState<Row>): void {
     void fonts.ready.then(() => {
       if (active && !state.destroyed) {
         state.theme = resolvePlotTheme(state.host);
-        if (loading) scheduleCompile(state);
-        else if (!sceneTransitionIsActive(state)) paintBase(state);
+        if (loading) {
+          // The font's metrics changed after any pending re-render measured them.
+          state.renderedConfig = null;
+          scheduleCompile(state);
+        } else if (!sceneTransitionIsActive(state)) paintBase(state);
       }
     });
     state.cleanups.push(() => {
@@ -449,31 +485,54 @@ function compileAndPaint<Row>(state: ControllerState<Row>): void {
   const view = state.config.props.view ?? state.internalView;
   const animateDataUpdate = state.pendingDataTransition;
   state.pendingDataTransition = false;
-  const scene = compileRuntimeScene(
-    state.config,
-    width,
-    height,
-    state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
-    view,
-    state.chromeCanvas,
-    state.theme.smallFont,
-  );
+  const rows = state.followPaused
+    ? (state.frozenFollowRows ?? state.scene.sourceRows)
+    : undefined;
+  const compile = (compileView: PlotView | undefined) =>
+    compileRuntimeScene(
+      state.config,
+      width,
+      height,
+      rows,
+      compileView,
+      state.chromeCanvas,
+      state.theme.smallFont,
+    );
+  // The re-render that sent this config has usually compiled its scene already.
+  const compiledFor = state.renderedConfig?.compiledFor;
+  const rendered =
+    rows === undefined &&
+    compiledFor?.width === width &&
+    compiledFor.height === height &&
+    compiledFor.font === state.theme.smallFont
+      ? state.renderedConfig!.initialScene
+      : undefined;
+  state.renderedConfig = null;
+  const scene = rendered && compiledFor!.view === view ? rendered : compile(view);
   // Full bounds are data-derived metadata, not persisted render state. Rebuild
   // them from the current source snapshot so append/reset flows can reach new
   // extrema after an earlier zoom.
-  const fullScene = !view
-    ? scene
-    : compileRuntimeScene(
-        state.config,
-        width,
-        height,
-        state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
-        undefined,
-        state.chromeCanvas,
-        state.theme.smallFont,
-      );
-  state.fullView = currentDomainView(fullScene);
+  const source = { config: state.config, width, height, paused: state.followPaused };
+  if (!view) state.fullView = currentDomainView(scene);
+  else if (rendered && compiledFor!.view === undefined) {
+    state.fullView = currentDomainView(rendered);
+  } else if (!sameSource(state.fullViewSource, source)) {
+    state.fullView = currentDomainView(compile(undefined));
+  }
+  state.fullViewSource = source;
   installSceneAndPaint(state, scene, width, height, animateDataUpdate);
+}
+
+function sameSource<Row>(
+  previous: ControllerState<Row>["fullViewSource"],
+  next: NonNullable<ControllerState<Row>["fullViewSource"]>,
+): boolean {
+  return (
+    previous?.config === next.config &&
+    previous.width === next.width &&
+    previous.height === next.height &&
+    previous.paused === next.paused
+  );
 }
 
 function installSceneAndPaint<Row>(

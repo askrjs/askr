@@ -100,6 +100,15 @@ export interface ControllerState<Row> {
   inspectionFrameHandle: number | null;
   pendingInspectionPoint: { x: number; y: number } | null;
   pendingDataTransition: boolean;
+  /** A re-render's config whose scene has not been used yet. */
+  renderedConfig: PlotRuntimeConfig<Row> | null;
+  /** What `fullView` was last compiled from. */
+  fullViewSource: {
+    config: PlotRuntimeConfig<Row>;
+    width: number;
+    height: number;
+    paused: boolean;
+  } | null;
   hasPaintedScene: boolean;
   transitionScene: PlotScene<Row> | null;
   transitionFrameHandle: number | null;

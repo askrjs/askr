@@ -88,19 +88,31 @@ function renderRoot<Row>(
   const height = Math.max(1, finiteOr(props.height, 320));
   const sceneWidth = width;
   const sceneHeight = height;
+  // Once mounted, compile for the measured plot so the controller can paint this
+  // scene. The first render has no controller and matches the server's.
+  const environment = holder.controller?.environment(props.width, props.height);
+  const view = props.view ?? props.defaultView;
   const semanticScene = compilePlotScene({
     rows,
     rowKey: props.rowKey,
     label: props.label,
     descriptors,
-    width: sceneWidth,
-    height: sceneHeight,
-    view: props.view ?? props.defaultView,
+    width: environment?.width ?? sceneWidth,
+    height: environment?.height ?? sceneHeight,
+    pixelRatio: environment?.pixelRatio,
+    measureText: environment?.measureText,
+    view,
     summary: props.summary,
     meter: props.meter,
     locale: props.locale,
   });
-  holder.config = Object.freeze({ sourceRows, descriptors, props, initialScene: semanticScene });
+  holder.config = Object.freeze({
+    sourceRows,
+    descriptors,
+    props,
+    initialScene: semanticScene,
+    ...(environment && { compiledFor: { ...environment, view } }),
+  });
   queueControllerUpdate(holder);
   // Runs after the first commit, once hydration has compared the markup with the server's.
   task(() => {
