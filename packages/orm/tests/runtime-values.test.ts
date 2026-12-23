@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDatabaseClient } from "../src/client";
 import { table } from "../src/schema";
 import { integer, text } from "../src/schema";
+import { defineQuery } from "../src/registered-query";
 import { not, or } from "../src/sql";
 import { sqlite } from "../src/sqlite";
 
@@ -55,6 +56,21 @@ describe("SQLite query shapes", () => {
     const ordered = db.items.orderBy((refs) => refs.items.id);
     await expect(ordered.offset(1).execute()).resolves.toEqual([{ id: 2, label: "b" }]);
     await expect(ordered.limit(1).offset(1).execute()).resolves.toEqual([{ id: 2, label: "b" }]);
+    await db.close();
+  });
+});
+
+describe("registered query errors", () => {
+  it("rejects with a DatabaseError like the table methods", async () => {
+    const { adapter, run } = await memory();
+    await run("CREATE TABLE items (id integer primary key)");
+    await run("INSERT INTO items VALUES (1)");
+    const add = defineQuery<{ id: number }>("items.add")`INSERT INTO items VALUES (${"id"})`;
+    const db = createDatabaseClient({}, adapter, undefined, {}, { add });
+    await expect(db.queries.add({ id: 1 })).rejects.toMatchObject({
+      name: "DatabaseError",
+      category: "constraint",
+    });
     await db.close();
   });
 });

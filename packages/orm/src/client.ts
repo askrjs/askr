@@ -685,7 +685,12 @@ export function createDatabaseClient<
           name,
           async (params: Record<string, unknown>, queryOptions?: QueryOptions) => {
             assertActive();
-            return (await effectiveAdapter.execute(query.compile(params), queryOptions)).rows;
+            const compiled = query.compile(params);
+            try {
+              return (await effectiveAdapter.execute(compiled, queryOptions)).rows;
+            } catch (error) {
+              throw normalizeDatabaseError(error);
+            }
           },
         ]),
       ) as QueryFunctions<Q>,
