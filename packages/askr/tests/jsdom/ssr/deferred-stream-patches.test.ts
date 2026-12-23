@@ -3,7 +3,7 @@ import { applyDeferredStreamPatches } from '../../../src/boot/hydration';
 
 it('should apply a backlog of patches with bounded root scans', () => {
   const root = document.createElement('div');
-  const ids = Array.from({ length: 64 }, (_, i) => 'd:' + i);
+  const ids = Array.from({ length: 64 }, (_, i) => 't:' + i);
   root.innerHTML = ids
     .map(
       (id) =>
@@ -44,8 +44,8 @@ it('should resolve introduced boundaries in document order and ignore detached f
 it('should replace a placeholder whose markers ended up in different parents', () => {
   const root = document.createElement('div');
   root.innerHTML =
-    '<table><!--askr:d:0--><tbody><tr><td>wait</td></tr><!--/askr:d:0--></tbody></table>' +
-    '<template data-askr-deferred-patch="d:0"><tr><td>one</td></tr></template>';
+    '<table><!--askr:t:0--><tbody><tr><td>wait</td></tr><!--/askr:t:0--></tbody></table>' +
+    '<template data-askr-deferred-patch="t:0"><tr><td>one</td></tr></template>';
   applyDeferredStreamPatches(root);
   expect(root.querySelector('table')?.textContent).toBe('one');
   expect(root.querySelector('table tr')?.textContent).toBe('one');
@@ -54,8 +54,8 @@ it('should replace a placeholder whose markers ended up in different parents', (
 it('should unwrap a foreign-content patch into its parent namespace', () => {
   const root = document.createElement('div');
   root.innerHTML =
-    '<svg><!--askr:d:0--><!--/askr:d:0--></svg>' +
-    '<template data-askr-deferred-patch="d:0" data-askr-deferred-wrap="1"><svg><circle></circle><rect></rect></svg></template>';
+    '<svg><!--askr:t:0--><!--/askr:t:0--></svg>' +
+    '<template data-askr-deferred-patch="t:0" data-askr-deferred-wrap="1"><svg><circle></circle><rect></rect></svg></template>';
   applyDeferredStreamPatches(root);
   expect(
     Array.from(root.querySelector('svg')!.children, (node) => [
@@ -91,4 +91,16 @@ it('should put rows into the tbody the parser made beside them', () => {
       row.textContent,
     ]).flat()
   ).toEqual(['late', 'static']);
+});
+
+it('should apply a 0.7.0 patch to its element, never to comments', () => {
+  const root = document.createElement('div');
+  root.innerHTML =
+    '<div><!--askr:d:0--><b>mine</b><!--/askr:d:0--></div>' +
+    '<askr-resolve data-askr-deferred="d:0">wait</askr-resolve>' +
+    '<template data-askr-deferred-patch="d:0"><i>late</i></template>';
+  applyDeferredStreamPatches(root);
+  expect(root.innerHTML).toBe(
+    '<div><!--askr:d:0--><b>mine</b><!--/askr:d:0--></div><i>late</i>'
+  );
 });

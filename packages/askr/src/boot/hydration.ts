@@ -81,7 +81,6 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
 
   /** A patch of a page streamed by 0.7.0, whose boundary is an element. */
   function applyElementBoundary(template: HTMLTemplateElement, id: string) {
-    if (!/^d:[\d.]+$/.test(id)) return;
     rootElement
       .querySelector(`askr-resolve[data-askr-deferred="${id}"]`)
       ?.replaceWith(template.content.cloneNode(true));
@@ -93,7 +92,10 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
   const applied = new Set<string>();
   for (const template of patches) {
     const id = template.getAttribute('data-askr-deferred-patch')!;
-    const start = firstLive(`askr:${id}`);
+    // 0.7.0 ids were predictable, so no comment is ever taken for theirs.
+    const elementBoundary = /^d:[\d.]+$/.test(id);
+    const token = id.slice(0, id.lastIndexOf(':'));
+    const start = elementBoundary ? undefined : firstLive(`askr:${id}`);
     const end = start && firstLive(`/askr:${id}`, start);
     if (start && end) {
       const content = template.content.cloneNode(true) as DocumentFragment;
@@ -126,13 +128,13 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
       }
       start.remove();
       end.remove();
-    } else {
+    } else if (elementBoundary) {
       applyElementBoundary(template, id);
     }
     template.remove();
     // The apply script and, under the response's token, the function's.
     applied.add(id);
-    applied.add(id.slice(0, id.lastIndexOf(':')));
+    applied.add(token);
   }
   for (const id of applied) {
     for (const script of scripts.get(id) ?? []) script.remove();

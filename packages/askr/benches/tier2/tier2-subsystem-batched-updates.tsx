@@ -178,7 +178,7 @@ describe('tier2 deferred stream hydration', () => {
     const name = 'apply ' + count + ' queued stream patches';
     test(name, async ({ bench }) => {
       const root = document.createElement('div');
-      const ids = Array.from({ length: count }, (_, i) => 'd:' + i);
+      const ids = Array.from({ length: count }, (_, i) => 't:' + i);
       const markup =
         ids.map((id) => `<!--askr:${id}-->wait<!--/askr:${id}-->`).join('') +
         ids
