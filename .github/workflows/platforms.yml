@@ -1,0 +1,84 @@
+name: Platforms
+
+# Hosted macOS machines can take hours to become available, so these checks are
+# started by hand and never hold up a pull request, main or a release.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 'lts/*'
+          cache: npm
+      - run: npm install --global npm@12
+      - run: npm ci
+      - run: npm run build
+      # Preserve the CLI executable bit and the generated Lucide sources.
+      - run: tar -cf build.tar packages/*/dist packages/lucide/src/{icons,index.ts} packages/themes/scripts/new-theme.js
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: build
+          path: build.tar
+          retention-days: 1
+
+  windows:
+    name: Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 'lts/*'
+          cache: npm
+      - run: npm install --global npm@12
+      - run: npm ci
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: build
+      - run: tar -xf build.tar && npm rebuild "@askrjs/cli"
+      - run: npm run check:windows
+        env:
+          ASKR_QUALITY_SEEDS: '0..99'
+
+  macos:
+    name: WebKit on macOS
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      ASKR_QUALITY_SEEDS: '0..99'
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 'lts/*'
+          cache: npm
+      - run: npm install --global npm@12
+      - run: npm ci
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: build
+      - run: tar -xf build.tar && npm rebuild "@askrjs/cli"
+      - run: npx playwright install --with-deps webkit
+      - run: npm run test:browser -w @askrjs/askr
+        env:
+          ASKR_BROWSER: webkit
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: diagnostics-runtime-webkit-macos
+          if-no-files-found: ignore
+          include-hidden-files: true
+          path: |
+            packages/askr/.askr-quality-traces/
+            packages/askr/test-results/
+            packages/askr/playwright-report/

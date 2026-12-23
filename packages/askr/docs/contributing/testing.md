@@ -18,6 +18,14 @@ Install browser binaries once per machine with:
 playwright install chromium firefox webkit
 ```
 
+CI tests pull requests and `main` on Linux, WebKit included. The macOS and
+Windows checks run only when someone starts them, for example before a release or
+after a change to keyboard, focus or file path handling:
+
+```bash
+gh workflow run platforms.yml --ref main
+```
+
 ## Choosing A Layer
 
 - Use `tests/unit` for pure logic and isolated internals: router matching,
