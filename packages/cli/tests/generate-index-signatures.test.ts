@@ -208,7 +208,86 @@ const declarations = (schemas: Json) =>
     .map((name) => `export type ${name} = ${plain(schemas[name])};`)
     .join("\n\n")}\n`;
 
-/** The files among `sources` that do not type-check in strict mode. */
+/** A value the schema accepts, or `tooDeep` where it would not end. */
+const tooDeep = Symbol();
+function value(rng: Random, node: Json, schemas: Json, depth: number): unknown {
+  const child = (next: Json) => value(rng, next, schemas, depth + 1);
+  if (depth > 8) throw tooDeep;
+  if (node.nullable && rng.chance(0.2)) return null;
+  if (node.$ref) return child(schemas[node.$ref.split("/").at(-1)]);
+  if (Array.isArray(node.type)) return child({ ...node, type: rng.pick<string>(node.type) });
+  if (node.const !== undefined) return node.const;
+  if (node.enum) return rng.pick<unknown>(node.enum);
+  if (node.oneOf || node.anyOf) return child(rng.pick<Json>(node.oneOf ?? node.anyOf));
+  if (node.allOf) {
+    const parts: unknown[] = node.allOf.map(child);
+    return parts.every((part) => part && typeof part === "object" && !Array.isArray(part))
+      ? Object.assign({}, ...parts)
+      : parts[0];
+  }
+  if (node.type === "string") return "s";
+  if (node.type === "integer" || node.type === "number") return 1;
+  if (node.type === "boolean") return true;
+  if (node.type === "null") return null;
+  if (node.items) return depth > 3 || rng.chance(0.2) ? [] : [child(node.items)];
+  const result: Record<string, unknown> = {};
+  for (const [key, property] of Object.entries<Json>(node.properties ?? {}))
+    if (node.required?.includes(key) || (depth < 4 && rng.chance(0.6)))
+      result[key] = child(property);
+  if (node.additionalProperties)
+    for (const key of ["yy", "zz"])
+      if (depth < 4 && rng.chance(0.5)) result[key] = child(node.additionalProperties);
+  return result;
+}
+
+/** Programs that read, write and build each type, one statement to a line. */
+function programs(rng: Random, schemas: Json, seed: number) {
+  const names = Object.keys(schemas).sort();
+  const lines = (from: string, statements: string[]) =>
+    [`import type * as T from "./${from}${seed}";`, ...statements, ""].join("\n");
+  const literals = names.flatMap((name, at) =>
+    [0, 1, 2, 3, 4, 5].map((i) => {
+      let built: unknown;
+      try {
+        built = value(rng, schemas[name], schemas, 0);
+      } catch (error) {
+        if (error !== tooDeep) throw error;
+        return { valid: false, line: "export {};" };
+      }
+      // Some are made wrong, so that what is rejected is compared too.
+      if (i > 3 && built && typeof built === "object" && !Array.isArray(built))
+        Object.assign(built, { [rng.pick([...keys, "d", "zz"])]: rng.pick([1, "x", null, {}]) });
+      const line = `export const v${at}_${i}: T.${name} = ${JSON.stringify(built)};`;
+      return { valid: i <= 3, line };
+    }),
+  );
+  const uses = {
+    [`read${seed}.ts`]: lines(
+      "generated",
+      names.map(
+        (name, at) => `export const r${at}: import("./plain${seed}").${name} = null! as T.${name};`,
+      ),
+    ),
+    [`write${seed}.ts`]: lines(
+      "generated",
+      names.map(
+        (name, at) => `export const w${at}: T.${name} = null! as import("./plain${seed}").${name};`,
+      ),
+    ),
+    [`before${seed}.ts`]: lines(
+      "plain",
+      literals.map(({ line }) => line),
+    ),
+    [`after${seed}.ts`]: lines(
+      "generated",
+      literals.map(({ line }) => line),
+    ),
+  };
+  // The lines whose value the schema accepts.
+  return { uses, valid: literals.flatMap(({ valid }, at) => (valid ? [at + 1] : [])) };
+}
+
+/** The lines that do not type-check in strict mode, for each file. */
 function failing(root: string, names: string[], exactOptionalPropertyTypes: boolean) {
   const program = ts.createProgram({
     rootNames: names.map((name) => join(root, name)),
@@ -221,53 +300,69 @@ function failing(root: string, names: string[], exactOptionalPropertyTypes: bool
       target: ts.ScriptTarget.ES2022,
     },
   });
-  return new Map(
-    ts
-      .getPreEmitDiagnostics(program)
-      .map((diagnostic) => [
-        diagnostic.file!.fileName.split("/").at(-1)!,
-        ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-      ]),
-  );
+  const result = new Map<string, Map<number, string>>();
+  for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
+    const file = diagnostic.file!;
+    const name = file.fileName.split("/").at(-1)!;
+    const { line } = file.getLineAndCharacterOfPosition(diagnostic.start!);
+    if (!result.has(name)) result.set(name, new Map());
+    result.get(name)!.set(line, ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+  }
+  return result;
 }
 
 describe("index signatures of random schemas", () => {
   it(
-    "keep the additionalProperties type exactly when TypeScript accepts it",
+    "accept all the code that the additionalProperties type alone accepts",
     async () => {
       const root = await mkdtemp(join(tmpdir(), "askr-index-signatures-"));
       try {
         const cases = [];
         for (let seed = first; seed < first + seeds; seed++) {
-          // Every fourth document intersects arbitrary types. TypeScript's rules
-          // for those are not all followed, so its output only has to compile.
-          const exactly = seed % 4 !== 0;
-          const schemas = createSchemas(random(seed), !exactly);
-          const expected = declarations(schemas);
-          const actual = generateFiles(spec(schemas))["schemas.ts"];
-          await writeFile(join(root, `plain${seed}.ts`), expected);
-          await writeFile(join(root, `generated${seed}.ts`), actual);
-          cases.push({ seed, schemas, expected, actual, exactly });
+          // Every fourth document intersects arbitrary types, not only objects.
+          const anyIntersection = seed % 4 === 0;
+          const rng = random(seed);
+          const schemas = createSchemas(rng, anyIntersection);
+          const { valid, uses } = programs(rng, schemas, seed);
+          const files = {
+            [`plain${seed}.ts`]: declarations(schemas),
+            [`generated${seed}.ts`]: generateFiles(spec(schemas))["schemas.ts"],
+            ...uses,
+          };
+          for (const [name, content] of Object.entries(files))
+            await writeFile(join(root, name), content);
+          cases.push({ seed, schemas, valid, names: Object.keys(files) });
         }
-        const names = cases.flatMap(({ seed }) => [`plain${seed}.ts`, `generated${seed}.ts`]);
-        const strict = failing(root, names, false);
-        const exact = failing(
-          root,
-          cases.map(({ seed }) => `generated${seed}.ts`),
-          true,
-        );
-        let accepted = 0;
-        for (const { seed, schemas, expected, actual, exactly } of cases) {
-          const what = `seed ${seed}: ${JSON.stringify(schemas)}`;
-          expect(strict.get(`generated${seed}.ts`), what).toBeUndefined();
-          expect(exact.get(`generated${seed}.ts`), what).toBeUndefined();
-          if (!exactly || strict.has(`plain${seed}.ts`)) continue;
-          accepted++;
-          expect(actual, what).toBe(expected);
+        let compared = 0;
+        for (const exact of [false, true]) {
+          // With the option, an index gains `undefined`, so reading it differs.
+          const names = cases
+            .flatMap((item) => item.names)
+            .filter((name) => !exact || !name.startsWith("read"));
+          const errors = failing(root, names, exact);
+          for (const { seed, schemas, valid } of cases) {
+            const what = `seed ${seed}, exact ${exact}: ${JSON.stringify(schemas)}`;
+            const of = (name: string) => errors.get(`${name}${seed}.ts`) ?? new Map();
+            expect([...of("generated")], what).toEqual([]);
+            const after = of("after");
+            // TypeScript cannot express every intersection of these.
+            if (!JSON.stringify(schemas).includes("allOf"))
+              expect(
+                valid.filter((line) => after.has(line)).map((line) => after.get(line)),
+                what,
+              ).toEqual([]);
+            if (of("plain").size) continue;
+            compared++;
+            expect([...of("read"), ...of("write")], what).toEqual([]);
+            const before = of("before");
+            expect(
+              [...after].filter(([line]) => !before.has(line)),
+              what,
+            ).toEqual([]);
+          }
         }
-        // Both outcomes must be well represented for the comparison to mean much.
-        expect(accepted).toBeGreaterThan(seeds / 5);
-        expect(accepted).toBeLessThan((seeds * 4) / 5);
+        // Enough of the documents must have type-checked without the property types.
+        expect(compared).toBeGreaterThan(seeds / 3);
       } finally {
         await rm(root, { recursive: true, force: true });
       }

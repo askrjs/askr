@@ -28,6 +28,14 @@ const annotations = new Set([
 ]);
 export const isAnnotation = (key: string) => annotations.has(key) || key.startsWith("x-");
 
+/** The schema of an index signature. `{}` accepts anything, so it needs none. */
+export function indexSchema(schema: Record<string, any>): Record<string, any> | undefined {
+  const value = schema.additionalProperties;
+  return value && typeof value === "object" && !Object.keys(value).every(isAnnotation)
+    ? value
+    : undefined;
+}
+
 /** A schema that says nothing beyond "the same as that one". */
 export const isAlias = (schema: Json) =>
   typeof schema?.$ref === "string" &&

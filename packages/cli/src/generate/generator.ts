@@ -1,4 +1,5 @@
 import { mkdir, lstat, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
@@ -8,7 +9,7 @@ import {
   swapStagedDirectoryLocked,
   withDirectoryTargetLock,
 } from "../directory-swap";
-import { indexSchema, typeChecker } from "./assignable";
+import { addExternalSchemas, indexSchema, pascal, type ExternalSchema } from "./external-schemas";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CHECKED_STRING_FORMATS,
@@ -16,7 +17,6 @@ import {
   redirectsOnly,
   relaxUncheckedOneOf,
 } from "./formats";
-import { addExternalSchemas, pascal, type ExternalSchema } from "./external-schemas";
 import { pointerPart, resolvePartReferences } from "./references";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { load } from "js-yaml";
@@ -54,15 +54,57 @@ const freeName = (name: string, taken: { has(name: string): boolean }) => {
   for (let suffix = 2; taken.has(free); suffix++) free = `${name}_${suffix}`;
   return free;
 };
-// One checker for each direction of a document, so no comparison is made twice.
-const checkers = new WeakMap<Json, Partial<Record<Direction, ReturnType<typeof typeChecker>>>>();
-function assignableTypes(schemas: Json, direction: Direction) {
-  let checker = checkers.get(schemas);
-  if (!checker) checkers.set(schemas, (checker = {}));
-  return (checker[direction] ??= typeChecker({
-    resolve: (ref) => schemas[pointerPart(ref.split("/").at(-1)!)] ?? {},
-    omits: (property) => omitted(property, direction),
-  }));
+// A property type repeated in an index signature would double the output at each
+// level of nesting, so a long one gets a name. The name is made from the schema
+// and the lines of its type, so it is the same in every file and whatever the
+// order of keys. No other generated name has `$` before a letter or digit.
+type Shared = { types: Map<string, string>; digests: Record<Direction, WeakMap<object, string>> };
+const sharedTypes = new WeakMap<Json, Shared>();
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+/** Identifies what a schema says in one direction, whatever the order of its keys. */
+function digest(value: unknown, direction: Direction, known: WeakMap<object, string>): string {
+  if (!value || typeof value !== "object") return JSON.stringify(value) ?? "";
+  let result = known.get(value);
+  if (result === undefined) {
+    const parts = Array.isArray(value)
+      ? value.map((item) => digest(item, direction, known))
+      : Object.keys(value)
+          .sort()
+          .filter((key) => !omitted((value as Json)[key] ?? {}, direction))
+          .map((key) => {
+            const item = (value as Json)[key];
+            const unordered = key === "required" && Array.isArray(item);
+            return `${key}:${digest(unordered ? [...item].sort() : item, direction, known)}`;
+          });
+    known.set(value, (result = sha256(JSON.stringify([Array.isArray(value), parts]))));
+  }
+  return result;
+}
+function shareType(schemas: Json, schema: Json, direction: Direction, type: string): string {
+  let shared = sharedTypes.get(schemas);
+  if (!shared) {
+    const digests = { request: new WeakMap(), response: new WeakMap() };
+    sharedTypes.set(schemas, (shared = { types: new Map(), digests }));
+  }
+  const lines = type.split("\n").sort().join("\n");
+  const name = `Shared$${sha256(digest(schema, direction, shared.digests[direction]) + lines)}`;
+  if (!shared.types.has(name)) shared.types.set(name, type);
+  return name;
+}
+/** Adds to a file the declarations of the shared types that it uses. */
+function declareShared(schemas: Json, source: string): string {
+  const types = sharedTypes.get(schemas)?.types;
+  const used = new Set<string>();
+  const visit = (text: string) => {
+    for (const [name] of text.matchAll(/Shared\$[0-9a-f]{16}/g))
+      if (!used.has(name) && types?.has(name)) {
+        used.add(name);
+        visit(types.get(name)!);
+      }
+  };
+  visit(source);
+  const declarations = [...used].sort().map((name) => `\ntype ${name} = ${types!.get(name)};\n`);
+  return source + declarations.join("");
 }
 const omitted = (property: Json, direction: Direction) =>
   direction === "request" ? property.readOnly : property.writeOnly;
@@ -146,10 +188,10 @@ function schemaType(
     const declared = Object.entries<Json>(schema.properties ?? {}).filter(
       ([, value]) => !omitted(value, direction),
     );
-    const properties = declared.map(
-      ([key, value]) =>
-        `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${schemaType(schemas, value, `${at}/properties/${key}`, direction, references)};`,
+    const types = declared.map(([key, value]) =>
+      schemaType(schemas, value, `${at}/properties/${key}`, direction, references),
     );
+    let signature: string | undefined;
     const additional = indexSchema(schema);
     if (additional) {
       const index = schemaType(
@@ -159,15 +201,23 @@ function schemaType(
         direction,
         references,
       );
-      // TypeScript requires every declared property to fit the index signature.
-      const fits = assignableTypes(schemas, direction);
+      // TypeScript requires every declared property to fit the index signature,
+      // so their types join it unless one is plainly there already.
       const union = new Set([index]);
-      for (const [, value] of declared)
-        if (!fits(value, additional))
-          union.add(schemaType(schemas, value, at, direction, references));
+      const members = new Set(/[{(<&]/.test(index) ? [index] : index.split(" | "));
+      types.forEach((type, i) => {
+        if (members.has(type)) return;
+        if (type.includes("{") && type.length > 120)
+          types[i] = shareType(schemas, declared[i]![1], direction, type);
+        union.add(types[i]!);
+      });
       if (declared.some(([key]) => !required.has(key))) union.add("undefined");
-      properties.push(`  [key: string]: ${[...union].join(" | ")};`);
+      signature = `  [key: string]: ${[...union].join(" | ")};`;
     }
+    const properties = declared.map(
+      ([key], i) => `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${types[i]};`,
+    );
+    if (signature) properties.push(signature);
     type = `{\n${properties.join("\n")}\n}`;
   } else if (!schema.type) fail("Unsupported schema without a type", at);
   else fail(`Unsupported schema type ${schema.type}`, at);
@@ -228,7 +278,7 @@ function operationTypeNames(paths: Json, taken: Set<string>) {
   for (const path of Object.keys(paths).sort())
     for (const method of METHODS) {
       const operation = paths[path]?.[method];
-      if (typeof operation?.operationId !== "string") continue;
+      if (typeof operation?.operationId !== "string" || redirectsOnly(operation)) continue;
       for (const suffix of operationTypeSuffixes(paths[path], operation))
         declarations.push({
           key: `${operation.operationId}\0${suffix}`,
@@ -1215,15 +1265,23 @@ export function generateFiles(
       : `  ${id}: ${expression},`,
   );
   const files: ReturnType<typeof generateFiles> = {
-    "schemas.ts": moduleSource(spellArray(`${schemaLines.join("\n\n")}\n`, names)),
+    "schemas.ts": moduleSource(
+      spellArray(declareShared(schemas, `${schemaLines.join("\n\n")}\n`), names),
+    ),
     "operations.ts": moduleSource(
       spellArray(
-        `${operationSchemaReferences.size ? `import type { ${[...operationSchemaReferences].sort().join(", ")} } from "./schemas";\n\n` : ""}${operationTypes.join("\n\n")}\n`,
+        declareShared(
+          schemas,
+          `${operationSchemaReferences.size ? `import type { ${[...operationSchemaReferences].sort().join(", ")} } from "./schemas";\n\n` : ""}${operationTypes.join("\n\n")}\n`,
+        ),
         operationSchemaReferences,
       ),
     ),
     "api.ts": spellArray(
-      `${fetchImports(ungrouped)}${groupImports}${renderEndpointDefinitions(ungrouped, ".")}export const api = defineApi({\n${descriptors.join("\n")}\n}, ${metadata});\n\nexport const createApiClient = (options?: ${clientOptions(ungrouped)}) => createClient(api, options);\n`,
+      declareShared(
+        schemas,
+        `${fetchImports(ungrouped)}${groupImports}${renderEndpointDefinitions(ungrouped, ".")}export const api = defineApi({\n${descriptors.join("\n")}\n}, ${metadata});\n\nexport const createApiClient = (options?: ${clientOptions(ungrouped)}) => createClient(api, options);\n`,
+      ),
       ungrouped.schemaReferences,
     ),
     "index.ts": `export * from "./schemas";\nexport * from "./operations";\nexport { api, createApiClient } from "./api";\n`,
@@ -1239,7 +1297,10 @@ export function generateFiles(
       ({ id }) => `  [${JSON.stringify(id)}]: builders.${id}(),`,
     );
     files[path] = spellArray(
-      `${fetchImports(module)}${renderEndpointDefinitions(module, "..")}export const builders = {\n${builders.join("\n")}\n};\n\nexport const createApiClient = (options?: ${clientOptions(module)}) => createClient(defineApi({\n${endpoints.join("\n")}\n}, ${metadata}), options);\n`,
+      declareShared(
+        schemas,
+        `${fetchImports(module)}${renderEndpointDefinitions(module, "..")}export const builders = {\n${builders.join("\n")}\n};\n\nexport const createApiClient = (options?: ${clientOptions(module)}) => createClient(defineApi({\n${endpoints.join("\n")}\n}, ${metadata}), options);\n`,
+      ),
       module.schemaReferences,
     );
     return path;

@@ -87,7 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operations now type-checks through its `index.ts`.
 - A schema with declared properties and an `additionalProperties` schema of a
   different type now type-checks. Its index signature also lists the declared
-  property types that do not fit, and `undefined` when a property is optional.
+  property types, and `undefined` when a property is optional, so with
+  `exactOptionalPropertyTypes` reading an unknown key can now give `undefined`.
+  A long object type that would be written twice gets a `Shared$` name.
   `additionalProperties: {}` means the same as `true`.
 - The `oneOf`, `anyOf` and other unions inside an `allOf` are parenthesized, so
   the type requires every member of the `allOf`.

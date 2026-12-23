@@ -1,5 +1,4 @@
-import { indexSchema } from "./assignable";
-import { isAlias, isAnnotation } from "./external-schemas";
+import { indexSchema, isAlias, isAnnotation } from "./external-schemas";
 
 type Json = Record<string, any>;
 

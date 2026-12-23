@@ -104,30 +104,90 @@ describe("index signatures TypeScript accepts as written", () => {
         ),
       },
     ],
-  ])("keeps the additionalProperties type for %s", (_label, property, additional) => {
-    const lastIndex = (x: Json) => {
-      const source = generateFiles(spec({ Base: base, Derived: derived, X: x }))["schemas.ts"];
-      return source.slice(source.lastIndexOf("  [key: string]: "));
-    };
-    expect(
-      lastIndex(object({ a: property }, { required: ["a"], additionalProperties: additional })),
-    ).toBe(lastIndex({ type: "object", additionalProperties: additional }));
-  });
+  ])(
+    "reads the index of %s as the additionalProperties type",
+    async (_label, property, other) => {
+      const x = object({ a: property }, { required: ["a"], additionalProperties: other });
+      const files = generateFiles(spec({ Base: base, Derived: derived, Other: other, X: x }));
+      await expectClientsToTypecheck([
+        {
+          files,
+          consumer:
+            'import type { Other, X } from "./schemas";\nexport const read: Other = null! as X["zz"];\n',
+        },
+      ]);
+    },
+    30_000,
+  );
 
-  it("compares many schemas that refer to each other quickly", () => {
-    const schemas: Json = {};
-    const count = 14;
-    for (const side of ["A", "B"])
-      for (let at = 0; at < count; at++) {
-        const properties: Json = {};
-        for (let to = 0; to < count; to++) properties[`p${to}`] = ref(`${side}${to}`);
-        schemas[`${side}${at}`] = object(properties, { required: Object.keys(properties) });
-      }
-    schemas.X = object({ a: ref("A0") }, { required: ["a"], additionalProperties: ref("B0") });
-    const started = performance.now();
-    generateFiles(spec(schemas));
-    expect(performance.now() - started).toBeLessThan(2_000);
-  }, 10_000);
+  it("accepts literals and variables whose types are similar objects", async () => {
+    const string = { type: "string" };
+    const x = object(
+      {
+        f1: object({ s: string, p: { type: "array", items: string } }, { required: ["s"] }),
+        f0: object({ p: string }),
+      },
+      { required: ["f1", "f0"], additionalProperties: object({ s: string }) },
+    );
+    await expectClientsToTypecheck([
+      {
+        files: generateFiles(spec({ X: x })),
+        consumer: [
+          'import type { X } from "./schemas";',
+          'export const literal: X = { f1: { s: "", p: ["a"] }, f0: { p: "" }, zz: { s: "" } };',
+          'const variable = { f1: { s: "", p: ["a"] }, f0: { p: "" }, zz: { s: "" } };',
+          "export const assigned: X = variable;",
+          "",
+        ].join("\n"),
+      },
+    ]);
+  }, 30_000);
+
+  it("names a long property type that the index signature repeats", async () => {
+    const string = { type: "string" };
+    const long = (keys: string[]) =>
+      object(Object.fromEntries(keys.map((key) => [key.repeat(40), string])), {
+        required: keys.map((key) => key.repeat(40)),
+      });
+    const inline = object(
+      { nested: long(["a", "b", "c"]) },
+      { required: ["nested"], additionalProperties: string },
+    );
+    const files = generateFiles(
+      spec(
+        { X: inline },
+        {
+          "/x": {
+            post: {
+              operationId: "send",
+              requestBody: jsonContent(inline),
+              responses: { "200": jsonContent(inline) },
+            },
+          },
+        },
+      ),
+    );
+    const names = new Set<string>();
+    for (const file of ["schemas.ts", "operations.ts", "api.ts"] as const) {
+      const [name] = /Shared\$[0-9a-f]{16}/.exec(files[file])!;
+      expect(files[file].split(`type ${name} = `)).toHaveLength(2);
+      expect(files[file].split("a".repeat(40) + '": string')).toHaveLength(2);
+      names.add(name!);
+    }
+    expect(names.size).toBe(1);
+    const reordered = generateFiles(
+      spec({
+        X: {
+          ...inline,
+          properties: {
+            nested: long(["c", "b", "a"]),
+          },
+        },
+      }),
+    );
+    expect(reordered["schemas.ts"]).toContain([...names][0]);
+    await expectClientsToTypecheck([{ files }]);
+  }, 30_000);
 
   it("treats an empty additionalProperties schema as true", () => {
     const document = (additional: unknown) =>
