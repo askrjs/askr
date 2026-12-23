@@ -345,26 +345,31 @@ const controls = (trigger: HTMLElement) => {
   return id === null ? null : document.getElementById(id);
 };
 
-async function openAndClose(family: Family, root: HTMLElement, id: string) {
+async function openAndClose(
+  family: Family,
+  root: HTMLElement,
+  id: string,
+  missing = liveDangling
+) {
   const find = () => root.querySelector<HTMLElement>(`[data-part="${id}"]`)!;
   const isTooltip = family.name === 'tooltip';
   if (find().getAttribute('data-state') === 'open') {
     if (!isTooltip) expect(controls(find())).not.toBeNull();
     (family.close ?? family.toggle)(find());
     await settle();
-    expect(liveDangling()).toEqual([]);
-    (document.activeElement as HTMLElement | null)?.blur();
+    expect(missing()).toEqual([]);
+    ((find().getRootNode() as Document).activeElement as HTMLElement)?.blur();
     await settle();
   }
   family.toggle(find());
   await settle();
-  expect(liveDangling()).toEqual([]);
+  expect(missing()).toEqual([]);
   if (!isTooltip && family.name !== 'hover-card') {
     expect(controls(find())).not.toBeNull();
   }
   (family.close ?? family.toggle)(find());
   await settle();
-  expect(liveDangling()).toEqual([]);
+  expect(missing()).toEqual([]);
 }
 
 const variants = [
@@ -562,4 +567,35 @@ test('should open, choose and close a hydrated select and dropdown', async () =>
   await settle();
   expect(chosen).toBe(1);
   expect(find('act').hasAttribute('aria-controls')).toBe(false);
+});
+
+// Nothing in a shadow root can be found through `document`.
+describe.each(families)('$name in a shadow root', (family) => {
+  test.each(variants)(
+    'should hydrate (open=$defaultOpen force=$forceMount portal=$portal)',
+    async ({ defaultOpen, forceMount, portal }) => {
+      const outer = host();
+      const root = document.createElement('div');
+      const shadow = outer.attachShadow({ mode: 'open' });
+      shadow.append(root);
+      mounted.push(root);
+      const id = `${family.name}-shadow`;
+      const registry = createRouteRegistry(() =>
+        route(
+          '/',
+          () => family.render({ id, defaultOpen, forceMount, portal }) as never
+        )
+      );
+      root.innerHTML = renderToString({ url: window.location.href, registry });
+      const trigger = () =>
+        root.querySelector<HTMLElement>(`[data-part="${id}"]`)!;
+      const server = trigger().getAttribute('aria-controls');
+
+      await hydrateSPA({ root, registry, hydrate: { verifyMarkup: true } });
+      await settle();
+
+      expect(trigger().getAttribute('aria-controls')).toBe(server);
+      expect(dangling(root, (name) => shadow.getElementById(name))).toEqual([]);
+    }
+  );
 });

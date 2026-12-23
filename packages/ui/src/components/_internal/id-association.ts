@@ -1,28 +1,32 @@
 /**
- * The ID `aria-controls` may name right now, or `undefined` when there is
- * nothing to control. A part that is not registered yet still counts when its
- * element is in the document, which is the case while hydrating server markup.
+ * What `aria-controls` may name when the trigger renders: the attached content,
+ * or else the ID the content has just rendered with. Nothing is looked up in the
+ * document, which cannot see into a shadow root.
  */
 export function controlledPartId(
   content: Element | null | undefined,
-  contentId: string
+  rendered: { value: string | undefined }
 ): string | undefined {
-  if (content?.isConnected) return content.id || undefined;
-  if (typeof document === 'undefined') return undefined;
-  return document.getElementById(contentId) ? contentId : undefined;
+  if (!content) return rendered.value;
+  return content.isConnected ? content.id || undefined : undefined;
 }
 
-/** Point an automatic `aria-controls` at the content, or remove it. */
+/**
+ * Follow the content's ref. Refs attach in tree order, so content that is not
+ * attached only removes the attribute once it has `detached`.
+ */
 export function syncControlsAssociation(
   trigger: Element | null | undefined,
   content: Element | null | undefined,
-  contentId: string,
-  automatic: boolean
+  automatic: boolean,
+  detached = false
 ) {
-  if (!trigger || !automatic) return;
-  const id = controlledPartId(content, contentId);
-  if (id === undefined) trigger.removeAttribute('aria-controls');
-  else trigger.setAttribute('aria-controls', id);
+  if (!trigger || !automatic || (!content && !detached)) return;
+  if (content?.isConnected && content.id) {
+    trigger.setAttribute('aria-controls', content.id);
+  } else {
+    trigger.removeAttribute('aria-controls');
+  }
 }
 
 /** Update an automatically managed ARIA link after its part nodes commit. */

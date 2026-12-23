@@ -77,12 +77,12 @@ export function HoverCard(props: HoverCardProps) {
   const portal = getPersistentPortal(overlayIdentity);
   const overlayNodes = getOverlayNodes(overlayIdentity);
   const associations = state({ controls: true, label: true })();
-  const syncAssociations = () => {
+  const syncAssociations = (detached?: boolean) => {
     syncControlsAssociation(
       overlayNodes.trigger,
       overlayNodes.content,
-      contentId,
-      associations.controls
+      associations.controls,
+      detached
     );
     syncIdAssociation(
       overlayNodes.content,
@@ -228,7 +228,7 @@ export function HoverCard(props: HoverCardProps) {
     triggerId,
     contentId,
     controlledContentId: () =>
-      controlledPartId(overlayNodes.content, contentId),
+      controlledPartId(overlayNodes.content, ssrContent.cell),
     ssrTrigger: withCommittedIdSync(ssrTrigger),
     ssrContent: withCommittedIdSync(ssrContent),
     portal,
@@ -248,7 +248,7 @@ export function HoverCard(props: HoverCardProps) {
       registerOverlayNode(overlayIdentity, 'content', node, contentNodeOwner);
       if (node && overlayNodes.content === node)
         associations.label = automaticLabel;
-      syncAssociations();
+      syncAssociations(node === null);
     },
     getTriggerNode: () => overlayNodes.trigger,
     getContentNode: () => overlayNodes.content,

@@ -20,7 +20,7 @@ import {
   type ControlledPart,
 } from '../_internal/controlled-part';
 import {
-  registerSsrPartId,
+  registerRenderedPartId,
   setSsrIdAssociation,
   ssrAttributeRootProps,
 } from '../_internal/ssr-id-association';
@@ -97,7 +97,7 @@ export function Collapsible(props: CollapsibleProps) {
     setOpen: openState.set,
     disabled,
     contentId,
-    controlled: createControlledPart(contentId),
+    controlled: createControlledPart(),
   };
 
   return (
@@ -228,9 +228,11 @@ export function CollapsibleContent(
   });
   motion.bind(finalProps);
   // Only rendered content is a target for the trigger's `aria-controls`.
-  if (motion.mounted) {
-    registerSsrPartId(finalProps, root.controlled.ssrContent);
-  }
+  registerRenderedPartId(
+    finalProps,
+    root.controlled.ssrContent,
+    motion.mounted
+  );
 
   return (
     <Presence present={motion.mounted}>

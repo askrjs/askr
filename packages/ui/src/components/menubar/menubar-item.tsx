@@ -466,7 +466,7 @@ export function MenubarSubTrigger(
   if (typeof nativeId === 'function') {
     (finalProps as Record<string, unknown>).id = () => {
       const id = nativeId();
-      queueMicrotask(sub.idAssociation.sync);
+      queueMicrotask(() => sub.idAssociation.sync());
       return id;
     };
   }

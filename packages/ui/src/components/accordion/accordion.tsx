@@ -36,7 +36,7 @@ import {
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
 import { createControlledPart } from '../_internal/controlled-part';
 import {
-  registerSsrPartId,
+  registerRenderedPartId,
   setSsrIdAssociation,
   ssrAttributeRootProps,
 } from '../_internal/ssr-id-association';
@@ -353,7 +353,7 @@ export function AccordionItem(props: AccordionItemProps): JSX.Element {
     itemId,
     triggerId,
     contentId,
-    controlled: createControlledPart(contentId),
+    controlled: createControlledPart(),
   };
   const finalProps = mergeProps(rest, {
     ref: composeRefs(ref, (node: HTMLDivElement | null) => {
@@ -589,9 +589,11 @@ export function AccordionContent(
   });
   motion.bind(finalProps);
   // Only rendered content is a target for the trigger's `aria-controls`.
-  if (motion.mounted) {
-    registerSsrPartId(finalProps, item.controlled.ssrContent);
-  }
+  registerRenderedPartId(
+    finalProps,
+    item.controlled.ssrContent,
+    motion.mounted
+  );
 
   return (
     <Presence present={motion.mounted}>

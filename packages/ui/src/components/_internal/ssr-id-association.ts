@@ -60,6 +60,16 @@ export function registerSsrPartId(
   }
 }
 
+/** Register a content part's ID, or nothing while the part does not render. */
+export function registerRenderedPartId(
+  props: object,
+  registration: SsrIdRegistration,
+  rendered: boolean
+) {
+  if (rendered) registerSsrPartId(props, registration);
+  else registration.register(undefined, getSignal());
+}
+
 /** Defer only a library-derived ARIA reference, never a caller attribute. */
 export function setSsrIdAssociation(
   props: object,

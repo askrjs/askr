@@ -38,7 +38,7 @@ export type SelectRootContextValue = {
   overlayIdentity: object;
   idAssociation: {
     automatic: { controls: boolean };
-    sync: () => void;
+    sync: (detached?: boolean) => void;
     ssrContentId: SsrIdRegistration;
   };
   open: boolean;

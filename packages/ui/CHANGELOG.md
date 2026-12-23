@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of staying on the fallback, and an image with only `srcset` is no longer
   reported as an error.
 - Server-rendered pages with a `Select` or `Dropdown` hydrate with markup
-  verification on. `aria-controls` on the triggers of `Select`, `Dropdown`,
+  verification on, inside a shadow root as well. `aria-controls` on the triggers of `Select`, `Dropdown`,
   `Popover`, `HoverCard`, `Dialog`, `AlertDialog`, `Menubar`, `Collapsible` and
   `Accordion` is now present only while the content is rendered, including
   force-mounted content, so it never names a missing element. Code that read it

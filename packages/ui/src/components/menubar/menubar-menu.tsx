@@ -317,7 +317,7 @@ export function MenubarTrigger(
   if (typeof nativeId === 'function') {
     (finalProps as Record<string, unknown>).id = () => {
       const id = nativeId();
-      queueMicrotask(menu.idAssociation.sync);
+      queueMicrotask(() => menu.idAssociation.sync());
       return id;
     };
   }

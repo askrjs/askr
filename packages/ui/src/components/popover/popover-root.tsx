@@ -58,10 +58,10 @@ export function Popover(props: PopoverProps) {
   const triggerNodeOwner = {};
   const contentNodeOwner = {};
   let contentPosition: PopoverPositionOptions = resolvePopoverPositionOptions();
-  const syncAssociations = () => {
+  const syncAssociations = (detached?: boolean) => {
     const trigger = overlayNodes.trigger;
     const content = overlayNodes.content;
-    syncControlsAssociation(trigger, content, contentId, associations.controls);
+    syncControlsAssociation(trigger, content, associations.controls, detached);
     syncIdAssociation(content, trigger, 'aria-labelledby', associations.label);
   };
 
@@ -103,7 +103,7 @@ export function Popover(props: PopoverProps) {
     triggerId,
     contentId,
     controlledContentId: () =>
-      controlledPartId(overlayNodes.content, contentId),
+      controlledPartId(overlayNodes.content, ssrContent.cell),
     ssrTrigger: withCommittedIdSync(ssrTrigger),
     ssrContent: withCommittedIdSync(ssrContent),
     portal,
@@ -124,7 +124,7 @@ export function Popover(props: PopoverProps) {
     setContentNode: (node: HTMLElement | null, automaticLabel: boolean) => {
       registerOverlayNode(overlayIdentity, 'content', node, contentNodeOwner);
       if (node) associations.label = automaticLabel;
-      syncAssociations();
+      syncAssociations(node === null);
     },
     syncPosition: () => {
       if (overlayNodes.content) {

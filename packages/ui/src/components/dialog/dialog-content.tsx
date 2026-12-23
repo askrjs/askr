@@ -10,7 +10,7 @@ import {
 import { DialogLayer } from '../dismissable-layer/dismissable-layer';
 import { FocusScope } from '../focus-scope';
 import {
-  registerSsrPartId,
+  registerRenderedPartId,
   setSsrIdAssociation,
 } from '../_internal/ssr-id-association';
 import { readDialogChildRef, readDialogRootContext } from './dialog.shared';
@@ -89,7 +89,7 @@ export function DialogContent(
   motion.bind(finalProps);
   (finalProps as Record<PropertyKey, unknown>)[SSR_CHILDREN_BEFORE_ATTRS] =
     true;
-  if (motion.mounted) registerSsrPartId(finalProps, root.ssrContent);
+  registerRenderedPartId(finalProps, root.ssrContent, motion.mounted);
   setSsrIdAssociation(
     finalProps,
     'aria-labelledby',

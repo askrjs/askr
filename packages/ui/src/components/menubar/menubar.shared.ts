@@ -80,7 +80,7 @@ export type MenubarRootRenderContextValue = {
 /** Shape of the Menubar Menu Context Value. */
 export type MenubarIdAssociation = {
   automatic: { controls: boolean; labelledBy: boolean };
-  sync: () => void;
+  sync: (detached?: boolean) => void;
   ssrTriggerId: SsrIdRegistration;
   ssrContentId: SsrIdRegistration;
   controlledContentId: () => string | undefined;
@@ -99,14 +99,14 @@ export function createMenubarIdAssociation(
     ssrTriggerId,
     ssrContentId,
     controlledContentId: () =>
-      controlledPartId(getOverlayNodes(identity).content, contentId),
-    sync: () => {
+      controlledPartId(getOverlayNodes(identity).content, ssrContentId.cell),
+    sync: (detached) => {
       const nodes = getOverlayNodes(identity);
       syncControlsAssociation(
         nodes.trigger,
         nodes.content,
-        contentId,
-        automatic.controls
+        automatic.controls,
+        detached
       );
       syncIdAssociation(
         nodes.content,

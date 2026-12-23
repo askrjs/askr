@@ -55,13 +55,13 @@ export function Dropdown(props: DropdownProps) {
   const automaticIds = state({ controls: true })();
   const ssrContentId = state(createSsrIdRegistration())();
   const contentId = resolvePartId(dropdownId, 'content');
-  const syncPartIds = () => {
+  const syncPartIds = (detached?: boolean) => {
     const nodes = getOverlayNodes(overlayIdentity);
     syncControlsAssociation(
       nodes.trigger,
       nodes.content,
-      contentId,
-      automaticIds.controls
+      automaticIds.controls,
+      detached
     );
   };
   const cleanupSignal = getSignal();
@@ -119,7 +119,10 @@ export function Dropdown(props: DropdownProps) {
     setOpen,
     contentId,
     controlledContentId: () =>
-      controlledPartId(getOverlayNodes(overlayIdentity).content, contentId),
+      controlledPartId(
+        getOverlayNodes(overlayIdentity).content,
+        ssrContentId.cell
+      ),
     portal: getPersistentPortal(overlayIdentity),
     setCurrentIndex,
     focusItem,

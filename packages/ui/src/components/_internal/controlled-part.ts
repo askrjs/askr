@@ -14,24 +14,24 @@ export type ControlledPart = {
 };
 
 /** Must be called by the component that owns both parts, on every render. */
-export function createControlledPart(contentId: string): ControlledPart {
+export function createControlledPart(): ControlledPart {
   const nodes = state<{
     trigger: Element | null;
     content: Element | null;
     automatic: boolean;
   }>({ trigger: null, content: null, automatic: true })();
   const ssrContent = state(createSsrIdRegistration())();
-  const sync = () =>
+  const sync = (detached?: boolean) =>
     syncControlsAssociation(
       nodes.trigger,
       nodes.content,
-      contentId,
-      nodes.automatic
+      nodes.automatic,
+      detached
     );
 
   return {
     ssrContent,
-    controlledContentId: () => controlledPartId(nodes.content, contentId),
+    controlledContentId: () => controlledPartId(nodes.content, ssrContent.cell),
     setTriggerNode(node, automatic) {
       nodes.trigger = node;
       nodes.automatic = automatic;
@@ -39,7 +39,7 @@ export function createControlledPart(contentId: string): ControlledPart {
     },
     setContentNode(node) {
       nodes.content = node;
-      sync();
+      sync(node === null);
     },
   };
 }

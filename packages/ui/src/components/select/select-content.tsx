@@ -9,7 +9,7 @@ import {
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import { mergeComponentProps } from '../_internal/component-props';
 import { collectJsxElements } from '../_internal/jsx';
-import { registerSsrPartId } from '../_internal/ssr-id-association';
+import { registerRenderedPartId } from '../_internal/ssr-id-association';
 import { trackCompositeOrder } from '../_internal/virtual-composite';
 import { rovingFocus } from '../_internal/roving-focus';
 import { DismissableLayer } from '../dismissable-layer';
@@ -114,7 +114,7 @@ export function SelectContent(
           node,
           overlayNodeOwner
         );
-        root.idAssociation.sync();
+        root.idAssociation.sync(node === null);
         if (node && root.open) {
           syncOverlayPosition(root.overlayIdentity, root.selectId, {
             side,
@@ -187,6 +187,11 @@ export function SelectContent(
   if (!motion.mounted) {
     const options = closedOptions(children);
     if (options.some((element) => element.type === For)) {
+      registerRenderedPartId(
+        finalProps,
+        root.idAssociation.ssrContentId,
+        false
+      );
       return (
         <SelectRenderContext value={{ ...renderContext, collectOnly: true }}>
           <div hidden inert>
@@ -197,16 +202,18 @@ export function SelectContent(
     }
   }
   // Only rendered content is a target for the trigger's `aria-controls`.
-  if (motion.mounted) {
-    registerSsrPartId(finalProps, root.idAssociation.ssrContentId);
-    const nativeId = (finalProps as Record<string, unknown>).id;
-    if (typeof nativeId === 'function') {
-      (finalProps as Record<string, unknown>).id = () => {
-        const id = nativeId();
-        queueMicrotask(root.idAssociation.sync);
-        return id;
-      };
-    }
+  registerRenderedPartId(
+    finalProps,
+    root.idAssociation.ssrContentId,
+    motion.mounted
+  );
+  const nativeId = (finalProps as Record<string, unknown>).id;
+  if (motion.mounted && typeof nativeId === 'function') {
+    (finalProps as Record<string, unknown>).id = () => {
+      const id = nativeId();
+      queueMicrotask(() => root.idAssociation.sync());
+      return id;
+    };
   }
   const contentNode = asChild ? (
     <Slot asChild {...finalProps} children={children} />

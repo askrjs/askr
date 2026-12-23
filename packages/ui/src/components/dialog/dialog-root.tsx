@@ -127,7 +127,7 @@ export function Dialog(props: DialogProps) {
   const triggerNodeOwner = {};
   const contentNodeOwner = {};
   const position: DialogPositionOptions = resolveDialogPositionOptions();
-  const syncLabelAttributes = () => {
+  const syncLabelAttributes = (detached?: boolean) => {
     syncDialogLabelAttributes(
       overlayNodes.content,
       overlayNodes.title,
@@ -137,13 +137,13 @@ export function Dialog(props: DialogProps) {
     syncControlsAssociation(
       overlayNodes.trigger,
       overlayNodes.content,
-      contentId,
-      contentAssociations.controls
+      contentAssociations.controls,
+      detached
     );
   };
-  const syncLabelAttributesSoon = () => {
-    syncLabelAttributes();
-    scheduleDialogPortalSync(syncLabelAttributes);
+  const syncLabelAttributesSoon = (detached?: boolean) => {
+    syncLabelAttributes(detached);
+    scheduleDialogPortalSync(() => syncLabelAttributes());
   };
   const withCommittedIdSync = (
     registration: SsrIdRegistration
@@ -181,7 +181,7 @@ export function Dialog(props: DialogProps) {
     ssrTitle: withCommittedIdSync(ssrTitle),
     ssrDescription: withCommittedIdSync(ssrDescription),
     ssrContent: withCommittedIdSync(ssrContent),
-    getContentId: () => controlledPartId(overlayNodes.content, contentId),
+    getContentId: () => controlledPartId(overlayNodes.content, ssrContent.cell),
     getTitleId: () =>
       overlayNodes.title?.isConnected
         ? overlayNodes.title.id || undefined
@@ -220,7 +220,7 @@ export function Dialog(props: DialogProps) {
         contentAssociations.title = associations.title;
         contentAssociations.description = associations.description;
       }
-      syncLabelAttributesSoon();
+      syncLabelAttributesSoon(node === null);
     },
     syncPosition: () => {
       if (overlayNodes.content) {
