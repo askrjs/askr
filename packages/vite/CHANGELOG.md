@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-## 0.8.0 - 2026-12-23
-
 ### Fixed
 
 - A cached image variant that was cut short, or that another build was still
@@ -19,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer fails the build. The image is encoded again next time.
 - Builds with `optimizeTemplates` no longer slow down quadratically as a module
   repeats more class and style literals. Output and source maps are unchanged.
+
+## 0.8.0 - 2026-12-23
+
+### Fixed
+
 - A `.jsx` or `.tsx` file that imports `jsx`, `jsxs` or `Fragment`, or declares its own, now builds.
   The plugin no longer adds its own import of those names to every file; the automatic JSX runtime
   imports what the markup needs. A file that used one of the three names without importing it must
