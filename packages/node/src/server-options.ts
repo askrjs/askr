@@ -1,4 +1,4 @@
-import type { Server, ServerOptions } from "node:http";
+import type { IncomingMessage, Server, ServerOptions } from "node:http";
 import type { ListenOptions } from "./contracts.js";
 
 function timeout(value: number | undefined, name: string): number | undefined {
@@ -6,6 +6,21 @@ function timeout(value: number | undefined, name: string): number | undefined {
   if (!Number.isSafeInteger(value) || value < 0)
     throw new TypeError(`${name} must be a non-negative safe integer.`);
   return value;
+}
+
+/** Whether a request offers the one protocol the built-in WebSocket support speaks. */
+export function isWebSocketUpgrade(request: IncomingMessage): boolean {
+  return request.headers.upgrade?.toLowerCase() === "websocket";
+}
+
+/**
+ * Node takes a request with any `Upgrade` header away from the request handler once an `upgrade`
+ * listener exists. Other offers, such as `h2c`, stay ordinary requests unless the application
+ * added a listener of its own.
+ */
+function shouldUpgrade(this: Server, request: IncomingMessage): boolean {
+  const listeners = this.listenerCount("upgrade");
+  return listeners > 1 || (listeners === 1 && isWebSocketUpgrade(request));
 }
 
 export function resolveServerOptions(options: ListenOptions): ServerOptions {
@@ -25,6 +40,7 @@ export function resolveServerOptions(options: ListenOptions): ServerOptions {
     headersTimeout,
     keepAliveTimeout,
     connectionsCheckingInterval: enforced.length ? Math.min(1_000, ...enforced) : undefined,
+    shouldUpgradeCallback: options.websocket ? shouldUpgrade : undefined,
   };
 }
 

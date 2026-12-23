@@ -91,6 +91,9 @@ Enable the built-in `ws` transport with `websocket: true`. It defaults to a
 `websocket: { closeTimeout, maxPayload, maxRejectionBodyBytes, perMessageDeflate }` to override
 those settings. Rejected upgrade bodies are capped at 64 KiB by default. Shutdown gives clients five
 seconds to complete the close handshake by default, then terminates any remaining connections.
+A request offering another protocol, such as `Upgrade: h2c`, is answered over HTTP/1.1 unless you
+add your own `upgrade` listener to the server.
+
 Upgrades require an `Origin`. The request origin is allowed by default; set
 `websocket.allowedOrigins` to a canonical allowlist when trusted browser origins differ from the
 application origin.

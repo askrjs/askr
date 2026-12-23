@@ -10,6 +10,8 @@
 
 ### Fixed
 
+- Answer a request that offers another protocol, such as `Upgrade: h2c`, as an ordinary HTTP
+  request when `websocket` is enabled. It was rejected with 403 and lost its body.
 - Give a POST, PUT, PATCH or DELETE that carries no body a `null` request body, as
   `app.fetch` does. Optional declared bodies and body-less provider logout no longer answer 400.
 - Finish `server.close()`, `serve().close()` and SIGTERM while an event stream is open. The

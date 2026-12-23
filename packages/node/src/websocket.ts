@@ -4,6 +4,7 @@ import type { ServerApp, ServerContext, WebSocketHandler } from "@askrjs/server"
 import { WebSocket, WebSocketServer } from "ws";
 import type { NodeHandlerOptions, NodeWebSocketOptions } from "./contracts.js";
 import { prepareNodeHandlerOptions, requestFromNode } from "./request.js";
+import { isWebSocketUpgrade } from "./server-options.js";
 import { readRejectionBody } from "./websocket-rejection.js";
 import { socketLike } from "./websocket-socket.js";
 
@@ -83,6 +84,8 @@ export function installWebSockets(
   const pending = new Map<Duplex, AbortController>();
   let closing: Promise<void> | undefined;
   const onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // Another protocol only arrives here for a listener the application added.
+    if (!isWebSocketUpgrade(request) && server.listenerCount("upgrade") > 1) return;
     if (closing) {
       socket.destroy();
       return;
