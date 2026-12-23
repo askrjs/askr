@@ -147,4 +147,37 @@ describe('forged boundary markers', () => {
     expect(render()).toBe('<main><i>loading</i></main>');
     expect(render()).toBe(render());
   });
+
+  it('should need Web Crypto only for a response with a pending boundary', async () => {
+    const original = globalThis.crypto;
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      const settled = createRouteRegistry(() => {
+        route('/', () => <p>settled</p>);
+      });
+      const result = await renderRouteRequest({
+        url: '/',
+        registry: settled,
+      });
+      expect(result.kind === 'render' && result.html).toBe('<p>settled</p>');
+
+      const pending = createRouteRegistry(() => {
+        const value = defer(new Promise<string>(() => undefined));
+        route('/', () => (
+          <Resolve value={value}>{(text) => <p>{text}</p>}</Resolve>
+        ));
+      });
+      await expect(
+        renderRouteRequest({ url: '/', registry: pending })
+      ).rejects.toThrow(/Web Crypto/);
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: original,
+      });
+    }
+  });
 });

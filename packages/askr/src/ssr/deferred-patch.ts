@@ -11,6 +11,12 @@ import type { DeferredBoundarySite } from '../common/render-context';
 
 /** 96 random bits. Never the CSP nonce: comments can be read where it is hidden. */
 export function createBoundaryToken(): string {
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new Error(
+      '[Askr] Streaming a pending Resolve needs Web Crypto ' +
+        '(globalThis.crypto.getRandomValues), which this runtime does not provide.'
+    );
+  }
   return btoa(
     String.fromCharCode(...crypto.getRandomValues(new Uint8Array(12)))
   );

@@ -554,8 +554,7 @@ async function renderRouteRequestInternal(
         [ROUTE_ERROR_OUTCOME]: routeErrorOutcome(input.transportError),
       });
     }
-    const boundaryToken = createBoundaryToken();
-    context.boundaryToken = boundaryToken;
+    context.createBoundaryToken = createBoundaryToken;
     const sink = new StringSink();
     renderSSRRouteAppToSink({
       route: { path: '', handler: input.handler },
@@ -584,7 +583,7 @@ async function renderRouteRequestInternal(
                 seed: options.seed,
                 data: context.hydrationData,
                 cspNonce,
-                boundaryToken,
+                boundaryToken: context.boundaryToken!,
                 authContext: context.authContext,
                 route: {
                   url: context.url,
