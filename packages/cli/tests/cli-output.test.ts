@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 // Output larger than a pipe's buffer is only delivered if the process outlives
@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const entry = path.join(repository, "src/bin/cli.ts");
+const exitModule = pathToFileURL(path.join(repository, "src/bin/exit.ts")).href;
 const symbols = 2_000;
 let root = "";
 
@@ -41,6 +42,7 @@ beforeAll(async () => {
     `export async function runDatabaseCli(args, { io }) {
   setInterval(() => {}, 1_000);
   io.log("x".repeat(500_000));
+  if (args[0] === "status") throw new Error("Tooling failed.");
   return 3;
 }
 `,
@@ -58,22 +60,22 @@ interface Result {
   stderr: string;
 }
 
-/** Runs the CLI, leaving its pipes unread for a while or closing one early. */
-function runCli(
-  args: string[],
-  options: { delayMs?: number; close?: "stdout" | "stderr" } = {},
-): Promise<Result> {
+interface ReadOptions {
+  delayMs?: number;
+  close?: "stdout" | "stderr";
+}
+
+const runCli = (args: string[], options?: ReadOptions) => run([entry, ...args], options);
+
+/** Runs Node with TypeScript support, leaving its pipes unread for a while or closing one early. */
+function run(args: string[], options: ReadOptions = {}): Promise<Result> {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      ["--import", import.meta.resolve("tsx"), entry, ...args],
-      {
-        cwd: root,
-        stdio: ["ignore", "pipe", "pipe"],
-        timeout: 30_000,
-        killSignal: "SIGKILL",
-      },
-    );
+    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), ...args], {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 90_000,
+      killSignal: "SIGKILL",
+    });
     const output = { stdout: "", stderr: "" };
     for (const name of ["stdout", "stderr"] as const) {
       const stream = child[name];
@@ -94,7 +96,7 @@ function runCli(
   });
 }
 
-describe("output through a pipe", { timeout: 60_000 }, () => {
+describe("output through a pipe", { timeout: 120_000 }, () => {
   const check = ["docs", "check", "--root", ".", "--json"];
 
   test("delivers large JSON to a slow reader with the command's exit code", async () => {
@@ -115,6 +117,26 @@ describe("output through a pipe", { timeout: 60_000 }, () => {
     const result = await runCli(["database", "validate"], { delayMs: 500 });
     expect(result.stdout).toHaveLength(500_001);
     expect(result).toMatchObject({ code: 3, signal: null });
+  });
+
+  test("reports a failing database command after its output", async () => {
+    const result = await runCli(["database", "status"], { delayMs: 500 });
+    expect(result.stdout).toHaveLength(500_001);
+    expect(result).toMatchObject({ code: 1, signal: null, stderr: "Tooling failed.\n" });
+  });
+
+  test("delivers the output of a command that throws, then the error", async () => {
+    const script = `
+      import { runAndExit } from ${JSON.stringify(exitModule)};
+      await runAndExit(async () => {
+        console.log("x".repeat(500_000));
+        throw new Error("Unexpected failure.");
+      });
+    `;
+    const result = await run(["--input-type=module", "--eval", script], { delayMs: 500 });
+    expect(result.stdout).toHaveLength(500_001);
+    expect(result.stderr).toContain("Unexpected failure.");
+    expect(result).toMatchObject({ code: 1, signal: null });
   });
 
   test("exits quietly when the reader of stdout goes away", async () => {

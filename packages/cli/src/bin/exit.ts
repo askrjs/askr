@@ -13,7 +13,10 @@ export async function runAndExit(command: () => Promise<number>): Promise<void> 
   // A reader that stops early (`| head`) must not turn into a crash.
   process.stdout.on("error", () => {});
   process.stderr.on("error", () => {});
-  const code = await command();
+  const code = await command().catch((error: unknown) => {
+    console.error(error);
+    return 1;
+  });
   await Promise.all([flush(process.stdout), flush(process.stderr)]);
   process.exit(code);
 }
