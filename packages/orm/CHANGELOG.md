@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- Treat `or()` with no predicates as false, and run `offset()` without `limit()` on SQLite. Both produced SQL that the database rejected. An empty `and()` is still rejected, so that a lost filter cannot match every row.
 - Split wide `insertMany` and `upsertMany` batches to SQLite's limit of 32,766 parameters. Batches of 1,000 rows with more than 32 columns failed with `too many SQL variables`.
 - Import a database module without `DATABASE_SHADOW_URL`, or with no database URL set at all. Only `generate`, `validate` and `migration create` need the shadow database, and their error says what it is for.
 - Generate and validate a SQLite schema that has a view. Both reported that the schema did not match.

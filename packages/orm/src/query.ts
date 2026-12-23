@@ -84,7 +84,10 @@ function appendQuery(target: { text: string; values: unknown[] }, query: SqlQuer
   target.values.push(...query.values);
 }
 
-function compileState(state: QueryState): {
+function compileState(
+  state: QueryState,
+  dialect: DatabaseAdapter["dialect"],
+): {
   readonly query: SqlQuery;
   readonly fields: readonly ProjectedField[];
 } {
@@ -157,6 +160,8 @@ function compileState(state: QueryState): {
   }
   if (state.offset !== undefined) {
     if (!Number.isSafeInteger(state.offset) || state.offset < 0) throw new Error("Invalid OFFSET.");
+    // SQLite reads OFFSET only after a LIMIT, where -1 is no limit.
+    if (dialect === "sqlite" && state.limit === undefined) output.text += " LIMIT -1";
     output.text += ` OFFSET ${state.offset}`;
   }
   return { query: output, fields };
@@ -324,12 +329,12 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
 
   /** Compiles the query to SQL text and parameter values without executing it. */
   toSQL(): SqlQuery {
-    return compileState(this.state).query;
+    return compileState(this.state, this.adapter.dialect).query;
   }
 
   /** Compiles and runs the query, returning all matching rows. */
   async execute(options: QueryOptions = {}): Promise<readonly Row[]> {
-    const compiled = compileState(this.state);
+    const compiled = compileState(this.state, this.adapter.dialect);
     try {
       const result = await this.adapter.execute<Record<string, unknown>>(compiled.query, options);
       return result.rows.map((row) => mapRow<Row>(row, compiled.fields, this.adapter));
@@ -345,7 +350,7 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
 
   /** Compiles the query once and returns a reusable {@link PreparedQuery} using a named prepared statement. */
   prepare(name: string): PreparedQuery<Row> {
-    const compiled = compileState(this.state);
+    const compiled = compileState(this.state, this.adapter.dialect);
     return {
       name,
       toSQL: () => compiled.query,
@@ -368,7 +373,7 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
     if (!this.adapter.stream) {
       throw new Error("This database adapter does not support streaming.");
     }
-    const compiled = compileState(this.state);
+    const compiled = compileState(this.state, this.adapter.dialect);
     const adapter = this.adapter;
     const source = this.adapter.stream<Record<string, unknown>>(compiled.query, options);
 

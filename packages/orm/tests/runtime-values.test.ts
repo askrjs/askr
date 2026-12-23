@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDatabaseClient } from "../src/client";
 import { table } from "../src/schema";
 import { integer, text } from "../src/schema";
+import { not, or } from "../src/sql";
 import { sqlite } from "../src/sqlite";
 
 async function memory() {
@@ -27,6 +28,33 @@ describe("SQLite bulk writes", () => {
     }));
     await expect(db.wide.insertMany(rows)).resolves.toEqual({ rowsAffected: 1000 });
     await expect(db.wide.upsertMany(rows)).resolves.toEqual({ rowsAffected: 1000 });
+    await db.close();
+  });
+});
+
+describe("SQLite query shapes", () => {
+  async function items() {
+    const { adapter, run } = await memory();
+    await run("CREATE TABLE items (id integer primary key, label text)");
+    await run("INSERT INTO items VALUES (1, 'a'), (2, 'b')");
+    return createDatabaseClient(
+      { items: table("items", { id: integer().primaryKey(), label: text() }) },
+      adapter,
+    );
+  }
+
+  it("treats an empty or() as false", async () => {
+    const db = await items();
+    await expect(db.items.where(or()).execute()).resolves.toEqual([]);
+    await expect(db.items.where(not(or())).execute()).resolves.toHaveLength(2);
+    await db.close();
+  });
+
+  it("skips rows with offset() when there is no limit()", async () => {
+    const db = await items();
+    const ordered = db.items.orderBy((refs) => refs.items.id);
+    await expect(ordered.offset(1).execute()).resolves.toEqual([{ id: 2, label: "b" }]);
+    await expect(ordered.limit(1).offset(1).execute()).resolves.toEqual([{ id: 2, label: "b" }]);
     await db.close();
   });
 });
