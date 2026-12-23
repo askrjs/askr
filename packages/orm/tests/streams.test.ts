@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it } from "vite-plus/test";
 import { createDatabaseClient } from "../src/client";
 import { table, text } from "../src/index";
@@ -232,3 +235,16 @@ describeDatabases("open streams", ["orm_stream_items"], (open) => {
     await settlesWithin(connect().items.insert({ id: "after" }));
   });
 });
+
+(process.env.ASKR_ORM_TEST_DATABASE_URL ? it : it.skip)(
+  "should keep the process running when an aborted stream is left while a query waits",
+  async () => {
+    const script = fileURLToPath(new URL("./fixtures/aborted-stream.fixture.ts", import.meta.url));
+    const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", script], {
+      timeout: 20_000,
+      killSignal: "SIGKILL",
+    });
+    expect(stdout).toBe("finished");
+  },
+  30_000,
+);

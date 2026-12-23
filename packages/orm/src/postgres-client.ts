@@ -22,7 +22,7 @@ export class CheckedOutClient {
 
   async query(config: unknown): Promise<QueryResult> {
     // A cursor holds the connection, so a query behind an unread stream would never run.
-    while (this.stream) await this.stream.drain();
+    await this.freeConnection();
     this.assertHealthy();
     try {
       const result = await this.client.query(config as never);
@@ -63,7 +63,7 @@ export class CheckedOutClient {
 
   /** Starts a cursor. `onEnd` runs once, when the cursor no longer needs the connection. */
   async openStream<Row>(cursor: Readable, onEnd: () => void): Promise<BufferedStream<Row>> {
-    while (this.stream) await this.stream.drain();
+    await this.freeConnection();
     this.assertHealthy();
     this.client.query(cursor as never);
     const stream: BufferedStream<Row> = new BufferedStream<Row>(this.read<Row>(cursor), () => {
@@ -73,6 +73,15 @@ export class CheckedOutClient {
     });
     this.stream = stream;
     return stream;
+  }
+
+  private async freeConnection(): Promise<void> {
+    // Each pass forgets the stream it waited for, so this cannot spin on one.
+    while (this.stream) {
+      const stream = this.stream;
+      await stream.drain();
+      if (this.stream === stream) this.stream = undefined;
+    }
   }
 
   private async *read<Row>(cursor: Readable): AsyncGenerator<Row> {
