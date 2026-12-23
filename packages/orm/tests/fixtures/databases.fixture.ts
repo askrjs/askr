@@ -10,6 +10,8 @@ import { sqlite } from "../../src/sqlite";
 export interface TestDatabase {
   readonly dialect: "postgres" | "sqlite";
   readonly adapter: DatabaseAdapter;
+  /** The `application_name` of this database's PostgreSQL connections. */
+  readonly application?: string;
   close(): Promise<void>;
 }
 
@@ -38,6 +40,7 @@ async function openPostgres(url: string, tables: string[], max: number): Promise
   return {
     dialect: "postgres",
     adapter,
+    application,
     async close() {
       const cleanup = await postgres({ url, shadowUrl: `${url}_shadow` }).open();
       try {
