@@ -5,6 +5,7 @@ import { dump } from "js-yaml";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { tsImport } from "tsx/esm/api";
+import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 
 type CliIo = Pick<Console, "error" | "log">;
@@ -225,8 +226,6 @@ export async function runOpenApiCli(
   }
 }
 
-async function main(): Promise<void> {
-  process.exit(await runOpenApiCli(process.argv.slice(2)));
+if (isDirectExecution(import.meta.url)) {
+  void runAndExit(() => runOpenApiCli(process.argv.slice(2)));
 }
-
-if (isDirectExecution(import.meta.url)) void main();

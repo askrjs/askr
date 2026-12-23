@@ -2,6 +2,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 import { getCliVersion } from "./package-version";
 import { writeFileChanges } from "../file-changes";
@@ -887,11 +888,6 @@ export async function runAddCli(
   return 1;
 }
 
-async function main(): Promise<void> {
-  const code = await runAddCli(process.argv.slice(2));
-  process.exit(code);
-}
-
 if (isDirectExecution(import.meta.url)) {
-  void main();
+  void runAndExit(() => runAddCli(process.argv.slice(2)));
 }

@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   safely, including when the action is authorized on another route, it writes
   nothing and prints the manual steps. It no longer overwrites an existing action
   test without `--force`.
+- Output longer than a pipe's buffer, such as a large `--json` report, is no
+  longer cut off when a command is piped. Commands also exit normally when the
+  reader of a pipe stops early.
 
 ## [0.7.0] - 2026-12-12
 

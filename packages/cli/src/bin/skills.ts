@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { formatSkillReviewReport, listSkillReviewPrompts, runSkillReview } from "./skill-review";
+import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 
 type CliIo = Pick<Console, "error" | "log">;
@@ -129,11 +130,6 @@ export async function runSkillsCli(
   return reviewSkills(parsed, io);
 }
 
-async function main(): Promise<void> {
-  const code = await runSkillsCli(process.argv.slice(2));
-  process.exit(code);
-}
-
 if (isDirectExecution(import.meta.url)) {
-  void main();
+  void runAndExit(() => runSkillsCli(process.argv.slice(2)));
 }
