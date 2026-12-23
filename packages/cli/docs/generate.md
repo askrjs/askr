@@ -35,6 +35,33 @@ Supported schemas include references, constants, enums, objects, arrays,
 parameters override matching `(name, in)` pairs. Path template declarations are
 validated before code is written.
 
+When a schema has both declared properties and an `additionalProperties` schema,
+TypeScript needs one index signature that fits all of them. The generated type
+is the `additionalProperties` type itself when TypeScript finds that every
+declared property fits it. Otherwise it also lists the declared property types,
+and `undefined` for an optional property without `exactOptionalPropertyTypes`.
+The validator still checks each declared property with its own schema and every
+other property with `additionalProperties`.
+
+Some recursive schemas with `additionalProperties` still do not type-check, as
+before, or type-check but reject a valid value. A long object type that would be
+written twice is declared once, under a name that starts with `Shared$`.
+
+Types are named after component schemas in PascalCase. Operation types are named
+after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
+name or another operation's type gets a numbered suffix (`CreateUserBody_2`).
+Two component schemas whose PascalCase names are equal are rejected, as are
+schemas that refer to themselves without an object or array in between.
+
+A reference to part of a component schema, such as
+`#/components/schemas/User/properties/name`, gets the type of that part. It uses
+the component named after the part (`name`) when the two are identical.
+
+A schema from another document is named after the last part of its reference.
+If another schema already has that name, it gets a number (`User2`). The first one
+that is identical to the root component of its name uses that component instead,
+and any further copy is numbered.
+
 ## Formats
 
 A `format` never stops generation. In OpenAPI 3.1 and JSON Schema it is an

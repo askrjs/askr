@@ -1,4 +1,5 @@
 import { mkdir, lstat, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
@@ -8,6 +9,7 @@ import {
   swapStagedDirectoryLocked,
   withDirectoryTargetLock,
 } from "../directory-swap";
+import { addExternalSchemas, indexSchema, pascal, type ExternalSchema } from "./external-schemas";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CHECKED_STRING_FORMATS,
@@ -15,6 +17,7 @@ import {
   redirectsOnly,
   relaxUncheckedOneOf,
 } from "./formats";
+import { pointerPart, resolvePartReferences } from "./references";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { load } from "js-yaml";
 
@@ -38,14 +41,103 @@ type SchemaReferenceCollector = {
   requestNames?: ReadonlyMap<string, string>;
   add(name: string): void;
 };
-const pascal = (name: string) => {
-  const result = name
-    .replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_, _s, c) => c.toUpperCase())
-    .replace(/[^A-Za-z0-9_$]/g, "");
-  return /^\d/.test(result) ? `_${result}` : result;
+// `index.ts` re-exports these files, so an empty one still has to be a module.
+const moduleSource = (source: string) => (source.trim() ? source : "export {};\n");
+// A schema may be named `Array`, so each file decides how to spell the global one
+// once it knows what it declares and imports. Generated text never has this
+// character otherwise, because `JSON.stringify` escapes it.
+const ARRAY = "\u0001";
+const spellArray = (source: string, declared: { has(name: string): boolean }) =>
+  source.replaceAll(ARRAY, declared.has("Array") ? "globalThis.Array" : "Array");
+const freeName = (name: string, taken: { has(name: string): boolean }) => {
+  let free = name;
+  for (let suffix = 2; taken.has(free); suffix++) free = `${name}_${suffix}`;
+  return free;
 };
+// A property type repeated in an index signature would double the output at each
+// level of nesting, so a long one gets a name. The name is made from the schema
+// and the lines of its type, so it is the same in every file and whatever the
+// order of keys. No other generated name has `$` before a letter or digit.
+type Shared = { types: Map<string, string>; digests: Record<Direction, WeakMap<object, string>> };
+const sharedTypes = new WeakMap<Json, Shared>();
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+/** Identifies what a schema says in one direction, whatever the order of its keys. */
+function digest(value: unknown, direction: Direction, known: WeakMap<object, string>): string {
+  if (!value || typeof value !== "object") return JSON.stringify(value) ?? "";
+  let result = known.get(value);
+  if (result === undefined) {
+    const parts = Array.isArray(value)
+      ? value.map((item) => digest(item, direction, known))
+      : Object.keys(value)
+          .sort()
+          .filter((key) => !omitted((value as Json)[key] ?? {}, direction))
+          .map((key) => {
+            const item = (value as Json)[key];
+            const unordered = key === "required" && Array.isArray(item);
+            return `${key}:${digest(unordered ? [...item].sort() : item, direction, known)}`;
+          });
+    known.set(value, (result = sha256(JSON.stringify([Array.isArray(value), parts]))));
+  }
+  return result;
+}
+function shareType(schemas: Json, schema: Json, direction: Direction, type: string): string {
+  let shared = sharedTypes.get(schemas);
+  if (!shared) {
+    const digests = { request: new WeakMap(), response: new WeakMap() };
+    sharedTypes.set(schemas, (shared = { types: new Map(), digests }));
+  }
+  const lines = type.split("\n").sort().join("\n");
+  const name = `Shared$${sha256(digest(schema, direction, shared.digests[direction]) + lines)}`;
+  if (!shared.types.has(name)) shared.types.set(name, type);
+  return name;
+}
+const helpers = {
+  // The type `T` itself where all of `P` fits it, as TypeScript sees it, and both
+  // otherwise.
+  With$Properties:
+    "type With$Properties<P, T> = [globalThis.Exclude<P, T>] extends [never] ? T : T | P;",
+  // An optional property reads as `undefined` unless `exactOptionalPropertyTypes` is set.
+  Absent$Property:
+    "type Absent$Property = { a: undefined } extends { a?: never } ? undefined : never;",
+};
+/** Adds to a file the declarations of the shared types and helpers that it uses. */
+function declareShared(schemas: Json, source: string): string {
+  const types = sharedTypes.get(schemas)?.types;
+  const used = new Set<string>();
+  const visit = (text: string) => {
+    for (const [name] of text.matchAll(/Shared\$[0-9a-f]{16}/g))
+      if (!used.has(name) && types?.has(name)) {
+        used.add(name);
+        visit(types.get(name)!);
+      }
+  };
+  visit(source);
+  const declarations = [...used].sort().map((name) => `\ntype ${name} = ${types!.get(name)};\n`);
+  const text = source + declarations.join("");
+  return (
+    text +
+    Object.entries(helpers)
+      .filter(([name]) => text.includes(name))
+      .map(([, declaration]) => `\n${declaration}\n`)
+      .join("")
+  );
+}
+const omitted = (property: Json, direction: Direction) =>
+  direction === "request" ? property.readOnly : property.writeOnly;
+/** Whether a schema's type is a union, which `&` would otherwise split. */
+function rendersUnion(schema: Json): boolean {
+  if (schema.nullable === true) return true;
+  if (schema.$ref) return false;
+  if (Array.isArray(schema.type)) return new Set(schema.type).size > 1;
+  if (schema.const !== undefined) return false;
+  if (schema.enum) return schema.enum.length > 1;
+  const choices = schema.oneOf ?? schema.anyOf;
+  if (choices) return choices.length > 1 || (choices.length === 1 && rendersUnion(choices[0]));
+  return schema.allOf?.length === 1 && rendersUnion(schema.allOf[0]);
+}
 
 function schemaType(
+  schemas: Json,
   schema: Json,
   at: string,
   direction: "request" | "response" = "response",
@@ -53,11 +145,13 @@ function schemaType(
 ): string {
   if (schema.nullable === true) {
     const { nullable, ...rest } = schema;
-    return `(${schemaType(rest, at, direction, references)}) | null`;
+    return `(${schemaType(schemas, rest, at, direction, references)}) | null`;
   }
   if (schema.$ref) {
-    const name = pointerPart(String(schema.$ref).split("/").at(-1)!);
-    const base = pascal(name);
+    const name = /^#\/components\/schemas\/([^/]+)$/.exec(String(schema.$ref))?.[1];
+    if (name === undefined || !Object.hasOwn(schemas, pointerPart(name)))
+      fail(`Unusable schema reference ${schema.$ref}`, at);
+    const base = pascal(pointerPart(name!));
     const typeName = direction === "request" ? (references?.requestNames?.get(base) ?? base) : base;
     references?.add(typeName);
     return typeName;
@@ -66,7 +160,7 @@ function schemaType(
     const includesNull = schema.type.includes("null");
     const variants = [...new Set(schema.type.filter((value: unknown) => value !== "null"))];
     const rendered = variants.map((variant) =>
-      schemaType({ ...schema, type: variant, nullable: false }, at, direction, references),
+      schemaType(schemas, { ...schema, type: variant, nullable: false }, at, direction, references),
     );
     if (includesNull) rendered.push("null");
     if (rendered.length === 0) fail("Schema type array must not be empty", at);
@@ -78,12 +172,21 @@ function schemaType(
   if (schema.oneOf || schema.anyOf)
     return (schema.oneOf ?? schema.anyOf)
       .map((item: Json, i: number) =>
-        schemaType(item, `${at}/${schema.oneOf ? "oneOf" : "anyOf"}/${i}`, direction, references),
+        schemaType(
+          schemas,
+          item,
+          `${at}/${schema.oneOf ? "oneOf" : "anyOf"}/${i}`,
+          direction,
+          references,
+        ),
       )
       .join(" | ");
   if (schema.allOf)
     return schema.allOf
-      .map((item: Json, i: number) => schemaType(item, `${at}/allOf/${i}`, direction, references))
+      .map((item: Json, i: number) => {
+        const type = schemaType(schemas, item, `${at}/allOf/${i}`, direction, references);
+        return schema.allOf.length > 1 && rendersUnion(item) ? `(${type})` : type;
+      })
       .join(" & ");
   let type = "never";
   if (schema.type === "string") type = "string";
@@ -91,27 +194,127 @@ function schemaType(
   else if (schema.type === "boolean") type = "boolean";
   else if (schema.type === "null") type = "null";
   else if (schema.type === "array" || schema.items)
-    type = `Array<${schemaType(schema.items ?? {}, `${at}/items`, direction, references)}>`;
+    type = `${ARRAY}<${schemaType(schemas, schema.items ?? {}, `${at}/items`, direction, references)}>`;
   else if (
     schema.type === "object" ||
     schema.properties ||
     schema.additionalProperties !== undefined
   ) {
     const required = new Set(schema.required ?? []);
-    const properties = Object.entries(schema.properties ?? {})
-      .filter(([, value]: any) => !(direction === "request" ? value.readOnly : value.writeOnly))
-      .map(
-        ([key, value]: [string, any]) =>
-          `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${schemaType(value, `${at}/properties/${key}`, direction, references)};`,
+    const declared = Object.entries<Json>(schema.properties ?? {}).filter(
+      ([, value]) => !omitted(value, direction),
+    );
+    const types = declared.map(([key, value]) =>
+      schemaType(schemas, value, `${at}/properties/${key}`, direction, references),
+    );
+    let signature: string | undefined;
+    const additional = indexSchema(schema);
+    if (additional) {
+      const index = schemaType(
+        schemas,
+        additional,
+        `${at}/additionalProperties`,
+        direction,
+        references,
       );
-    if (schema.additionalProperties && typeof schema.additionalProperties === "object")
-      properties.push(
-        `  [key: string]: ${schemaType(schema.additionalProperties, `${at}/additionalProperties`, direction, references)};`,
-      );
+      // TypeScript requires every declared property to fit the index signature.
+      // It decides which of their types have to join it.
+      const union = new Set<string>();
+      const members = new Set(/[{(<&]/.test(index) ? [index] : index.split(" | "));
+      types.forEach((type, i) => {
+        if (members.has(type)) return;
+        if (type.includes("{") && type.length > 120)
+          types[i] = shareType(schemas, declared[i]![1], direction, type);
+        union.add(types[i]!);
+      });
+      if (declared.some(([key]) => !required.has(key))) union.add("Absent$Property");
+      const joined = union.size ? `With$Properties<${[...union].join(" | ")}, ${index}>` : index;
+      signature = `  [key: string]: ${joined};`;
+    }
+    const properties = declared.map(
+      ([key], i) => `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${types[i]};`,
+    );
+    if (signature) properties.push(signature);
     type = `{\n${properties.join("\n")}\n}`;
   } else if (!schema.type) fail("Unsupported schema without a type", at);
   else fail(`Unsupported schema type ${schema.type}`, at);
   return type;
+}
+/** The components that a schema's type names outside any object or array. */
+function directReferences(schema: Json): string[] {
+  if (!schema || typeof schema !== "object") return [];
+  if (schema.nullable === true) {
+    const { nullable: _nullable, ...rest } = schema;
+    return directReferences(rest);
+  }
+  if (schema.$ref) return [pointerPart(String(schema.$ref).split("/").at(-1)!)];
+  if (Array.isArray(schema.type))
+    return schema.type.flatMap((type: string) =>
+      type === "null" ? [] : directReferences({ ...schema, type }),
+    );
+  if (schema.const !== undefined || schema.enum) return [];
+  return (schema.oneOf ?? schema.anyOf ?? schema.allOf ?? []).flatMap(directReferences);
+}
+// TypeScript rejects a type alias that names itself this way, and its validator
+// would never return.
+function rejectCircularAliases(schemas: Json) {
+  const done = new Set<string>();
+  const open = new Set<string>();
+  const visit = (name: string) => {
+    if (done.has(name) || !Object.hasOwn(schemas, name)) return;
+    if (open.has(name))
+      fail(
+        `Schema ${name} refers to itself without an object or array in between`,
+        pointer("components", "schemas", name),
+      );
+    open.add(name);
+    for (const next of directReferences(schemas[name])) visit(next);
+    open.delete(name);
+    done.add(name);
+  };
+  for (const name of Object.keys(schemas).sort()) visit(name);
+}
+/** The suffixes of the types an operation declares, in the order it declares them. */
+function operationTypeSuffixes(pathItem: Json, operation: Json): string[] {
+  const locations = new Set(
+    [...(pathItem.parameters ?? []), ...(operation.parameters ?? [])].map((p) => p?.in),
+  );
+  return [
+    ...["path", "query", "header"].filter((location) => locations.has(location)).map(pascal),
+    ...(operation.requestBody ? ["Body"] : []),
+    ...responseSchema(operation, "", true).map(([status]) => `Response${status}`),
+    ...responseSchema(operation, "", false).map(([status]) => `Error${pascal(status)}`),
+  ];
+}
+/**
+ * Names every operation type. Schema names come first; a type that would repeat
+ * one, or repeat another operation's type, gets a numbered suffix.
+ */
+function operationTypeNames(paths: Json, taken: Set<string>) {
+  const declarations: { key: string; name: string }[] = [];
+  for (const path of Object.keys(paths).sort())
+    for (const method of METHODS) {
+      const operation = paths[path]?.[method];
+      if (typeof operation?.operationId !== "string" || redirectsOnly(operation)) continue;
+      for (const suffix of operationTypeSuffixes(paths[path], operation))
+        declarations.push({
+          key: `${operation.operationId}\0${suffix}`,
+          name: pascal(operation.operationId) + suffix,
+        });
+    }
+  const names = new Map<string, string>();
+  const repeated = declarations.filter(({ key, name }) => {
+    if (taken.has(name)) return true;
+    taken.add(name);
+    names.set(key, name);
+    return false;
+  });
+  for (const { key, name } of repeated) {
+    const free = freeName(name, taken);
+    taken.add(free);
+    names.set(key, free);
+  }
+  return names;
 }
 function responseSchema(operation: Json, at: string, success: boolean) {
   const entries = Object.entries<Json>(operation.responses ?? {})
@@ -242,13 +445,15 @@ function validatorExpression(
         `[${JSON.stringify(name)}]: ${required.has(name) ? parsed : `s.optional(${parsed})`}`,
       ];
     });
-    const additional = value.additionalProperties ?? true;
+    // `{}` accepts anything, as `true` does.
+    const additional = indexSchema(value) ?? value.additionalProperties !== false;
     return `s.object({ ${fields.join(", ")} }, { ...${JSON.stringify(args)}, additionalProperties: ${typeof additional === "boolean" ? additional : render(additional, at + "/additionalProperties")} })`;
   }
   return `s.${type}(${JSON.stringify(args)})`;
 }
 
 function pickContent(
+  schemas: Json,
   content: Json | undefined,
   at: string,
   direction: "request" | "response",
@@ -264,7 +469,7 @@ function pickContent(
   if (entries.length > 1) imports.add("content");
   const types = entries.map(([mediaType, value]) => {
     const location = at + pointer("content", mediaType, "schema").slice(1);
-    const type = schemaType(value.schema ?? {}, location, direction, references);
+    const type = schemaType(schemas, value.schema ?? {}, location, direction, references);
     const name = codecFor(mediaType);
     imports.add(name);
     const codec =
@@ -306,8 +511,6 @@ type ResolvedLoadOptions = Required<Omit<OpenApiLoadOptions, "allowedReferenceOr
   remoteRootOrigin?: string;
 };
 
-const pointerPart = (value: string): string =>
-  decodeURIComponent(value).replace(/~1/g, "/").replace(/~0/g, "~");
 const pointerValue = (document: Json, fragment: string): unknown => {
   let value: unknown = document;
   for (const part of fragment
@@ -622,8 +825,7 @@ async function readSource(uri: string, options: ResolvedLoadOptions): Promise<So
 
 class OpenApiBundler {
   private readonly sources = new Map<string, Promise<SourceDocument>>();
-  private readonly aliases = new Map<string, string>();
-  private readonly names = new Map<string, string>();
+  private readonly externals = new Map<string, ExternalSchema>();
 
   constructor(
     private readonly root: Json,
@@ -632,10 +834,14 @@ class OpenApiBundler {
   ) {}
 
   async bundle(): Promise<Json> {
-    if (!this.root.components) this.root.components = {};
-    if (!this.root.components.schemas) this.root.components.schemas = {};
-    await this.expandObject(this.root, this.rootUri, this.root, new Set());
-    return this.root;
+    // The root stays as read: external documents may refer back into it.
+    const bundled: Json = {};
+    for (const [key, value] of Object.entries(this.root))
+      bundled[key] = await this.expand(value, this.rootUri, this.root, new Set());
+    bundled.components ||= {};
+    bundled.components.schemas ||= {};
+    addExternalSchemas(bundled, this.externals);
+    return bundled;
   }
 
   private async source(uri: string): Promise<SourceDocument> {
@@ -645,32 +851,6 @@ class OpenApiBundler {
       this.sources.set(uri, pending);
     }
     return pending;
-  }
-
-  private componentName(uri: string, fragment: string): string {
-    const canonical = `${uri}#${fragment}`;
-    const existing = this.aliases.get(canonical);
-    if (existing) return existing;
-    const raw =
-      fragment.split("/").filter(Boolean).at(-1) ??
-      basename(new URL(uri).pathname).replace(/\.[^.]+$/, "");
-    const base = pascal(pointerPart(raw)) || "ExternalSchema";
-    let name = base;
-    let suffix = 2;
-    while (this.names.has(name) && this.names.get(name) !== canonical) name = `${base}${suffix++}`;
-    this.aliases.set(canonical, name);
-    this.names.set(name, canonical);
-    return name;
-  }
-
-  private async expandObject(
-    value: Json,
-    uri: string,
-    document: Json,
-    stack: Set<string>,
-  ): Promise<void> {
-    for (const [key, child] of Object.entries(value))
-      value[key] = await this.expand(child, uri, document, stack);
   }
 
   private async expand(
@@ -722,24 +902,30 @@ class OpenApiBundler {
     const fragment = hash === -1 ? "" : ref.slice(hash + 1);
     const canonical = `${targetUri}#${fragment}`;
     const targetSource =
-      targetUri === this.rootUri ? { uri: targetUri, document } : await this.source(targetUri);
+      targetUri === this.rootUri
+        ? { uri: targetUri, document: this.root }
+        : await this.source(targetUri);
     const target = pointerValue(targetSource.document, fragment);
     const isRootSchema = targetUri === this.rootUri && fragment.startsWith("/components/schemas/");
     if (isRootSchema) return { $ref: `#${fragment}` };
     if (fragment.startsWith("/components/schemas/")) {
-      const name = this.componentName(targetUri, fragment);
-      if (stack.has(canonical)) return { $ref: `#/components/schemas/${name}` };
-      if (!(name in this.root.components.schemas)) {
-        this.root.components.schemas[name] = {};
-        const next = new Set(stack).add(canonical);
-        this.root.components.schemas[name] = (await this.expand(
+      // Named once everything is read, so the order of reading cannot matter.
+      const placeholder = `askr-external:${canonical}`;
+      if (!this.externals.has(placeholder)) {
+        const raw = fragment.split("/").filter(Boolean).at(-1)!;
+        const external: ExternalSchema = {
+          base: pascal(pointerPart(raw)) || "ExternalSchema",
+          body: {},
+        };
+        this.externals.set(placeholder, external);
+        external.body = (await this.expand(
           target,
           targetSource.uri,
           targetSource.document,
-          next,
+          new Set(stack).add(canonical),
         )) as Json;
       }
-      return { $ref: `#/components/schemas/${name}` };
+      return { $ref: placeholder };
     }
     if (stack.has(canonical)) throw new GenerationError(`Circular non-schema reference at ${ref}`);
     return this.expand(
@@ -836,12 +1022,13 @@ function renderEndpointDefinitions(module: EndpointModule, parent: string) {
 export function generateFiles(
   input: Json,
 ): Record<(typeof OWNED)[number] | `groups/${string}.ts`, string> {
-  const document = relaxUncheckedOneOf(input);
+  const document = relaxUncheckedOneOf(resolvePartReferences(input));
   const version = String(document.openapi ?? "");
   if (!/^3\.(0|1)\.\d+$/.test(version))
     fail(`Unsupported OpenAPI version ${version || "missing"}`, "#/openapi");
   if (document.webhooks) fail("Webhooks are unsupported", "#/webhooks");
-  const schemas = document.components?.schemas ?? {};
+  // A copy for each run, so that what is learnt about the schemas is not reused.
+  const schemas = { ...document.components?.schemas };
   const names = new Map<string, string>();
   for (const name of Object.keys(schemas).sort()) {
     const safe = pascal(name);
@@ -849,9 +1036,10 @@ export function generateFiles(
       fail(`Component name collision for ${name}`, pointer("components", "schemas", name));
     names.set(safe, name);
   }
+  rejectCircularAliases(schemas);
   const schemaLines = [...names].map(
     ([safe, original]) =>
-      `export type ${safe} = ${schemaType(schemas[original], pointer("components", "schemas", original))};`,
+      `export type ${safe} = ${schemaType(schemas, schemas[original], pointer("components", "schemas", original))};`,
   );
   const requestNames = new Map<string, string>();
   const requestRefs = { requestNames, add() {} };
@@ -863,7 +1051,10 @@ export function generateFiles(
       if (requestNames.has(safe)) continue;
       const at = pointer("components", "schemas", original);
       const schema = schemas[original];
-      if (schemaType(schema, at, "request", requestRefs) === schemaType(schema, at)) continue;
+      if (
+        schemaType(schemas, schema, at, "request", requestRefs) === schemaType(schemas, schema, at)
+      )
+        continue;
       let requestName = safe + "Request";
       while (names.has(requestName) || [...requestNames.values()].includes(requestName))
         requestName += "Request";
@@ -873,9 +1064,13 @@ export function generateFiles(
   for (const [safe, name] of requestNames) {
     const original = names.get(safe)!;
     schemaLines.push(
-      `export type ${name} = ${schemaType(schemas[original], pointer("components", "schemas", original), "request", requestRefs)};`,
+      `export type ${name} = ${schemaType(schemas, schemas[original], pointer("components", "schemas", original), "request", requestRefs)};`,
     );
   }
+  const declared = new Set([...names.keys(), ...requestNames.values()]);
+  const typeNames = operationTypeNames(document.paths ?? {}, declared);
+  // A schema may take the name of the type that `api.ts` imports from the runtime.
+  const optionsType = freeName("FetchClientOptions", declared);
   const operationSchemaReferences = new Set<string>();
   const ungrouped = endpointModule();
   const groups = new Map<string, EndpointModule>();
@@ -976,14 +1171,14 @@ export function generateFiles(
             id,
           );
       }
-      const prefix = pascal(id);
+      const operationType = (suffix: string) => typeNames.get(`${id}\0${suffix}`)!;
       const renderParameters = (location: string) => {
         const list = byLocation[location]!.sort((a, b) => a.name.localeCompare(b.name));
         if (!list.length) return undefined;
-        const name = `${prefix}${pascal(location)}`;
+        const name = operationType(pascal(location));
         operationReferences.add(name);
         operationTypes.push(
-          `export type ${name} = {\n${list.map((p) => `  ${JSON.stringify(p.name)}${p.required || location === "path" ? "" : "?"}: ${schemaType(p.schema ?? {}, `${at}/parameters`, "request", { requestNames, add: (name) => operationSchemaReferences.add(name) })};`).join("\n")}\n};`,
+          `export type ${name} = {\n${list.map((p) => `  ${JSON.stringify(p.name)}${p.required || location === "path" ? "" : "?"}: ${schemaType(schemas, p.schema ?? {}, `${at}/parameters`, "request", { requestNames, add: (name) => operationSchemaReferences.add(name) })};`).join("\n")}\n};`,
         );
         const defaultStyle = location === "query" ? "form" : "simple";
         const spec = `{ ${list
@@ -1000,6 +1195,7 @@ export function generateFiles(
         headers = renderParameters("header");
       const body = operation.requestBody
         ? pickContent(
+            schemas,
             operation.requestBody.content,
             `${at}/requestBody`,
             "request",
@@ -1008,7 +1204,10 @@ export function generateFiles(
             imports,
           )
         : undefined;
-      if (body) operationTypes.push(`export type ${prefix}Body = ${body.type};`);
+      if (body) {
+        const typeName = operationType("Body");
+        operationTypes.push(`export type ${typeName} = ${body.type};`);
+      }
       const successes = responseSchema(operation, at, true);
       if (!successes.length) fail("At least one 2xx response is required", `${at}/responses`, id);
       const errors = responseSchema(operation, at, false);
@@ -1021,6 +1220,7 @@ export function generateFiles(
         if (response.links)
           fail("Response links are unsupported", `${at}/responses/${status}/links`, id);
         const value = pickContent(
+          schemas,
           response.content,
           `${at}/responses/${status}`,
           "response",
@@ -1028,7 +1228,7 @@ export function generateFiles(
           emitValidator,
           imports,
         );
-        const typeName = `${prefix}Response${status}`;
+        const typeName = operationType(`Response${status}`);
         operationTypes.push(`export type ${typeName} = ${value.type};`);
         chain.push(`returns(${status === "200" ? "" : `${status}, `}${value.codec})`);
       }
@@ -1037,6 +1237,7 @@ export function generateFiles(
           if (response.links)
             fail("Response links are unsupported", `${at}/responses/${status}/links`, id);
           const value = pickContent(
+            schemas,
             response.content,
             `${at}/responses/${status}`,
             "response",
@@ -1044,7 +1245,7 @@ export function generateFiles(
             emitValidator,
             imports,
           );
-          const typeName = `${prefix}Error${pascal(status)}`;
+          const typeName = operationType(`Error${pascal(status)}`);
           operationTypes.push(`export type ${typeName} = ${value.type};`);
           return `${JSON.stringify(status)}: ${value.codec}`;
         });
@@ -1064,10 +1265,13 @@ export function generateFiles(
     null,
     2,
   );
-  const fetchImports = (module: EndpointModule) =>
-    `import { ${["defineApi", "createClient", ...[...module.imports].sort()].join(", ")} } from "@askrjs/fetch";\nimport type { ClientOptions } from "@askrjs/fetch";\n`;
-  const clientFactory =
-    "export const createApiClient = (options?: ClientOptions) => createClient(api, options);\n";
+  const clientOptions = (module: EndpointModule) =>
+    module.schemaReferences.has("ClientOptions") ? optionsType : "ClientOptions";
+  const fetchImports = (module: EndpointModule) => {
+    const local = clientOptions(module);
+    const options = local === "ClientOptions" ? local : `ClientOptions as ${local}`;
+    return `import { ${["defineApi", "createClient", ...[...module.imports].sort()].join(", ")} } from "@askrjs/fetch";\nimport type { ${options} } from "@askrjs/fetch";\n`;
+  };
   const groupAliases = new Map([...groups.keys()].map((name, index) => [name, `group${index}`]));
   const groupImports = [...groupAliases]
     .map(([name, alias]) => `import { builders as ${alias} } from "./groups/${name}";\n`)
@@ -1078,9 +1282,25 @@ export function generateFiles(
       : `  ${id}: ${expression},`,
   );
   const files: ReturnType<typeof generateFiles> = {
-    "schemas.ts": `${schemaLines.join("\n\n")}\n`,
-    "operations.ts": `${operationSchemaReferences.size ? `import type { ${[...operationSchemaReferences].sort().join(", ")} } from "./schemas";\n\n` : ""}${operationTypes.join("\n\n")}\n`,
-    "api.ts": `${fetchImports(ungrouped)}${groupImports}${renderEndpointDefinitions(ungrouped, ".")}export const api = defineApi({\n${descriptors.join("\n")}\n}, ${metadata});\n\n${clientFactory}`,
+    "schemas.ts": moduleSource(
+      spellArray(declareShared(schemas, `${schemaLines.join("\n\n")}\n`), names),
+    ),
+    "operations.ts": moduleSource(
+      spellArray(
+        declareShared(
+          schemas,
+          `${operationSchemaReferences.size ? `import type { ${[...operationSchemaReferences].sort().join(", ")} } from "./schemas";\n\n` : ""}${operationTypes.join("\n\n")}\n`,
+        ),
+        operationSchemaReferences,
+      ),
+    ),
+    "api.ts": spellArray(
+      declareShared(
+        schemas,
+        `${fetchImports(ungrouped)}${groupImports}${renderEndpointDefinitions(ungrouped, ".")}export const api = defineApi({\n${descriptors.join("\n")}\n}, ${metadata});\n\nexport const createApiClient = (options?: ${clientOptions(ungrouped)}) => createClient(api, options);\n`,
+      ),
+      ungrouped.schemaReferences,
+    ),
     "index.ts": `export * from "./schemas";\nexport * from "./operations";\nexport { api, createApiClient } from "./api";\n`,
     ".askr-generated.json": "",
   };
@@ -1093,8 +1313,13 @@ export function generateFiles(
     const endpoints = module.endpoints.map(
       ({ id }) => `  [${JSON.stringify(id)}]: builders.${id}(),`,
     );
-    files[path] =
-      `${fetchImports(module)}${renderEndpointDefinitions(module, "..")}export const builders = {\n${builders.join("\n")}\n};\n\nexport const createApiClient = (options?: ClientOptions) => createClient(defineApi({\n${endpoints.join("\n")}\n}, ${metadata}), options);\n`;
+    files[path] = spellArray(
+      declareShared(
+        schemas,
+        `${fetchImports(module)}${renderEndpointDefinitions(module, "..")}export const builders = {\n${builders.join("\n")}\n};\n\nexport const createApiClient = (options?: ${clientOptions(module)}) => createClient(defineApi({\n${endpoints.join("\n")}\n}, ${metadata}), options);\n`,
+      ),
+      module.schemaReferences,
+    );
     return path;
   });
   files[".askr-generated.json"] =
