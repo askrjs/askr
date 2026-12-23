@@ -19,6 +19,8 @@
   `--ak-color-text-muted` changes from `oklch(0.556 0 0)` to
   `oklch(0.525 0 0)`. A theme copied from the template keeps its old value until
   you change it.
+- Keep the `aria-label` passed to `Close`. It was replaced by `label`, or by
+  "Close"; it now wins over both.
 
 ## 0.7.0 - 2026-12-12
 

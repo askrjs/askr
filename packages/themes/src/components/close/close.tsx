@@ -11,7 +11,7 @@ export function Close(props: CloseNativeProps): JSX.Element {
     <Button
       {...(rest as ButtonNativeProps)}
       class={classes("btn-close", className)}
-      aria-label={label}
+      aria-label={rest["aria-label"] ?? label}
       size={size ?? "icon"}
       variant={variant ?? "ghost"}
     >
