@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createScale, inferScaleType, type ResolvedScale, type ScaleInput } from "../src/scales";
 
@@ -302,6 +302,77 @@ describe("categorical coordinate scales", () => {
 
     expect(mappedNumber(scale, new Date(0))).toBe(0);
     expect(mappedNumber(scale, new Date(1_000))).toBe(100);
+  });
+});
+
+describe("local time ticks around daylight saving", () => {
+  beforeEach(() => vi.stubEnv("TZ", "America/New_York"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  function ticks(start: string, stop: string, count: number, nice = false) {
+    const scale = createScale({
+      type: "time",
+      domain: [new Date(start), new Date(stop)],
+      range: [0, 100],
+      nice: nice ? count : false,
+    });
+    return (scale.ticks(count) as readonly Date[]).map((tick) =>
+      tick.toISOString().slice(5, 16).replace("T", " "),
+    );
+  }
+
+  it("should stay inside a domain in the repeated autumn hour", () => {
+    expect(ticks("2026-11-01T06:05Z", "2026-11-01T06:55Z", 10)).toEqual(
+      [
+        "06:05",
+        "06:10",
+        "06:15",
+        "06:20",
+        "06:25",
+        "06:30",
+        "06:35",
+        "06:40",
+        "06:45",
+        "06:50",
+        "06:55",
+      ].map((time) => `11-01 ${time}`),
+    );
+    expect(ticks("2026-11-01T05:40Z", "2026-11-01T06:40Z", 4)).toEqual([
+      "11-01 05:45",
+      "11-01 06:00",
+      "11-01 06:15",
+      "11-01 06:30",
+    ]);
+  });
+
+  it("should tick both occurrences of the repeated hour", () => {
+    expect(ticks("2026-11-01T04:30Z", "2026-11-01T07:30Z", 7)).toEqual(
+      ["04:30", "05:00", "05:30", "06:00", "06:30", "07:00", "07:30"].map(
+        (time) => `11-01 ${time}`,
+      ),
+    );
+  });
+
+  it("should keep multi-hour ticks on local boundaries across both transitions", () => {
+    // Local 00:00, 03:00, 06:00 and 09:00.
+    expect(ticks("2026-11-01T04:00Z", "2026-11-01T14:00Z", 4)).toEqual([
+      "11-01 04:00",
+      "11-01 08:00",
+      "11-01 11:00",
+      "11-01 14:00",
+    ]);
+    expect(ticks("2026-03-08T05:00Z", "2026-03-08T13:00Z", 3)).toEqual([
+      "03-08 05:00",
+      "03-08 07:00",
+      "03-08 10:00",
+      "03-08 13:00",
+    ]);
+  });
+
+  it("should contain the data when a nice domain lies in the repeated hour", () => {
+    const result = ticks("2026-11-01T06:07Z", "2026-11-01T06:52Z", 3, true);
+
+    expect([result[0], result[result.length - 1]]).toEqual(["11-01 06:00", "11-01 07:00"]);
   });
 });
 

@@ -740,9 +740,40 @@ function createCategoricalScale(
   return Object.freeze(scale);
 }
 
+const CLOCK_UNIT_DURATION = { second: 1_000, minute: 60_000, hour: 3_600_000 } as const;
+
+// How far the wall clock is past a multiple of the step, counted from midnight.
+// Steps below a day are handled as elapsed time: the local Date setters resolve
+// the hour repeated in autumn to its first occurrence, an hour too early.
+function clockRemainder(timestamp: number, size: number, utc: boolean): number {
+  const date = new Date(timestamp);
+  const sinceMidnight = utc
+    ? date.getUTCHours() * 3_600_000 +
+      date.getUTCMinutes() * 60_000 +
+      date.getUTCSeconds() * 1_000 +
+      date.getUTCMilliseconds()
+    : date.getHours() * 3_600_000 +
+      date.getMinutes() * 60_000 +
+      date.getSeconds() * 1_000 +
+      date.getMilliseconds();
+  return sinceMidnight % size;
+}
+
 function floorTime(timestamp: number, interval: TimeInterval, utc: boolean): number {
   if (interval.unit === "millisecond") {
     return Math.floor(timestamp / interval.step) * interval.step;
+  }
+
+  if (interval.unit === "second" || interval.unit === "minute" || interval.unit === "hour") {
+    const size = CLOCK_UNIT_DURATION[interval.unit] * interval.step;
+    let floor = timestamp;
+    // A clock change between the two can leave the first step back unaligned.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const remainder = clockRemainder(floor, size, utc);
+      if (remainder === 0) break;
+      floor -= remainder;
+    }
+    return floor;
   }
 
   const date = new Date(timestamp);
@@ -751,19 +782,7 @@ function floorTime(timestamp: number, interval: TimeInterval, utc: boolean): num
   const set = (local: keyof Date, universal: keyof Date): ((...values: number[]) => number) =>
     date[utc ? universal : local].bind(date) as (...values: number[]) => number;
 
-  if (interval.unit === "second") {
-    const second = get("getSeconds", "getUTCSeconds")();
-    set("setMilliseconds", "setUTCMilliseconds")(0);
-    set("setSeconds", "setUTCSeconds")(Math.floor(second / interval.step) * interval.step);
-  } else if (interval.unit === "minute") {
-    const minute = get("getMinutes", "getUTCMinutes")();
-    set("setSeconds", "setUTCSeconds")(0, 0);
-    set("setMinutes", "setUTCMinutes")(Math.floor(minute / interval.step) * interval.step);
-  } else if (interval.unit === "hour") {
-    const hour = get("getHours", "getUTCHours")();
-    set("setMinutes", "setUTCMinutes")(0, 0, 0);
-    set("setHours", "setUTCHours")(Math.floor(hour / interval.step) * interval.step);
-  } else if (interval.unit === "day") {
+  if (interval.unit === "day") {
     const day = get("getDate", "getUTCDate")();
     set("setHours", "setUTCHours")(0, 0, 0, 0);
     set("setDate", "setUTCDate")(Math.floor((day - 1) / interval.step) * interval.step + 1);
@@ -788,18 +807,20 @@ function floorTime(timestamp: number, interval: TimeInterval, utc: boolean): num
 
 function offsetTime(timestamp: number, interval: TimeInterval, utc: boolean): number {
   if (interval.unit === "millisecond") return timestamp + interval.step;
+  if (interval.unit === "second" || interval.unit === "minute" || interval.unit === "hour") {
+    const size = CLOCK_UNIT_DURATION[interval.unit] * interval.step;
+    const next = timestamp + size;
+    const remainder = clockRemainder(next, size, utc);
+    if (remainder === 0) return next;
+    // The clocks changed on the way. Take the nearest boundary after `timestamp`.
+    const earlier = next - remainder;
+    if (earlier > timestamp && clockRemainder(earlier, size, utc) === 0) return earlier;
+    return next + size - remainder;
+  }
+
   const date = new Date(timestamp);
 
-  if (interval.unit === "second") {
-    if (utc) date.setUTCSeconds(date.getUTCSeconds() + interval.step);
-    else date.setSeconds(date.getSeconds() + interval.step);
-  } else if (interval.unit === "minute") {
-    if (utc) date.setUTCMinutes(date.getUTCMinutes() + interval.step);
-    else date.setMinutes(date.getMinutes() + interval.step);
-  } else if (interval.unit === "hour") {
-    if (utc) date.setUTCHours(date.getUTCHours() + interval.step);
-    else date.setHours(date.getHours() + interval.step);
-  } else if (interval.unit === "day" || interval.unit === "week") {
+  if (interval.unit === "day" || interval.unit === "week") {
     const days = interval.unit === "week" ? interval.step * 7 : interval.step;
     if (utc) date.setUTCDate(date.getUTCDate() + days);
     else date.setDate(date.getDate() + days);
