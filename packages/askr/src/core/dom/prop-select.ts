@@ -1,11 +1,16 @@
 /** Controlled selects retain exact option state during rollback and resync. */
 import { readValue } from '../reactive/readable';
 import { applyScalarPropValue } from './prop-values';
+import {
+  captureSelectChoice,
+  checkChoiceBeforeChange,
+} from './prop-value-form';
 import type { Pass } from './pass';
 import { HOST, ROOT, type HostNode, type Parent } from './tree';
 
 /** Write props that must follow the element's children. */
 function captureSelectUndo(select: HTMLSelectElement): () => void {
+  const restoreChoice = captureSelectChoice(select);
   const beforeValue = select.getAttribute('value');
   const beforeIndex = select.selectedIndex;
   const beforeOptions = Array.from(select.options, (option) => ({
@@ -14,6 +19,7 @@ function captureSelectUndo(select: HTMLSelectElement): () => void {
     attribute: option.hasAttribute('selected'),
   }));
   return () => {
+    restoreChoice();
     if (beforeValue === null) select.removeAttribute('value');
     else select.setAttribute('value', beforeValue);
     for (const { option, attribute } of beforeOptions) {
@@ -29,8 +35,13 @@ function captureSelectUndo(select: HTMLSelectElement): () => void {
   };
 }
 
+/** Call before a render changes the select or its options. */
 export function recordSelectUndo(pass: Pass, node: HostNode): void {
-  pass.onReversibleCommit(captureSelectUndo(node.el as HTMLSelectElement));
+  const select = node.el as HTMLSelectElement;
+  pass.onReversibleCommit(captureSelectUndo(select));
+  const done = checkChoiceBeforeChange(select);
+  pass.after(done);
+  pass.onDiscard(done);
 }
 
 /** The select whose options include content under `parent`, if any. */

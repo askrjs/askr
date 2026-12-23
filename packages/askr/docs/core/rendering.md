@@ -297,8 +297,29 @@ setting `style.transform`, a tooltip adding `data-*`, or `classList.add(...)`.
   the user typed or checked. The same holds for `value={false}`. Removing a
   `value` Askr did write clears the control's value and drops the attribute, so
   a checkbox or radio submits `on` again and a submit or reset input shows its
-  default label. This does not apply to `<select>` or to `selected` on
-  `<option>`.
+  default label. A `<select>` follows the next rule, and `selected` on
+  `<option>` follows neither.
+- A `<select>` whose `value` is `null`, `undefined` or `false` has nothing
+  selected, apart from an option with an empty value, until the user chooses.
+  Renders then keep the choice, also when options change, while the chosen
+  option, or another with the same value, exists. A form reset, a written value,
+  the removal of the chosen option or a script that changes the selection
+  forgets it.
+  - The choice is what the user did: `input` and `change` events, or a selection
+    changed before hydration. After hydration a script's selection is not one,
+    and the next render clears it.
+  - A choice made before hydration is found by comparing the selection with a
+    fresh parse of the select's markup. A script that changes the select before
+    hydration (adds, removes or sorts options, disables one, or sets `size`,
+    `multiple` or `selectedIndex`), or a default Trusted Types policy that
+    rewrites the markup, can leave a selection that counts as the user's choice.
+  - It is not kept for a select with a `<button>` child, or where a Trusted
+    Types policy refuses the markup.
+  - A `multiple` select with an option whose value is empty has that option
+    selected again after the user deselects everything.
+  - The events are watched on the document or shadow root that holds the select
+    when it renders. After a mount point moves to another one, choices and form
+    resets can be missed.
 - A prop whose value did not change since the last render costs no DOM read or
   write, so a value other code overwrote (a changed `title`, a removed class
   token) stays as that code left it until the prop's value changes. When it
