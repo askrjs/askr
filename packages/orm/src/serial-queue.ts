@@ -1,30 +1,33 @@
-/** Runs one operation at a time on a connection, or on one transaction level of it. */
+/** Runs one at a time: the operations on a connection, or the sibling transactions of a level. */
 export class SerialQueue {
   private tail: Promise<void> = Promise.resolve();
   private pending = 0;
   private giveUp: (() => void) | undefined;
 
-  get idle(): boolean {
-    return this.pending === 0;
-  }
-
-  async acquire(): Promise<() => void> {
+  /** A `signal` only ends the wait for a turn; a turn that can start at once ignores it. */
+  async acquire(signal?: AbortSignal): Promise<() => void> {
     let finish!: () => void;
     const next = new Promise<void>((resolve) => {
       finish = resolve;
     });
     const previous = this.tail;
     this.tail = previous.then(() => next);
+    const waits = this.pending > 0;
     this.pending += 1;
     this.giveUp?.();
-    await previous;
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      this.giveUp = undefined;
+    let left = false;
+    const leave = () => {
+      if (left) return;
+      left = true;
       this.pending -= 1;
       finish();
+    };
+    if (signal && waits) await turn(previous, signal, leave);
+    else await previous;
+    return () => {
+      if (left) return;
+      this.giveUp = undefined;
+      leave();
     };
   }
 
@@ -34,8 +37,8 @@ export class SerialQueue {
     if (this.pending > 1) giveUp();
   }
 
-  async run<T>(operation: () => Promise<T>): Promise<T> {
-    const release = await this.acquire();
+  async run<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const release = await this.acquire(signal);
     try {
       return await operation();
     } finally {
@@ -50,5 +53,23 @@ export class SerialQueue {
       tail = this.tail;
       await tail;
     } while (tail !== this.tail);
+  }
+}
+
+/** Waits for `previous`, or leaves the queue and rejects when the signal aborts first. */
+async function turn(previous: Promise<void>, signal: AbortSignal, leave: () => void) {
+  let abort!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    await Promise.race([previous, aborted]);
+  } catch (error) {
+    leave();
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", abort);
   }
 }

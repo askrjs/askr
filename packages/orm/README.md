@@ -96,9 +96,12 @@ their scalar value. Writes return status by default. Ordinary promises are the
 non-atomic coordination mechanism; use `db.transaction(...)` when operations
 must be atomic. Nested transactions use savepoints, and a transaction client
 throws after its callback completes. Sibling nested transactions run one after
-the other, and a statement on the outer client waits for the open savepoint, so a
-rollback removes only its own work. Inside a nested callback, do not wait for work
-that the outer client started outside it. PostgreSQL aborts a transaction when a
+the other, so one that waits for a later sibling to do something never finishes.
+Statements and streams do not queue: inside a nested callback use the nested
+client, because a statement on the outer client belongs to the open savepoint and
+is rolled back with it. A nested transaction still waiting for its turn rejects
+when its `signal` aborts, and a transaction waits for the nested transactions it
+started before it commits or rolls back. PostgreSQL aborts a transaction when a
 statement in it fails, so catching that error does not save the transaction:
 `transaction()` rejects with the statement error as its `cause`. Run a statement
 that may fail in a nested transaction to continue after it. If rollback cleanup itself fails, the

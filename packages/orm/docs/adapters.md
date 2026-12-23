@@ -13,9 +13,9 @@ The runtime and tooling adapters are deliberately separate.
   a migration boundary; ordinary execute still returns one query result.
 - `transaction` owns `BEGIN`, isolation/read-only settings, commit, and
   rollback. It must reject when the database rolls back instead of committing;
-  PostgreSQL answers `COMMIT` with `ROLLBACK` after a failed statement. Nested
-  calls on one connection must not overlap: a savepoint rollback would remove a
-  sibling's work.
+  PostgreSQL answers `COMMIT` with `ROLLBACK` after a failed statement. Sibling
+  nested transactions on one connection must not overlap: a savepoint rollback
+  would remove a sibling's work.
 - `session` pins a physical database session.
 - `migrationLock` holds the dialect lock for the full plan and apply operation:
   PostgreSQL uses an advisory lock and SQLite uses its serialized connection.

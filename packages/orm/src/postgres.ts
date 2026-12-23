@@ -68,39 +68,29 @@ class PgAdapter implements DatabaseAdapter {
     return this.scope;
   }
 
-  /**
-   * On a pinned connection, waits for the current level's open savepoint, whose rollback would
-   * otherwise take this operation with it.
-   */
-  private ordered<T>(operation: () => Promise<T>): Promise<T> {
-    return this.client ? this.currentScope().queue.run(operation) : this.request(operation());
-  }
-
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) throw options.signal.reason;
-    const result = await this.ordered(async () => {
-      if (options.signal?.aborted) throw options.signal.reason;
-      return this.executor.query({
+    const result = await this.request(
+      this.executor.query({
         text: query.text,
         values: query.values,
         ...(options.preparedName ? { name: options.preparedName } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
-      });
-    });
+      }),
+    );
     return { rows: result.rows as Row[], rowCount: result.rowCount ?? result.rows.length };
   }
 
   async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
     if (options.signal?.aborted) throw options.signal.reason;
-    await this.ordered(async () => {
-      if (options.signal?.aborted) throw options.signal.reason;
-      return this.executor.query({
+    await this.request(
+      this.executor.query({
         text: sql,
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
-      });
-    });
+      }),
+    );
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
@@ -124,7 +114,7 @@ class PgAdapter implements DatabaseAdapter {
       const { default: QueryStream } = await import("pg-query-stream");
       if (options.signal?.aborted) throw options.signal.reason;
       cursor = new QueryStream(query.text, [...query.values]);
-      rows = await this.ordered(() => client.openStream<Row>(cursor, end));
+      rows = await client.openStream<Row>(cursor, end);
     } catch (error) {
       owned?.release();
       throw error;
@@ -172,10 +162,13 @@ class PgAdapter implements DatabaseAdapter {
     if (this.client) {
       const parent = this.currentScope();
       // Sibling calls share one connection, so each must finish before the next one starts.
-      return parent.queue.run(() =>
-        parent.inTransaction
-          ? this.savepoint(this.client!, parent, callback)
-          : this.begin(this.client!, parent, callback, options),
+      // Statements do not queue: they belong to whichever savepoint is open.
+      return parent.queue.run(
+        () =>
+          parent.inTransaction
+            ? this.savepoint(this.client!, parent, callback)
+            : this.begin(this.client!, parent, callback, options),
+        options.signal,
       );
     }
     if (!this.pool) throw new Error("PostgreSQL transactions require a pool.");

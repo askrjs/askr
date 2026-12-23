@@ -136,34 +136,9 @@ class SqliteAdapter implements DatabaseAdapter {
     return { rows: [], rowCount: Number(result.changes) };
   }
 
-  /**
-   * Runs a statement of the current transaction level. It waits for that level's open savepoint,
-   * whose rollback would otherwise take the statement with it.
-   */
-  private inScope<T>(
-    owner: QueueContext,
-    operation: () => T,
-    afterScope: () => Promise<T>,
-  ): Promise<T> {
-    if (owner.nestedQueue.idle) return Promise.resolve(operation());
-    return owner.nestedQueue
-      .run(async () => (this.currentOwner() ? { result: operation() } : undefined))
-      .then((completed) => (completed ? completed.result : afterScope()));
-  }
-
   execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) return Promise.reject(options.signal.reason);
-    const owner = this.currentOwner();
-    if (owner) {
-      return this.inScope(
-        owner,
-        () => {
-          if (options.signal?.aborted) throw options.signal.reason;
-          return this.perform<Row>(query);
-        },
-        () => this.execute<Row>(query, options),
-      );
-    }
+    if (this.currentOwner()) return Promise.resolve(this.perform<Row>(query));
     return this.queue.run(async () => {
       if (options.signal?.aborted) throw options.signal.reason;
       return this.perform<Row>(query);
@@ -177,14 +152,12 @@ class SqliteAdapter implements DatabaseAdapter {
       this.settleStreams();
       this.database.exec(sqliteSql(sql));
     };
-    const owner = this.currentOwner();
-    if (owner) await this.inScope(owner, perform, () => this.executeScript(sql, options));
+    if (this.currentOwner()) perform();
     else await this.queue.run(async () => perform());
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
     const owner = this.currentOwner();
-    if (owner && !owner.nestedQueue.idle) (await owner.nestedQueue.acquire())();
     const release = owner ? undefined : await this.queue.acquire();
     let cursor: Iterator<unknown> | undefined;
     let rows: unknown[] = [];
@@ -243,13 +216,14 @@ class SqliteAdapter implements DatabaseAdapter {
 
   transaction<T>(
     callback: (adapter: DatabaseAdapter) => Promise<T>,
-    _options?: TransactionOptions,
+    options?: TransactionOptions,
   ): Promise<T> {
     const current = this.currentOwner();
     if (current) {
       return current.nestedQueue
-        .run(async () =>
-          this.currentOwner() ? { result: await this.nested(callback) } : undefined,
+        .run(
+          async () => (this.currentOwner() ? { result: await this.nested(callback) } : undefined),
+          options?.signal,
         )
         .then((completed) => (completed ? completed.result : this.transaction(callback)));
     }
