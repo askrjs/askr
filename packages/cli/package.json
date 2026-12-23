@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/cli",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Unified CLI for the Askr platform",
   "homepage": "https://github.com/askrjs/askr/tree/main/packages/cli#readme",
   "bugs": {
@@ -70,13 +70,13 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "devDependencies": {
-    "@askrjs/askr": "^0.5.1 || ^0.7.0",
-    "@askrjs/fetch": "^0.5.0 || ^0.7.0",
-    "@askrjs/schema": "^0.5.0 || ^0.7.0",
+    "@askrjs/askr": "^0.5.1 || ^0.7.0 || ^0.8.0",
+    "@askrjs/fetch": "^0.5.0 || ^0.7.0 || ^0.8.0",
+    "@askrjs/schema": "^0.5.0 || ^0.7.0 || ^0.8.0",
     "@types/semver": "^7.8.0"
   },
   "peerDependencies": {
-    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0"
+    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0"
   },
   "peerDependenciesMeta": {
     "@askrjs/askr": {

@@ -16,12 +16,12 @@
     "check": "npm run lint && npm run typecheck && npm test && npm run openapi:check"
   },
   "dependencies": {
-    "@askrjs/node": ">=0.5.0 <0.6.0 || ^0.7.0",
-    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0",
-    "@askrjs/server": ">=0.5.0 <0.6.0 || ^0.7.0"
+    "@askrjs/node": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
+    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
+    "@askrjs/server": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0"
   },
   "devDependencies": {
-    "@askrjs/cli": "^0.6.0 || ^0.7.0",
+    "@askrjs/cli": "^0.6.0 || ^0.7.0 || ^0.8.0",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",

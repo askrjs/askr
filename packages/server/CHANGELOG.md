@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Breaking
 
 - Limit registration and sign-in email addresses to 254 characters. Accounts with

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Added
 
 - The `shutdownTimeout` option for `serve()` and `listen()`.

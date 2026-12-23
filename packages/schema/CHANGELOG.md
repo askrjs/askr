@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Breaking changes
 
 - Limit `email` strings to 254 characters by default. Longer addresses now fail

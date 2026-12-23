@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Fixed
 
 - Changing `path` shows the new file's `value` or `defaultValue` instead of the

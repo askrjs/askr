@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Breaking changes
 
 - Pass the original item to a `<For>` row instead of a proxy. `items().filter((other) => other !== item)`, `includes()` and `structuredClone()` now work inside a row; the filter previously removed nothing.

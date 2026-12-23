@@ -15,14 +15,14 @@
     "check": "vp lint --deny-warnings && vp run typecheck && vp run test && vp run build"
   },
   "dependencies": {
-    "@askrjs/askr": "^0.5.2 || ^0.7.0",
-    "@askrjs/themes": "^0.5.1 || ^0.7.0",
-    "@askrjs/ui": ">=0.5.0 <0.6.0 || ^0.7.0"
+    "@askrjs/askr": "^0.5.2 || ^0.7.0 || ^0.8.0",
+    "@askrjs/themes": "^0.5.1 || ^0.7.0 || ^0.8.0",
+    "@askrjs/ui": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0"
   },
   "devDependencies": {
-    "@askrjs/cli": "^0.5.1 || ^0.7.0",
-    "@askrjs/lint": "^0.1.0 || ^0.7.0",
-    "@askrjs/vite": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/cli": "^0.5.1 || ^0.7.0 || ^0.8.0",
+    "@askrjs/lint": "^0.1.0 || ^0.7.0 || ^0.8.0",
+    "@askrjs/vite": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
     "@types/node": "^26.6.12",
     "jsdom": "^31.3.0",
     "typescript": "^7.1.2",
