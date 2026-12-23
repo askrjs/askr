@@ -106,8 +106,14 @@ const helpers = {
   Absent$Property:
     "type Absent$Property = { a: undefined } extends { a?: never } ? undefined : never;",
 };
-/** Adds to a file the declarations of the shared types and helpers that it uses. */
-function declareShared(schemas: Json, source: string): string {
+/**
+ * Adds to a file the declarations of the shared types and helpers that it uses.
+ * `api.ts` and group modules export theirs: TypeScript does not count a use in
+ * the type arguments of `import("...").Schema`, and would report them as unused.
+ * `index.ts` re-exports the other files, so they cannot.
+ */
+function declareShared(schemas: Json, source: string, exported = false): string {
+  const prefix = exported ? "export " : "";
   const types = sharedTypes.get(schemas)?.types;
   const used = new Set<string>();
   const visit = (text: string) => {
@@ -118,13 +124,15 @@ function declareShared(schemas: Json, source: string): string {
       }
   };
   visit(source);
-  const declarations = [...used].sort().map((name) => `\ntype ${name} = ${types!.get(name)};\n`);
+  const declarations = [...used]
+    .sort()
+    .map((name) => `\n${prefix}type ${name} = ${types!.get(name)};\n`);
   const text = source + declarations.join("");
   return (
     text +
     Object.entries(helpers)
       .filter(([name]) => text.includes(name))
-      .map(([, declaration]) => `\n${declaration}\n`)
+      .map(([, declaration]) => `\n${prefix}${declaration}\n`)
       .join("")
   );
 }
@@ -157,6 +165,25 @@ const given = (schema: Json | undefined, at: string): Json =>
  * writes it for `schema.allOf` of objects that reject unknown keys.
  */
 const closesMembers = (schema: Json) => !!schema.allOf && schema.unevaluatedProperties === false;
+/**
+ * The types of a type array that an `enum` or `const` beside it leaves possible,
+ * so that `null` is not one unless they list it.
+ */
+function typesOf(schema: Json): string[] {
+  if (schema.const === undefined && !schema.enum) return schema.type;
+  const values: unknown[] = (schema.enum ?? [schema.const]).filter(
+    (value: unknown) => schema.const === undefined || value === schema.const,
+  );
+  const types = schema.type.filter((type: string) =>
+    values.some((value) =>
+      type === "integer"
+        ? Number.isInteger(value)
+        : (value === null ? "null" : typeof value) === type,
+    ),
+  );
+  // With none left, the schema is reported as it is.
+  return types.length ? types : schema.type;
+}
 /** Whether a schema's type is a union, which `&` would otherwise split. */
 function rendersUnion(schema: Json): boolean {
   if (schema.nullable === true) return true;
@@ -190,8 +217,9 @@ function schemaType(
     return typeName;
   }
   if (Array.isArray(schema.type)) {
-    const includesNull = schema.type.includes("null");
-    const variants = [...new Set(schema.type.filter((value: unknown) => value !== "null"))];
+    const possible = typesOf(schema);
+    const includesNull = possible.includes("null");
+    const variants = [...new Set(possible.filter((value) => value !== "null"))];
     const rendered = variants.map((variant) =>
       schemaType(schemas, { ...schema, type: variant, nullable: false }, at, direction, references),
     );
@@ -202,6 +230,8 @@ function schemaType(
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (schema.enum)
     return schema.enum.map((value: unknown) => JSON.stringify(value)).join(" | ") || "never";
+  for (const key of ["oneOf", "anyOf", "allOf"])
+    if (schema[key]?.length === 0) fail(`${key} needs at least one schema`, `${at}/${key}`);
   if (schema.oneOf || schema.anyOf)
     return (schema.oneOf ?? schema.anyOf)
       .map((item: Json, i: number) =>
@@ -433,7 +463,9 @@ function validatorExpression(
     return `s.nullable(${render(rest, at)})`;
   }
   if (Array.isArray(value.type))
-    return `s.anyOf(${value.type.map((type: string) => render(type === "null" ? nullPart(value) : { ...value, type }, at)).join(", ")})`;
+    return `s.anyOf(${typesOf(value)
+      .map((type: string) => render(type === "null" ? nullPart(value) : { ...value, type }, at))
+      .join(", ")})`;
   for (const key of ["oneOf", "anyOf", "allOf"]) {
     if (!value[key]) continue;
     const closes = key === "allOf" && closesMembers(value);
@@ -1423,6 +1455,7 @@ export function generateFiles(
       declareShared(
         schemas,
         `${fetchImports(ungrouped)}${groupImports}${renderEndpointDefinitions(ungrouped, ".")}export const api = defineApi({\n${descriptors.join("\n")}\n}, ${metadata});\n\nexport const createApiClient = (options?: ${clientOptions(ungrouped)}) => createClient(api, options);\n`,
+        true,
       ),
       ungrouped.schemaReferences,
     ),
@@ -1442,6 +1475,7 @@ export function generateFiles(
       declareShared(
         schemas,
         `${fetchImports(module)}${renderEndpointDefinitions(module, "..")}export const builders = {\n${builders.join("\n")}\n};\n\nexport const createApiClient = (options?: ${clientOptions(module)}) => createClient(defineApi({\n${endpoints.join("\n")}\n}, ${metadata}), options);\n`,
+        true,
       ),
       module.schemaReferences,
     );

@@ -26,8 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr generate` accepts `{}` and types it as `unknown`.
 - `askr generate` accepts an `operationId` such as `users.list` and names the
   client method `usersList`. Two ids that would get the same name are an error.
-- `askr generate` accepts keywords such as `minLength` beside a type array with
-  `null`, and applies them to values that are not `null`.
+- `askr generate` accepts keywords such as `minLength` beside a type array of one
+  type and `null`, and applies them to values that are not `null`.
+- An `enum` or `const` that does not list `null`, beside a type array that does,
+  now gives a client that rejects `null` instead of an error.
+- `askr generate` rejects an empty `oneOf`, `anyOf` or `allOf` and names where it
+  is, instead of writing a client that does not work.
+- Generated clients no longer fail `noUnusedLocals` on types declared for nested
+  objects with index signatures. `api.ts` and group modules now export those type
+  declarations; the `export` keyword on them is the only change to the output.
 - A format never stops `askr generate`. An unknown string or numeric format,
   `contentEncoding` and `contentMediaType` are left unchecked, with one warning
   for each different value. `int32`, `int64`, `float` and `double` are accepted

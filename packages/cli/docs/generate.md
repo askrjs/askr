@@ -32,13 +32,20 @@ rejected.
 Supported schemas include references, constants, enums, objects, arrays,
 `oneOf`, `anyOf`, `allOf`, nullable 3.0 schemas, and 3.1 type arrays such as
 `type: [string, 'null']`. Keywords such as `minLength`, `items` or `properties`
-beside such an array apply to values that are not `null`; `enum` and `const` also
-apply to `null`. Path-level parameters are inherited and operation-level
+beside an array of one type and `null` apply to values that are not `null`. Beside
+several other types, each such keyword has to fit all of them, so
+`[string, integer, 'null']` with `minLength` is rejected. `enum` and `const` also
+apply to `null`: it is accepted only when they list it. Path-level parameters are inherited and operation-level
 parameters override matching `(name, in)` pairs. Path template declarations are
 validated before code is written.
 
 A schema that holds only annotations, such as `{}`, is typed as `unknown` and
-accepts every value. A schema with other keywords and no `type` is rejected.
+accepts every value. A schema without `type` is otherwise accepted when it has
+`$ref`, `oneOf`, `anyOf`, `allOf`, `enum` or `const`, is read as an array when it
+has `items`, and as an object when it has `properties` or
+`additionalProperties`. Other schemas without `type`, such as
+`{ minLength: 1 }`, are rejected, as are empty `oneOf`, `anyOf` and `allOf`
+lists.
 
 `unevaluatedProperties: false` is supported beside `allOf` on a schema with
 `type: object`, which is what `askr openapi` writes for `schema.allOf` of objects

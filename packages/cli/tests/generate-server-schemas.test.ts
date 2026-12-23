@@ -327,3 +327,69 @@ describe("an operationId that is not a JavaScript name", { timeout: 60_000 }, ()
     expect(files["api.ts"]).not.toContain("ProviderLogin");
   });
 });
+
+describe("a list of schemas that is empty", { timeout: 60_000 }, () => {
+  it.each([
+    ["allOf", { allOf: [] }],
+    ["allOf", { type: "object", allOf: [], unevaluatedProperties: false }],
+    ["oneOf", { oneOf: [] }],
+    ["anyOf", { anyOf: [] }],
+  ])("is rejected where it is: %s", async (keyword, schema) => {
+    await expect(generateFrom(spec({ Empty: schema }))).rejects.toThrow(
+      `${keyword} needs at least one schema at #/components/schemas/Empty/${keyword}`,
+    );
+  });
+});
+
+describe("an enum or const beside a type array", { timeout: 60_000 }, () => {
+  it("accepts null only when they list it", async () => {
+    const type = ["string", "null"];
+    const files = await check(
+      {},
+      {
+        listed: [{ type, enum: ["a", null] }, ["a", null], ["b"]],
+        unlisted: [{ type, enum: ["a"] }, ["a"], [null, "b"]],
+        constant: [{ type, const: "a" }, ["a"], [null, "b"]],
+        onlyNull: [{ type, enum: [null] }, [null], ["a"]],
+      },
+    );
+
+    await expectClientsToTypecheck([
+      {
+        files,
+        consumer: `import type * as T from "./operations";
+export const listed: T.ListedResponse200 = null;
+// @ts-expect-error null is not in the enum.
+export const unlisted: T.UnlistedResponse200 = null;
+// @ts-expect-error null is not the const.
+export const constant: T.ConstantResponse200 = null;
+`,
+      },
+    ]);
+  });
+});
+
+describe("types that only the validators of a client use", { timeout: 60_000 }, () => {
+  const mixed = (properties: Json) => ({
+    type: "object",
+    properties,
+    additionalProperties: string,
+  });
+  const flags = { flag: { type: "boolean" }, count: { type: "integer" } };
+
+  it("do not count as unused", async () => {
+    let long: Json = mixed(flags);
+    for (let depth = 0; depth < 3; depth++) long = mixed({ [`level${depth}`]: long });
+    const nested = { type: "object", properties: { a: mixed(flags) } };
+    const grouped = { get: { ...returns("grouped", nested).get, "x-adapter-group": "g" } };
+
+    const clients = [
+      await generateFrom(spec({}, { "/nested": returns("nested", nested) })),
+      await generateFrom(spec({}, { "/long": returns("long", long), "/group": grouped })),
+    ];
+
+    expect(clients[1]!["api.ts"]).toContain("Shared$");
+    // The helper compiler has `noUnusedLocals` on.
+    await expectClientsToTypecheck(clients.map((files) => ({ files })));
+  });
+});
