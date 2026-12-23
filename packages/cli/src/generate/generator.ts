@@ -8,6 +8,7 @@ import {
   swapStagedDirectoryLocked,
   withDirectoryTargetLock,
 } from "../directory-swap";
+import { assignable, type SchemaTypes } from "./assignable";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CHECKED_STRING_FORMATS,
@@ -48,6 +49,7 @@ const pascal = (name: string) => {
 };
 
 function schemaType(
+  schemas: Json,
   schema: Json,
   at: string,
   direction: "request" | "response" = "response",
@@ -55,7 +57,7 @@ function schemaType(
 ): string {
   if (schema.nullable === true) {
     const { nullable, ...rest } = schema;
-    return `(${schemaType(rest, at, direction, references)}) | null`;
+    return `(${schemaType(schemas, rest, at, direction, references)}) | null`;
   }
   if (schema.$ref) {
     const name = pointerPart(String(schema.$ref).split("/").at(-1)!);
@@ -68,7 +70,7 @@ function schemaType(
     const includesNull = schema.type.includes("null");
     const variants = [...new Set(schema.type.filter((value: unknown) => value !== "null"))];
     const rendered = variants.map((variant) =>
-      schemaType({ ...schema, type: variant, nullable: false }, at, direction, references),
+      schemaType(schemas, { ...schema, type: variant, nullable: false }, at, direction, references),
     );
     if (includesNull) rendered.push("null");
     if (rendered.length === 0) fail("Schema type array must not be empty", at);
@@ -80,12 +82,20 @@ function schemaType(
   if (schema.oneOf || schema.anyOf)
     return (schema.oneOf ?? schema.anyOf)
       .map((item: Json, i: number) =>
-        schemaType(item, `${at}/${schema.oneOf ? "oneOf" : "anyOf"}/${i}`, direction, references),
+        schemaType(
+          schemas,
+          item,
+          `${at}/${schema.oneOf ? "oneOf" : "anyOf"}/${i}`,
+          direction,
+          references,
+        ),
       )
       .join(" | ");
   if (schema.allOf)
     return schema.allOf
-      .map((item: Json, i: number) => schemaType(item, `${at}/allOf/${i}`, direction, references))
+      .map((item: Json, i: number) =>
+        schemaType(schemas, item, `${at}/allOf/${i}`, direction, references),
+      )
       .join(" & ");
   let type = "never";
   if (schema.type === "string") type = "string";
@@ -93,23 +103,43 @@ function schemaType(
   else if (schema.type === "boolean") type = "boolean";
   else if (schema.type === "null") type = "null";
   else if (schema.type === "array" || schema.items)
-    type = `Array<${schemaType(schema.items ?? {}, `${at}/items`, direction, references)}>`;
+    type = `Array<${schemaType(schemas, schema.items ?? {}, `${at}/items`, direction, references)}>`;
   else if (
     schema.type === "object" ||
     schema.properties ||
     schema.additionalProperties !== undefined
   ) {
     const required = new Set(schema.required ?? []);
-    const properties = Object.entries(schema.properties ?? {})
-      .filter(([, value]: any) => !(direction === "request" ? value.readOnly : value.writeOnly))
-      .map(
-        ([key, value]: [string, any]) =>
-          `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${schemaType(value, `${at}/properties/${key}`, direction, references)};`,
+    const omits = (value: Json) => (direction === "request" ? value.readOnly : value.writeOnly);
+    const declared = Object.entries<Json>(schema.properties ?? {}).filter(
+      ([, value]) => !omits(value),
+    );
+    const properties = declared.map(
+      ([key, value]) =>
+        `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${schemaType(schemas, value, `${at}/properties/${key}`, direction, references)};`,
+    );
+    const additional = schema.additionalProperties;
+    if (additional && typeof additional === "object") {
+      const index = schemaType(
+        schemas,
+        additional,
+        `${at}/additionalProperties`,
+        direction,
+        references,
       );
-    if (schema.additionalProperties && typeof schema.additionalProperties === "object")
-      properties.push(
-        `  [key: string]: ${schemaType(schema.additionalProperties, `${at}/additionalProperties`, direction, references)};`,
-      );
+      // TypeScript requires every declared property to fit the index signature.
+      const quiet = references && { requestNames: references.requestNames, add() {} };
+      const types: SchemaTypes = {
+        render: (value) => schemaType(schemas, value, at, direction, quiet),
+        resolve: (ref) => schemas[pointerPart(ref.split("/").at(-1)!)] ?? {},
+        omits,
+      };
+      const union = new Set([index]);
+      for (const [, value] of declared)
+        if (!assignable(value, additional, types)) union.add(types.render(value));
+      if (declared.some(([key]) => !required.has(key))) union.add("undefined");
+      properties.push(`  [key: string]: ${[...union].join(" | ")};`);
+    }
     type = `{\n${properties.join("\n")}\n}`;
   } else if (!schema.type) fail("Unsupported schema without a type", at);
   else fail(`Unsupported schema type ${schema.type}`, at);
@@ -251,6 +281,7 @@ function validatorExpression(
 }
 
 function pickContent(
+  schemas: Json,
   content: Json | undefined,
   at: string,
   direction: "request" | "response",
@@ -266,7 +297,7 @@ function pickContent(
   if (entries.length > 1) imports.add("content");
   const types = entries.map(([mediaType, value]) => {
     const location = at + pointer("content", mediaType, "schema").slice(1);
-    const type = schemaType(value.schema ?? {}, location, direction, references);
+    const type = schemaType(schemas, value.schema ?? {}, location, direction, references);
     const name = codecFor(mediaType);
     imports.add(name);
     const codec =
@@ -853,7 +884,7 @@ export function generateFiles(
   }
   const schemaLines = [...names].map(
     ([safe, original]) =>
-      `export type ${safe} = ${schemaType(schemas[original], pointer("components", "schemas", original))};`,
+      `export type ${safe} = ${schemaType(schemas, schemas[original], pointer("components", "schemas", original))};`,
   );
   const requestNames = new Map<string, string>();
   const requestRefs = { requestNames, add() {} };
@@ -865,7 +896,10 @@ export function generateFiles(
       if (requestNames.has(safe)) continue;
       const at = pointer("components", "schemas", original);
       const schema = schemas[original];
-      if (schemaType(schema, at, "request", requestRefs) === schemaType(schema, at)) continue;
+      if (
+        schemaType(schemas, schema, at, "request", requestRefs) === schemaType(schemas, schema, at)
+      )
+        continue;
       let requestName = safe + "Request";
       while (names.has(requestName) || [...requestNames.values()].includes(requestName))
         requestName += "Request";
@@ -875,7 +909,7 @@ export function generateFiles(
   for (const [safe, name] of requestNames) {
     const original = names.get(safe)!;
     schemaLines.push(
-      `export type ${name} = ${schemaType(schemas[original], pointer("components", "schemas", original), "request", requestRefs)};`,
+      `export type ${name} = ${schemaType(schemas, schemas[original], pointer("components", "schemas", original), "request", requestRefs)};`,
     );
   }
   const operationSchemaReferences = new Set<string>();
@@ -985,7 +1019,7 @@ export function generateFiles(
         const name = `${prefix}${pascal(location)}`;
         operationReferences.add(name);
         operationTypes.push(
-          `export type ${name} = {\n${list.map((p) => `  ${JSON.stringify(p.name)}${p.required || location === "path" ? "" : "?"}: ${schemaType(p.schema ?? {}, `${at}/parameters`, "request", { requestNames, add: (name) => operationSchemaReferences.add(name) })};`).join("\n")}\n};`,
+          `export type ${name} = {\n${list.map((p) => `  ${JSON.stringify(p.name)}${p.required || location === "path" ? "" : "?"}: ${schemaType(schemas, p.schema ?? {}, `${at}/parameters`, "request", { requestNames, add: (name) => operationSchemaReferences.add(name) })};`).join("\n")}\n};`,
         );
         const defaultStyle = location === "query" ? "form" : "simple";
         const spec = `{ ${list
@@ -1002,6 +1036,7 @@ export function generateFiles(
         headers = renderParameters("header");
       const body = operation.requestBody
         ? pickContent(
+            schemas,
             operation.requestBody.content,
             `${at}/requestBody`,
             "request",
@@ -1023,6 +1058,7 @@ export function generateFiles(
         if (response.links)
           fail("Response links are unsupported", `${at}/responses/${status}/links`, id);
         const value = pickContent(
+          schemas,
           response.content,
           `${at}/responses/${status}`,
           "response",
@@ -1039,6 +1075,7 @@ export function generateFiles(
           if (response.links)
             fail("Response links are unsupported", `${at}/responses/${status}/links`, id);
           const value = pickContent(
+            schemas,
             response.content,
             `${at}/responses/${status}`,
             "response",

@@ -85,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   would install a different version for a range it writes.
 - A client generated from a document without component schemas or without
   operations now type-checks through its `index.ts`.
+- A schema with declared properties and an `additionalProperties` schema of a
+  different type now type-checks. Its index signature also lists the types of the
+  declared properties, and `undefined` when one is optional.
 
 ## [0.7.0] - 2026-12-12
 

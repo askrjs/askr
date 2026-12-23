@@ -35,6 +35,12 @@ Supported schemas include references, constants, enums, objects, arrays,
 parameters override matching `(name, in)` pairs. Path template declarations are
 validated before code is written.
 
+When a schema has both declared properties and an `additionalProperties` schema,
+TypeScript needs one index signature that fits all of them. The generated type
+lists the declared property types in it where they differ, and `undefined` when a
+property is optional. The validator still checks each declared property with its
+own schema and every other property with `additionalProperties`.
+
 ## Formats
 
 A `format` never stops generation. In OpenAPI 3.1 and JSON Schema it is an
