@@ -45,6 +45,8 @@ during a component render, or from a mounted component's `task()`, `watch()`
 callback, or event handler, these wrappers are cancelled when that component
 unmounts.
 
+### Event wrappers and rerenders
+
 Each call to `debounceEvent`, `throttleEvent`, or `rafEvent` makes a wrapper
 with its own timer. When a render puts a new wrapper directly into an event prop
 (`onInput={debounceEvent(200, save)}`) over an older one of the same kind on the
@@ -56,8 +58,9 @@ old or the new wrapper act on the same timer.
 
 A handler composed with `composeHandlers` or `mergeProps`, including the
 composition `@askrjs/ui` does for a DOM handler you pass to a component, keeps
-the timer too. When one side of a rerender is composed differently from the
-other, the timer moves only if exactly one wrapper of that kind can match.
+the timer too. When a rerender composes it differently, the timer moves only if
+there is exactly one wrapper of that kind before and after; otherwise the new
+wrappers start fresh.
 
 These do not take over, so a wrapper created on every render restarts its window
 on every render:
@@ -66,7 +69,10 @@ on every render:
   `onInput={(event) => { save(event); ... }}`.
 - `onClick` and `onPress` of `<Link>`, and `onClick` of `NavLink` from
   `@askrjs/themes`, which call your handler from a closure.
-- `onInput` of `DebouncedInput` from `@askrjs/ui`, likewise.
+- `onInput` of `DebouncedInput`, and `onScroll` of `VirtualList` and
+  `VirtualTable`, from `@askrjs/ui`, likewise.
+- A prop that is `undefined` on some render: the listener is removed, so the
+  next wrapper starts fresh.
 - Component props that are not DOM event props, such as `onPress`, `onSelect`,
   `onValueChange`, `onCheckedChange`, `onOpenChange`, `onDismiss`,
   `onPointerDownOutside`, and `onRowClick`.

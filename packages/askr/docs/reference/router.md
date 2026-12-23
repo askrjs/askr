@@ -1079,6 +1079,10 @@ must reload.
 
 Declarative navigation component.
 
+Its `onClick` and `onPress` are called from a closure, so create an event
+wrapper for them once; see
+[Event wrappers and rerenders](./fx.md#event-wrappers-and-rerenders).
+
 ```tsx
 import { Link } from '@askrjs/askr/router';
 

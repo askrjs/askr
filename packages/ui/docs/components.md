@@ -57,7 +57,9 @@ These are documentation groupings only.
 - Select uses `SelectItemText` as the text slot used by `SelectItem` for
   labeling and styling.
 - `DebouncedInput` wraps `Input` for search and filter surfaces that need a
-  settled value callback.
+  settled value callback. Its `onInput` is called from a closure, so create an
+  event wrapper for it once; see
+  [Event wrappers and rerenders](../../askr/docs/reference/fx.md#event-wrappers-and-rerenders).
 - `ToastAction` closes a toast after a custom user action; `ToastClose` is the
   explicit dismiss control.
 - `AlertDialogAction` and `AlertDialogCancel` intentionally alias
