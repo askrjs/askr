@@ -153,11 +153,11 @@ export async function exchangeProviderTokens(
   endpoint: string,
   body: URLSearchParams,
   scopes: readonly string[],
-  now: number,
+  // Obtained by the caller, which must not record a refresh attempt if this fails.
+  authentication: Awaited<ReturnType<typeof confidentialAuthentication>>,
   signal: AbortSignal,
   resource?: string,
 ): Promise<ValidatedProviderTokens> {
-  const authentication = await confidentialAuthentication(provider, now, signal);
   const response = await requestOidcToken(
     request,
     endpoint,

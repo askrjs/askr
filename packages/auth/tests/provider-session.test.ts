@@ -125,7 +125,18 @@ async function fixture(
             refresh_token: `ROTATED_${sequence}${padding}`,
             token_type: "Bearer",
             expires_in: 60,
-            scope: form.get("scope"),
+            scope: form.get("scope") ?? undefined,
+            ...(configure.provider?.capabilities?.renewal === "account-check" && {
+              id_token: await signer.sign({
+                claims: {
+                  iss: issuer,
+                  sub: "account-one",
+                  aud: "client",
+                  iat: now / 1000,
+                  exp: now / 1000 + 600,
+                },
+              }),
+            }),
           });
         }
         exchanges++;
@@ -581,6 +592,60 @@ describe("memory session store", () => {
     } finally {
       walks.mockRestore();
     }
+  });
+});
+
+describe("client secret failure before a refresh", () => {
+  function flakySecret() {
+    let fail = false;
+    return {
+      fail: () => {
+        fail = true;
+      },
+      clientAuthentication: {
+        method: "client_secret_basic" as const,
+        secret: async () => {
+          if (!fail) return "SECRET_CANARY";
+          fail = false;
+          throw new Error("PRIVATE_KMS_CANARY");
+        },
+      },
+    };
+  }
+
+  it("keeps the refresh token for the next token request", async () => {
+    const secret = flakySecret();
+    const f = await fixture("query", {
+      provider: { capabilities: apiPolicy, clientAuthentication: secret.clientAuthentication },
+    });
+    const signed = await f.signIn({ resource: "https://api.test", scopes: ["read"] });
+    const request = () => new Request(origin, { headers: { cookie: signed.cookie } });
+    f.advance(30_000);
+    secret.fail();
+    await expect(f.engine.token(request(), "oidc", { scopes: ["read"] })).rejects.toMatchObject({
+      code: "configuration",
+    });
+    expect(f.refreshes()).toBe(0);
+    expect(await f.engine.token(request(), "oidc", { scopes: ["read"] })).toBe("RENEWED_1");
+  });
+
+  it("keeps the session for the next account check", async () => {
+    const secret = flakySecret();
+    const f = await fixture("query", {
+      provider: {
+        capabilities: { renewal: "account-check" },
+        clientAuthentication: secret.clientAuthentication,
+      },
+      session: { maxAgeSeconds: 200_000 },
+    });
+    const signed = await f.signIn();
+    const request = () => new Request(origin, { headers: { cookie: signed.cookie } });
+    f.advance(86_400_000);
+    secret.fail();
+    await expect(f.engine.resolve(request())).rejects.toMatchObject({ code: "configuration" });
+    expect(f.refreshes()).toBe(0);
+    expect((await f.engine.resolve(request())).authenticated).toBe(true);
+    expect(f.refreshes()).toBe(1);
   });
 });
 

@@ -665,6 +665,8 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                 ),
                 signal,
               );
+              // Fails before anything is sent, so it must not spend the refresh token.
+              const authentication = await confidentialAuthentication(provider, now(), signal);
               const attempt = randomString();
               await stored(
                 () =>
@@ -699,7 +701,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                     refresh_token: latest.value.refreshToken,
                   }),
                   provider.identityScopes,
-                  exchangeStart,
+                  authentication,
                   signal,
                 );
               } catch (error) {
@@ -1123,7 +1125,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
           metadata.token_endpoint,
           body,
           [...new Set([...provider.identityScopes, ...transaction.scopes])],
-          exchangeStart,
+          await confidentialAuthentication(provider, exchangeStart, signal),
           signal,
           transaction.resource,
         );
@@ -1320,6 +1322,9 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                   signal,
                 );
                 await current();
+                // Fails before anything is sent, so it must not spend the refresh token.
+                const authentication = await confidentialAuthentication(provider, now(), signal);
+                await current();
                 // Persist uncertainty before sending a single-use refresh grant. A failed/closed
                 // worker must never let another request retry that possibly consumed token.
                 const attempt = randomString();
@@ -1364,7 +1369,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                   metadata.token_endpoint,
                   body,
                   scopes,
-                  exchangeStart,
+                  authentication,
                   signal,
                   resource,
                 );

@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A failing client secret function, for example during a secret manager outage,
+  no longer forces users to sign in again. The refresh token is kept and the
+  next request retries.
 - The built-in session store no longer checks every stored record on each read
   and write, so request time no longer grows with the number of sessions.
 - `createProviderSession` now reuses a provider's discovery document for an
