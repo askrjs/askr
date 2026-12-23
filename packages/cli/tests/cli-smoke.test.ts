@@ -1291,9 +1291,16 @@ test("should ensure add action refuses registries that changed after it read the
 /** Mark hand-written files as the output of an earlier generation. */
 async function markAsGenerated(outputDir: string): Promise<void> {
   await fs.mkdir(path.join(outputDir, ".askr"), { recursive: true });
+  await fs.mkdir(path.join(outputDir, "previous"), { recursive: true });
+  await fs.writeFile(path.join(outputDir, "previous/index.html"), "<main>previous</main>");
+  const route = { routeId: "/previous", path: "/previous", htmlHash: "00000000" };
   await fs.writeFile(
     path.join(outputDir, ".askr/ssg-manifest.json"),
-    JSON.stringify({ schemaVersion: 1, seed: 12345, routes: [] }),
+    JSON.stringify({
+      schemaVersion: 1,
+      seed: 12345,
+      routes: [{ ...route, filePath: "previous/index.html" }],
+    }),
   );
 }
 
@@ -1391,6 +1398,17 @@ test("should ensure concurrent SSG invocations publish only complete output tree
             const value = String((run += 1));
             await fs.writeFile(path.join(outputDir, "index.html"), value);
             await fs.writeFile(path.join(outputDir, "complete.txt"), value);
+            // The second build regenerates what the first one published.
+            await fs.writeFile(
+              path.join(outputDir, "metadata.json"),
+              JSON.stringify({
+                generatedAt: "2026-01-01T00:00:00.000Z",
+                totalRoutes: 1,
+                successful: 1,
+                failed: 0,
+                routes: [{ path: "/", filePath: "index.html", status: "success" }],
+              }),
+            );
             return {
               mode: "full",
               successful: 1,

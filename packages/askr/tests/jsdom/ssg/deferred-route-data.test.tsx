@@ -23,9 +23,17 @@ afterEach(() => {
 /** Mark hand-written files as the output of an earlier generation. */
 function markAsGenerated(outputDir: string): void {
   fs.mkdirSync(path.join(outputDir, '.askr'), { recursive: true });
+  fs.mkdirSync(path.join(outputDir, 'previous'), { recursive: true });
+  fs.writeFileSync(path.join(outputDir, 'previous', 'index.html'), 'previous');
+  const page = {
+    routeId: '/previous',
+    path: '/previous',
+    filePath: 'previous/index.html',
+    htmlHash: '00000000',
+  };
   fs.writeFileSync(
     path.join(outputDir, '.askr', 'ssg-manifest.json'),
-    JSON.stringify({ schemaVersion: 1, seed: 12345, routes: [] })
+    JSON.stringify({ schemaVersion: 1, seed: 12345, routes: [page] })
   );
 }
 
