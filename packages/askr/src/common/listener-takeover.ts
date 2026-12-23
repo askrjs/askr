@@ -63,33 +63,37 @@ export function onlyHolder(
     : undefined;
 }
 
+/** Whether two listeners are composed alike at every depth. */
+function sameShape(a: Listener, b: Listener): boolean {
+  const x = a[PARTS];
+  const y = b[PARTS];
+  if (!x || !y) return !x && !y;
+  return sameShape(x[0], y[0]) && sameShape(x[1], y[1]);
+}
+
 /**
- * Pair the listeners within `next` with those within `previous`: the only one
- * on each side, else first with first and second with second. A side that is
- * not composed pairs with the other only when exactly one listener matches.
+ * Pair the listeners within `next` with those within `previous`. Composed
+ * alike, they pair by position. Otherwise a listener pairs only when each side
+ * holds exactly one of its kind: a lost take-over is safe, a wrong one is not.
  */
 function inherit(next: Listener, previous: Listener): void {
-  const parts = next[PARTS];
-  if (!parts) {
-    next[TAKE_OVER]?.(previous as unknown as EventListener);
+  if (sameShape(next, previous)) {
+    const parts = next[PARTS];
+    if (parts) {
+      inherit(parts[0], previous[PARTS]![0]);
+      inherit(parts[1], previous[PARTS]![1]);
+    } else {
+      next[TAKE_OVER]?.(previous as unknown as EventListener);
+    }
     return;
   }
-  const before = previous[PARTS];
-  if (!before) {
-    const kind = previous[KIND];
-    if (!kind) return;
-    const match = holders(next, kind);
-    if (match.length === 1) inherit(match[0]!, previous);
-    return;
+  for (const holder of holders(next)) {
+    const kind = holder[KIND]!;
+    const earlier = holders(previous, kind);
+    if (holders(next, kind).length === 1 && earlier.length === 1) {
+      holder[TAKE_OVER]?.(earlier[0] as unknown as EventListener);
+    }
   }
-  const after = holders(next);
-  const earlier = holders(previous);
-  if (after.length === 1 && earlier.length === 1) {
-    inherit(after[0]!, earlier[0]!);
-    return;
-  }
-  inherit(parts[0], before[0]);
-  inherit(parts[1], before[1]);
 }
 
 /** Let `composed` pass a take-over on to the two listeners it runs. */

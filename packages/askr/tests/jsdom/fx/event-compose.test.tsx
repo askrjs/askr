@@ -230,6 +230,79 @@ describe('composed handlers and event wrappers', () => {
     }
   );
 
+  /** An event that still says what it was when its call runs later. */
+  function send(data: string): void {
+    dom.container
+      .querySelector('input')!
+      .dispatchEvent(new InputEvent('input', { bubbles: true, data }));
+    flushScheduler();
+  }
+
+  const layouts = {
+    'right-nested': ([a, b, c]: (Handler | undefined)[]) =>
+      composeHandlers(a, composeHandlers(b, c)),
+    'left-nested': ([a, b, c]: (Handler | undefined)[]) =>
+      composeHandlers(composeHandlers(a, b), c),
+  };
+  const changes = Object.keys(layouts).flatMap((layout) =>
+    ['a', 'b', 'c'].flatMap((part) =>
+      ['goes', 'comes'].map(
+        (change) => [layout as keyof typeof layouts, part, change] as const
+      )
+    )
+  );
+
+  it.each(changes)(
+    'should never move a timer to another part (%s: %s %s)',
+    (layout, part, change) => {
+      const rerender = mount((tick) => ({
+        onInput: layouts[layout](
+          ['a', 'b', 'c'].map((name) =>
+            name === part && tick === (change === 'goes' ? 1 : 0)
+              ? undefined
+              : (debounceEvent(100, (event) =>
+                calls.push(`${name}=${(event as InputEvent).data}`)
+              ) as Handler)
+          )
+        ),
+      }));
+      send('1');
+      rerender();
+      send('2');
+      advance(100);
+
+      for (const name of ['a', 'b', 'c']) {
+        const seen = calls.filter((call) => call.startsWith(`${name}=`));
+        const first = `${name}=1`;
+        const second = `${name}=2`;
+        if (name !== part) {
+          // Taken over, or started fresh: both are safe.
+          expect([[second], [first, second]]).toContainEqual(seen);
+        } else {
+          expect(seen).toEqual([change === 'goes' ? first : second]);
+        }
+      }
+    }
+  );
+
+  it.each(['goes', 'comes'] as const)(
+    'should keep a lone timer when a plain handler around it %s',
+    (change) => {
+      const rerender = mount((tick) => ({
+        onInput: composeHandlers(
+          tick === (change === 'goes' ? 1 : 0) ? undefined : own,
+          composeHandlers(wrapper() as Handler, own)
+        ),
+      }));
+      type('1');
+      rerender();
+      type('2');
+      advance(100);
+
+      expect(calls).toEqual(['w=2']);
+    }
+  );
+
   it('should add nothing to handlers that have no timer to pass on', () => {
     const plain = composeHandlers(
       own,
