@@ -8,8 +8,23 @@ import {
 } from './page-render-envelope';
 import type { AuthContext } from '@askrjs/auth';
 
+/** The parsing and selection context of a boundary's place in the markup. */
+export interface DeferredBoundarySite {
+  readonly namespace: import('../ssr/namespace').SSRNamespace;
+  readonly selection: SelectSelection | undefined;
+}
+
+/** The value of the `<select>` being rendered, and whether an option took it. */
+export interface SelectSelection {
+  values: Set<string>;
+  multiple: boolean;
+  matched: boolean;
+}
+
 export interface DeferredBoundaryRegistration {
   id: string;
+  /** Set when the placeholder is written, so the patch renders in place. */
+  site?: DeferredBoundarySite;
   promise: Promise<unknown>;
   fulfilled(value: unknown): RenderableChild;
   rejected(error: unknown): RenderableChild;
@@ -63,6 +78,10 @@ export interface ActiveRenderContext {
   /** Group/page loader results by loader function, bound by the route handler. */
   layoutData?: ReadonlyMap<unknown, unknown>;
   deferredBoundaries: DeferredBoundaryRegistration[];
+  /** Marks the boundaries of a response that streams; made with the first. */
+  boundaryToken?: string;
+  /** Set by a render whose pending boundaries will be patched. */
+  createBoundaryToken?: () => string;
   ssrStyles: Map<string, SSRStyleRegistration>;
   ssrPortals: SSRPortalState;
 }
@@ -100,7 +119,7 @@ const deferredBoundaryParents = new WeakMap<ActiveRenderContext, string>();
 
 /**
  * Scope deferred boundaries registered in `context` under an already streamed
- * parent boundary, so nested ids (`d:0.0`) never collide with top-level ones.
+ * parent boundary, so nested ids never collide with top-level ones.
  */
 export function setDeferredBoundaryParent(
   context: ActiveRenderContext,
@@ -109,16 +128,21 @@ export function setDeferredBoundaryParent(
   deferredBoundaryParents.set(context, parentId);
 }
 
-/** Register a pending `Resolve` boundary for streaming and return its deterministic id. */
+/** Register a pending `Resolve` boundary for streaming and return it. */
 export function registerDeferredBoundary(
   context: ActiveRenderContext,
   registration: Omit<DeferredBoundaryRegistration, 'id'>
-): string {
+): DeferredBoundaryRegistration {
+  context.boundaryToken ??= context.createBoundaryToken?.();
   const parent = deferredBoundaryParents.get(context);
   const index = context.deferredBoundaries.length;
-  const id = parent === undefined ? `d:${index}` : `${parent}.${index}`;
-  context.deferredBoundaries.push({ id, ...registration });
-  return id;
+  const id =
+    parent === undefined
+      ? `${context.boundaryToken ?? 'd'}:${index}`
+      : `${parent}.${index}`;
+  const boundary: DeferredBoundaryRegistration = { id, ...registration };
+  context.deferredBoundaries.push(boundary);
+  return boundary;
 }
 
 /** Register request-local CSS produced during SSR without importing the SSR renderer in clients. */

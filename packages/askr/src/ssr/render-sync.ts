@@ -16,7 +16,12 @@ import { clarifyRenderOverflow } from '../common/render-depth';
 import { warnInvalidNesting } from '../common/dev-warnings';
 import { isDevelopmentEnvironment } from '../common/env';
 import { logger } from '../common/logger';
-import { getCurrentRenderData } from '../common/render-context';
+import {
+  getCurrentRenderData,
+  type DeferredBoundaryRegistration,
+  type DeferredBoundarySite,
+  type SelectSelection,
+} from '../common/render-context';
 import type { AuthContext } from '@askrjs/auth';
 import { DEFERRED_BOUNDARY } from '../common/deferred-value';
 import type { JSXElement } from '../common/jsx';
@@ -64,6 +69,7 @@ import {
   type RawTextElement,
 } from './escape';
 import { serializeHydrationRenderData } from './hydration-data';
+import { tableRowsMarker } from './deferred-patch';
 import {
   getChildNamespace,
   getElementNamespace,
@@ -99,12 +105,8 @@ interface ServerRender {
   openTags: string[] | null;
   /** Set while writing the direct children of an xmp, iframe, noembed or noframes. */
   rawParent: { tailLt: boolean } | null;
-}
-
-interface SelectSelection {
-  values: Set<string>;
-  multiple: boolean;
-  matched: boolean;
+  /** Set while writing the direct children of a `table`. */
+  table: { boundary: boolean } | null;
 }
 
 let current: ServerRender | null = null;
@@ -334,13 +336,42 @@ export function renderValue(value: unknown, sink: SinkTarget): void {
     return;
   }
   if (isVNodeOf(value, DEFERRED_BOUNDARY)) {
-    const id = String(value.props?.id ?? '');
-    sink.write(`<askr-resolve data-askr-deferred="${id}">`);
-    renderValue(value.props?.pending, sink);
-    sink.write('</askr-resolve>');
+    renderDeferredBoundary(
+      value.props?.boundary as DeferredBoundaryRegistration,
+      value.props?.pending,
+      sink
+    );
     return;
   }
   for (const child of normalizeChildren(value)) renderChild(child, sink);
+}
+
+/**
+ * Write a pending boundary's placeholder between two comments. Comments stay
+ * where they are written in every parent, where an element would be moved out
+ * of a table or join SVG and MathML content.
+ */
+function renderDeferredBoundary(
+  boundary: DeferredBoundaryRegistration,
+  pending: unknown,
+  sink: SinkTarget
+): void {
+  const { namespace, selectSelections } = state();
+  const selection = selectSelections[selectSelections.length - 1];
+  boundary.site = { namespace, selection };
+  // The placeholder gives way to the content, so an option in it must not use
+  // up the select's value.
+  const matched = selection?.matched;
+  // Only a streamed response is ever patched, and the parser reads a comment
+  // in a text-only element as text.
+  const marked =
+    state().ctx.boundaryToken !== undefined && namespace !== 'text';
+  const table = state().table;
+  if (table && marked) table.boundary = true;
+  if (marked) sink.write(`<!--askr:${boundary.id}-->`);
+  renderValue(pending, sink);
+  if (marked) sink.write(`<!--/askr:${boundary.id}-->`);
+  if (selection) selection.matched = matched!;
 }
 
 function renderChild(child: ChildDescriptor, sink: SinkTarget): void {
@@ -427,6 +458,9 @@ function renderElement(tag: string, props: Props, sink: SinkTarget): void {
   }
 
   const render = state();
+  if (tag === 'tr' && render.table?.boundary) {
+    sink.write(tableRowsMarker(render.ctx.boundaryToken!));
+  }
   const childrenBeforeAttrs =
     (props as Props & { [CHILDREN_BEFORE_ATTRS]?: unknown })[
       CHILDREN_BEFORE_ATTRS
@@ -533,6 +567,9 @@ function renderElement(tag: string, props: Props, sink: SinkTarget): void {
     namespace === 'html' && isParserRawTextElement(lower)
       ? { tailLt: false }
       : null;
+  const previousTable = render.table;
+  render.table =
+    namespace === 'html' && lower === 'table' ? { boundary: false } : null;
   try {
     withNamespace(
       getChildNamespace(parentNamespace, namespace, lower, elementProps),
@@ -550,6 +587,7 @@ function renderElement(tag: string, props: Props, sink: SinkTarget): void {
     );
   } finally {
     render.rawParent = previousRawParent;
+    render.table = previousTable;
     openTags?.pop();
     if (nextSelection) render.selectSelections.pop();
   }
@@ -899,6 +937,7 @@ function withServerRender<T>(ctx: RenderContext, fn: () => T): T {
     attributeRoots: new WeakSet(),
     openTags: isDevelopmentEnvironment() ? [] : null,
     rawParent: null,
+    table: null,
     referenceAttributes: new ReferenceAttributes(),
   };
   let result: T;
@@ -984,6 +1023,10 @@ export function renderToStringSync(
     route?: RenderRouteState;
     /** @internal Capture request-local registrations produced by this pass. */
     onContext?: (ctx: RenderContext) => void;
+    /** @internal Where a deferred pass's markup goes in the document. */
+    site?: DeferredBoundarySite;
+    /** @internal Marks the boundaries a deferred pass leaves pending. */
+    boundaryToken?: string;
   }
 ): string {
   const nonce = validateCspNonce(options?.cspNonce);
@@ -995,11 +1038,18 @@ export function renderToStringSync(
     ...options?.route,
   });
 
+  ctx.boundaryToken = options?.boundaryToken;
+
   return withRenderContext(ctx, () => {
     startRenderPhase(ctx.renderData);
     try {
       return withServerRender(ctx, () => {
         const sink = new StringSink();
+        const site = options?.site;
+        if (site) {
+          state().namespace = site.namespace;
+          if (site.selection) state().selectSelections.push(site.selection);
+        }
         renderValue(
           rootElement(
             component as ComponentFunction,

@@ -86,7 +86,8 @@ try {
     document.body.append(root);
     await hydrateSPA({ root, registry, hydrate: { verifyMarkup: true } });
     assert.equal(root.querySelector("p")?.textContent, expected);
-    assert.equal(root.querySelector("template, askr-resolve"), null);
+    assert.equal(root.querySelector("template"), null);
+    assert.ok(!root.innerHTML.includes("askr:"));
     root.remove();
   }
 } finally {

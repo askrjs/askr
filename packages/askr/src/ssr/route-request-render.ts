@@ -58,6 +58,7 @@ import {
 } from './hydration-data';
 import type { PageRenderEnvelope } from '../common/page-render-envelope';
 import { validateCspNonce } from '../csp-nonce';
+import { createBoundaryToken, deferredPatchChunk } from './deferred-patch';
 import type { SSRStyleRegistration } from '../common/ssr';
 
 /** Options for {@link renderRouteRequest} and {@link renderRouteRequestToString}. */
@@ -147,6 +148,8 @@ interface BoundaryRenderPass {
   cspNonce: string | undefined;
   authContext: AuthContext | undefined;
   route: RenderRouteState;
+  /** Marks this response's boundaries; see `deferred-patch.ts`. */
+  boundaryToken: string;
 }
 
 function renderBoundary(
@@ -176,6 +179,8 @@ function renderBoundary(
       cspNonce: pass.cspNonce,
       authContext: pass.authContext,
       route: pass.route,
+      site: boundary.site,
+      boundaryToken: pass.boundaryToken,
       onContext: (context) => {
         styles.push(...context.ssrStyles.values());
         boundaries.push(...context.deferredBoundaries);
@@ -197,23 +202,13 @@ function escapeStyleRawText(value: string): string {
   return value.replace(/<\/style/gi, '<\\/style');
 }
 
-function patchChunk(
-  id: string,
-  html: string,
+function styleCarrier(
   styles: readonly SSRStyleRegistration[],
-  cspNonce: string | undefined
+  nonce: string
 ): string {
-  const selector = `askr-resolve[data-askr-deferred=${JSON.stringify(id)}]`;
-  const styleCarrier =
-    styles.length === 0
-      ? ''
-      : `<style data-askr-style-registry="true" data-askr-deferred-style="true"${
-          cspNonce ? ` nonce="${escapeHtmlAttribute(cspNonce)}"` : ''
-        }>${escapeStyleRawText(styles.map((style) => style.cssText).join('\n'))}\n</style>`;
-  return (
-    `${styleCarrier}<template data-askr-deferred-patch="${escapeHtmlAttribute(id)}">${html}</template>` +
-    `<script${cspNonce ? ` nonce="${escapeHtmlAttribute(cspNonce)}"` : ''} data-askr-deferred-apply="${escapeHtmlAttribute(id)}">(function(s){var t=s.previousElementSibling;var c=t&&t.previousElementSibling;var r=document.querySelector('style[data-askr-style-registry="true"]:not([data-askr-deferred-style])');if(c&&c.tagName==='STYLE'&&r&&r!==c){r.append(c.textContent||'');c.remove();}else if(c&&c.tagName==='STYLE'){c.removeAttribute('data-askr-deferred-style');}var b=document.querySelector(${JSON.stringify(selector)});if(b&&t){b.replaceWith(t.content.cloneNode(true));}if(t)t.remove();s.remove();})(document.currentScript)</script>`
-  );
+  if (styles.length === 0) return '';
+  const css = styles.map((style) => style.cssText).join('\n');
+  return `<style data-askr-style-registry="true" data-askr-deferred-style="true"${nonce}>${escapeStyleRawText(css)}\n</style>`;
 }
 
 /**
@@ -234,6 +229,7 @@ function createDeferredRenderStream(
   let cancelled = false;
   let closed = false;
   let unsettled = 0;
+  let patched = false;
   const ready: (() => void)[] = [];
   const drain = (controller: ReadableStreamDefaultController<Uint8Array>) => {
     while (
@@ -287,16 +283,24 @@ function createDeferredRenderStream(
         ready.push(() => {
           try {
             const rendered = renderBoundary(boundary, state, payload, pass);
+            const nonce = pass.cspNonce
+              ? ` nonce="${escapeHtmlAttribute(pass.cspNonce)}"`
+              : '';
             controller.enqueue(
               encoder.encode(
-                patchChunk(
-                  boundary.id,
-                  rendered.html,
-                  rendered.styles,
-                  pass.cspNonce
-                )
+                deferredPatchChunk({
+                  token: pass.boundaryToken,
+                  id: boundary.id,
+                  namespace: boundary.site?.namespace,
+                  html: rendered.html,
+                  styles: styleCarrier(rendered.styles, nonce),
+                  nonce,
+                  first: !patched,
+                  last: unsettled === 1 && rendered.boundaries.length === 0,
+                })
               )
             );
+            patched = true;
             for (const nested of rendered.boundaries) {
               streamBoundary(controller, nested);
             }
@@ -550,6 +554,7 @@ async function renderRouteRequestInternal(
         [ROUTE_ERROR_OUTCOME]: routeErrorOutcome(input.transportError),
       });
     }
+    context.createBoundaryToken = createBoundaryToken;
     const sink = new StringSink();
     renderSSRRouteAppToSink({
       route: { path: '', handler: input.handler },
@@ -578,6 +583,7 @@ async function renderRouteRequestInternal(
                 seed: options.seed,
                 data: context.hydrationData,
                 cspNonce,
+                boundaryToken: context.boundaryToken!,
                 authContext: context.authContext,
                 route: {
                   url: context.url,

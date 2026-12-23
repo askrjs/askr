@@ -241,6 +241,6 @@ describe('SSR style registrations', () => {
     if (result.kind !== 'render') return;
     expect(result.html).toContain('data-askr-deferred-style="true"');
     expect(result.html).toContain('.ak-style-deferred{color:red}');
-    expect(result.html).toContain('data-askr-deferred-patch="d:0"');
+    expect(result.html).toMatch(/data-askr-deferred-patch="[^"]+:0"/);
   });
 });

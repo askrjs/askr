@@ -3,6 +3,7 @@ import {
   getActiveRenderContext,
   getCurrentRenderData,
   registerDeferredBoundary,
+  type DeferredBoundaryRegistration,
 } from '../common/render-context';
 import { currentAppRuntime as getCurrentAppRenderRuntime } from '../core/api/hooks';
 import type { RenderableChild } from '../common/vnode';
@@ -32,7 +33,10 @@ export interface ResolveProps<T> {
 
 export interface DeferredBoundaryNode {
   type: typeof DEFERRED_BOUNDARY;
-  props: { id: string; pending: RenderableChild };
+  props: {
+    boundary: DeferredBoundaryRegistration;
+    pending: RenderableChild;
+  };
 }
 
 function abortError(): Error {
@@ -153,7 +157,7 @@ export function Resolve<T>(props: ResolveProps<T>): JSXElement {
   }
   if (renderContext) {
     const restoreScope = captureScope();
-    const id = registerDeferredBoundary(renderContext, {
+    const boundary = registerDeferredBoundary(renderContext, {
       promise: props.value.promise,
       fulfilled: (value) => {
         restoreScope();
@@ -166,7 +170,7 @@ export function Resolve<T>(props: ResolveProps<T>): JSXElement {
     });
     return {
       type: DEFERRED_BOUNDARY,
-      props: { id, pending: props.pending ?? null },
+      props: { boundary, pending: props.pending ?? null },
     } as unknown as JSXElement;
   }
 

@@ -4,6 +4,7 @@ import {
   createNodeEnvDefine,
   createPackageAliases,
 } from './tooling/askr-tooling.ts';
+import { streamedPages } from './tests/browser/fixtures/streaming/plugin.ts';
 
 const browser = (process.env.ASKR_BROWSER ?? 'chromium') as
   | 'chromium'
@@ -12,6 +13,7 @@ const browser = (process.env.ASKR_BROWSER ?? 'chromium') as
 
 export default defineConfig({
   define: createNodeEnvDefine('development'),
+  plugins: [streamedPages()],
   oxc: {
     jsx: {
       runtime: 'automatic',

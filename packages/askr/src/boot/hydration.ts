@@ -20,55 +20,178 @@ import type { HydrationInteractionReplay } from './hydration-interaction-replay'
 const DEFERRED_PAYLOAD = '__askr_deferred__';
 const SSR_STYLE_REGISTRY_ATTR = 'data-askr-style-registry';
 
+/**
+ * Apply the streamed patches whose scripts never ran, as when a content
+ * security policy blocked them. The scripts' own version is in
+ * `ssr/deferred-patch.ts`.
+ */
 export function applyDeferredStreamPatches(rootElement: Element): void {
-  const patches = rootElement.querySelectorAll<HTMLTemplateElement>(
-    'template[data-askr-deferred-patch]'
-  );
+  // A response still streaming groups its table rows after its last patch.
+  // Do it now, while the tables under this root are not yet the renderer's.
+  for (const key of Object.keys(window)) {
+    if (!key.startsWith('askr:')) continue;
+    const responses = window as unknown as Record<
+      string,
+      { group?(root: Element): void } | undefined
+    >;
+    responses[key]?.group?.(rootElement);
+  }
+
+  // The response appends its patches to the root; a `<template>` anywhere else
+  // belongs to the page's own markup.
+  const patches: HTMLTemplateElement[] = [];
+  const scripts = new Map<string, Element[]>();
+  function add<T>(index: Map<string, T[]>, key: string, node: T): void {
+    const matches = index.get(key);
+    if (matches) matches.push(node);
+    else index.set(key, [node]);
+  }
+  for (const child of rootElement.children) {
+    const id = child.getAttribute('data-askr-deferred-apply');
+    if (id !== null && child.localName === 'script') add(scripts, id, child);
+    else if (child.hasAttribute('data-askr-deferred-patch')) {
+      patches.push(child as HTMLTemplateElement);
+    }
+  }
   if (!patches.length) return;
 
-  const boundaries = new Map<string, Element[]>();
-  const scripts = new Map<string, Element[]>();
-  function indexTargets(parent: ParentNode) {
-    for (const element of parent.querySelectorAll(
-      'askr-resolve[data-askr-deferred],script[data-askr-deferred-apply]'
-    )) {
-      const script = element.localName === 'script';
-      const id = element.getAttribute(
-        script ? 'data-askr-deferred-apply' : 'data-askr-deferred'
-      );
-      if (!id) continue;
-      const index = script ? scripts : boundaries;
-      const matches = index.get(id);
-      if (matches) matches.push(element);
-      else index.set(id, [element]);
+  // Boundary comments by their text (`askr:<id>`, `/askr:<id>`).
+  const markers = new Map<string, ChildNode[]>();
+  function indexMarkers(parent: Node) {
+    const comments = document.createTreeWalker(parent, NodeFilter.SHOW_COMMENT);
+    while (comments.nextNode()) {
+      const comment = comments.currentNode as Comment;
+      add(markers, comment.data, comment);
+    }
+  }
+  // Replacing a placeholder can detach earlier candidates or introduce a new
+  // nested target before an existing one. Preserve the first live match.
+  function firstLive(data: string, after?: Node): ChildNode | undefined {
+    let first: ChildNode | undefined;
+    for (const candidate of markers.get(data) ?? []) {
+      if (!rootElement.contains(candidate)) continue;
+      if (
+        after &&
+        !(
+          after.compareDocumentPosition(candidate) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        )
+      ) {
+        continue;
+      }
+      if (
+        !first ||
+        first.compareDocumentPosition(candidate) &
+          Node.DOCUMENT_POSITION_PRECEDING
+      ) {
+        first = candidate;
+      }
+    }
+    return first;
+  }
+
+  // Tables that gained bare rows, with the comment that marks their parser-made
+  // bodies.
+  const tables = new Map<Element, string>();
+  function groupRows(rowsMarker: string, table: Element) {
+    let body: Element | null = null;
+    let parserMade = false;
+    let next: ChildNode | null;
+    for (let node = table.firstChild; node; node = next) {
+      next = node.nextSibling;
+      if (node.nodeType !== 1) {
+        if ((node as Comment).data === rowsMarker) {
+          parserMade = true;
+          node.remove();
+        } else body?.append(node);
+        continue;
+      }
+      const element = node as Element;
+      if (element.localName === 'tr') {
+        if (!body) element.before((body = document.createElement('tbody')));
+        body.append(element);
+      } else if (element.localName === 'tbody' && parserMade) {
+        if (!element.firstElementChild) {
+          // Its pending rows gave way to something that is not a row.
+          next = element.firstChild ?? next;
+          while (element.firstChild) element.before(element.firstChild);
+          element.remove();
+        } else if (body) {
+          while (element.firstChild) body.append(element.firstChild);
+          element.remove();
+        } else body = element;
+      } else body = null;
+      parserMade = false;
     }
   }
 
-  indexTargets(rootElement);
+  /** A patch of a page streamed by 0.7.0, whose boundary is an element. */
+  function applyElementBoundary(template: HTMLTemplateElement, id: string) {
+    rootElement
+      .querySelector(`askr-resolve[data-askr-deferred="${id}"]`)
+      ?.replaceWith(template.content.cloneNode(true));
+  }
+
+  indexMarkers(rootElement);
+  // One range, reused: see `ssr/deferred-patch.ts` for why it is rarely used.
+  const range = document.createRange();
+  const applied = new Set<string>();
   for (const template of patches) {
-    const id = template.getAttribute('data-askr-deferred-patch');
-    if (!id) continue;
-    // Replacing a fallback can detach earlier candidates or introduce a new
-    // nested target before an existing one. Preserve the first live match.
-    let boundary: Element | undefined;
-    for (const candidate of boundaries.get(id) ?? []) {
-      if (!rootElement.contains(candidate)) continue;
-      if (
-        !boundary ||
-        boundary.compareDocumentPosition(candidate) &
-          Node.DOCUMENT_POSITION_PRECEDING
-      ) {
-        boundary = candidate;
-      }
-    }
-    if (boundary) {
+    const id = template.getAttribute('data-askr-deferred-patch')!;
+    // 0.7.0 ids were predictable, so no comment is ever taken for theirs.
+    const elementBoundary = /^d:[\d.]+$/.test(id);
+    const token = id.slice(0, id.lastIndexOf(':'));
+    const start = elementBoundary ? undefined : firstLive(`askr:${id}`);
+    const end = start && firstLive(`/askr:${id}`, start);
+    if (start && end) {
       const content = template.content.cloneNode(true) as DocumentFragment;
-      if (content.firstElementChild) indexTargets(content);
-      boundary.replaceWith(content);
+      // Foreign content is written inside one or two wrapper elements.
+      const depth = template.getAttribute('data-askr-deferred-wrap');
+      if (depth) {
+        const outer = content.firstChild as Element;
+        const inner = depth === '2' ? (outer.firstChild as Element) : outer;
+        while (inner.firstChild) outer.before(inner.firstChild);
+        outer.remove();
+      }
+      indexMarkers(content);
+      const parent = start.parentElement;
+      if (parent?.localName === 'table') {
+        tables.set(parent, `askr:${token.split(':')[0]}:rows`);
+      }
+      const rows = content.firstElementChild?.localName ?? 'tr';
+      let before: ChildNode = end;
+      // The body the parser made around pending rows.
+      let madeBody: Element | null = null;
+      if (start.parentNode === end.parentNode) {
+        while (start.nextSibling !== end) start.nextSibling!.remove();
+      } else {
+        range.setStartAfter(start);
+        range.setEndBefore(end);
+        range.deleteContents();
+        range.setStart(template.content, 0);
+        const holder = end.parentElement;
+        if (holder?.localName === 'tbody') {
+          madeBody = holder;
+          if (rows !== 'tr') before = holder;
+        }
+      }
+      before.before(content);
+      madeBody?.before(
+        document.createComment(`askr:${token.split(':')[0]}:rows`)
+      );
+      start.remove();
+      end.remove();
+    } else if (elementBoundary) {
+      applyElementBoundary(template, id);
     }
     template.remove();
+    // The apply script and, under the response's token, the function's.
+    applied.add(id);
+    applied.add(token);
+  }
+  tables.forEach(groupRows);
+  for (const id of applied) {
     for (const script of scripts.get(id) ?? []) script.remove();
-    scripts.delete(id);
   }
 }
 
