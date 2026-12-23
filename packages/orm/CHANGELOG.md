@@ -22,6 +22,7 @@
 ### Fixed
 
 - Import a database module without `DATABASE_SHADOW_URL`, or with no database URL set at all. Only `generate`, `validate` and `migration create` need the shadow database, and their error says what it is for.
+- Generate and validate a SQLite schema that has a view. Both reported that the schema did not match.
 - Keep the process running when PostgreSQL ends a new connection at once, and reject the call that was waiting for it.
 - Reject work waiting on a PostgreSQL connection that is lost while a stream is open, and return the pool to service. It waited for ever.
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.

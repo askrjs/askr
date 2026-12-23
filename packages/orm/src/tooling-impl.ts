@@ -95,6 +95,15 @@ function stableJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+/** For comparing snapshots only: the order in which a source builds an object means nothing. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, entry: unknown) =>
+    entry && typeof entry === "object" && !Array.isArray(entry)
+      ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : entry,
+  );
+}
+
 function columnSnapshot(property: string, column: AnyTable["$columns"][string]): SnapshotColumn {
   const reference = column.ast.references?.();
   const referenceOwner = reference ? columnOwners.get(reference) : undefined;
@@ -906,7 +915,7 @@ function comparisonSnapshot(snapshot: SchemaSnapshot, declared: SchemaSnapshot):
 
 function physicalIdentity(snapshot: SchemaSnapshot, declared: SchemaSnapshot): string {
   const comparable = comparisonSnapshot(snapshot, declared);
-  return stableJson({
+  return canonicalJson({
     ...activeSnapshot(comparable),
     tables: activeSnapshot(comparable).tables.map(({ renamedFrom: _rename, ...table }) => ({
       ...table,
