@@ -342,9 +342,11 @@ export function activateHydrationBoundary(
     for (const failure of pass.discard()) reportUncaughtErrorLater(failure);
     throw clarifyRenderOverflow(error);
   }
+  const heldBefore = getHeldBatchCount();
   pass.commit();
-  // A caller retries a throwing activation; this one has committed.
-  finishCommit(flushSync);
+  // Activation is routed boot work, but its callers take a throw as a failed
+  // activation, so only a write during the commit is reported.
+  flushCommit(false, heldBefore);
   return true;
 }
 
