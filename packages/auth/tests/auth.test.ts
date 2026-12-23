@@ -542,6 +542,47 @@ describe("JWT resource server", () => {
     ).resolves.toHaveProperty("id", "user-1");
   });
 
+  it("should not refetch a failing JWKS until the refresh cooldown has passed", async () => {
+    let calls = 0;
+    let failing = true;
+    let time = now;
+    const validator = createJwtValidator({
+      issuer: validPayload.iss,
+      jwks: async () => {
+        calls += 1;
+        if (failing) throw new Error("JWKS unavailable");
+        return jwks;
+      },
+      clock: () => time,
+    });
+    const valid = token(validPayload);
+    const rejectsWithoutRefetch = async (value: string, count: number) => {
+      for (let index = 0; index < 5; index += 1)
+        await expect(validator.validate(value)).rejects.toThrow("JWKS unavailable");
+      expect(calls).toBe(count);
+    };
+
+    // Before any key set has loaded.
+    await rejectsWithoutRefetch(valid, 1);
+    time += 30;
+    failing = false;
+    await expect(validator.validate(valid)).resolves.toHaveProperty("id", "user-1");
+
+    // With cached keys, unknown key ids must not drive refetches while it fails.
+    failing = true;
+    time += 30;
+    await rejectsWithoutRefetch(token(validPayload, "other-1"), 3);
+    await rejectsWithoutRefetch(token(validPayload, "other-2"), 3);
+    await expect(validator.validate(valid)).resolves.toHaveProperty("id", "user-1");
+
+    time += 30;
+    failing = false;
+    await expect(validator.validate(token(validPayload, "other-1"))).rejects.toMatchObject({
+      code: "unknown_key",
+    });
+    expect(calls).toBe(4);
+  });
+
   it("should singleflight and negatively cache unknown JWKS key refreshes", async () => {
     let calls = 0;
     let release: (() => void) | undefined;

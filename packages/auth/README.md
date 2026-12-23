@@ -47,6 +47,10 @@ ID-token `exp`, `iat` and `nbf` allow 60 seconds of difference from the provider
 with `clockSkewSeconds` on `createOidcClient`, `validateOidcIdToken` or `createProviderSession`.
 Other JWT validation still allows none unless configured.
 
+A JWT validator fetches its JWKS at most once per `jwksRefreshCooldownSeconds` (default 30), whether
+the last fetch succeeded or failed. After a failure, tokens that need a refresh are rejected with
+that error until the cooldown passes; cached keys keep verifying.
+
 The OIDC entrypoint also runs in browsers with Web Crypto, Fetch, and UTF-8
 encoding support. JWT decoding uses browser-native bytes and needs no Node
 `Buffer` polyfill. Browser clients omit `clientSecret`; retain the authorization

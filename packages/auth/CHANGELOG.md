@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A JWKS endpoint that is failing is now asked at most once per
+  `jwksRefreshCooldownSeconds` (30 by default). Until then, a token that needs a
+  refresh is rejected with the last fetch error, including right after startup.
 - Sign-in no longer fails when the provider's clock is slightly ahead of yours.
   ID tokens now allow 60 seconds of clock skew, and you can set
   `clockSkewSeconds` on `createOidcClient`, `validateOidcIdToken` or
