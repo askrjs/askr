@@ -10,10 +10,13 @@
   - Properties assigned to an item are no longer kept per row. Assigning to one now changes the source object. Keep per-row values in `state()` inside the row callback.
 - Omit a `style` object value that is not exactly one CSS value, on the server and the client: one with a `;` outside quotes, brackets and comments (including a trailing one, as in `color: 'red;'`), or with an unfinished or unmatched quote, bracket or comment (such as `calc(1px`). Some of these were written before. Remove the trailing `;` or close the construct.
   - An entry with an invalid property name is omitted, and punctuation in a custom property name is escaped in server output.
+- Report, and no longer throw, every failure of `createIsland` after the island's content is in the document: a failing `ref`, a failing write made directly in a `ref`, or portal content that fails. Errors go to `reportError()` and the island stays mounted, as with `createSPA`. A failing first render still throws and leaves nothing mounted.
 
 ### Fixed
 
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.
+- Leave nothing behind when `cleanupApp` is called while an app mounts, from a `ref`, a focus handler or a custom element's `connectedCallback`. `createSPA` and `hydrateSPA` now resolve instead of rejecting with "app instance missing", and every cleanup runs once.
+- Replace an island whose portal content failed. A second `createIsland` on the same root no longer renders the old island's portal content, so it no longer throws the old error again.
 - Handle a failure in portal content as it would be handled outside the portal:
   - Content of a portal inside another portal appears again after the next successful update. It previously stayed empty.
   - A portal renders later writes after a failed mount effect or prop update. It previously threw the old error again and never rendered them.
@@ -30,7 +33,7 @@
   - Each patch now takes about 200 bytes besides its content, down from about 650, plus 2 kB once per response, and applying patches no longer slows down with the size of the page.
 - Keep a component updating when state is written while a render is committing, for example by the `onFocus` of an input focused from its `ref`, or, in Chromium, the `onBlur` of a focused input on the page a navigation leaves. The component could show its first render forever. Such writes now render after the commit instead of in the middle of it, which also stops a navigation failing with a DOM `removeChild` error. A `ref` or handler running inside the commit no longer sees its own write in the DOM, even after `batch()`. A navigation also completes, and reports the error, when work such a commit scheduled fails.
   - When a render, ref or task fails after the first commit, `createSPA` and `hydrateSPA` now pass the error to `reportError()` and resolve, with the app mounted and navigation working. This includes a failing ref or a write made directly in a ref, which rejected before.
-  - `createIsland` reports, and does not throw, a failure that follows a handler or `batch()` write made during the commit. It throws other failures after the commit as before, with the island mounted.
+  - `createIsland` reports them too. See Breaking changes.
   - Without an `ErrorBoundary`, a component whose render fails this way keeps its last rendered content. Inside one, the boundary shows its fallback.
   - When the first render itself fails, these calls still throw or reject, and now leave no app at the root.
 - Keep a component updating after a `derive()` comparison threw, or after the update loop guard stopped a component that reads a derived value. Later writes to what the derived value reads were ignored.

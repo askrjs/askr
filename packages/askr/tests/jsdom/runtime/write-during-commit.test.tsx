@@ -372,7 +372,7 @@ describe('state writes during a commit', () => {
     expect(String(reported[0])).toContain('broken on update');
   });
 
-  it('should still throw a failing ref from an update of a mounted island', () => {
+  it('should report a failing ref from an update of a mounted island', async () => {
     function Ready() {
       return <p>ready</p>;
     }
@@ -385,23 +385,25 @@ describe('state writes during a commit', () => {
         />
       );
     }
+    const reported = captureReports();
     createIsland({ root: container, component: Ready });
-    expect(() => createIsland({ root: container, component: Broken })).toThrow(
-      'ref failed'
-    );
+    createIsland({ root: container, component: Broken });
     expect(container.querySelector('input')).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(String(reported[0])).toContain('ref failed');
   });
 
-  it('should still throw from an island when a ref writes state that cannot render', () => {
+  it('should report from an island when a ref writes state that cannot render', async () => {
     function Broken() {
       const broken = state(false);
       if (broken()) throw new Error('broken by ref');
       return <p ref={(el) => el && broken.set(true)}>first</p>;
     }
-    expect(() => createIsland({ root: container, component: Broken })).toThrow(
-      'broken by ref'
-    );
+    const reported = captureReports();
+    createIsland({ root: container, component: Broken });
     expect(container.textContent).toBe('first');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(String(reported[0])).toContain('broken by ref');
   });
 
   it('should leave no app behind when the first render throws', () => {

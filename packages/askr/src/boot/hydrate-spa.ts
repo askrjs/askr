@@ -47,6 +47,7 @@ import {
   registerRootCleanupCallback,
   cleanupApp,
   getAppRoot,
+  type AppRoot,
 } from './root-lifecycle';
 import {
   bindDeniedRouteHandler,
@@ -291,9 +292,13 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
         setRootRendersRouteError(mounted, true);
     };
 
-    const mountHydratedRoot: typeof mountOrUpdate = (...args) => {
+    // The mounted root, to tell whether `cleanupApp` took it down meanwhile.
+    let mounted: AppRoot | undefined;
+    const mountHydratedRoot = (
+      ...args: Parameters<typeof mountOrUpdate>
+    ): void => {
       boot.assertCurrent();
-      return withHydrationRenderData(() =>
+      mounted = withHydrationRenderData(() =>
         mountOrUpdate(args[0], args[1], {
           ...args[2],
           routed: true,
@@ -303,6 +308,12 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
           onCommit: captureClientMarkup,
         })
       );
+    };
+    const cleanedUp = () =>
+      mounted !== undefined && getAppRoot(rootElement) !== mounted;
+    const abandonCleanedUpApp = () => {
+      interactionReplay.abort();
+      releaseSessionDataRuntime(dataRuntime);
     };
 
     if (verifying) {
@@ -383,6 +394,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
               mountOrUpdate: mountHydratedRoot,
               registerAppNavigation: (...args) => {
                 boot.assertCurrent();
+                if (cleanedUp()) return Promise.resolve();
                 markErrorRoot();
                 return registerAppNavigation(...args);
               },
@@ -396,6 +408,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
           )
         );
         finishCommit(flushSync);
+        if (cleanedUp()) return abandonCleanedUpApp();
         if (!rootElement.querySelector('[data-skip-hydrate]')) {
           await verifyClientMarkup?.();
         }
@@ -420,6 +433,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
       }
     );
     finishCommit(flushSync);
+    if (cleanedUp()) return abandonCleanedUpApp();
     await verifyClientMarkup?.();
     boot.assertCurrent();
     interactionReplay.complete();

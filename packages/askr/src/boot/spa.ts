@@ -149,7 +149,7 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
     setServerLocation(currentUrl);
     if (resolved) publishResolvedAuth(resolved);
     settleNavigationChunks();
-    mountOrUpdate(
+    const app = mountOrUpdate(
       rootElement,
       !resolved
         ? () => jsx('div', { children: [] })
@@ -166,14 +166,14 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
         cspNonce: config.cspNonce,
       }
     );
+    // `cleanupApp` took the app down while it was mounting.
+    if (getAppRoot(rootElement) !== app) {
+      releaseSessionDataRuntime(dataRuntime);
+      return;
+    }
     boot.assertCurrent();
-    const mountedApp = getAppRoot(rootElement);
-    if (
-      mountedApp &&
-      resolved?.kind === 'render' &&
-      isRouteErrorResult(resolved)
-    )
-      setRootRendersRouteError(mountedApp, true);
+    if (resolved?.kind === 'render' && isRouteErrorResult(resolved))
+      setRootRendersRouteError(app, true);
     await registerAppNavigation(rootElement, path, {
       ...appRouteSource,
       runtime: appRuntime,
