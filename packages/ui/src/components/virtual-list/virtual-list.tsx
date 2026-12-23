@@ -26,7 +26,7 @@ import {
   type VirtualRange,
 } from '../_internal/virtualization';
 import { isJsxElement } from '../_internal/jsx';
-import { takeOverHandler } from '../_internal/take-over';
+import { withHostScroll } from '../_internal/host-scroll';
 import {
   dynamicAttributeSelector,
   removeDynamicStyleRuleWhenUnused,
@@ -134,7 +134,6 @@ type VirtualListEntry<Item> = {
   schedulePendingScrollTop: () => void;
   api: VirtualListApi<Item>;
   visibleRange: VirtualRange;
-  onScroll: ((event: Event) => void) | undefined;
   layoutRules: Map<string, string>;
   nextLayoutRules: Map<string, string>;
   layoutNonce: string | undefined;
@@ -334,7 +333,8 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
   const handleScroll = (event?: Event, programmatic = false) => {
     const node = entry.node;
 
-    if (!node) {
+    // The listener captures, so it also sees nested elements scroll.
+    if (!node || (event && event.target !== node)) {
       return;
     }
 
@@ -377,10 +377,6 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
 
     updateVisibleRange(nextScrollTop, viewportHeight);
     bumpRenderVersion();
-
-    if (event) {
-      entry.onScroll?.(event);
-    }
   };
 
   const handleResize = () => {
@@ -487,7 +483,7 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
     }
 
     if (entry.node) {
-      entry.node.removeEventListener('scroll', handleScroll);
+      entry.node.removeEventListener('scroll', handleScroll, true);
     }
 
     entry.node = node;
@@ -509,7 +505,11 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
       setScrollTop(node.scrollTop);
       bumpRenderVersion();
 
-      node.addEventListener('scroll', handleScroll, { passive: true });
+      // Capture runs this before the application's `onScroll` on the viewport.
+      node.addEventListener('scroll', handleScroll, {
+        capture: true,
+        passive: true,
+      });
 
       if (typeof ResizeObserver !== 'undefined') {
         entry.resizeObserver = new ResizeObserver(() => {
@@ -1049,7 +1049,6 @@ export function VirtualList<Item>(
   entry.viewportHeightHint = viewportHeightHint;
   entry.overscan = overscan;
   entry.rowComponent = RowComponent;
-  entry.onScroll = onScroll;
   entry.followBottomEnabled = Boolean(followBottom);
   entry.followBottomThreshold =
     typeof followBottom === 'boolean'
@@ -1114,7 +1113,6 @@ export function VirtualList<Item>(
     viewportHeightHint: entry.viewportHeightHint,
     overscan: entry.overscan,
     rowComponent: entry.rowComponent,
-    onScroll: entry.onScroll,
     followBottomEnabled: entry.followBottomEnabled,
     followBottomThreshold: entry.followBottomThreshold,
     keys: entry.keys,
@@ -1149,10 +1147,6 @@ export function VirtualList<Item>(
       return;
     }
     attachment.pendingDetach += 1;
-    // As on a plain element, a timer moves only within one viewport node.
-    if (attachment.node === node) {
-      takeOverHandler(committedIdentity.onScroll, committedEntry.onScroll);
-    }
     const bindingChanged =
       attachment.node !== node || attachment.binding !== bindingRef;
     if (bindingChanged) releaseAttachment();
@@ -1213,7 +1207,7 @@ export function VirtualList<Item>(
     }
 
     return cloneJsxElement(
-      children,
+      withHostScroll(children, onScroll),
       {
         ...(finalProps as Record<string, unknown>),
         'data-virtual-scroll-top': String(currentScrollTop),
@@ -1231,6 +1225,7 @@ export function VirtualList<Item>(
   return (
     <div
       {...finalProps}
+      onScroll={onScroll}
       data-virtual-scroll-top={String(currentScrollTop)}
       data-virtual-viewport-height={String(viewportHeight)}
       data-virtual-render-version={String(renderVersion)}

@@ -80,9 +80,10 @@ on every render:
   `onInput={(event) => { save(event); ... }}`.
 - A prop that is `undefined` on some render: the listener is removed, so the
   next wrapper starts fresh.
-- Component props that are not DOM event props, such as `onPress` of `Button`,
-  `onSelect`, `onValueChange`, `onCheckedChange`, `onOpenChange`, `onDismiss`,
-  `onPointerDownOutside`, and `onRowClick`.
+- Component props that are not DOM event props: `onPress` of `Button`,
+  `ThemeToggle` and `AlertDialogTrigger`, and `onSelect`, `onValueChange`,
+  `onCheckedChange`, `onOpenChange`, `onDismiss`, `onPointerDownOutside`, and
+  `onRowClick`.
 
 In those cases create the wrapper once instead, and read current values through
 state getters inside it:

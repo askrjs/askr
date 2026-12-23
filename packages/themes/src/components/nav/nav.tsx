@@ -77,6 +77,8 @@ function renderNavSet(
   return intrinsicElement("nav", finalProps, children);
 }
 
+function noop(): void {}
+
 function renderRoutedLink(
   props: NavLinkProps | TabProps | PillProps,
   slot: "nav-item" | "tab" | "pill",
@@ -131,8 +133,9 @@ function renderRoutedLink(
     ? ({ ...childRest, to, target, onPress, onClick } as NavLinkProps)
     : ({ ...childRest, href, target, onPress, onClick } as NavLinkProps);
   // `onClick` is skipped when `onPress` prevents the default. Composing keeps
-  // the timer of a debounced or throttled handler across renders.
-  const handleClick = composeHandlers<[MouseEvent]>(onPress, onClick);
+  // the timer of a debounced or throttled handler across renders. The no-ops
+  // keep that check, and an unbound `this`, when one handler is missing.
+  const handleClick = composeHandlers<[MouseEvent]>(onPress ?? noop, onClick ?? noop);
 
   return (
     <LayoutBlock

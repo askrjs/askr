@@ -138,3 +138,75 @@ it("should keep a CommandPaletteLink onPress timer across rerenders", async () =
 
   expect(calls).toBe(1);
 });
+
+/** A nested control that handles its own click and prevents the link's default. */
+const nested = () => (
+  <button type="button" onClick={(event: Event) => event.preventDefault()}>
+    More
+  </button>
+);
+
+async function clickNested(): Promise<void> {
+  document
+    .querySelector("a button")!
+    .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  await settle();
+}
+
+it("should skip an external NavLink onClick for an already prevented event", async () => {
+  const receivers: unknown[] = [];
+  createIsland({
+    root: container,
+    component: () => (
+      <NavLink
+        href="https://example.com/docs"
+        onClick={function (this: unknown) {
+          receivers.push(this);
+        }}
+      >
+        Docs {nested()}
+      </NavLink>
+    ),
+  });
+  await settle();
+  await clickNested();
+  expect(receivers).toEqual([]);
+
+  await click();
+  expect(receivers).toEqual([undefined]);
+});
+
+it.each([
+  ["onPress and closeOnSelect", true, true],
+  ["closeOnSelect alone", false, true],
+  ["onPress alone", true, false],
+] as const)(
+  "should leave a CommandPaletteLink alone for a prevented event: %s",
+  async (_name, hasPress, closeOnSelect) => {
+    let presses = 0;
+    let open!: State<boolean>;
+    createIsland({
+      root: container,
+      component: () => {
+        open = state(true);
+        return (
+          <CommandPalette open={open()} onOpenChange={(next: boolean) => open.set(next)}>
+            <CommandPaletteLink
+              href="/docs"
+              target="_blank"
+              closeOnSelect={closeOnSelect}
+              onPress={hasPress ? () => presses++ : undefined}
+            >
+              Docs {nested()}
+            </CommandPaletteLink>
+          </CommandPalette>
+        );
+      },
+    });
+    await settle();
+    await clickNested();
+
+    expect(presses).toBe(0);
+    expect(open()).toBe(true);
+  },
+);

@@ -8,8 +8,7 @@
  * handlers adds nothing.
  *
  * The symbols are registered ones: a wrapper and the composition around it may
- * come from separately bundled entry points. `@askrjs/ui` also calls
- * `TAKE_OVER` for the handlers it keeps and calls itself.
+ * come from separately bundled entry points.
  */
 export const TAKE_OVER = Symbol.for('askr.listener.take-over');
 const KIND = Symbol.for('askr.listener.kind');

@@ -16,7 +16,7 @@ import {
   type VirtualScrollAlignment,
 } from '../_internal/virtualization';
 import { isJsxElement } from '../_internal/jsx';
-import { takeOverHandler } from '../_internal/take-over';
+import { withHostScroll } from '../_internal/host-scroll';
 import {
   readVirtualCompositeIdentity,
   readVirtualCompositeOwner,
@@ -156,7 +156,6 @@ type VirtualTableEntry<Row> = {
     | ((row: Row, rowIndex: number, rowKey: string, event: MouseEvent) => void)
     | undefined;
   getKey: ((row: Row, index: number) => string | number) | null;
-  onScroll: ((event: Event) => void) | undefined;
   layoutRules: Map<string, string>;
   nextLayoutRules: Map<string, string>;
   layoutNonce: string | undefined;
@@ -250,7 +249,8 @@ function getVirtualTableEntry<Row>(
   const handleScroll = (event?: Event) => {
     const node = entry.wrapperNode;
 
-    if (!node) {
+    // The listener captures, so it also sees nested elements scroll.
+    if (!node || (event && event.target !== node)) {
       return;
     }
 
@@ -274,10 +274,6 @@ function getVirtualTableEntry<Row>(
 
     if (scrollTopState() !== nextScrollTop) {
       scrollTopState.set(nextScrollTop);
-    }
-
-    if (event) {
-      entry.onScroll?.(event);
     }
   };
 
@@ -436,7 +432,7 @@ function getVirtualTableEntry<Row>(
     }
 
     if (entry.wrapperNode) {
-      entry.wrapperNode.removeEventListener('scroll', handleScroll);
+      entry.wrapperNode.removeEventListener('scroll', handleScroll, true);
     }
 
     entry.wrapperNode = node;
@@ -457,7 +453,11 @@ function getVirtualTableEntry<Row>(
       viewportHeightState.set(nextViewportHeight);
       scrollTopState.set(node.scrollTop);
 
-      node.addEventListener('scroll', handleScroll, { passive: true });
+      // Capture runs this before the application's `onScroll` on the viewport.
+      node.addEventListener('scroll', handleScroll, {
+        capture: true,
+        passive: true,
+      });
 
       if (typeof ResizeObserver !== 'undefined') {
         entry.resizeObserver = new ResizeObserver(() => {
@@ -1083,7 +1083,6 @@ export function VirtualTable<Row>(
   entry.viewportHeightHint = viewportHeightHint;
   entry.selectedKeyState = selectedKeyState;
   entry.onRowClick = onRowClick;
-  entry.onScroll = onScroll;
 
   let scheduleScroll = false;
   let measureResize = false;
@@ -1225,7 +1224,6 @@ export function VirtualTable<Row>(
     viewportHeightHint: entry.viewportHeightHint,
     selectedKeyState: entry.selectedKeyState,
     onRowClick: entry.onRowClick,
-    onScroll: entry.onScroll,
     keys: entry.keys,
     keyIndexMap: entry.keyIndexMap,
     rowsRef: entry.rowsRef,
@@ -1256,10 +1254,6 @@ export function VirtualTable<Row>(
       return;
     }
     attachment.pendingDetach += 1;
-    // As on a plain element, a timer moves only within one viewport node.
-    if (attachment.node === node) {
-      takeOverHandler(committedIdentity.onScroll, committedEntry.onScroll);
-    }
     const bindingChanged =
       attachment.node !== node || attachment.binding !== bindingRef;
     if (bindingChanged) releaseAttachment();
@@ -1321,7 +1315,7 @@ export function VirtualTable<Row>(
     }
 
     return cloneJsxElement(
-      children,
+      withHostScroll(children, onScroll),
       {
         ...(rootProps as Record<string, unknown>),
         'data-virtual-scroll-top': String(currentScrollTop),
@@ -1335,6 +1329,7 @@ export function VirtualTable<Row>(
   return (
     <div
       {...rootProps}
+      onScroll={onScroll}
       data-virtual-scroll-top={String(currentScrollTop)}
       data-virtual-viewport-height={String(currentViewportHeight)}
       data-virtual-selected-row-key={selectedRowKeySnapshot ?? ''}

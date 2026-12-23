@@ -9,6 +9,7 @@ import {
 import { state, type State } from '@askrjs/askr';
 import { debounceEvent, throttleEvent } from '@askrjs/askr/fx';
 import { flush } from '@askrjs/askr/testing';
+import { For } from '@askrjs/askr/control';
 import { VirtualList } from '../../../../src/components/virtual-list';
 import { VirtualTable } from '../../../../src/components/virtual-table';
 import { mount, unmount } from '../../test-utils';
@@ -151,3 +152,188 @@ describe.each(hosts)('%s onScroll', (_name, slot, render) => {
     expect(calls).toEqual([0, 1]);
   });
 });
+
+describe.each(['VirtualList', 'VirtualTable'] as const)(
+  '%s viewport',
+  (kind) => {
+    const slot = kind === 'VirtualList' ? 'virtual-list' : 'virtual-table';
+    const api = () => ({
+      current: null as { getScrollTop(): number } | null,
+    });
+    const view = (props: Record<string, unknown>, children?: unknown) =>
+      kind === 'VirtualList' ? (
+        <VirtualList
+          items={rows}
+          getKey={getKey}
+          rowHeight={20}
+          rowComponent={Row}
+          style={{ height: '100px' }}
+          {...(props as object)}
+        >
+          {children as never}
+        </VirtualList>
+      ) : (
+        <VirtualTable
+          rows={rows}
+          columns={columns}
+          getKey={getKey}
+          rowHeight={20}
+          headerHeight={20}
+          style={{ height: '100px' }}
+          {...(props as object)}
+        >
+          {children as never}
+        </VirtualTable>
+      );
+    const viewports = () => [
+      ...container!.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`),
+    ];
+    async function scroll(viewport: HTMLElement, top: number) {
+      viewport.scrollTop = top;
+      viewport.dispatchEvent(new Event('scroll'));
+      await settle();
+    }
+
+    it('should ignore a scroll event of a nested element', async () => {
+      const apiRef = api();
+      let calls = 0;
+      container = mount(view({ apiRef, onScroll: () => calls++ }) as never);
+      await settle();
+      const viewport = viewports()[0]!;
+      viewport.scrollTop = 40;
+      viewport.firstElementChild!.dispatchEvent(new Event('scroll'));
+      await settle();
+
+      expect(calls).toBe(0);
+      expect(apiRef.current!.getScrollTop()).toBe(0);
+    });
+
+    it('should run onScroll after the component has read the new offset', async () => {
+      const apiRef = api();
+      const offsets: number[] = [];
+      container = mount(
+        view({
+          apiRef,
+          onScroll: () => offsets.push(apiRef.current!.getScrollTop()),
+        }) as never
+      );
+      await settle();
+      await scroll(viewports()[0]!, 40);
+
+      expect(offsets).toEqual([40]);
+    });
+
+    it('should run an asChild host onScroll, then the component one, once', async () => {
+      const calls: string[] = [];
+      container = mount(
+        view(
+          { asChild: true, onScroll: () => calls.push('component') },
+          <section onScroll={() => calls.push('child')} />
+        ) as never
+      );
+      await settle();
+      await scroll(viewports()[0]!, 40);
+
+      expect(calls).toEqual(['child', 'component']);
+    });
+
+    it('should keep both timers of an asChild host and the component', async () => {
+      const calls: string[] = [];
+      let tick!: State<number>;
+      const Host = () => {
+        tick = state(0);
+        return view(
+          {
+            asChild: true,
+            'data-tick': tick(),
+            onScroll: debounceEvent(100, () => calls.push('component')),
+          },
+          <section onScroll={debounceEvent(100, () => calls.push('child'))} />
+        );
+      };
+      container = mount(<Host />);
+      await settle();
+      for (let index = 1; index <= 3; index++) {
+        await scroll(viewports()[0]!, index * 20);
+        tick.set(index);
+        await settle();
+      }
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(calls).toEqual(['child', 'component']);
+    });
+
+    it('should keep the timer when a keyed For moves it', async () => {
+      const calls: string[] = [];
+      let order!: State<string[]>;
+      const Host = () => {
+        order = state(['a', 'b']);
+        return (
+          <div>
+            <For each={order} by={(name) => name}>
+              {(name) => (
+                <div data-name={name}>
+                  {view({
+                    'data-order': order().join(''),
+                    onScroll: debounceEvent(100, () => calls.push(name)),
+                  })}
+                </div>
+              )}
+            </For>
+          </div>
+        );
+      };
+      container = mount(<Host />);
+      await settle();
+      const first = () =>
+        container!.querySelector<HTMLElement>(
+          `[data-name="a"] [data-slot="${slot}"]`
+        )!;
+      await scroll(first(), 20);
+      order.set(['b', 'a']);
+      await settle();
+      await scroll(first(), 40);
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(calls).toEqual(['a']);
+    });
+
+    it('should keep the pending call when a later render throws', async () => {
+      const calls: number[] = [];
+      let tick!: State<number>;
+      const Guard = ({ value }: { value: number }) => {
+        if (value === 1) throw new Error('rejected render');
+        return <span />;
+      };
+      const Host = () => {
+        tick = state(0);
+        const value = tick();
+        return (
+          <div>
+            {view({
+              'data-tick': value,
+              onScroll: debounceEvent(100, () => calls.push(value)),
+            })}
+            <Guard value={value} />
+          </div>
+        );
+      };
+      container = mount(<Host />);
+      await settle();
+      await scroll(viewports()[0]!, 20);
+      expect(() => {
+        tick.set(1);
+        flush();
+      }).toThrow('rejected render');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(calls).toEqual([0]);
+
+      await scroll(viewports()[0]!, 40);
+      tick.set(2);
+      await settle();
+      await scroll(viewports()[0]!, 60);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(calls).toEqual([0, 2]);
+    });
+  }
+);

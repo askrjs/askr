@@ -154,6 +154,8 @@ export function CommandPaletteContent(props: CommandPaletteContentProps): JSX.El
   );
 }
 
+function noop(): void {}
+
 function composeBeforeNavigate(
   close: () => void,
   closeOnSelect: boolean,
@@ -161,10 +163,11 @@ function composeBeforeNavigate(
   onPress: CommandPaletteLinkProps["onPress"],
 ): (event: Event) => void {
   // Each step is skipped once the default is prevented. Composing keeps the
-  // timer of a debounced or throttled `onPress` across renders.
+  // timer of a debounced or throttled `onPress` across renders. The no-ops keep
+  // the check when a step is missing.
   return composeHandlers<[Event]>(
-    beforeNavigate,
-    composeHandlers<[Event]>(onPress, closeOnSelect ? () => close() : undefined),
+    beforeNavigate ?? noop,
+    composeHandlers<[Event]>(onPress ?? noop, closeOnSelect ? () => close() : noop),
   );
 }
 

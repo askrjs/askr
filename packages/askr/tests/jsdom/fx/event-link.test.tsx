@@ -8,6 +8,7 @@ import {
 } from 'vite-plus/test';
 import { createIsland } from '@askrjs/askr/boot';
 import { state, type State } from '@askrjs/askr';
+import { For } from '@askrjs/askr/control';
 import { debounceEvent, rafEvent, throttleEvent } from '@askrjs/askr/fx';
 import { Link } from '@askrjs/askr/router';
 import {
@@ -180,4 +181,95 @@ it('should run onPress then onClick even when onPress prevents default', () => {
   expect(calls).toEqual(['press', 'click']);
   expect(event.defaultPrevented).toBe(true);
   expect(window.location.pathname).toBe(from);
+});
+
+it('should run both calls when a debounced onClick replaces a debounced onPress', () => {
+  const calls: string[] = [];
+  let prop!: State<'onPress' | 'onClick'>;
+  mount(() => {
+    prop = state<'onPress' | 'onClick'>('onPress');
+    const name = prop();
+    return (
+      <Link
+        {...link}
+        {...{ [name]: debounceEvent(100, () => calls.push(name)) }}
+      >
+        go
+      </Link>
+    );
+  });
+  click();
+  prop.set('onClick');
+  flushScheduler();
+  click();
+  advance(100);
+
+  expect(calls).toEqual(['onPress', 'onClick']);
+});
+
+it('should keep a Link timer when a keyed For moves its row', () => {
+  const calls: string[] = [];
+  let rows!: State<string[]>;
+  mount(() => {
+    rows = state(['a', 'b']);
+    return (
+      <ul>
+        <For each={rows} by={(row) => row}>
+          {(row) => (
+            <li>
+              <Link
+                {...link}
+                data-row={row}
+                data-order={rows().join('')}
+                onClick={debounceEvent(100, () => calls.push(row))}
+              >
+                {row}
+              </Link>
+            </li>
+          )}
+        </For>
+      </ul>
+    );
+  });
+  const press = () => {
+    dom.container.querySelector<HTMLElement>('[data-row="a"]')!.click();
+    flushScheduler();
+  };
+  press();
+  rows.set(['b', 'a']);
+  flushScheduler();
+  press();
+  advance(100);
+
+  expect(calls).toEqual(['a']);
+});
+
+it('should keep the pending call when a later render throws', () => {
+  const calls: number[] = [];
+  let tick!: State<number>;
+  mount(() => {
+    tick = state(0);
+    const value = tick();
+    const onClick = debounceEvent(100, () => calls.push(value));
+    if (value === 1) throw new Error('rejected render');
+    return (
+      <Link {...link} data-tick={value} onClick={onClick}>
+        go
+      </Link>
+    );
+  });
+  click();
+  expect(() => {
+    tick.set(1);
+    flushScheduler();
+  }).toThrow('rejected render');
+  advance(100);
+  expect(calls).toEqual([0]);
+
+  click();
+  tick.set(2);
+  flushScheduler();
+  click();
+  advance(100);
+  expect(calls).toEqual([0, 2]);
 });
