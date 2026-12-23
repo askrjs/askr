@@ -13,6 +13,25 @@ export interface ExecutionResult<Row = Record<string, unknown>> {
   readonly rowCount: number;
 }
 
+/** The session that holds a migration lock, where the database can say. */
+export interface MigrationLockHolder {
+  readonly processId: number;
+  readonly applicationName?: string;
+}
+
+/** How to wait for a migration lock that another runner holds. */
+export interface MigrationLockOptions {
+  /** Ends the wait; it does not interrupt the callback. */
+  readonly signal?: AbortSignal;
+  /** The longest to wait. Without it the wait has no limit. */
+  readonly lockTimeoutMs?: number;
+  /** Called as soon as the lock is found taken, and again while still waiting. */
+  readonly onWait?: (wait: {
+    readonly durationMs: number;
+    readonly holder?: MigrationLockHolder;
+  }) => void;
+}
+
 /** Low-level connection contract that dialect drivers implement and query/client code runs against. */
 export interface DatabaseAdapter {
   readonly dialect?: DialectName;
@@ -32,10 +51,9 @@ export interface DatabaseAdapter {
     options?: TransactionOptions,
   ): Promise<T>;
   session?<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T>;
-  /** A `signal` ends the wait for the lock; it does not interrupt the callback. */
   migrationLock?<T>(
     callback: (adapter: DatabaseAdapter) => Promise<T>,
-    options?: Pick<QueryOptions, "signal">,
+    options?: MigrationLockOptions,
   ): Promise<T>;
   close?(): Promise<void>;
 }

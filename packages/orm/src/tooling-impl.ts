@@ -4,9 +4,10 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { tsImport } from "tsx/esm/api";
-import type { DatabaseAdapter } from "./adapter";
+import type { DatabaseAdapter, MigrationLockHolder } from "./adapter";
 import type { DatabaseDefinition, DatabaseToolingAdapter } from "./definition";
-import type { BundledMigration, MigrationManifest } from "./migrations";
+import { describeHolder } from "./migration-lock";
+import type { BundledMigration, MigrationManifest, MigrationPlan } from "./migrations";
 import { quoteIdentifier } from "./naming";
 import { sqlStructure } from "./placeholders";
 import { sqliteType } from "./sqlite-structure";
@@ -1218,6 +1219,7 @@ interface ParsedArgs {
   readonly json: boolean;
   readonly cwd: string;
   readonly nonTransactional: boolean;
+  readonly lockTimeoutMs?: number;
   readonly resolution: "applied" | "rolled-back";
 }
 
@@ -1230,6 +1232,7 @@ function parseArgs(args: readonly string[], defaultCwd: string): ParsedArgs {
   let cwd = defaultCwd;
   let nonTransactional = false;
   let help = false;
+  let lockTimeoutMs: number | undefined;
   let resolution: "applied" | "rolled-back" = "applied";
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index]!;
@@ -1244,7 +1247,12 @@ function parseArgs(args: readonly string[], defaultCwd: string): ParsedArgs {
     else if (value === "--applied") resolution = "applied";
     else if (value === "--rolled-back") resolution = "rolled-back";
     else if (value === "--help" || value === "-h") help = true;
-    else if (value === "--cwd") {
+    else if (value === "--lock-timeout-ms" || value.startsWith("--lock-timeout-ms=")) {
+      const next = value.includes("=") ? value.slice(value.indexOf("=") + 1) : args[++index];
+      if (!next || !/^\d+$/.test(next))
+        throw new Error("--lock-timeout-ms requires a number of milliseconds.");
+      lockTimeoutMs = Number(next);
+    } else if (value === "--cwd") {
       const next = args[++index];
       if (!next) throw new Error("--cwd requires a value.");
       cwd = path.resolve(next);
@@ -1260,6 +1268,7 @@ function parseArgs(args: readonly string[], defaultCwd: string): ParsedArgs {
     json,
     cwd,
     nonTransactional,
+    ...(lockTimeoutMs === undefined ? {} : { lockTimeoutMs }),
     resolution,
   };
 }
@@ -1278,6 +1287,7 @@ Usage:
 
 Options:
   --all                 Select all configured databases explicitly
+  --lock-timeout-ms <n> Give up after waiting this long for another migration runner
   --cwd <dir>           Resolve database/index.ts from another directory
   --json                Emit machine-readable output
   --yes                 Apply the displayed migration plan without prompting
@@ -1293,6 +1303,35 @@ async function defaultConfirm(message: string): Promise<boolean> {
   } finally {
     reader.close();
   }
+}
+
+/**
+ * Waiting for another runner: says so, and lets Ctrl+C end the wait. The handler is in place
+ * only while waiting, so it does not change what Ctrl+C does to a running migration.
+ */
+function lockWait(database: LoadedDatabase, io: DatabaseCliIo, lockTimeoutMs?: number) {
+  const controller = new AbortController();
+  const interrupt = () =>
+    controller.abort(new Error("Stopped waiting for the migration lock. Nothing was applied."));
+  let listening = false;
+  const done = () => {
+    process.removeListener("SIGINT", interrupt);
+    listening = false;
+  };
+  return {
+    options: {
+      signal: controller.signal,
+      ...(lockTimeoutMs === undefined ? {} : { lockTimeoutMs }),
+    },
+    waiting(wait: { readonly durationMs?: number; readonly holder?: MigrationLockHolder }) {
+      if (!listening) process.once("SIGINT", interrupt);
+      listening = true;
+      io.error(
+        `${database.name}: waiting for the migration lock (${Math.round((wait.durationMs ?? 0) / 1000)} s so far)${describeHolder(wait.holder)}. Press Ctrl+C to stop.`,
+      );
+    },
+    done,
+  };
 }
 
 async function targetAdapter(database: LoadedDatabase): Promise<DatabaseAdapter> {
@@ -1370,12 +1409,22 @@ export async function runDatabaseCli(
           const { createMigrationsApi } = await import("./migrations");
           const client = createMigrationsApi(adapter, manifest);
           // Before applying, wait for a running apply: its unfinished entry is not a failure.
-          const plan =
-            action === "migration apply" && adapter.migrationLock
-              ? await adapter.migrationLock((session) =>
-                  createMigrationsApi(session, manifest).plan(),
-                )
-              : await client.plan();
+          const wait = lockWait(database, io, parsed.lockTimeoutMs);
+          let plan: MigrationPlan;
+          try {
+            plan =
+              action === "migration apply" && adapter.migrationLock
+                ? await adapter.migrationLock(
+                    (session) => {
+                      wait.done();
+                      return createMigrationsApi(session, manifest).plan();
+                    },
+                    { ...wait.options, onWait: (waiting) => wait.waiting(waiting) },
+                  )
+                : await client.plan();
+          } finally {
+            wait.done();
+          }
           if (action === "migration apply") {
             if (!parsed.json) {
               io.log(
@@ -1394,7 +1443,15 @@ export async function runDatabaseCli(
             ) {
               throw new Error("Migration apply cancelled.");
             }
-            const applied = await client.apply();
+            const applied = await client
+              .apply({
+                ...wait.options,
+                onEvent: (event) => {
+                  if (event.type === "lock-waiting") wait.waiting(event);
+                  else wait.done();
+                },
+              })
+              .finally(() => wait.done());
             results.push({ database: database.name, status: "applied", ...applied });
           } else {
             results.push({ database: database.name, status: "planned", plan });

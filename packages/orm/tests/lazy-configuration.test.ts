@@ -73,7 +73,7 @@ describe("database configuration is read on first use", () => {
     }
   });
 
-  it("uses the values present at first use, not at definition", async () => {
+  it("reads the SQLite path at first use and then keeps it", async () => {
     const root = (await project("sqlite")).root;
     const database = defineDatabase({ driver: sqlite(), tables: {} });
     process.env.DATABASE_PATH = path.join(root, "first.sqlite");
@@ -81,8 +81,9 @@ describe("database configuration is read on first use", () => {
     process.env.DATABASE_PATH = path.join(root, "second.sqlite");
     const db = await database.open();
     await db.close();
-    expect(await fs.readdir(root)).toContain("second.sqlite");
-    expect(await fs.readdir(root)).not.toContain("first.sqlite");
+    expect(database.targetIdentity).toBe(path.join(root, "first.sqlite"));
+    expect(await fs.readdir(root)).toContain("first.sqlite");
+    expect(await fs.readdir(root)).not.toContain("second.sqlite");
   });
 
   it("does not call a URL function until something needs it", async () => {

@@ -8,10 +8,12 @@
 
 ### Behavior changes
 
-- Wait for the PostgreSQL migration lock by asking for it repeatedly instead of blocking on it. `statement_timeout` and `lock_timeout` no longer end the wait; pass `signal` to `apply()`. `migration apply` also waits for a running apply before it prints its plan.
+- Wait for the PostgreSQL migration lock by asking for it repeatedly instead of blocking on it. `statement_timeout` and `lock_timeout` no longer end the wait; set `lockTimeoutMs`, or `--lock-timeout-ms` in the CLI, or pass `signal`. `migration apply` also waits for a running apply before it prints its plan.
+- Report a `lock-waiting` event, and print it in the CLI, while another runner holds the migration lock. Code that switches over every `MigrationEvent` type needs the new one.
+- Lock SQLite migrations with a `<database>.migration-lock` file beside the database. A non-transactional migration that leaves a transaction open now fails, and foreign keys are switched on again after it.
 - Compare the whole SQLite structure in `generate` and `validate`. A migration history with an index, check, unique constraint, foreign key or generated column that the definition does not declare is now reported. So are clauses a definition cannot express: foreign key actions, deferred foreign keys, `WITHOUT ROWID`, `STRICT`, `AUTOINCREMENT`, collations and conflict clauses. Earlier releases did not look at them.
 - Refuse to generate a SQLite migration that adds a stored generated column, or a column whose default is not a constant. It needs a table rebuild; `ADD COLUMN` failed on a table with rows.
-- Read database URLs and paths when they are first needed. `sqlite()` without a filename no longer throws when `DATABASE_PATH` is unset; opening the database does. SQLite `generate` and `validate` no longer need it.
+- Read database URLs and paths when they are first needed, and keep a SQLite path once read. `sqlite()` without a filename no longer throws when `DATABASE_PATH` is unset; opening the database does. SQLite `generate` and `validate` no longer need it.
 - Read the rest of a stream into memory when a query needs its connection. This includes a read inside a SQLite transaction, which previously did not buffer the stream.
 - Reject `NaN` and infinity as the value of a SQLite `json` column. They were stored as NULL and as text.
 - Roll back at once when a transaction callback rejects, on both databases: nested callbacks still running can no longer use their transaction (the root client still works), and queued nested transactions reject.
@@ -29,6 +31,7 @@
 - Generate and validate SQLite schemas with `uuid`, boolean, timestamp and JSON columns, camelCase properties, check constraints, foreign keys, composite keys, generated columns, indexes and expression defaults, and name what differs when they do not match.
 - Create no migration for a definition with no tables or views.
 - Let several runners apply a `CREATE INDEX CONCURRENTLY` migration at once. They deadlocked, which could leave the index invalid and the migration marked as failed. An aborted `apply()` also stops waiting for the lock.
+- Apply each SQLite migration once when several processes apply together. A migration could run twice, or runners failed with `database is locked`.
 - Keep the process running when PostgreSQL ends a new connection at once, and reject the call that was waiting for it.
 - Reject work waiting on a PostgreSQL connection that is lost while a stream is open, and return the pool to service. It waited for ever.
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.

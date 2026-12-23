@@ -44,7 +44,7 @@ reads `DATABASE_URL` when something first needs the application database, and
 which erase and rebuild that disposable database. PostgreSQL
 support has optional `pg` and `pg-query-stream` peers, so root and SQLite-only
 imports do not load them. Use `sqlite()` from `@askrjs/orm/sqlite`; it reads
-`DATABASE_PATH` when the database is first opened, accepts an explicit filename,
+`DATABASE_PATH` when the database is first used, keeps it, accepts an explicit filename,
 and always uses an isolated in-memory shadow database.
 
 Definitions validate dialect-specific columns before a connection is opened.

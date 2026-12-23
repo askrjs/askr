@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setMaxListeners } from "node:events";
-import { setTimeout as sleep } from "node:timers/promises";
 import type { Pool as PoolType, PoolConfig, QueryResult } from "pg";
 import type {
   DatabaseAdapter,
   DatabaseDriver,
   ExecutionResult,
+  MigrationLockHolder,
+  MigrationLockOptions,
   QueryOptions,
   TransactionOptions,
 } from "./adapter";
@@ -13,6 +14,7 @@ import type { SqlQuery } from "./sql";
 import type { BufferedStream } from "./buffered-stream";
 import { CheckedOutClient, watchClients } from "./postgres-client";
 import { createPostgresTooling } from "./postgres-tooling";
+import { waitForMigrationLock } from "./migration-lock";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
 
@@ -308,10 +310,10 @@ class PgAdapter implements DatabaseAdapter {
 
   async migrationLock<T>(
     callback: (adapter: DatabaseAdapter) => Promise<T>,
-    options: Pick<QueryOptions, "signal"> = {},
+    options: MigrationLockOptions = {},
   ): Promise<T> {
     return this.session(async (session) => {
-      await session.acquireMigrationLock(options.signal);
+      await session.acquireMigrationLock(options);
       try {
         options.signal?.throwIfAborted();
         return await callback(session);
@@ -326,22 +328,33 @@ class PgAdapter implements DatabaseAdapter {
    * `CREATE INDEX CONCURRENTLY` in the runner that has the lock waits for every older snapshot:
    * PostgreSQL would end the deadlock by failing one of the two, often the index build.
    */
-  async acquireMigrationLock(signal?: AbortSignal): Promise<void> {
-    for (let wait = 10; ; wait = Math.min(wait * 2, 500)) {
-      signal?.throwIfAborted();
-      const { rows } = await this.execute<{ locked: boolean }>({
-        text: `SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS locked`,
-        values: [],
-      });
-      if (rows[0]?.locked) return;
-      // Jitter keeps many waiting runners from asking in step.
-      await sleep(wait * (0.5 + Math.random() / 2), undefined, signal ? { signal } : {}).catch(
-        (error: unknown) => {
-          signal?.throwIfAborted();
-          throw error;
-        },
-      );
-    }
+  async acquireMigrationLock(options: MigrationLockOptions): Promise<void> {
+    await waitForMigrationLock(
+      async () => {
+        const { rows } = await this.execute<{ locked: boolean }>({
+          text: `SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS locked`,
+          values: [],
+        });
+        return Boolean(rows[0]?.locked);
+      },
+      options,
+      () => this.migrationLockHolder(),
+    );
+  }
+
+  private async migrationLockHolder(): Promise<MigrationLockHolder | undefined> {
+    const { rows } = await this.execute<{ processId: number; applicationName: string | null }>({
+      text: `SELECT l.pid AS "processId", a.application_name AS "applicationName"
+FROM pg_locks l LEFT JOIN pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND ((l.classid::bigint << 32) | l.objid::bigint) = ${MIGRATION_LOCK_KEY}`,
+      values: [],
+    });
+    const [holder] = rows;
+    if (!holder) return undefined;
+    const { processId, applicationName } = holder;
+    return { processId, ...(applicationName ? { applicationName } : {}) };
   }
 
   async close(): Promise<void> {

@@ -1,9 +1,13 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { DatabaseAdapter } from "../src/adapter";
-import { createMigrationsApi, type MigrationManifest } from "../src/migrations";
+import {
+  createMigrationsApi,
+  type MigrationEvent,
+  type MigrationManifest,
+} from "../src/migrations";
 import { postgres } from "../src/postgres";
 import { runDatabaseCli } from "../src/tooling-impl";
 import { pause, settlesWithin } from "./fixtures/databases.fixture";
@@ -234,6 +238,99 @@ const insertion = manifest(["SELECT pg_sleep(0.3); INSERT INTO items (value) VAL
         expect(result.code, result.output.join("\n")).toBe(0);
     } finally {
       await writer.end();
+      await project.remove();
+    }
+  });
+
+  /** Holds the migration lock as a named application until the returned function is called. */
+  async function hold() {
+    const named = new URL(target);
+    named.searchParams.set("application_name", "stuck deploy");
+    const holder = await postgres({ url: named.href }).open();
+    adapters.push(holder);
+    let release!: () => void;
+    let held!: () => void;
+    const acquired = new Promise<void>((resolve) => (held = resolve));
+    const done = holder.migrationLock!(async () => {
+      held();
+      await new Promise<void>((resolve) => (release = resolve));
+    });
+    await acquired;
+    return async () => {
+      release();
+      await done;
+    };
+  }
+
+  it("says at once that it is waiting, for whom, and keeps saying it", async () => {
+    const release = await hold();
+    const events: MigrationEvent[] = [];
+    const waiting = (await runner(insertion)).apply({ onEvent: (event) => events.push(event) });
+    try {
+      await pause(1000);
+      expect(events).toEqual([
+        {
+          type: "lock-waiting",
+          durationMs: expect.any(Number),
+          holder: { processId: expect.any(Number), applicationName: "stuck deploy" },
+        },
+      ]);
+      await pause(5000);
+      expect(events.map((event) => event.type)).toEqual(["lock-waiting", "lock-waiting"]);
+    } finally {
+      await release();
+    }
+    await expect(settlesWithin(waiting)).resolves.toEqual({ applied: ["00"] });
+  });
+
+  it("gives up after the limit it was given", async () => {
+    const release = await hold();
+    try {
+      await expect(
+        settlesWithin((await runner(insertion)).apply({ lockTimeoutMs: 300 })),
+      ).rejects.toMatchObject({
+        category: "timeout",
+        message: expect.stringMatching(/300 ms.*stuck deploy/),
+      });
+    } finally {
+      await release();
+    }
+  });
+
+  it("ends a CLI wait on the limit or on Ctrl+C, naming the holder", async () => {
+    const project = await sqliteProject({ url: target, shadowUrl: `${target}_unused` });
+    const release = await hold();
+    const args = ["migration", "apply", "--database", "default", "--yes"];
+    let child: ChildProcess | undefined;
+    try {
+      await project.define("export default defineDatabase({ driver, tables: {} });");
+      const limited = await settlesWithin(project.run(...args, "--lock-timeout-ms", "300"));
+      expect(limited.code).toBe(1);
+      expect(limited.output).toMatch(/waiting for the migration lock.*stuck deploy/);
+      expect(limited.output).toMatch(/Timed out after 300 ms/);
+
+      child = spawn(
+        process.execPath,
+        ["--import", "tsx", path.join(import.meta.dirname, "fixtures/cli.fixture.ts"), ...args],
+        { cwd: project.root, stdio: ["ignore", "pipe", "pipe"] },
+      );
+      let output = "";
+      const waiting = new Promise<void>((resolve) => {
+        child!.stderr!.on("data", (chunk) => {
+          output += chunk;
+          if (output.includes("waiting")) resolve();
+        });
+      });
+      const exit = new Promise((resolve) =>
+        child!.once("exit", (code, signal) => resolve([code, signal])),
+      );
+      await settlesWithin(waiting, 15_000);
+      child.kill("SIGINT");
+      await expect(settlesWithin(exit, 10_000)).resolves.toEqual([1, null]);
+      expect(output).toMatch(/Stopped waiting for the migration lock/);
+    } finally {
+      child?.kill("SIGKILL");
+      await release();
       await project.remove();
     }
   });

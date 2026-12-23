@@ -27,16 +27,6 @@ an interactive answer or `--yes`. It pins a session, obtains the package
 advisory lock, and rechecks history. Each normal migration and its successful
 ledger write run in one transaction.
 
-A runner that finds the lock taken asks again, at growing intervals of up to
-half a second, and holds no snapshot in between, so several instances can apply
-at once even while one builds an index concurrently. The wait has no time limit
-of its own: `statement_timeout` and `lock_timeout` do not end it, but the
-`signal` passed to `apply()` does. The lock belongs to the database session, so
-connect directly or through a session pooler, not a transaction pooler. Call
-`apply()` without a `plan()` first when instances may start together: while a
-non-transactional migration runs, `plan()` and `migration status` report its
-`applying` entry as an error.
-
 A file marked `transactional false` is recorded as `applying` before execution.
 On an observed error it becomes `failed`; an interruption leaves it
 `applying`. Both states block all subsequent plans and applies. After inspecting
@@ -51,6 +41,43 @@ Generated diffs fail closed for table/column drops, renames, required-column
 additions, enum value removal/reordering, type conversions, and constraint
 changes unless the definition carries supported explicit intent. Use
 `migration create` for data movement or unsupported PostgreSQL objects.
+
+## Concurrent runners
+
+Any number of runners may apply at once. One holds the migration lock and reads
+the ledger while it holds it; the others wait, then find nothing left to do. A
+recorded migration is never run or overwritten again. What happens when a runner
+is killed depends on the migration: a transactional one is rolled back and the
+next runner applies it, and a non-transactional one is left `applying` until you
+`resolve` it.
+
+A waiting runner calls `onEvent` with `lock-waiting` at once and every five
+seconds after, with the `holder` where the database can tell, and the CLI prints
+the same. The wait has no limit unless you set `lockTimeoutMs`, or pass
+`--lock-timeout-ms` to the CLI. The `signal` passed to `apply()`, or Ctrl+C in
+the CLI, also ends it.
+
+Call `apply()` without a `plan()` first when instances may start together: while
+a non-transactional migration runs, `plan()` and `migration status` report its
+`applying` entry as an error.
+
+**PostgreSQL.** The lock is a session advisory lock. A waiting runner asks for it
+at intervals of up to half a second and holds no snapshot in between, so another
+runner can build an index concurrently. `statement_timeout` and `lock_timeout` do
+not end this wait. The lock needs one server session from start to finish:
+connect directly or through a session pooler. A transaction or statement pooler
+can send the unlock to another session, which leaves the lock held until the
+first one is closed, so they are not supported for migrations.
+
+**SQLite.** The lock is an exclusive lock on `<database>.migration-lock`, a file
+created beside the database and left there; keep it out of version control and
+do not delete it while a runner is working. The operating system releases it when
+its process ends. It relies on file locking, so it does not protect a database on
+a network file system, and two hard links to one database have two locks. Each
+transactional migration takes SQLite's write lock as it begins, and a migration
+waits up to five seconds for an application write to finish. A runner from
+0.7.0 or earlier does not take the lock, so do not run one alongside a newer one.
+An `:memory:` database needs no lock.
 
 ## SQLite
 
@@ -93,8 +120,9 @@ PRAGMA foreign_keys = ON;
 ```
 
 Recreate the table's indexes and triggers, and run `PRAGMA foreign_key_check`
-before relying on the result. If a statement fails, close the application's
-connection before anything else: its transaction is still open.
+before relying on the result. If a statement fails, the runner rolls the open
+transaction back, turns foreign keys on again and records the migration as
+`failed`.
 
 Opening a database never applies migrations. Programmatic `plan()` and
 `apply()` use the same manifest, ledger checks, session lock, and transaction
