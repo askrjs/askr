@@ -34,6 +34,9 @@
 - `askr/framework-config` checks the referenced configs of a solution-style
   `tsconfig.json` (no files of its own) instead of the solution file, and no
   longer offers to add `compilerOptions` to it.
+- `askr/data-cancellation` and the other request cancellation rules no longer
+  slow down quadratically in files with many requests that share or name their
+  options object.
 
 ### Changed
 

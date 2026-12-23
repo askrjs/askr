@@ -2483,9 +2483,22 @@ function cancellationSignalProperty(name: ts.PropertyName | ts.BindingName): boo
   );
 }
 
+const INPUT_CHANGE_VERDICTS = new WeakMap<ts.Symbol, boolean>();
+
 // A const binding does not freeze its object. Only follow an input initializer
 // while all observed uses are canonical request inputs or bounded const aliases.
-function cancellationInputMayChange(
+function cancellationInputMayChange(identifier: ts.Identifier, checker: ts.TypeChecker): boolean {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  if (!symbol) return true;
+  let verdict = INPUT_CHANGE_VERDICTS.get(symbol);
+  if (verdict === undefined) {
+    verdict = scanCancellationInput(identifier, checker);
+    INPUT_CHANGE_VERDICTS.set(symbol, verdict);
+  }
+  return verdict;
+}
+
+function scanCancellationInput(
   identifier: ts.Identifier,
   checker: ts.TypeChecker,
   seen = new Set<ts.Symbol>(),
@@ -2497,8 +2510,9 @@ function cancellationInputMayChange(
     return true;
   if ((ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0) return true;
   seen.add(symbol);
-  for (const node of sourceFacts(identifier.getSourceFile(), checker).nodes) {
-    if (!ts.isIdentifier(node) || node === declaration.name) continue;
+  // Every reference to a local binding, and any export of it, spells its name.
+  for (const node of identifiersNamed(identifier.getSourceFile(), identifier.text, checker)) {
+    if (node === declaration.name) continue;
     if (
       ts.isExportSpecifier(node.parent) &&
       checker.getExportSpecifierLocalTargetSymbol(node.parent) === symbol
@@ -2518,7 +2532,7 @@ function cancellationInputMayChange(
       ts.isVariableDeclarationList(parent.parent) &&
       (parent.parent.flags & ts.NodeFlags.Const) !== 0 &&
       depth < 8 &&
-      !cancellationInputMayChange(parent.name, checker, new Set(seen), depth + 1)
+      !scanCancellationInput(parent.name, checker, new Set(seen), depth + 1)
     )
       continue;
     return true;

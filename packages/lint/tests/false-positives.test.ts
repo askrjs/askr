@@ -586,3 +586,22 @@ test("framework config reports a referenced config with another JSX source", asy
   expect(actual[0]?.message).toContain("tsconfig.app.json");
   expect(actual[0]).not.toHaveProperty("fix");
 });
+
+test.each([
+  ["shared by several requests", "", "fetch('/a', init); fetch('/b', init);", 1],
+  ["changed after creation", "", "init.signal = signal; fetch('/a', init);", 0],
+  ["exported by name", "export { init as options };", "fetch('/a', init);", 0],
+  ["passed to other code", "", "configure(init); fetch('/a', init);", 0],
+])("data cancellation handles a request init %s", async (_name, after, body, count) => {
+  const actual = await findings("data-cancellation", {
+    "src/queries.ts": `
+      import { createQuery } from "@askrjs/askr/data";
+      declare function configure(value: object): void;
+      const init = { method: "GET" };
+      createQuery({ key: () => ["a"], fetch: async ({ signal }) => { ${body} } });
+      createQuery({ key: () => ["b"], fetch: async () => fetch('/c', init) });
+      ${after}
+    `,
+  });
+  expect(actual.length >= 1 ? 1 : 0).toBe(count);
+});
