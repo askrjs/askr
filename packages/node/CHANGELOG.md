@@ -2,12 +2,9 @@
 
 ## Unreleased
 
-## 0.8.0 - 2026-12-23
-
 ### Added
 
 - `bufferedAmount` and `drain()` on WebSocket connections, for backpressure towards slow readers.
-- The `shutdownTimeout` option for `serve()` and `listen()`.
 - `ETag` and `Last-Modified` on static files served by `serve()`. A matching `If-None-Match` or
   `If-Modified-Since` is answered 304, so unchanged `no-cache` files are no longer sent again.
 
@@ -15,6 +12,15 @@
 
 - Answer a request that offers another protocol, such as `Upgrade: h2c`, as an ordinary HTTP
   request when `websocket` is enabled. It was rejected with 403 and lost its body.
+
+## 0.8.0 - 2026-12-23
+
+### Added
+
+- The `shutdownTimeout` option for `serve()` and `listen()`.
+
+### Fixed
+
 - Give a POST, PUT, PATCH or DELETE that carries no body a `null` request body, as
   `app.fetch` does. Optional declared bodies and body-less provider logout no longer answer 400.
 - Finish `server.close()`, `serve().close()` and SIGTERM while an event stream is open. The
