@@ -31,7 +31,7 @@ export function validateRoutePath(path: string): void {
       continue;
     }
 
-    if (!(segment.startsWith('{') && segment.endsWith('}'))) {
+    if (!/^\{[^{}]*\}$/.test(segment)) {
       throw new Error(
         'Route parameter segments must use complete {name} interpolation.'
       );

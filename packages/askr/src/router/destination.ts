@@ -6,12 +6,14 @@ import type {
   RouteSearchValue,
 } from '../common/router';
 import { addRouteBasePath } from './base-path';
-import { encodePathSegment } from './match';
+import { buildRoutePath } from './route-path';
 
 function routeParameterName(
-  segment: string
+  segment: string,
+  routePath: string
 ): { name: string; splat: boolean } | null {
-  if (segment === '*') return { name: '*', splat: true };
+  // A trailing `*` is one segment; only the bare `/*` catch-all spans several.
+  if (segment === '*') return { name: '*', splat: routePath === '/*' };
   if (!(segment.startsWith('{') && segment.endsWith('}'))) return null;
   const raw = segment.slice(1, -1).trim();
   return raw.startsWith('*')
@@ -19,30 +21,19 @@ function routeParameterName(
     : { name: raw, splat: false };
 }
 
-function encodeParameter(value: string, splat: boolean): string {
-  // Captures keep encoded separators (`%2F`, `%5C`) percent-encoded, and
-  // encodePathSegment passes them through so a capture round-trips.
-  return splat
-    ? value.split('/').map(encodePathSegment).join('/')
-    : encodePathSegment(value);
-}
-
 function buildPath<TParams extends RouteParams>(
   route: RouteRef<TParams, unknown>,
   params: TParams
 ): string {
-  return route.path
-    .split('/')
-    .map((segment) => {
-      const parameter = routeParameterName(segment);
-      if (!parameter) return segment;
-      const value = params[parameter.name];
-      if (value === undefined) {
-        throw new Error(`Missing route parameter "${parameter.name}".`);
-      }
-      return encodeParameter(value, parameter.splat);
-    })
-    .join('/');
+  return buildRoutePath(route.path, (segment) => {
+    const parameter = routeParameterName(segment, route.path);
+    if (!parameter) return segment;
+    const value = params[parameter.name];
+    if (value === undefined) {
+      throw new Error(`Missing route parameter "${parameter.name}".`);
+    }
+    return { ...parameter, value };
+  });
 }
 
 function appendSearchValue(

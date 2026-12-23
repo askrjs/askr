@@ -175,9 +175,10 @@ const noMatch: MatchResult = Object.freeze({
 /**
  * Encoded path separators (`/` and backslash) that stay percent-encoded when a URL
  * segment is decoded, so a capture never gains a separator the URL did not
- * have (`..%2F..%2Fetc` must not become `../../etc`).
+ * have (`..%2F..%2Fetc` must not become `../../etc`). A doubly encoded one
+ * (`%252F`) stays as written too, so it is not captured as the text of `%2F`.
  */
-const ENCODED_SEPARATOR = /(%2F|%5C)/i;
+const ENCODED_SEPARATOR = /(%(?:25)*(?:2F|5C))/i;
 
 function decodeSegmentPiece(piece: string): string {
   if (!piece.includes('%')) {

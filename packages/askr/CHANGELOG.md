@@ -10,9 +10,13 @@
   - Properties assigned to an item are no longer kept per row. Assigning to one now changes the source object. Keep per-row values in `state()` inside the row callback.
 - Omit a `style` object value that is not exactly one CSS value, on the server and the client: one with a `;` outside quotes, brackets and comments (including a trailing one, as in `color: 'red;'`), or with an unfinished or unmatched quote, bracket or comment (such as `calc(1px`). Some of these were written before. Remove the trailing `;` or close the construct.
   - An entry with an invalid property name is omitted, and punctuation in a custom property name is escaped in server output.
+- `to()` and static generation throw, naming the parameter, for an empty parameter value or a `.` or `..` segment, which linked to another page. Skip the link, or use a splat for a value that may be empty.
+- A route parameter segment such as `{name}.{extension}` is now rejected at registration. It matched one parameter named `name}.{extension`; declare one parameter and split its value.
+- A doubly encoded separator is captured as written: `/x/%252F` now captures `%252F`, not `%2F`.
 
 ### Fixed
 
+- Build a link on a `/*` route from its own capture without producing `//docs/intro`, which left the site. A `to()` destination for a `*` segment now keeps a `/` in its value inside that segment, and static generation fills in a `*` given in `params`.
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.
 - Handle a failure in portal content as it would be handled outside the portal:
   - Content of a portal inside another portal appears again after the next successful update. It previously stayed empty.

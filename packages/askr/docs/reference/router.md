@@ -451,8 +451,15 @@ capture of wildcards, catch-alls and fallbacks (`/files/*` on
 `%2F` and `%5C` are kept as upper-case `%2F`/`%5C` inside a capture, so
 `/files/..%2F..%2Fetc` captures `..%2F..%2Fetc`, never `../../etc`, and a
 capture never gains a `/` the URL did not have. `to()` passes kept `%2F`/`%5C`
-through unchanged, so a capture builds back the URL it came from. Malformed
+through unchanged, so a capture builds back the URL it came from. A doubly
+encoded separator (`%252F`) is captured as written for the same reason. Malformed
 percent encodings are compared and captured as written.
+
+A splat or `/*` value may contain `/`; `to()` drops its leading slashes, so the
+link never names another host. In any other parameter or `*`, `/` is written as
+`%2F`. `to()` throws, naming the parameter, for a value that is not a path
+segment: an empty parameter, a `.` or `..` segment, or a lone surrogate.
+Static generation writes params by the same rules.
 
 Auth requirements, auth resolvers, access policies, and redirect path resolvers
 may return native promises or compatible promise-like values. Decisions are
