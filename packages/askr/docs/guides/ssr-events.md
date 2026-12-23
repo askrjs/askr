@@ -291,7 +291,11 @@ what differed:
 Pass `hydrate: { onMismatch(info) { ... } }` to receive `{ path, expected,
 actual }` for each difference. In verify mode, returning `'continue'` patches
 the markup and proceeds instead of failing; any other return value (the
-default) fails with the error above. Without verify mode (production) and for
+default) fails with the error above. When the first comparison fails, nothing is
+mounted and the server HTML stays. When the client-output check fails, the
+app is already mounted and keeps working, navigation included, although
+`hydrateSPA()` rejects; call `cleanupApp()` to remove it. With session auth the
+root is emptied in both cases. Without verify mode (production) and for
 `createIsland({ hydrate: { onMismatch } })`, hydration always patches and
 proceeds. `onMismatch` is then a notification for each server node that did not
 match what the client rendered (a different tag or text at the cursor) and for

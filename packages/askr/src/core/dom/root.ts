@@ -203,12 +203,11 @@ export function createRoot(
       }
       settled = true;
       phase = 'published';
-      try {
-        pass.publish();
-      } finally {
-        mounted = true;
-        hydrate = false;
-      }
+      // The content is in place: a render from a ref or a focus handler during
+      // the publish replaces it and ends its lifetimes.
+      mounted = true;
+      hydrate = false;
+      pass.publish();
     };
     const rollback = () => {
       if (settled || phase === 'discarded') return [];

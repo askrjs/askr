@@ -632,9 +632,16 @@ for (const kind of ['list', 'table'] as const) {
     const api = oldApi.current;
     replaced = true;
     rows = ['z', ...rows];
-    expect(() => createIsland({ root, component: Root })).toThrow(
-      'Composed ref callbacks failed'
-    );
+    const reported: string[] = [];
+    const onError = (event: ErrorEvent) => {
+      event.preventDefault();
+      reported.push((event.error as Error).message);
+    };
+    window.addEventListener('error', onError);
+    createIsland({ root, component: Root });
+    await Promise.resolve();
+    window.removeEventListener('error', onError);
+    expect(reported).toEqual(['Composed ref callbacks failed']);
     expect(oldNode.current).toBeNull();
     expect(oldApi.current).toBeNull();
     expect(newApi.current).toBe(api);

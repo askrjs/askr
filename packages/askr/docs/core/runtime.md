@@ -27,7 +27,13 @@ createIsland({ root: 'counter-root', component: Counter });
 is removed from the DOM.
 Calling it again with a different component at the same root ends the old
 island lifetime, runs its cleanup, and mounts the new component. If cleanup
-mounts another island at that root, that replacement takes precedence.
+mounts another island at that root, that replacement takes precedence. This also
+replaces an island that failed: the new one does not render the old one's portal
+content.
+
+`createIsland()` throws when the first render fails, and leaves nothing mounted.
+Once the content is in the document, it treats a failure as the routed modes do
+(see [batching](#batching-and-untracked-reads)).
 
 When the container already holds server-rendered elements, `createIsland()`
 adopts them instead of replacing them, so node identity, typed input state, and
@@ -152,10 +158,11 @@ and a first render's `task()` and `watch()` callbacks see the updated DOM. Until
 then the DOM shows the previous content, so code in the same commit cannot read
 its own write back from it, even through `batch()`.
 
-If a render, `ref` or task fails after the first commit, the content stays
-mounted. `createSPA()` and `hydrateSPA()` report the error and resolve.
-`createIsland()` throws it, unless the failure follows a write that a handler or
-`batch()` made during the commit: it reports those.
+If a render, `ref`, task or portal content fails after the first commit, the
+content stays mounted and the error goes to `reportError()`: `createSPA()` and
+`hydrateSPA()` resolve, and `createIsland()` returns. It makes no difference
+whether the write that led to the failure was made directly, in a handler or in
+`batch()`. A later update that you flush yourself still throws to that caller.
 
 A component whose render throws outside an `ErrorBoundary` keeps its last
 rendered content and stays subscribed to what that render read. The next change
@@ -369,6 +376,14 @@ the failures depends on the app's `cleanupStrict` option:
   app (removed rows, replaced components, an `ErrorBoundary` fallback, a
   route change) are still reported rather than thrown, so an update is never
   interrupted.
+
+`cleanupApp()` may be called while the app is still mounting, from a `ref`, a
+focus handler or a custom element's `connectedCallback`. `hasApp()` is `false`
+from then on, and the teardown runs as soon as the commit is over, so that every
+`ref` and cleanup the commit set up is released once. Nothing is left in the
+root, and `createSPA()` and `hydrateSPA()` resolve. Failures of that teardown
+are reported, also with `cleanupStrict`, because `cleanupApp()` has already
+returned.
 
 Server rendering has no `reportError()`: a cleanup failure of a component
 rendered on the server is thrown from the render call instead.

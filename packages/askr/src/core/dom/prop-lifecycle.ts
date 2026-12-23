@@ -238,7 +238,8 @@ export function attachRef(pass: Pass, node: HostNode, previous: unknown): void {
       errors.push(error);
     }
     try {
-      if (ref) attachRefTo(ref, el);
+      // An earlier ref of this commit may have replaced the component.
+      if (ref && !node.owner?.disposed) attachRefTo(ref, el);
     } catch (error) {
       errors.push(error);
     }

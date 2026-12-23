@@ -18,7 +18,10 @@ import type { ComponentFunction } from '../common/component';
 import { ELEMENT_TYPE, type JSXElement } from '../common/jsx';
 import { reportUncaughtErrorLater } from '../common/report-error';
 import { currentComponent, provideAppRuntime } from '../core/api/hooks';
-import { provideDefaultPortal } from '../core/api/portal';
+import {
+  provideDefaultPortal,
+  withoutPortalWritesUnder,
+} from '../core/api/portal';
 import { dormantHostFor, hydrateDormantHost } from '../core/dom/nodes';
 import { Pass } from '../core/dom/pass';
 import { createRoot, type Root } from '../core/dom/root';
@@ -60,6 +63,10 @@ export class AppRoot implements AppRootHandle {
   /** Changes when the route lifetime is replaced. */
   generation = 0;
   routed = false;
+  /** A commit is in progress, so teardown waits for it to finish. */
+  committing = false;
+  /** `cleanupApp` was called during that commit. */
+  disposeRequested = false;
   readonly callbacks = new Set<() => void>();
 
   constructor(
@@ -110,13 +117,49 @@ export function registerRootCleanupCallback(
   callback: () => void
 ): () => void {
   const app = appRoots.get(rootElement);
-  if (!app) return () => {};
+  if (!app) {
+    // The app is already gone, so what the callback releases is released now.
+    callback();
+    return () => {};
+  }
   app.callbacks.add(callback);
   return () => app.callbacks.delete(callback);
 }
 
+/**
+ * Run a commit and the work it scheduled. A teardown requested meanwhile (by a
+ * `ref`, a focus handler, a `connectedCallback`) runs once the commit is over,
+ * so that everything the commit set up is in place to be released. Its cleanup
+ * failures are reported: the caller of `cleanupApp` has already returned.
+ */
+function whileCommitting(
+  app: AppRoot,
+  routed: boolean,
+  work: () => void
+): void {
+  const nested = app.committing;
+  app.committing = true;
+  try {
+    work();
+  } finally {
+    app.committing = nested;
+    if (!nested && app.disposeRequested && appRoots.get(app.element) === app) {
+      // Route state is released with the last routed app, mounted or not yet.
+      if (routed && !app.routed) {
+        app.routed = true;
+        routedRootCount++;
+      }
+      finishCommit(() => disposeAppRoot(app));
+    }
+  }
+}
+
 function disposeAppRoot(app: AppRoot): void {
   if (appRoots.get(app.element) !== app) return;
+  if (app.committing) {
+    app.disposeRequested = true;
+    return;
+  }
   appRoots.delete(app.element);
   restoreInnerHTML(app.element);
   const errors = app.root.dispose();
@@ -210,17 +253,18 @@ export function finishCommit(work: () => void): void {
 }
 
 /**
- * Commit the app's view. Throws when nothing was committed; an app that
- * fails that way on its first render is removed. A failing ref is reported for
- * a routed app, which still has to start its navigation, and thrown otherwise.
+ * Commit the app's view. Throws when nothing was committed, and an app that
+ * fails that way on its first render is removed. Once the view is in the
+ * document a failure (a `ref`, a mount effect) is reported instead.
  */
-function commitView(app: AppRoot, created: boolean, routed: boolean): void {
+function commitView(app: AppRoot, created: boolean): void {
   let prepared: ReturnType<Root['prepare']>;
   try {
     prepared = app.root.prepare(app.view());
     prepared.apply();
   } catch (error) {
     if (created) {
+      app.committing = false;
       try {
         disposeAppRoot(app);
         detachSessionAuthRoot(app);
@@ -230,17 +274,16 @@ function commitView(app: AppRoot, created: boolean, routed: boolean): void {
     }
     throw error;
   }
-  if (routed) finishCommit(() => prepared.publish());
-  else prepared.publish();
+  finishCommit(() => prepared.publish());
 }
 
 /**
- * Render what a commit scheduled. A failure is reported for a routed app, and
- * for a write by a handler or `batch()` during the commit, which would have
- * been reported like any handler's. Anything else is thrown to the caller.
+ * Render what a commit scheduled. A failure is reported for a mount, and for a
+ * write by a handler or `batch()` during the commit, which would have been
+ * reported like any handler's. Anything else is thrown to the caller.
  */
-function flushCommit(routed: boolean, heldBefore: number): void {
-  if (routed || getHeldBatchCount() !== heldBefore) finishCommit(flushSync);
+function flushCommit(report: boolean, heldBefore: number): void {
+  if (report || getHeldBatchCount() !== heldBefore) finishCommit(flushSync);
   else flushSync();
 }
 
@@ -277,11 +320,19 @@ export function mountOrUpdate(
   if (typeof options?.cleanupStrict === 'boolean') {
     app.cleanupStrict = options.cleanupStrict;
   }
-  const routed = options?.routed === true || app.routed;
-  const heldBefore = getHeldBatchCount();
-  commitView(app, created, routed);
-  options?.onCommit?.();
-  flushCommit(routed, heldBefore);
+  const mounted = app;
+  // Mounting again after a `cleanupApp` in the same commit keeps the app.
+  mounted.disposeRequested = false;
+  whileCommitting(mounted, options?.routed === true || mounted.routed, () => {
+    const commit = () => {
+      commitView(mounted, created);
+      options?.onCommit?.();
+      finishCommit(flushSync);
+    };
+    // The replaced component's portal content must not render into the new one.
+    if (replacingIsland) withoutPortalWritesUnder(mounted.root.owner, commit);
+    else commit();
+  });
   if (replacingIsland) {
     const callbacks = Array.from(app.callbacks);
     app.callbacks.clear();
@@ -343,10 +394,12 @@ export function activateHydrationBoundary(
     throw clarifyRenderOverflow(error);
   }
   const heldBefore = getHeldBatchCount();
-  pass.commit();
-  // Activation is routed boot work, but its callers take a throw as a failed
-  // activation, so only a write during the commit is reported.
-  flushCommit(false, heldBefore);
+  whileCommitting(app, true, () => {
+    pass.commit();
+    // Activation is routed boot work, but its callers take a throw as a failed
+    // activation, so only a write during the commit is reported.
+    flushCommit(false, heldBefore);
+  });
   return true;
 }
 
@@ -408,5 +461,6 @@ export function replaceDataRuntime(
 /** Check whether an app is currently mounted at `root`. */
 export function hasApp(root: Element | string): boolean {
   const rootElement = resolveRootElement(root);
-  return rootElement ? appRoots.has(rootElement) : false;
+  const app = rootElement ? appRoots.get(rootElement) : undefined;
+  return app !== undefined && !app.disposeRequested;
 }

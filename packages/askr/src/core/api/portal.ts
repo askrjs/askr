@@ -62,8 +62,34 @@ export function createPortalChannel(): PortalChannel {
   };
 }
 
+let outgoing: ReadonlySet<Owner> | null = null;
+
+/**
+ * Run `work`, which replaces everything under `owner`, with hosts leaving out
+ * the portal content written there so far. The new tree would otherwise render
+ * the outgoing content, and fail again with content that had failed.
+ */
+export function withoutPortalWritesUnder(owner: Owner, work: () => void): void {
+  const previous = outgoing;
+  const owners = new Set<Owner>();
+  const pending = [owner];
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    owners.add(next);
+    for (const child of next.owned ?? []) if (child) pending.push(child);
+  }
+  outgoing = owners;
+  try {
+    work();
+  } finally {
+    outgoing = previous;
+  }
+}
+
 function renderWrite(writes: ReadonlySet<Write>): JSXElement[] {
-  return [...writes].sort(compareWrites).map(
+  const kept = [...writes].filter(
+    (write) => !(write.owner && outgoing?.has(write.owner))
+  );
+  return kept.sort(compareWrites).map(
     (write) =>
       ({
         $$typeof: ELEMENT_TYPE,
