@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr add page --force` replaces a page that is already registered instead of
+  failing with "already registered".
 - `askr generate` no longer fails on the `uri-reference` format of the `Problem`
   schema that `@askrjs/server` adds to every document. The generated client
   checks that format, so update `@askrjs/schema` together with the CLI. Some
