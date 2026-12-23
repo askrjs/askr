@@ -77,7 +77,10 @@ Composite primary keys accept only key objects; single-column keys also accept
 their scalar value. Writes return status by default. Ordinary promises are the
 non-atomic coordination mechanism; use `db.transaction(...)` when operations
 must be atomic. Nested transactions use savepoints, and a transaction client
-throws after its callback completes. PostgreSQL aborts a transaction when a
+throws after its callback completes. Sibling nested transactions run one after
+the other, and a statement on the outer client waits for the open savepoint, so a
+rollback removes only its own work. Inside a nested callback, do not wait for work
+that the outer client started outside it. PostgreSQL aborts a transaction when a
 statement in it fails, so catching that error does not save the transaction:
 `transaction()` rejects with the statement error as its `cause`. Run a statement
 that may fail in a nested transaction to continue after it. If rollback cleanup itself fails, the

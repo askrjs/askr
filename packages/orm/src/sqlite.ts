@@ -11,6 +11,7 @@ import type {
 import type { DatabaseToolingAdapter } from "./definition";
 import type { SqlQuery } from "./sql";
 import { rewritePlaceholders, sqliteSql } from "./placeholders";
+import { SerialQueue } from "./serial-queue";
 
 /** Options accepted by {@link sqlite}. */
 export interface SqliteOptions {
@@ -21,11 +22,11 @@ interface QueueContext {
   active: boolean;
   readonly parent?: QueueContext | undefined;
   readonly adapter: SqliteAdapter;
-  readonly nestedQueue: SqliteQueue;
+  readonly nestedQueue: SerialQueue;
 }
 const context = new AsyncLocalStorage<QueueContext>();
 
-const sharedQueues = new Map<string, { queue: SqliteQueue; users: number }>();
+const sharedQueues = new Map<string, { queue: SerialQueue; users: number }>();
 
 function sqliteQuery(query: SqlQuery): SqlQuery {
   return rewritePlaceholders(query.text, query.values, { sqlite: true });
@@ -36,34 +37,10 @@ function bindings(query: SqlQuery): never[] {
   return [{}, ...query.values] as never[];
 }
 
-class SqliteQueue {
-  tail: Promise<void> = Promise.resolve();
-
-  async acquire(): Promise<() => void> {
-    let release!: () => void;
-    const next = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const previous = this.tail;
-    this.tail = previous.then(() => next);
-    await previous;
-    return release;
-  }
-
-  async run<T>(operation: () => Promise<T>): Promise<T> {
-    const release = await this.acquire();
-    try {
-      return await operation();
-    } finally {
-      release();
-    }
-  }
-}
-
 class SqliteAdapter implements DatabaseAdapter {
   readonly dialect = "sqlite";
   readonly identity: string;
-  private readonly queue: SqliteQueue;
+  private readonly queue: SerialQueue;
   private savepoint = 0;
   private closed = false;
   private databaseClosed = false;
@@ -71,7 +48,7 @@ class SqliteAdapter implements DatabaseAdapter {
   constructor(
     private readonly database: DatabaseSync,
     identity: string,
-    queue = new SqliteQueue(),
+    queue = new SerialQueue(),
     private readonly releaseQueue = () => undefined,
   ) {
     this.identity = identity;
@@ -88,8 +65,8 @@ class SqliteAdapter implements DatabaseAdapter {
     return owner;
   }
 
-  private withOwner<T>(operation: () => Promise<T>, sharedQueue?: SqliteQueue): Promise<T> {
-    const nestedQueue = sharedQueue ?? new SqliteQueue();
+  private withOwner<T>(operation: () => Promise<T>, sharedQueue?: SerialQueue): Promise<T> {
+    const nestedQueue = sharedQueue ?? new SerialQueue();
     const owner = {
       adapter: this,
       nestedQueue,
@@ -101,13 +78,7 @@ class SqliteAdapter implements DatabaseAdapter {
         return await operation();
       } finally {
         // A started savepoint must finish before its parent releases the connection.
-        if (!sharedQueue) {
-          let tail;
-          do {
-            tail = nestedQueue.tail;
-            await tail;
-          } while (tail !== nestedQueue.tail);
-        }
+        if (!sharedQueue) await nestedQueue.drained();
         owner.active = false;
       }
     });
@@ -152,9 +123,34 @@ class SqliteAdapter implements DatabaseAdapter {
     return { rows: [], rowCount: Number(result.changes) };
   }
 
+  /**
+   * Runs a statement of the current transaction level. It waits for that level's open savepoint,
+   * whose rollback would otherwise take the statement with it.
+   */
+  private inScope<T>(
+    owner: QueueContext,
+    operation: () => T,
+    afterScope: () => Promise<T>,
+  ): Promise<T> {
+    if (owner.nestedQueue.idle) return Promise.resolve(operation());
+    return owner.nestedQueue
+      .run(async () => (this.currentOwner() ? { result: operation() } : undefined))
+      .then((completed) => (completed ? completed.result : afterScope()));
+  }
+
   execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) return Promise.reject(options.signal.reason);
-    if (this.currentOwner()) return Promise.resolve(this.perform<Row>(query));
+    const owner = this.currentOwner();
+    if (owner) {
+      return this.inScope(
+        owner,
+        () => {
+          if (options.signal?.aborted) throw options.signal.reason;
+          return this.perform<Row>(query);
+        },
+        () => this.execute<Row>(query, options),
+      );
+    }
     return this.queue.run(async () => {
       if (options.signal?.aborted) throw options.signal.reason;
       return this.perform<Row>(query);
@@ -167,12 +163,15 @@ class SqliteAdapter implements DatabaseAdapter {
       if (options.signal?.aborted) throw options.signal.reason;
       this.database.exec(sqliteSql(sql));
     };
-    if (this.currentOwner()) perform();
+    const owner = this.currentOwner();
+    if (owner) await this.inScope(owner, perform, () => this.executeScript(sql, options));
     else await this.queue.run(async () => perform());
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
-    let release = this.currentOwner() ? undefined : await this.queue.acquire();
+    const owner = this.currentOwner();
+    if (owner && !owner.nestedQueue.idle) (await owner.nestedQueue.acquire())();
+    let release = owner ? undefined : await this.queue.acquire();
     try {
       this.assertOpen();
       const compiled = sqliteQuery(query);
@@ -363,7 +362,7 @@ export function sqlite(options: SqliteOptions = {}): DatabaseDriver {
     async open() {
       const database = new DatabaseSync(filename);
       if (identity === ":memory:") return new SqliteAdapter(database, identity);
-      const shared = sharedQueues.get(identity) ?? { queue: new SqliteQueue(), users: 0 };
+      const shared = sharedQueues.get(identity) ?? { queue: new SerialQueue(), users: 0 };
       shared.users += 1;
       sharedQueues.set(identity, shared);
       let released = false;

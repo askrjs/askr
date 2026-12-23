@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Pool as PoolType, PoolConfig, QueryResult } from "pg";
 import type {
   DatabaseAdapter,
@@ -9,6 +10,7 @@ import type {
 import type { SqlQuery } from "./sql";
 import { CheckedOutClient } from "./postgres-client";
 import { createPostgresTooling } from "./postgres-tooling";
+import { SerialQueue } from "./serial-queue";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
 
 const MIGRATION_LOCK_KEY = "4707438161740729";
@@ -26,6 +28,19 @@ function lazy(value: string | (() => string) | undefined, environment: string): 
   return result;
 }
 
+/** One level of a pinned connection: the session itself, a transaction, or a savepoint. */
+interface Scope {
+  readonly queue: SerialQueue;
+  readonly parent?: Scope | undefined;
+  readonly inTransaction: boolean;
+  active: boolean;
+}
+const context = new AsyncLocalStorage<Scope>();
+
+function createScope(inTransaction: boolean, parent?: Scope): Scope {
+  return { queue: new SerialQueue(), parent, inTransaction, active: true };
+}
+
 class PgAdapter implements DatabaseAdapter {
   readonly identity: string;
   private closed = false;
@@ -34,29 +49,54 @@ class PgAdapter implements DatabaseAdapter {
     identity: string,
     private readonly pool?: PoolType,
     private readonly client?: CheckedOutClient,
-    private readonly transactionDepth = 0,
+    private readonly scope = createScope(false),
   ) {
     this.identity = identity;
   }
 
+  /** The innermost open level, within this adapter's, that the current call comes from. */
+  private currentScope(): Scope {
+    let nearest: Scope | undefined;
+    for (let scope = context.getStore(); scope; scope = scope.parent) {
+      if (!scope.active) nearest = undefined;
+      else nearest ??= scope;
+      if (scope === this.scope) return nearest ?? scope;
+    }
+    return this.scope;
+  }
+
+  /**
+   * On a pinned connection, waits for the current level's open savepoint, whose rollback would
+   * otherwise take this operation with it.
+   */
+  private ordered<T>(operation: () => Promise<T>): Promise<T> {
+    return this.client ? this.currentScope().queue.run(operation) : operation();
+  }
+
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) throw options.signal.reason;
-    const result = await this.executor.query({
-      text: query.text,
-      values: query.values,
-      ...(options.preparedName ? { name: options.preparedName } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
+    const result = await this.ordered(async () => {
+      if (options.signal?.aborted) throw options.signal.reason;
+      return this.executor.query({
+        text: query.text,
+        values: query.values,
+        ...(options.preparedName ? { name: options.preparedName } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
+      });
     });
     return { rows: result.rows as Row[], rowCount: result.rowCount ?? result.rows.length };
   }
 
   async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
     if (options.signal?.aborted) throw options.signal.reason;
-    await this.executor.query({
-      text: sql,
-      ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
+    await this.ordered(async () => {
+      if (options.signal?.aborted) throw options.signal.reason;
+      return this.executor.query({
+        text: sql,
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
+      });
     });
   }
 
@@ -70,7 +110,9 @@ class PgAdapter implements DatabaseAdapter {
       if (options.signal?.aborted) throw options.signal.reason;
       const { default: QueryStream } = await import("pg-query-stream");
       if (options.signal?.aborted) throw options.signal.reason;
-      const stream = client.startStream(new QueryStream(query.text, [...query.values]));
+      const stream = await this.ordered(async () =>
+        client.startStream(new QueryStream(query.text, [...query.values])),
+      );
       const abort = () => stream.destroy(options.signal?.reason);
       options.signal?.addEventListener("abort", abort, { once: true });
       if (options.signal?.aborted) abort();
@@ -93,30 +135,30 @@ class PgAdapter implements DatabaseAdapter {
     callback: (adapter: DatabaseAdapter) => Promise<T>,
     options: TransactionOptions = {},
   ): Promise<T> {
-    if (this.client && this.transactionDepth > 0) {
-      const savepoint = `askr_${Math.random().toString(36).slice(2)}`;
-      await this.client.query(`SAVEPOINT ${savepoint}`);
-      try {
-        const value = await callback(
-          new PgAdapter(
-            this.client,
-            this.identity,
-            undefined,
-            this.client,
-            this.transactionDepth + 1,
-          ),
-        );
-        await this.client.query(`RELEASE SAVEPOINT ${savepoint}`);
-        return value;
-      } catch (error) {
-        await this.client.cleanup(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-        await this.client.cleanup(`RELEASE SAVEPOINT ${savepoint}`);
-        throw error;
-      }
+    if (this.client) {
+      const parent = this.currentScope();
+      // Sibling calls share one connection, so each must finish before the next one starts.
+      return parent.queue.run(() =>
+        parent.inTransaction
+          ? this.savepoint(this.client!, parent, callback)
+          : this.begin(this.client!, parent, callback, options),
+      );
     }
-    if (!this.client && !this.pool) throw new Error("PostgreSQL transactions require a pool.");
-    const owned = this.client ? undefined : new CheckedOutClient(await this.pool!.connect());
-    const client = this.client ?? owned!;
+    if (!this.pool) throw new Error("PostgreSQL transactions require a pool.");
+    const owned = new CheckedOutClient(await this.pool.connect());
+    try {
+      return await this.begin(owned, undefined, callback, options);
+    } finally {
+      owned.release();
+    }
+  }
+
+  private async begin<T>(
+    client: CheckedOutClient,
+    parent: Scope | undefined,
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions,
+  ): Promise<T> {
     try {
       const clauses = [
         options.isolation && `ISOLATION LEVEL ${options.isolation.toUpperCase()}`,
@@ -125,14 +167,46 @@ class PgAdapter implements DatabaseAdapter {
         .filter(Boolean)
         .join(" ");
       await client.query(`BEGIN${clauses ? ` ${clauses}` : ""}`);
-      const value = await callback(new PgAdapter(client, this.identity, undefined, client, 1));
+      const value = await this.level(client, parent, callback);
       await client.commit();
       return value;
     } catch (error) {
       await client.cleanup("ROLLBACK");
       throw error;
+    }
+  }
+
+  private async savepoint<T>(
+    client: CheckedOutClient,
+    parent: Scope,
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+  ): Promise<T> {
+    const savepoint = `askr_${Math.random().toString(36).slice(2)}`;
+    await client.query(`SAVEPOINT ${savepoint}`);
+    try {
+      const value = await this.level(client, parent, callback);
+      await client.query(`RELEASE SAVEPOINT ${savepoint}`);
+      return value;
+    } catch (error) {
+      await client.cleanup(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+      await client.cleanup(`RELEASE SAVEPOINT ${savepoint}`);
+      throw error;
+    }
+  }
+
+  /** Runs a transaction callback, and returns only once the work it started has finished. */
+  private async level<T>(
+    client: CheckedOutClient,
+    parent: Scope | undefined,
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+  ): Promise<T> {
+    const scope = createScope(true, parent);
+    const adapter = new PgAdapter(client, this.identity, undefined, client, scope);
+    try {
+      return await context.run(scope, () => callback(adapter));
     } finally {
-      owned?.release();
+      await scope.queue.drained();
+      scope.active = false;
     }
   }
 
@@ -140,11 +214,13 @@ class PgAdapter implements DatabaseAdapter {
     if (this.client) return callback(this);
     if (!this.pool) throw new Error("PostgreSQL sessions require a pool.");
     const client = new CheckedOutClient(await this.pool.connect());
+    const adapter = new PgAdapter(client, this.identity, undefined, client);
     try {
-      const value = await callback(new PgAdapter(client, this.identity, undefined, client));
+      const value = await callback(adapter);
       client.assertHealthy();
       return value;
     } finally {
+      await adapter.scope.queue.drained();
       client.release();
     }
   }
