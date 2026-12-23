@@ -336,3 +336,20 @@ describe("cancellation across retry and asynchronous middleware", () => {
     },
   );
 });
+
+describe("retry giving up because of the deadline", () => {
+  it.each([true, false])("should deliver a readable body (error codec: %s)", async (withCodec) => {
+    const transport = vi.fn(
+      async () => new Response("slow down", { status: 429, headers: { "retry-after": "30" } }),
+    );
+    const result = await createFetch({ fetch: transport, timeout: 1000, middleware: [retry()] })({
+      url: "https://example.test",
+      response: text(),
+      ...(withCodec ? { errors: { default: stream() } } : {}),
+    });
+    expect(transport).toHaveBeenCalledOnce();
+    expect(result.status).toBe(429);
+    if (result.ok || !result.response) throw new Error("Expected a response failure");
+    expect(await result.response.text()).toBe("slow down");
+  });
+});

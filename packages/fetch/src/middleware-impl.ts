@@ -140,8 +140,6 @@ export function retry(options: RetryOptions = {}): Middleware {
         (result.response !== undefined && statuses.includes(result.status)));
       attempt++
     ) {
-      const discarded = result.response?.body;
-      if (discarded) void discarded.cancel().catch(() => {});
       const retryAfter = "response" in result ? result.response?.headers.get("retry-after") : null;
       const fallback = () => options.delay?.(attempt) ?? 100 * 2 ** (attempt - 2);
       const parsedRetryAfter = retryAfter
@@ -154,6 +152,15 @@ export function retry(options: RetryOptions = {}): Middleware {
           ? fallback()
           : Math.min(parsedRetryAfter, maxRetryAfter);
       if (context.deadline !== undefined && Date.now() + wait >= context.deadline) break;
+      let request: Request;
+      try {
+        request = (replayable ?? context.request).clone();
+      } catch {
+        break;
+      }
+      // Discard the response only now that another attempt will replace it.
+      const discarded = result.response?.body;
+      if (discarded) void discarded.cancel().catch(() => {});
       const ready = await new Promise<boolean>((resolve) => {
         const onAbort = () => {
           clearTimeout(timer);
@@ -176,12 +183,6 @@ export function retry(options: RetryOptions = {}): Middleware {
           headers: new Headers(),
           url: context.request.url,
         };
-      let request: Request;
-      try {
-        request = (replayable ?? context.request).clone();
-      } catch {
-        break;
-      }
       result = await next(Object.freeze({ ...context, attempt, request }));
     }
     return result;

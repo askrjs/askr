@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path segment into `.` or `..`. Such values previously sent the request to a different address.
 - Keep the request body when `apiKeyAuth` adds the key to the query in a browser. Such requests
   previously failed with a `network` result.
+- Leave the response body readable when `retry` stops because waiting would pass the deadline.
 
 ## 0.7.0 - 2026-12-12
 
