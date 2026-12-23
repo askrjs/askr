@@ -73,6 +73,29 @@ test("should keep tooltip text readable for themes without a popover text colour
     expect(await tooltipContrast(page, tokens), JSON.stringify(tokens)).toBeGreaterThanOrEqual(4.5);
 });
 
+test("should keep tooltip text readable in browsers without relative colours", async ({ page }) => {
+  await page.evaluate(() => {
+    // Such a browser skips a matching `@supports` block, and cannot use the value anywhere else.
+    const disable = (rules: CSSRuleList) => {
+      for (const rule of [...rules]) {
+        if (rule instanceof CSSSupportsRule && rule.conditionText.includes("from")) {
+          const container = rule.parentRule ?? rule.parentStyleSheet!;
+          (container as CSSStyleSheet).deleteRule([...rules].indexOf(rule));
+        } else if (rule instanceof CSSStyleRule) {
+          for (const name of [...rule.style])
+            if (/\(\s*from\s/.test(rule.style.getPropertyValue(name)))
+              rule.style.setProperty(name, "unsupported");
+        } else if ("cssRules" in rule) disable(rule.cssRules as CSSRuleList);
+      }
+    };
+    for (const sheet of document.styleSheets) disable(sheet.cssRules);
+  });
+  expect(await tooltipContrast(page, {})).toBeGreaterThanOrEqual(4.5);
+  expect(await tooltipContrast(page, {}, "dark")).toBeGreaterThanOrEqual(4.5);
+  const theme = { "--ak-color-popover": "#ffffff", "--ak-color-text-inverse": "#18181b" };
+  expect(await tooltipContrast(page, theme)).toBeGreaterThanOrEqual(4.5);
+});
+
 /** Exports one point painted with `paint`, and reports how the canvas draws that paint. */
 async function exportPaint(page: Page, paint: string, background?: string) {
   return page.evaluate(

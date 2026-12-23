@@ -58,11 +58,7 @@
   --ak-chart-selection-border: var(--ak-color-chart-selection-border, #2563eb);
   --ak-chart-crosshair: var(--ak-color-chart-crosshair, rgb(63 63 70 / 0.68));
   --ak-chart-tooltip-bg: var(--ak-color-popover, #18181b);
-  /* Without an ink token, take black or white, whichever the background calls for. */
-  --ak-chart-tooltip-fg: var(
-    --ak-color-popover-ink,
-    oklch(from var(--ak-color-popover, #18181b) clamp(0, (0.57 - l) * 1000, 1) 0 0 / 1)
-  );
+  --ak-chart-tooltip-fg: var(--ak-color-popover-ink, var(--ak-color-text-inverse, #fafafa));
   --ak-chart-tooltip-border: var(--ak-color-border, rgb(255 255 255 / 0.14));
   --ak-chart-shadow: var(--ak-shadow-md, 0 12px 32px rgb(24 24 27 / 0.12));
 }
@@ -85,13 +81,27 @@
   --ak-chart-selection-border: var(--ak-color-chart-selection-border, #60a5fa);
   --ak-chart-crosshair: var(--ak-color-chart-crosshair, rgb(212 212 216 / 0.72));
   --ak-chart-tooltip-bg: var(--ak-color-popover, #fafafa);
-  /* Without an ink token, take black or white, whichever the background calls for. */
-  --ak-chart-tooltip-fg: var(
-    --ak-color-popover-ink,
-    oklch(from var(--ak-color-popover, #fafafa) clamp(0, (0.57 - l) * 1000, 1) 0 0 / 1)
-  );
+  --ak-chart-tooltip-fg: var(--ak-color-popover-ink, var(--ak-color-text-inverse, #18181b));
   --ak-chart-tooltip-border: var(--ak-color-border, rgb(24 24 27 / 0.14));
   --ak-chart-shadow: var(--ak-shadow-md, 0 16px 40px rgb(0 0 0 / 0.42));
+}
+
+/* Without an ink token, take black or white, whichever the tooltip background calls for. */
+@supports (color: oklch(from red l 0 0)) {
+  :root,
+  [data-theme="light"] {
+    --ak-chart-tooltip-fg: var(
+      --ak-color-popover-ink,
+      oklch(from var(--ak-color-popover, #18181b) clamp(0, (0.57 - l) * 1000, 1) 0 0 / 1)
+    );
+  }
+
+  [data-theme="dark"] {
+    --ak-chart-tooltip-fg: var(
+      --ak-color-popover-ink,
+      oklch(from var(--ak-color-popover, #fafafa) clamp(0, (0.57 - l) * 1000, 1) 0 0 / 1)
+    );
+  }
 }
 
 :where(.ak-plot-root, [data-slot="plot-root"]),
