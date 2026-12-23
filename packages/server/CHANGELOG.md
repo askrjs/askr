@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler without it.
 - Ignore undeclared headers for a strict `headers` input instead of rejecting every
   request that carries `Host`.
+- `safeRedirect` now returns the fallback for a path whose normalized pathname
+  starts with `//`, including the provider login `returnTo`.
 
 ### Changed
 

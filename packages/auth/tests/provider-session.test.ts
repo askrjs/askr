@@ -818,17 +818,23 @@ it("canonicalizes only a sole configured resource before interaction errors", as
   ).rejects.toMatchObject({ code: "configuration" });
 });
 
-it.each(["//foreign.test/path", "/\\foreign.test/path", "https://foreign.test/path", "/bad\npath"])(
-  "rejects unsafe app targets before provider work: %s",
-  async (returnTo) => {
-    const f = await fixture();
-    const request = new Request(`${origin}/auth/login/oidc`);
-    await expect(f.engine.login(request, { provider: "oidc", returnTo })).rejects.toMatchObject({
-      code: "configuration",
-    });
-    expect(f.exchanges()).toBe(0);
-  },
-);
+it.each([
+  "//foreign.test/path",
+  "/\\foreign.test/path",
+  "https://foreign.test/path",
+  "/bad\npath",
+  "/.//foreign.test/path",
+  "/%2e//foreign.test/path",
+  "/..//foreign.test/path",
+  "/a/..//foreign.test/path",
+])("rejects unsafe app targets before provider work: %s", async (returnTo) => {
+  const f = await fixture();
+  const request = new Request(`${origin}/auth/login/oidc`);
+  await expect(f.engine.login(request, { provider: "oidc", returnTo })).rejects.toMatchObject({
+    code: "configuration",
+  });
+  expect(f.exchanges()).toBe(0);
+});
 
 it("contains failed form-body reads in the safe callback error surface", async () => {
   const f = await fixture("form_post");

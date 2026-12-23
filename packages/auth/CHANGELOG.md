@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in one process's memory and are lost when it restarts.
 - A session too large to read back, over 1 MiB once encrypted, now fails with
   `session-oversize` instead of being saved and then treated as signed out.
+- Sign-in and logout `returnTo` paths whose normalized pathname starts with
+  `//` are now rejected as invalid configuration.
 - SAML `AuthnRequest` messages and service provider metadata no longer declare
   their root namespace twice, so strict XML parsers accept them. Each namespace
   is now declared once, on the root element.

@@ -137,6 +137,10 @@ describe("safeRedirect", () => {
     "/%2e%2e/admin",
     "/bad%encoding",
     "/settings#secret",
+    "/.//evil.test/",
+    "/%2e//evil.test/",
+    "/%2E//evil.test/",
+    "/./%2e//evil.test/",
   ])("should reject hostile redirect %s", (value) => {
     expect(safeRedirect("/fallback")(value)).toBe("/fallback");
   });

@@ -20,7 +20,8 @@ export interface SafeRedirectOptions {
 /**
  * Creates a validator that resolves an untrusted redirect target to a safe, same-origin,
  * relative path — or to `fallback` if the value is unsafe (absolute, protocol-relative,
- * contains a scheme, control characters, `..` traversal, backslashes, or an unwanted hash).
+ * contains a scheme, control characters, `..` traversal, backslashes, resolves to a
+ * pathname starting with `//`, or has an unwanted hash).
  *
  * @param fallback - The safe path to use when the requested value is not itself safe. Must
  * itself pass the safety check, or this function throws.
@@ -52,7 +53,12 @@ export function safeRedirect(fallback: string, options: SafeRedirectOptions = {}
     }
     try {
       const parsed = new URL(value, "https://askr.invalid");
-      if (parsed.origin !== "https://askr.invalid" || (!options.allowHash && parsed.hash)) {
+      if (
+        parsed.origin !== "https://askr.invalid" ||
+        // Dot-segment removal can leave a pathname that names another host.
+        parsed.pathname.startsWith("//") ||
+        (!options.allowHash && parsed.hash)
+      ) {
         return false;
       }
     } catch {

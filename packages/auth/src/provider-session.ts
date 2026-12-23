@@ -120,7 +120,9 @@ function localPath(value: string, origin: string): string {
   )
     throw configurationError();
   const url = new URL(value, origin);
-  if (url.origin !== origin) throw configurationError();
+  // Removing dot segments can leave a pathname that starts with `//`, which
+  // names another host once it is used on its own.
+  if (url.origin !== origin || url.pathname.startsWith("//")) throw configurationError();
   return `${url.pathname}${url.search}${url.hash}`;
 }
 function cookieLine(
