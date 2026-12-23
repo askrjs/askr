@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fix unreadable tooltips with Askr themes. Tooltip text now uses `--ak-color-popover-ink`, the colour that pairs with `--ak-color-popover`, and the tooltip border follows `--ak-color-border`.
+- Fix unreadable tooltips with Askr themes. Tooltip text now uses `--ak-color-popover-ink`, the colour that pairs with `--ak-color-popover`, and the tooltip border follows `--ak-color-border`. Themes without that token get black or white text to suit the tooltip background.
 - Fix `exportSvg()` throwing with Askr themes. It now accepts any paint the canvas accepts, including CSS Color 4 functions, named colors and `currentColor`, and writes hex or `rgba()` colors converted to sRGB.
 - Fix bars and areas drawing nothing on a log scale. They now rest on the domain minimum; without an explicit domain it is the power of the base below the smallest positive value. Stacked bars and areas omit non-positive values there too, and rows are no longer reported as omitted because of the implied zero baseline.
 - Fix the data table and transformed data export blanking or replacing row fields named like a channel, such as `x`, `y` or `value`. Where a channel differs from the field of the same name, its column is now named `<channel> (plotted)` and the field keeps its name. Channels without a value no longer add empty columns.

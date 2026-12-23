@@ -59,6 +59,20 @@ test("should keep tooltip text readable with and without theme tokens", async ({
   expect(await tooltipContrast(page, dark, "dark")).toBeGreaterThanOrEqual(4.5);
 });
 
+test("should keep tooltip text readable for themes without a popover text colour", async ({
+  page,
+}) => {
+  const themes: Record<string, string>[] = [
+    { "--ak-color-popover": "#ffffff", "--ak-color-text-inverse": "#18181b" },
+    { "--ak-color-popover": "#202024", "--ak-color-text-inverse": "#ffffff" },
+    { "--ak-color-popover": "oklch(0.94 0 0)", "--ak-color-text": "#18181b" },
+    // Text colours alone leave the built-in dark tooltip in place.
+    { "--ak-color-text": "#18181b", "--ak-color-text-inverse": "#ffffff" },
+  ];
+  for (const tokens of themes)
+    expect(await tooltipContrast(page, tokens), JSON.stringify(tokens)).toBeGreaterThanOrEqual(4.5);
+});
+
 /** Exports one point painted with `paint`, and reports how the canvas draws that paint. */
 async function exportPaint(page: Page, paint: string, background?: string) {
   return page.evaluate(
