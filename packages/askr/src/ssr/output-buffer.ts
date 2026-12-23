@@ -82,7 +82,7 @@ export class BufferedSink {
 export class PortalSink {
   private buffered: string[] | null = null;
   /** Characters passed straight to the sink, by this and earlier passes. */
-  readonly streamed: number;
+  streamed: number;
   private skip: number;
 
   constructor(
@@ -107,7 +107,7 @@ export class PortalSink {
       html = html.slice(sent);
       if (!html) return;
     }
-    (this as { streamed: number }).streamed += html.length;
+    this.streamed += html.length;
     this.sink.write(html);
   }
 

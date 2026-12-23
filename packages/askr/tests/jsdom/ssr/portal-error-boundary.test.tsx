@@ -64,9 +64,15 @@ function streamed(App: () => unknown): string {
 
 /** The markup without hydration data and transport comments. */
 function markup(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/g, '')
-    .replace(/<!--[\s\S]*?-->/g, '');
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const { content } = template;
+  for (const script of content.querySelectorAll('script')) script.remove();
+  const comments = document.createTreeWalker(content, NodeFilter.SHOW_COMMENT);
+  const found: ChildNode[] = [];
+  while (comments.nextNode()) found.push(comments.currentNode as ChildNode);
+  for (const comment of found) comment.remove();
+  return template.innerHTML;
 }
 
 describe('SSR ErrorBoundary around a portal writer', () => {
@@ -304,7 +310,7 @@ describe('SSR ErrorBoundary around a portal writer', () => {
       </main>
     ));
     expect(markup(html)).toBe(
-      '<main><header>top</header><em>first</em><hr /><em>second</em><footer>end</footer></main>'
+      '<main><header>top</header><em>first</em><hr><em>second</em><footer>end</footer></main>'
     );
   });
 

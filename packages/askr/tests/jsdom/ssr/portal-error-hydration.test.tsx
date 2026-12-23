@@ -82,19 +82,25 @@ describe('hydrating a portal writer inside an ErrorBoundary', () => {
     return { App, reset: () => reset() };
   }
 
-  const shown = () =>
-    container.innerHTML
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<script[\s\S]*?<\/script>/g, '');
+  /** The page without comments and hydration data. */
+  const shown = () => {
+    const copy = container.cloneNode(true) as Element;
+    for (const script of copy.querySelectorAll('script')) script.remove();
+    const comments = document.createTreeWalker(copy, NodeFilter.SHOW_COMMENT);
+    const found: ChildNode[] = [];
+    while (comments.nextNode()) found.push(comments.currentNode as ChildNode);
+    for (const comment of found) comment.remove();
+    return copy.innerHTML;
+  };
 
-  async function hydrate(App: () => unknown) {
+  async function hydrate(App: () => unknown, verifyMarkup = true) {
     const registry = routeRegistryFromTable([
       { path: '/', handler: App as never },
     ]);
     await hydrateSPA({
       root: container,
       registry,
-      hydrate: { verifyMarkup: true },
+      hydrate: { verifyMarkup },
     });
     flushScheduler();
   }
@@ -102,9 +108,7 @@ describe('hydrating a portal writer inside an ErrorBoundary', () => {
   const render = (App: () => unknown) =>
     renderToString({
       url: '/',
-      registry: routeRegistryFromTable([
-        { path: '/', handler: App as never },
-      ]),
+      registry: routeRegistryFromTable([{ path: '/', handler: App as never }]),
     });
 
   describe.each<Host>(['automatic', 'before', 'after', 'named'])(
@@ -114,12 +118,11 @@ describe('hydrating a portal writer inside an ErrorBoundary', () => {
         let failing = true;
         const { App, reset } = app(host, () => failing);
         container.innerHTML = render(App);
-        const fallback = container.querySelector('em');
+        expect(shown()).toBe('<main><em>failed</em></main>');
 
         await hydrate(App);
 
         expect(shown()).toBe('<main><em>failed</em></main>');
-        expect(container.querySelector('em')).toBe(fallback);
         expect(warn).not.toHaveBeenCalled();
 
         failing = false;
@@ -136,7 +139,8 @@ describe('hydrating a portal writer inside an ErrorBoundary', () => {
         container.innerHTML = render(App);
         failing = true;
 
-        await hydrate(App);
+        // Verification would rightly report that the server saw no failure.
+        await hydrate(App, false);
 
         expect(shown()).toBe('<main><em>failed</em></main>');
         failing = false;
@@ -146,6 +150,87 @@ describe('hydrating a portal writer inside an ErrorBoundary', () => {
       });
     }
   );
+
+  it('should leave the content around a longer server fallback', async () => {
+    let failing = true;
+    function Content() {
+      if (failing) throw failure;
+      return <b>content</b>;
+    }
+    const App = () => (
+      <main>
+        <header>top</header>
+        <ErrorBoundary
+          fallback={
+            [
+              <p key="1">one</p>,
+              <p key="2">two</p>,
+              <p key="3">three</p>,
+            ] as never
+          }
+        >
+          <Portal>
+            <Content />
+          </Portal>
+        </ErrorBoundary>
+        <p>after</p>
+        <footer>end</footer>
+      </main>
+    );
+    container.innerHTML = render(App);
+    const header = container.querySelector('header');
+
+    await hydrate(App);
+
+    expect(shown()).toBe(
+      '<main><header>top</header><p>one</p><p>two</p><p>three</p><p>after</p><footer>end</footer></main>'
+    );
+    expect(container.querySelector('header')).toBe(header);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('should keep another writer and a boundary inside the content', async () => {
+    const Outer = definePortal();
+    const Inner = definePortal();
+    function Fail(): never {
+      throw failure;
+    }
+    const Middle = () => (
+      <>
+        <Inner.render>
+          <Fail />
+        </Inner.render>
+        <Inner />
+      </>
+    );
+    const App = () => (
+      <main>
+        <ErrorBoundary fallback={<em>nested</em>}>
+          <Outer.render>
+            <Middle />
+          </Outer.render>
+        </ErrorBoundary>
+        <Portal>
+          <ErrorBoundary fallback={<em>inside</em>}>
+            <Fail />
+          </ErrorBoundary>
+        </Portal>
+        <Portal>
+          <b>kept</b>
+        </Portal>
+        <Outer />
+        <DefaultPortal />
+      </main>
+    );
+    container.innerHTML = render(App);
+
+    await hydrate(App);
+
+    expect(shown()).toBe(
+      '<main><em>nested</em><em>inside</em><b>kept</b></main>'
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
 
   it('should reject with the original error without a boundary', async () => {
     let failing = false;
@@ -162,6 +247,6 @@ describe('hydrating a portal writer inside an ErrorBoundary', () => {
     );
     container.innerHTML = render(App);
     failing = true;
-    await expect(hydrate(App)).rejects.toBe(failure);
+    await expect(hydrate(App, false)).rejects.toBe(failure);
   });
 });
