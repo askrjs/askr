@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { inspectSource, type AssetFormat } from "./image-inspection";
@@ -97,6 +97,37 @@ function outputHeight(
   return Math.max(1, Math.round(width / (aspectRatio ?? sourceWidth / sourceHeight)));
 }
 
+const DIGEST_LENGTH = 32;
+
+function digest(value: Buffer): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+/**
+ * A cache entry is the encoded image followed by its digest, so that a file
+ * which was cut short or damaged is encoded again instead of being shipped.
+ */
+async function readCacheEntry(cachePath: string): Promise<Buffer | undefined> {
+  const entry = await fs.readFile(cachePath).catch(() => undefined);
+  if (!entry || entry.length <= DIGEST_LENGTH) return undefined;
+  const encoded = entry.subarray(0, -DIGEST_LENGTH);
+  return digest(encoded).equals(entry.subarray(-DIGEST_LENGTH)) ? encoded : undefined;
+}
+
+/** Other builds share the cache, so an entry appears under its name only when whole. */
+async function writeCacheEntry(cachePath: string, encoded: Buffer): Promise<void> {
+  const temporaryPath = `${cachePath}.${randomUUID()}.tmp`;
+  await fs.mkdir(path.dirname(cachePath), { recursive: true });
+  try {
+    await fs.writeFile(temporaryPath, Buffer.concat([encoded, digest(encoded)]));
+    // Windows refuses to replace a file that is being read. This build has the
+    // image already, so a lost cache entry only costs a later encode.
+    await fs.rename(temporaryPath, cachePath).catch(() => undefined);
+  } finally {
+    await fs.rm(temporaryPath, { force: true });
+  }
+}
+
 async function encodedVariant(
   sharp: SharpFactory,
   source: Buffer,
@@ -107,8 +138,8 @@ async function encodedVariant(
   format: TransformFormat,
   options: ReturnType<typeof normalizeImageOptions>,
 ): Promise<Buffer> {
-  const cachePath = path.join(cacheDir, `${transformKey}-${width}.${extension(format)}`);
-  const cached = await fs.readFile(cachePath).catch(() => undefined);
+  const cachePath = path.join(cacheDir, `${transformKey}-${width}.${extension(format)}.cache`);
+  const cached = await readCacheEntry(cachePath);
   if (cached) return cached;
 
   let pipeline = sharp(source, { animated: false }).autoOrient();
@@ -127,8 +158,7 @@ async function encodedVariant(
     );
   }
   const encoded = await pipeline.toBuffer();
-  await fs.mkdir(cacheDir, { recursive: true });
-  await fs.writeFile(cachePath, encoded);
+  await writeCacheEntry(cachePath, encoded);
   return encoded;
 }
 

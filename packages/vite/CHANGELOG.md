@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A cached image variant that was cut short, or that another build was still
+  writing, is no longer emitted. Cache entries are checked when read and appear
+  only once complete. Entries written by earlier versions are not reused, so the
+  first build encodes each image again.
 - A `.jsx` or `.tsx` file that imports `jsx`, `jsxs` or `Fragment`, or declares its own, now builds.
   The plugin no longer adds its own import of those names to every file; the automatic JSX runtime
   imports what the markup needs. A file that used one of the three names without importing it must
