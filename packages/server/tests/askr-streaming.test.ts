@@ -52,8 +52,9 @@ describe("Askr page streaming", () => {
       remainder += decoder.decode(chunk.value, { stream: true });
     }
     remainder += decoder.decode();
-    expect(remainder).toContain('data-askr-deferred-patch="d:0"');
-    expect(remainder).toContain("ready:complete");
+    expect(remainder).toMatch(
+      /<template data-askr-deferred-patch="[^"]+">(?:(?!<\/template>).)*ready:complete/s,
+    );
     expect(remainder).toContain('data-askr-render-data="true"');
   });
 

@@ -51,11 +51,10 @@ deferred values returns its complete `html` and no `stream`. A deferred route
 also returns `stream`; use `result.stream ?? result.html` as the response body.
 The stream emits fallback markup first, then one boundary template per
 `Resolve` as soon as its value settles, so a slow boundary never holds back a
-faster one. Boundary ids are deterministic (`d:0`, `d:1`, ... in render order),
-and patches may arrive in any order. A `Resolve` rendered inside a settled
-boundary's content streams too: its fallback ships in the parent's template and
-its own template (id `d:0.0` for the first pending `Resolve` inside `d:0`)
-follows when its value settles. Settled hydration data comes last, once every
+faster one. Boundary ids start with a random token made for the response, so do
+not look for a fixed id. Patches may arrive in any order. A `Resolve` rendered
+inside a settled boundary's content streams too: its fallback ships in the
+parent's template and its own template follows when its value settles. Settled hydration data comes last, once every
 boundary, nested ones included, has been patched. Request abort and response
 cancellation stop unresolved boundary work. Each boundary template renders with the request's route state
 and identity: `currentRoute()`, `Link` and route activity inside `Resolve` see

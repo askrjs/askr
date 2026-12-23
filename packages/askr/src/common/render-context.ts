@@ -119,7 +119,7 @@ const deferredBoundaryParents = new WeakMap<ActiveRenderContext, string>();
 
 /**
  * Scope deferred boundaries registered in `context` under an already streamed
- * parent boundary, so nested ids (`d:0.0`) never collide with top-level ones.
+ * parent boundary, so nested ids never collide with top-level ones.
  */
 export function setDeferredBoundaryParent(
   context: ActiveRenderContext,
@@ -128,7 +128,7 @@ export function setDeferredBoundaryParent(
   deferredBoundaryParents.set(context, parentId);
 }
 
-/** Register a pending `Resolve` boundary for streaming and return its deterministic id. */
+/** Register a pending `Resolve` boundary for streaming and return it. */
 export function registerDeferredBoundary(
   context: ActiveRenderContext,
   registration: Omit<DeferredBoundaryRegistration, 'id'>
