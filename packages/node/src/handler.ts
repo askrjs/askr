@@ -83,10 +83,24 @@ async function handleNodeRequest(
  * @returns A handler usable with `http.createServer` or Connect-style middleware.
  */
 export function createNodeHandler(app: ServerApp, options: NodeHandlerOptions): NodeHandler {
+  return trackedNodeHandler(app, options);
+}
+
+/** {@link createNodeHandler}, registering each active request's controller for shutdown. */
+export function trackedNodeHandler(
+  app: ServerApp,
+  options: NodeHandlerOptions,
+  active?: Set<AbortController>,
+): NodeHandler {
   const preparedOptions = prepareNodeHandlerOptions(options);
   return (request, response, next) => {
     const controller = new AbortController();
-    const cleanup = attachAbort(request, response, controller);
+    const detach = attachAbort(request, response, controller);
+    active?.add(controller);
+    const cleanup = () => {
+      detach();
+      active?.delete(controller);
+    };
     void handleNodeRequest(
       app,
       preparedOptions,

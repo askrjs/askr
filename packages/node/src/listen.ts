@@ -4,8 +4,9 @@ import type { AddressInfo } from "node:net";
 import type { ServerApp } from "@askrjs/server";
 import type { ListenOptions } from "./contracts.js";
 import { handlerOptionsForHost, resolveBindHost } from "./bind.js";
-import { createNodeHandler } from "./handler.js";
+import { trackedNodeHandler } from "./handler.js";
 import { applyServerTimeouts, resolveServerOptions } from "./server-options.js";
+import { installGracefulClose } from "./shutdown.js";
 import { installWebSockets } from "./websocket.js";
 
 /** A Node HTTP server that is guaranteed to be listening for connections. */
@@ -17,7 +18,8 @@ export type ListeningServer = Server & {
  * Starts a Node HTTP server for an `@askrjs/server` application and resolves once it is listening.
  *
  * Optionally installs WebSocket support and wires up graceful shutdown on
- * `options.signal`. Unlike {@link serve}, this does not serve static assets
+ * `options.signal`. `server.close()` gives in-flight requests
+ * `options.shutdownTimeout` milliseconds before aborting them. Unlike {@link serve}, this does not serve static assets
  * or install OS signal handlers.
  *
  * @param app - The application to serve.
@@ -30,10 +32,7 @@ export function listen(app: ServerApp, options: ListenOptions = {}): Promise<Lis
   options.signal?.throwIfAborted();
   const host = resolveBindHost(options);
   const handlerOptions = handlerOptionsForHost(options, host);
-  const server = createServer(
-    resolveServerOptions(options),
-    createNodeHandler(app, handlerOptions),
-  );
+  const server = createServer(resolveServerOptions(options));
   applyServerTimeouts(server, options);
   const webSockets = options.websocket
     ? installWebSockets(
@@ -43,21 +42,8 @@ export function listen(app: ServerApp, options: ListenOptions = {}): Promise<Lis
         handlerOptions,
       )
     : undefined;
-  if (webSockets) {
-    const nativeClose = server.close.bind(server);
-    server.close = ((callback?: (error?: Error) => void) => {
-      let remaining = 2;
-      let closeError: Error | undefined;
-      const complete = (error?: Error) => {
-        closeError ??= error;
-        remaining -= 1;
-        if (remaining === 0) callback?.(closeError);
-      };
-      nativeClose(complete);
-      void webSockets.close().then(() => complete(), complete);
-      return server;
-    }) as Server["close"];
-  }
+  const requests = installGracefulClose(server, options, webSockets);
+  server.on("request", trackedNodeHandler(app, handlerOptions, requests));
   const close = () => server.close();
   const abortListener = options.signal ? addAbortListener(options.signal, close) : undefined;
   const disposeAbortListener = () => abortListener?.[Symbol.dispose]();
@@ -73,9 +59,7 @@ export function listen(app: ServerApp, options: ListenOptions = {}): Promise<Lis
       server.off("error", onError);
       server.off("close", onClose);
       disposeAbortListener();
-      void Promise.resolve(webSockets?.close())
-        .catch(() => undefined)
-        .then(() => reject(error));
+      void Promise.allSettled([webSockets?.close()]).then(() => reject(error));
     };
     server.once("error", onError);
     server.once("close", onClose);

@@ -68,6 +68,18 @@ bodies instead of relying on Node's much slower default checking interval. Use e
 
 Pass an `AbortSignal` to integrate shutdown with your process lifecycle.
 
+### Shutdown
+
+`server.close()`, `serve().close()`, an aborted `signal` and the OS signals handled by `serve`
+all shut down the same way. The server stops accepting connections, closes idle ones, and closes
+each remaining connection after its response. In-flight requests have `shutdownTimeout`
+milliseconds (default 10 000) to finish. Then their `request.signal` aborts, which ends event
+streams created with `context.sse()` and the MCP notification stream, and connections still open
+one second later are destroyed. So `close()` settles within `shutdownTimeout` plus one second,
+or `websocket.closeTimeout` if that is longer, plus the time your application's own `close()`
+takes. An open event stream delays shutdown by the full `shutdownTimeout`; lower it if your
+process manager kills sooner. A second delivery of the same OS signal exits immediately.
+
 Enable the built-in `ws` transport with `websocket: true`. It defaults to a
 1 MiB maximum message payload with compression disabled; pass
 `websocket: { closeTimeout, maxPayload, maxRejectionBodyBytes, perMessageDeflate }` to override
