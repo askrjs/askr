@@ -50,16 +50,17 @@ let navigationApplyDepth = 0;
 let navigationRollbackDepth = 0;
 const deferredNavigations: Array<() => void> = [];
 
-/** Location updates of a page that is published before its URL is written. */
-let pendingLocationUpdates: Array<() => void> | null = null;
-
 /**
- * Keep an update of the current location until the page that asked for it has
- * its URL. Refs, tasks and watches of a pushed page run before that.
+ * What becomes of a location update made while a navigation commits. The page
+ * being left has no say any more ('dropped'). The arriving page's updates wait
+ * for its URL, or apply at once (null) when the browser is there already.
  */
-export function deferUntilLocationCommits(update: () => void): boolean {
-  if (!pendingLocationUpdates) return false;
-  pendingLocationUpdates.push(update);
+let locationUpdates: Array<() => void> | 'dropped' | null = null;
+
+/** Whether an update of the location was kept for later, or dropped. */
+export function interceptLocationUpdate(update: () => void): boolean {
+  if (!locationUpdates) return false;
+  if (locationUpdates !== 'dropped') locationUpdates.push(update);
   return true;
 }
 
@@ -237,7 +238,19 @@ export function commitNavigationRoots(
     };
   });
 
+  // A traversal is at its URL already; any other navigation writes it after
+  // the page is published. A refresh of the page that a pending traversal is
+  // leaving does neither.
+  const isLocated = getWindowHref() === href;
+  const moves = href !== previousHref;
+  const arrivals: Array<() => void> = [];
+  const outerLocationUpdates = locationUpdates;
+  const arrive = () => {
+    if (isLocated || moves) setTraversalUnrendered(false);
+    locationUpdates = moves && !isLocated ? arrivals : null;
+  };
   try {
+    if (moves) locationUpdates = 'dropped';
     const previousAuth = readClientAuth();
     const traversalUnrendered = isTraversalUnrendered();
     const rollback = () => {
@@ -294,61 +307,49 @@ export function commitNavigationRoots(
       return;
     }
 
-    // The page on screen is the destination's from here on, so its own refs,
-    // tasks and watches may change the location. A traversal is there already;
-    // any other navigation writes it below. A refresh of the page that a
-    // pending traversal is leaving changes neither.
-    const isLocated = getWindowHref() === href;
-    const moves = href !== previousHref;
-    if (isLocated || moves) setTraversalUnrendered(false);
-    const locationUpdates: Array<() => void> = [];
-    const outerLocationUpdates = pendingLocationUpdates;
-    pendingLocationUpdates = moves && !isLocated ? locationUpdates : null;
-    try {
-      // Publish every root. A commit undone by a failed DOM write aborts the
-      // navigation: roots not yet published are rolled back and the location
-      // stays. Failures after a commit applied (a throwing ref) are reported, and
-      // the navigation completes because the page did change.
-      const committedFailures: unknown[] = [];
-      for (const root of roots) {
-        const result = root.prepared.publish();
-        if (result.aborted) {
-          rollback();
-          const failure = result.errors[0];
-          logger.error('[Askr] navigation failed:', failure);
-          throw failure;
-        }
-        committedFailures.push(...result.errors);
-        setRootRendersRouteError(
-          root.target.app.instance,
-          isRenderResult(root.target.resolved) &&
-            isRouteErrorResult(root.target.resolved)
-        );
-        syncAppRegistrationLocation(root.target.app, pathname, href);
-        const app = root.target.app;
-        renderedRevisions.set(app, getRenderedRevision(app) + 1);
+    // Publish every root. A commit undone by a failed DOM write aborts the
+    // navigation: roots not yet published are rolled back and the location
+    // stays. Failures after a commit applied (a throwing ref) are reported, and
+    // the navigation completes because the page did change.
+    const committedFailures: unknown[] = [];
+    for (const root of roots) {
+      if (moves) locationUpdates = 'dropped';
+      // The page on screen is the destination's from here on, so its own refs,
+      // tasks and watches may change the location.
+      const result = root.prepared.publish(arrive);
+      if (result.aborted) {
+        rollback();
+        const failure = result.errors[0];
+        logger.error('[Askr] navigation failed:', failure);
+        throw failure;
       }
-      for (const failure of committedFailures)
-        reportUncaughtErrorLater(failure);
-      const retired: unknown[] = [];
-      for (const root of roots) retired.push(...root.prepared.retire());
-      if (retired.length) {
-        reportUncaughtErrorLater(
-          retired.length === 1
-            ? retired[0]
-            : new AggregateError(retired, 'Route cleanup failed')
-        );
-      }
+      committedFailures.push(...result.errors);
+      setRootRendersRouteError(
+        root.target.app.instance,
+        isRenderResult(root.target.resolved) &&
+          isRouteErrorResult(root.target.resolved)
+      );
+      syncAppRegistrationLocation(root.target.app, pathname, href);
+      const app = root.target.app;
+      renderedRevisions.set(app, getRenderedRevision(app) + 1);
+    }
+    for (const failure of committedFailures) reportUncaughtErrorLater(failure);
+    const retired: unknown[] = [];
+    for (const root of roots) retired.push(...root.prepared.retire());
+    if (retired.length) {
+      reportUncaughtErrorLater(
+        retired.length === 1
+          ? retired[0]
+          : new AggregateError(retired, 'Route cleanup failed')
+      );
+    }
 
-      // The pages changed, so work that fails here is reported like a failing
-      // ref and the navigation still completes.
-      try {
-        flushSync();
-      } catch (error) {
-        reportUncaughtErrorLater(error);
-      }
-    } finally {
-      pendingLocationUpdates = outerLocationUpdates;
+    // The pages changed, so work that fails here is reported like a failing
+    // ref and the navigation still completes.
+    try {
+      flushSync();
+    } catch (error) {
+      reportUncaughtErrorLater(error);
     }
     if (isStaleRouteRequest(requestId)) return;
     try {
@@ -370,12 +371,15 @@ export function commitNavigationRoots(
         settleNavigationChunks();
       }
       updateScroll();
-      for (const update of locationUpdates) update();
+      // A navigation from a ref of an outer commit ends here before that one.
+      locationUpdates = null;
+      for (const update of arrivals) update();
     } catch (error) {
       logger.error('[Askr] navigation failed:', error);
       throw error;
     }
   } finally {
+    locationUpdates = outerLocationUpdates;
     for (const root of roots) root.prepared.complete();
   }
 }

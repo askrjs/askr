@@ -10,13 +10,19 @@ import { state } from '@askrjs/askr';
 import { task, watch } from '../../../src/resources';
 import { createSPA } from '@askrjs/askr/boot';
 import { resetRouteState } from '../../router-test-utils';
-import { navigate, routeData, updateRouteQuery } from '../../../src/router';
+import {
+  blockNavigation,
+  navigate,
+  routeData,
+  updateRouteQuery,
+} from '../../../src/router';
 import { createRouteRegistry, route } from '../../../src/router/route';
 import { createTestContainer } from '../../../test-utils/render/test-renderer';
 
 describe('location changes while the router is busy', () => {
   let container: HTMLElement;
   let cleanup: () => void;
+  let release: (() => void) | undefined;
 
   beforeEach(() => {
     ({ container, cleanup } = createTestContainer());
@@ -24,7 +30,12 @@ describe('location changes while the router is busy', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    release?.();
+    release = undefined;
+    Reflect.deleteProperty(document, 'startViewTransition');
+    cleanup();
+  });
 
   it.each([
     ['a query update', () => updateRouteQuery({ q: 'x' }), '/list?q=x'],
@@ -227,9 +238,80 @@ describe('location changes while the router is busy', () => {
     expect(location()).toBe('/b');
   });
 
+  it('should apply a query update of a page that a ref of another page opened', async () => {
+    const registry = createRouteRegistry(() => {
+      route('/', () => <p>root</p>);
+      route('/a', () => (
+        <p ref={(node: Element | null) => node && navigate('/b')}>page-a</p>
+      ));
+      route('/b', () => (
+        <p ref={(node: Element | null) => node && updateRouteQuery({ t: '1' })}>
+          page-b
+        </p>
+      ));
+    });
+    await createSPA({ root: container, registry });
+
+    navigate('/a');
+
+    await expect.poll(() => container.textContent).toBe('page-b');
+    await expect.poll(location).toBe('/b?t=1');
+  });
+
+  it.each([
+    ['push', () => navigate('/b')],
+    ['back traversal', () => window.history.back()],
+  ])(
+    'should not let the page being left change the location of the next (%s)',
+    async (_kind, leave) => {
+      const filter = () => updateRouteQuery({ filter: 'mine' });
+      const registry = createRouteRegistry(() => {
+        route('/', () => <p>root</p>);
+        route('/a', function Page() {
+          task(() => filter);
+          return (
+            <input
+              ref={(node: HTMLInputElement | null) => {
+                if (node) node.focus();
+                else filter();
+              }}
+              onBlur={filter}
+            />
+          );
+        });
+        route('/b', () => <p>page-b</p>);
+      });
+      await createSPA({ root: container, registry });
+      navigate('/b');
+      await expect.poll(() => container.textContent).toBe('page-b');
+      navigate('/a');
+      await expect.poll(() => container.querySelector('input')).not.toBeNull();
+      expect(location()).toBe('/a');
+
+      leave();
+
+      await expect.poll(() => container.textContent).toBe('page-b');
+      expect(location()).toBe('/b');
+      updateRouteQuery({ q: '1' });
+      expect(location()).toBe('/b?q=1');
+    }
+  );
+
   it.each([
     ['throws', () => boom()],
     ['rejects', () => Promise.reject(new Error('boom'))],
+    ['redirects to itself', () => ({ kind: 'redirect', to: '/c' }) as const],
+    [
+      'fails to render in a view transition',
+      () => ({ kind: 'allow' }) as const,
+    ],
+    [
+      'is refused at its redirect',
+      () => {
+        release = blockNavigation(() => true);
+        return { kind: 'redirect', to: '/' } as const;
+      },
+    ],
   ])(
     'should return to the rendered entry when a navigation that replaced a pending back %s',
     async (_name, fail) => {
@@ -245,9 +327,14 @@ describe('location changes while the router is busy', () => {
           ],
         });
         route('/b', () => <p>page-b</p>);
-        route('/c', () => <p>page-c</p>, { policies: [fail] });
+        route('/c', () => boom(), { policies: [fail] });
       });
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      Object.assign(document, {
+        startViewTransition: (update: () => void) => ({
+          updateCallbackDone: Promise.resolve().then(update),
+        }),
+      });
       await createSPA({ root: container, registry });
       navigate('/a');
       await expect.poll(() => container.textContent).toBe('page-a');
@@ -258,13 +345,14 @@ describe('location changes while the router is busy', () => {
       await expect.poll(location).toBe('/a');
 
       try {
-        navigate('/c');
+        navigate('/c', { viewTransition: _name.includes('transition') });
       } catch {
         // A policy that throws at once throws out of navigate().
       }
 
       await expect.poll(location).toBe('/b');
       expect(container.textContent).toBe('page-b');
+      release?.();
       updateRouteQuery({ q: '1' });
       expect(location()).toBe('/b?q=1');
       errors.mockRestore();

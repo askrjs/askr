@@ -1081,7 +1081,9 @@ A query update is the newest location: a navigation that is still resolving is
 superseded and cannot publish over it, and `navigationState().pending` clears.
 The exception is a back or forward navigation: the URL is already the entry's
 but the page is not, so `updateRouteQuery()` does nothing until it renders. In a
-page's own `ref`, `task()` or `watch()` it applies to that page's URL.
+page's own `ref`, `task()` or `watch()` it applies to that page's URL. Once a
+navigation starts to replace a page, calls from that page, such as from a
+cleanup, do nothing.
 Loaders do not re-run for a query update; read the query through
 `currentRoute().search` or `query` and navigate with `navigate()` when the data
 must reload.

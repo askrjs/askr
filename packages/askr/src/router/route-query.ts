@@ -1,7 +1,7 @@
 import { saveScrollPosition } from './navigation-scroll';
 import { beginRouteRequest } from './navigation-request';
 import { clearPendingNavigation } from './navigation-state';
-import { deferUntilLocationCommits } from './navigation-commit';
+import { interceptLocationUpdate } from './navigation-commit';
 import {
   commitHistoryIndex,
   isTraversalUnrendered,
@@ -98,9 +98,9 @@ export function updateRouteQuery(
   // Back or forward is still resolving: the URL is already that entry's, but
   // the page is not. The update was meant for the page being left.
   if (isTraversalUnrendered()) return;
-  // A pushed page can update its query before its own URL is written.
-  if (deferUntilLocationCommits(() => updateRouteQuery(updates, options)))
-    return;
+  // The same holds while a navigation replaces that page. The new page can
+  // update its query before its own URL is written.
+  if (interceptLocationUpdate(() => updateRouteQuery(updates, options))) return;
 
   // Parse the current URL itself: its root-relative form can start with `//`
   // (a `//x` pathname), which would parse as another host. An empty relative

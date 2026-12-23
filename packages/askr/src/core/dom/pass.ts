@@ -207,11 +207,11 @@ export class Pass {
   }
 
   /** Publish applied work and run irreversible cleanup, refs, and lifecycles. */
-  publish(): void {
-    holdFlushes(() => this.publishOperations());
+  publish(onReleased?: () => void): void {
+    holdFlushes(() => this.publishOperations(onReleased));
   }
 
-  private publishOperations(): void {
+  private publishOperations(onReleased?: () => void): void {
     if (this.phase === 'prepared') this.apply();
     if (this.phase !== 'applied') {
       throw new Error(
@@ -227,6 +227,7 @@ export class Pass {
         this.failures.push(error);
       }
     }
+    onReleased?.();
     for (const fn of this.afterCommit) {
       try {
         fn();

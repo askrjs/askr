@@ -28,8 +28,11 @@ import { replaceChildrenOf } from './replace-children';
 export interface PreparedRender {
   /** Apply reversible DOM operations while retaining rollback state. */
   apply(): void;
-  /** Finalize an applied render and run refs and lifecycle work. */
-  publish(): void;
+  /**
+   * Finalize an applied render and run refs and lifecycle work. `onReleased`
+   * runs in between: the outgoing content has been cleaned up by then.
+   */
+  publish(onReleased?: () => void): void;
   commit(): void;
   /** Undo applied operations and provisional render state. */
   rollback(): unknown[];
@@ -195,7 +198,7 @@ export function createRoot(
         throw error;
       }
     };
-    const publish = () => {
+    const publish = (onReleased?: () => void) => {
       if (settled) return;
       if (phase === 'prepared') apply();
       if (phase !== 'applied') {
@@ -204,7 +207,7 @@ export function createRoot(
       settled = true;
       phase = 'published';
       try {
-        pass.publish();
+        pass.publish(onReleased);
       } finally {
         mounted = true;
         hydrate = false;

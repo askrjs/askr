@@ -30,6 +30,7 @@ import {
 import { loadDocument, reloadDocument } from './document-navigation';
 import {
   commitHistoryIndex,
+  isTraversalUnrendered,
   nextHistoryIndex,
   returnToRenderedHistoryEntry,
 } from './history-index';
@@ -136,6 +137,17 @@ export function getNavigationHistoryMode(
   return options.replace ? 'replace' : 'push';
 }
 
+/**
+ * A navigation ended without rendering. If it replaced a back or forward
+ * navigation that had not rendered, the URL still names that entry: go back to
+ * the rendered one.
+ */
+export function leaveUnrenderedEntry(): void {
+  if (isTraversalUnrendered() && !returnToRenderedHistoryEntry()) {
+    reloadDocument();
+  }
+}
+
 export function applyNavigationTargets(
   requestId: number,
   path: string,
@@ -173,6 +185,7 @@ export function applyNavigationTargets(
           `Navigation guard redirected to the same path: ${redirectHref}`
         );
       }
+      leaveUnrenderedEntry();
       return;
     }
 
@@ -195,6 +208,7 @@ export function applyNavigationTargets(
       !allowNavigationLeave(redirectState.confirmed)
     ) {
       reportBlockedNavigation(redirectHref);
+      leaveUnrenderedEntry();
       return;
     }
 
@@ -291,7 +305,8 @@ export function applyNavigationTargets(
         }
       );
       scheduleRevalidationRefresh(href, matchedTargets);
-    }
+    },
+    leaveUnrenderedEntry
   );
 }
 

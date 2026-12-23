@@ -25,7 +25,8 @@ export interface RootPublishResult {
 
 export interface PreparedRootUpdate {
   apply(): void;
-  publish(): RootPublishResult;
+  /** `onReleased` runs after the outgoing content's cleanup, before new refs. */
+  publish(onReleased?: () => void): RootPublishResult;
   rollback(): unknown[];
   retire(): unknown[];
   /** Release the destination snapshot after navigation settlement. */

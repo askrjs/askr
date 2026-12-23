@@ -62,7 +62,8 @@ export function shouldUseViewTransition(
 export function runNavigationCommit(
   animate: boolean,
   requestId: number,
-  commit: () => void
+  commit: () => void,
+  onFailure?: () => void
 ): void {
   const start =
     animate && typeof document !== 'undefined'
@@ -86,6 +87,7 @@ export function runNavigationCommit(
       // The browser owns this callback: a failure here cannot reach the
       // caller the way a direct commit's does, so it is reported here.
       logger.error('[Askr] navigation failed:', error);
+      if (!isStaleRouteRequest(requestId)) onFailure?.();
     } finally {
       webMcpReady?.();
     }

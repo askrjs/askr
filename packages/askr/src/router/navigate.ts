@@ -22,6 +22,7 @@ import {
   applyPopStateNavigationTargets,
   assertCloneableHistoryState,
   getNavigationHistoryMode,
+  leaveUnrenderedEntry,
 } from './navigation-targets';
 import {
   beginRouteRequest,
@@ -54,7 +55,6 @@ import {
   commitHistoryIndex,
   consumeHistoryReturn,
   initializeHistoryIndex,
-  isTraversalUnrendered,
   landOnHistoryEntry,
   returnToRenderedHistoryEntry,
 } from './history-index';
@@ -226,16 +226,6 @@ export function navigateToPublicHref(
   }
 
   navigateWithRedirectState(href, options, redirectState);
-}
-
-/**
- * A navigation failed. If it replaced a back or forward navigation that had
- * not rendered, the URL still names that entry: go back to the rendered one.
- */
-function leaveUnrenderedEntry(): void {
-  if (isTraversalUnrendered() && !returnToRenderedHistoryEntry()) {
-    reloadDocument();
-  }
 }
 
 function navigateWithRedirectState(

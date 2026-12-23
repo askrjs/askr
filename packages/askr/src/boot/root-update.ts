@@ -79,11 +79,11 @@ function prepare(root: object, input: RootUpdateInput): PreparedRootUpdate {
         throw error;
       }
     },
-    publish() {
+    publish(onReleased) {
       if (settled) return { aborted: false, errors: [] };
       settled = true;
       try {
-        prepared?.publish();
+        prepared?.publish(onReleased);
         clearSessionRootInvalidated(app);
         return { aborted: false, errors: [] };
       } catch (error) {
