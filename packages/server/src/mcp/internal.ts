@@ -72,19 +72,70 @@ export async function visible(
   return entry.options.auth ? (await entry.options.auth(auth)).allowed : true;
 }
 
+/**
+ * Split `value` around a template's literal parts, giving every variable a
+ * non-empty run without `/`. Earlier variables take as much as they can, as a
+ * greedy pattern would, but the work stays linear in the length of `value`
+ * instead of growing with each way of splitting it.
+ */
+function matchVariables(literals: readonly string[], value: string): string[] | undefined {
+  const count = literals.length - 1;
+  const first = literals[0]!;
+  if (count === 0) return value === first ? [] : undefined;
+  const last = literals[count]!;
+  const shortest = literals.reduce((total, literal) => total + literal.length, count);
+  if (value.length < shortest || !value.startsWith(first) || !value.endsWith(last))
+    return undefined;
+
+  // starts[i][p]: literal i can begin at p and the rest of the template fits.
+  const starts: Uint8Array[] = [];
+  starts[count] = new Uint8Array(value.length + 1);
+  starts[count]![value.length - last.length] = 1;
+  for (let index = count - 1; index > 0; index -= 1) {
+    const literal = literals[index]!;
+    const following = starts[index + 1]!;
+    const feasible = new Uint8Array(value.length + 1);
+    let next = Infinity;
+    let slash = value.length;
+    for (let start = value.length - literal.length; start >= 0; start -= 1) {
+      const from = start + literal.length;
+      if (following[from + 1]) next = from + 1;
+      if (value[from] === "/") slash = from;
+      if (next <= slash && value.startsWith(literal, start)) feasible[start] = 1;
+    }
+    starts[index] = feasible;
+  }
+
+  const captures: string[] = [];
+  let from = first.length;
+  for (let index = 1; index <= count; index += 1) {
+    const slash = value.indexOf("/", from);
+    let end = slash < 0 ? value.length : slash;
+    while (end > from && !starts[index]![end]) end -= 1;
+    if (end === from) return undefined;
+    captures.push(value.slice(from, end));
+    from = end + literals[index]!.length;
+  }
+  return captures;
+}
+
 export function templateMatch(template: string, value: string): Record<string, string> | undefined {
-  const names: string[] = [];
-  const expression = template
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/\\\{([^}]+)\\\}/g, (_, name: string) => {
-      names.push(name);
-      return "([^/]+)";
-    });
-  const match = new RegExp(`^${expression}$`).exec(value);
-  if (!match) return undefined;
+  // Literal parts alternate with `{name}` variables.
+  const parts = template.split(/\{([^}]+)\}/);
+  const captures = matchVariables(
+    parts.filter((_, index) => index % 2 === 0),
+    value,
+  );
+  if (!captures) return undefined;
   try {
     return Object.fromEntries(
-      names.map((name, index) => [name, decodeURIComponent(match[index + 1]!)]),
+      parts
+        .filter((_, index) => index % 2 === 1)
+        .map((name, index) => [
+          // Keys keep the escaped form that handlers have always received.
+          name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+          decodeURIComponent(captures[index]!),
+        ]),
     );
   } catch {
     return undefined;

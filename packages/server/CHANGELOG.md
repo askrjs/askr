@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler without it.
 - Ignore undeclared headers for a strict `headers` input instead of rejecting every
   request that carries `Host`.
+- Match MCP resource templates in time linear in the URI length. Templates with
+  several variables in one path segment no longer slow down sharply on long URIs;
+  what matches, and the variables a handler receives, are unchanged.
 - `safeRedirect` now returns the fallback for a path whose normalized pathname
   starts with `//`, including the provider login `returnTo`.
 - A page action redirect whose normalized pathname starts with `//` now fails
