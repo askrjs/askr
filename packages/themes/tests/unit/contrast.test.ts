@@ -240,6 +240,9 @@ const CONTRAST_PAIRS: [string, string, number, string][] = [
   ["--ak-color-text", "--ak-color-surface", 4.5, "text on surface"],
   ["--ak-color-text-muted", "--ak-color-bg", 4.5, "muted text on bg"],
   ["--ak-color-text-muted", "--ak-color-surface", 4.5, "muted text on surface"],
+  ["--ak-color-text-muted", "--ak-color-surface-muted", 4.5, "muted text on muted surface"],
+  ["--ak-color-text-muted", "--ak-color-surface-raised", 4.5, "muted text on raised surface"],
+  ["--ak-color-text-muted", "--ak-color-surface-overlay", 4.5, "muted text on overlay surface"],
   ["--ak-color-disabled-text", "--ak-color-disabled-bg", 3, "disabled text on disabled control"],
 
   // Inverse text on primary

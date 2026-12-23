@@ -10,6 +10,10 @@ const PAIRS: readonly [string, string, number][] = [
   ["--ak-color-text", "--ak-color-surface", 4.5],
   ["--ak-color-text-muted", "--ak-color-bg", 4.5],
   ["--ak-color-text-muted", "--ak-color-surface", 4.5],
+  // Pill tracks, input group addons, footers, menus and popovers put muted text on a tint.
+  ["--ak-color-text-muted", "--ak-color-surface-muted", 4.5],
+  ["--ak-color-text-muted", "--ak-color-surface-raised", 4.5],
+  ["--ak-color-text-muted", "--ak-color-surface-overlay", 4.5],
   ["--ak-color-text-inverse", "--ak-color-primary", 4.5],
   ["--ak-color-success-ink", "--ak-color-success-soft", 4.5],
   ["--ak-color-warning-ink", "--ak-color-warning-soft", 4.5],

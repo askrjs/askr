@@ -14,6 +14,11 @@
   selected tab, pill, nav item, pagination link, calendar day, select item and
   command item in forced colors. Disabled items stay grey, selected or not.
   Rendering outside forced colors is unchanged.
+- Raise muted text in the default light theme to 4.5:1 on tinted surfaces such
+  as pill tracks, input group addons, footers, menus and popovers.
+  `--ak-color-text-muted` changes from `oklch(0.556 0 0)` to
+  `oklch(0.525 0 0)`. A theme copied from the template keeps its old value until
+  you change it.
 
 ## 0.7.0 - 2026-12-12
 
