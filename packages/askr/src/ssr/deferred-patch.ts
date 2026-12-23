@@ -29,12 +29,13 @@ function applyName(token: string): string {
  * are removed one by one, since a `Range` offset costs a scan of the parent;
  * a range is used only for markers the parser left in different parents, such
  * as around rows it wrapped in an implied `tbody`, and is then moved to the
- * template's inert document, or every later mutation would update it.
+ * template's inert document, or every later mutation would update it. Rows
+ * written directly in a `table` join the `tbody` the parser made after them.
  *
  * `applyDeferredStreamPatches` does the same for patches this never ran for.
  */
 function applyDefinition(token: string): string {
-  return `(function(){var m=new Map,g,r;function x(p){var w=document.createTreeWalker(p,128),n;while(n=w.nextNode())m.has(n.data)||m.set(n.data,n)}x(document);self[${applyName(token)}]=function(){var s=document.currentScript,t=s.previousElementSibling,i=t&&t.getAttribute('data-askr-deferred-patch');s.remove();if(!i)return;var c=t.previousElementSibling;if(c&&c.hasAttribute('data-askr-deferred-style')){r=r||document.querySelector('style[data-askr-style-registry="true"]:not([data-askr-deferred-style])');if(r){r.append(c.textContent);c.remove()}else c.removeAttribute('data-askr-deferred-style')}var a=m.get('askr:'+i),z=m.get('/askr:'+i);if(a&&z&&a.isConnected&&z.isConnected){var p=t.content.cloneNode(true),d=t.getAttribute('data-askr-deferred-wrap');if(d){var o=p.firstChild,e=d>1?o.firstChild:o;while(e.firstChild)o.before(e.firstChild);o.remove()}x(p);if(a.parentNode===z.parentNode)while(a.nextSibling!==z)a.nextSibling.remove();else{g=g||new Range;g.setStartAfter(a);g.setEndBefore(z);g.deleteContents();g.setStart(t.content,0)}z.before(p);a.remove();z.remove()}t.remove()};document.currentScript.remove()})()`;
+  return `(function(){var m=new Map,g,r;function x(p){var w=document.createTreeWalker(p,128),n;while(n=w.nextNode())m.has(n.data)||m.set(n.data,n)}x(document);self[${applyName(token)}]=function(){var s=document.currentScript,t=s.previousElementSibling,i=t&&t.getAttribute('data-askr-deferred-patch');s.remove();if(!i)return;var c=t.previousElementSibling;if(c&&c.hasAttribute('data-askr-deferred-style')){r=r||document.querySelector('style[data-askr-style-registry="true"]:not([data-askr-deferred-style])');if(r){r.append(c.textContent);c.remove()}else c.removeAttribute('data-askr-deferred-style')}var a=m.get('askr:'+i),z=m.get('/askr:'+i);if(a&&z&&a.isConnected&&z.isConnected){var p=t.content.cloneNode(true),d=t.getAttribute('data-askr-deferred-wrap');if(d){var o=p.firstChild,e=d>1?o.firstChild:o;while(e.firstChild)o.before(e.firstChild);o.remove()}x(p);if(a.parentNode===z.parentNode)while(a.nextSibling!==z)a.nextSibling.remove();else{g=g||new Range;g.setStartAfter(a);g.setEndBefore(z);g.deleteContents();g.setStart(t.content,0)}var b=z.nextSibling,f=p.firstElementChild;if(f&&f.localName==='tr'&&b&&b.localName==='tbody'&&z.parentNode.localName==='table')b.prepend(p);else z.before(p);a.remove();z.remove()}t.remove()};document.currentScript.remove()})()`;
 }
 
 /**

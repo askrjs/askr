@@ -532,7 +532,9 @@ written: use a row in a `tbody`, a cell in a `tr` and an option in a `select`.
 The browser moves a bare string such as `pending="Loading"` out of a table,
 where no patch can remove it. Do not put a `Resolve` inside `textarea`, `title`
 or another element that holds only text: no patch can reach it there, so the
-server writes only its `pending` content.
+server writes only its `pending` content. The same holds for a `Resolve` inside a
+`<template>`, whose content is not part of the document: it keeps its `pending`
+content.
 
 No element wraps a pending boundary. To style the loading state, style the
 `pending` content. Without JavaScript the page keeps showing that content.

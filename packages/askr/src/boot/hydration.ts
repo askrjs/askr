@@ -79,6 +79,14 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
     return first;
   }
 
+  /** A patch of a page streamed by 0.7.0, whose boundary is an element. */
+  function applyElementBoundary(template: HTMLTemplateElement, id: string) {
+    if (!/^d:[\d.]+$/.test(id)) return;
+    rootElement
+      .querySelector(`askr-resolve[data-askr-deferred="${id}"]`)
+      ?.replaceWith(template.content.cloneNode(true));
+  }
+
   indexMarkers(rootElement);
   // One range, reused: see `ssr/deferred-patch.ts` for why it is rarely used.
   const range = document.createRange();
@@ -106,9 +114,20 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
         range.deleteContents();
         range.setStart(template.content, 0);
       }
-      end.before(content);
+      const next = end.nextSibling as Element | null;
+      if (
+        content.firstElementChild?.localName === 'tr' &&
+        next?.localName === 'tbody' &&
+        end.parentElement?.localName === 'table'
+      ) {
+        next.prepend(content);
+      } else {
+        end.before(content);
+      }
       start.remove();
       end.remove();
+    } else {
+      applyElementBoundary(template, id);
     }
     template.remove();
     // The apply script and, under the response's token, the function's.

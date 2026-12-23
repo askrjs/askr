@@ -107,6 +107,46 @@ describe('deferred boundary context', () => {
     );
   });
 
+  it.each([
+    [
+      'with a pending row',
+      <tr>
+        <td>wait</td>
+      </tr>,
+    ],
+    ['without pending content', null],
+  ])(
+    'should keep rows written directly in a table in its body %s',
+    async (_label, pending) => {
+      const value = later('late');
+      const { document } = await stream(
+        () => (
+          <table>
+            <Resolve value={value.data} pending={pending}>
+              {(text) => (
+                <tr>
+                  <td>{text}</td>
+                </tr>
+              )}
+            </Resolve>
+            <tr>
+              <td>static</td>
+            </tr>
+          </table>
+        ),
+        value.release
+      );
+
+      expect(
+        Array.from(
+          document.querySelectorAll('table > tbody > tr'),
+          (row) => row.textContent
+        )
+      ).toEqual(['late', 'static']);
+      expect(document.querySelectorAll('table > tr')).toHaveLength(0);
+    }
+  );
+
   it('should apply two responses on one page and leave no global behind', async () => {
     const render = async (text: string) => {
       const first = later(`${text} one`);

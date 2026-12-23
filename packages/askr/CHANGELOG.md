@@ -20,6 +20,7 @@
   - Pending content is now written between two comments, not inside an `<askr-resolve>` element, and `renderToString()` writes the pending content alone. Change CSS or scripts that select `askr-resolve` to select your `pending` content. Its elements are now direct children of the parent, so they take part in its layout and selectors such as `ul > li`.
   - A pending boundary inside `<textarea>` or `<title>` shows only its pending text, not the wrapper's tags. It still cannot be streamed into.
   - The comments and patches carry a random token for each response, so a streamed page with pending boundaries differs on every request. Tests can fix it by stubbing `crypto.getRandomValues`.
+  - `hydrateSPA` still applies the unapplied patches of a page streamed by 0.7.0, such as a cached one.
   - Each patch now takes about 200 bytes besides its content, down from about 650, plus 1.4 kB once per response, and applying patches no longer slows down with the size of the page.
 - Check static generation output paths for collisions in linear time. A build with thousands of routes or copied assets no longer spends seconds or minutes comparing every pair.
 - Stop static generation from making the output directory readable only by its owner. A new `outputDir` now follows the umask, and an existing one keeps its group and mode, so change the mode once on an output that 0.7.0 left owner-only.

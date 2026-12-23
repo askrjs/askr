@@ -67,3 +67,28 @@ it('should unwrap a foreign-content patch into its parent namespace', () => {
     ['rect', 'http://www.w3.org/2000/svg'],
   ]);
 });
+
+it('should apply a page streamed by 0.7.0, nested boundaries included', () => {
+  const root = document.createElement('div');
+  root.innerHTML =
+    '<main><askr-resolve data-askr-deferred="d:0">wait</askr-resolve></main>' +
+    '<template data-askr-deferred-patch="d:0"><b>outer</b><askr-resolve data-askr-deferred="d:0.0">more</askr-resolve></template>' +
+    '<script data-askr-deferred-apply="d:0"></script>' +
+    '<template data-askr-deferred-patch="d:0.0"><i>inner</i></template>' +
+    '<script data-askr-deferred-apply="d:0.0"></script>';
+  applyDeferredStreamPatches(root);
+  expect(root.innerHTML).toBe('<main><b>outer</b><i>inner</i></main>');
+});
+
+it('should put rows into the tbody the parser made beside them', () => {
+  const root = document.createElement('div');
+  root.innerHTML =
+    '<table><!--askr:x:0--><!--/askr:x:0--><tbody><tr><td>static</td></tr></tbody></table>' +
+    '<template data-askr-deferred-patch="x:0"><tr><td>late</td></tr></template>';
+  applyDeferredStreamPatches(root);
+  expect(
+    Array.from(root.querySelectorAll('table > tbody > tr'), (row) => [
+      row.textContent,
+    ]).flat()
+  ).toEqual(['late', 'static']);
+});
