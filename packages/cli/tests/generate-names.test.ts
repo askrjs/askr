@@ -100,3 +100,100 @@ describe("additionalProperties beside declared properties", () => {
     expect(await valid("nested", { child: { id: 1 }, other: { a: "1" } })).toBe(false);
   }, 30_000);
 });
+describe("declaration names", () => {
+  const body = jsonContent(object({ name: string }, { required: ["name"] }));
+  const operation = (operationId: string, schema: Json) => ({
+    post: {
+      operationId,
+      requestBody: jsonContent(schema),
+      responses: { "200": jsonContent(schema), "404": jsonContent(schema) },
+    },
+  });
+
+  it("keeps schema names and renames operation types that would repeat them", async () => {
+    const files = generateFiles(
+      spec(
+        { CreateUserBody: object({ id: integer }), GetUserResponse200: string },
+        {
+          "/a": operation("createUser", ref("CreateUserBody")),
+          "/b": { post: { operationId: "getUser", requestBody: body, responses: { "200": body } } },
+          "/c": {
+            post: { operationId: "get_user", requestBody: body, responses: { "200": body } },
+          },
+        },
+      ),
+    );
+    await expectClientsToTypecheck([
+      {
+        files,
+        consumer: `
+          import { createApiClient, type CreateUserBody } from "./index";
+          const schema: CreateUserBody = { id: 1 };
+          const client = createApiClient();
+          void client.createUser({ body: schema });
+          void client.getUser({ body: { name: "a" } });
+          void client.get_user({ body: { name: "a" } });
+        `,
+      },
+    ]);
+  }, 30_000);
+
+  it.each(["Array", "Record", "Promise", "Response", "Error", "ClientOptions", "Schema", "String"])(
+    "generates a client for a schema named %s",
+    async (name) => {
+      const files = generateFiles(
+        spec(
+          {
+            [name]: object({ a: string }, { required: ["a"] }),
+            List: { type: "array", items: ref(name) },
+          },
+          {
+            "/a": {
+              post: {
+                operationId: "save",
+                parameters: [
+                  { in: "query", name: "q", schema: { type: "array", items: ref(name) } },
+                ],
+                requestBody: jsonContent({ type: "array", items: ref(name) }),
+                responses: { "200": jsonContent(ref("List")) },
+              },
+            },
+            "/b": returns("one", ref(name)),
+          },
+        ),
+      );
+      await expectClientsToTypecheck([
+        {
+          files,
+          consumer: `
+          import { createApiClient } from "./index";
+          void createApiClient().save({ query: { q: [{ a: "" }] }, body: [{ a: "" }] });
+          // @ts-expect-error the schema keeps its own shape
+          void createApiClient().save({ query: { q: [{ a: 1 }] }, body: [{ a: "" }] });
+        `,
+        },
+      ]);
+      const valid = await responseChecker(files);
+      expect(await valid("one", { a: "" })).toBe(true);
+      expect(await valid("one", { a: 1 })).toBe(false);
+    },
+    30_000,
+  );
+
+  it.each([
+    ["an alias of itself", { A: ref("A") }],
+    ["two aliases of each other", { A: ref("B"), B: ref("A") }],
+    ["a union that contains itself", { A: { anyOf: [ref("A"), string] } }],
+  ])("names the schema that is %s", (_label, schemas) => {
+    expect(() => generateFiles(spec(schemas))).toThrow(/itself.*#\/components\/schemas\/A/);
+  });
+
+  it.each(["#/components/schemas/Missing", "#/components/schemas/A/properties/id"])(
+    "names the place of the unusable reference %s",
+    (target) => {
+      expect(() =>
+        generateFiles(spec({ A: object({ id: string }), B: object({ a: { $ref: target } }) })),
+      ).toThrow("#/components/schemas/B/properties/a");
+    },
+  );
+});

@@ -88,6 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A schema with declared properties and an `additionalProperties` schema of a
   different type now type-checks. Its index signature also lists the types of the
   declared properties, and `undefined` when one is optional.
+- Generated clients type-check when names collide. An operation type that would
+  repeat a schema name or another operation's type gets a numbered suffix, such as
+  `CreateUserBody_2`, and schemas named `Array` or `ClientOptions` keep their names.
+- `askr generate` now reports a schema that refers only to itself, and a reference
+  that does not name a component schema, instead of writing code that does not
+  compile.
 
 ## [0.7.0] - 2026-12-12
 

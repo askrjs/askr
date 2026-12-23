@@ -41,6 +41,12 @@ lists the declared property types in it where they differ, and `undefined` when 
 property is optional. The validator still checks each declared property with its
 own schema and every other property with `additionalProperties`.
 
+Types are named after component schemas in PascalCase. Operation types are named
+after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
+name or another operation's type gets a numbered suffix (`CreateUserBody_2`).
+Two component schemas whose PascalCase names are equal are rejected, as are
+schemas that refer to themselves without an object or array in between.
+
 ## Formats
 
 A `format` never stops generation. In OpenAPI 3.1 and JSON Schema it is an
