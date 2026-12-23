@@ -22,7 +22,16 @@ warnings. Use `vp lint --format json` for machine-readable diagnostics.
   checks token references in values and other literals. Other rules still run.
 - `askr/stable-render-call` enforces stable top-level calls for state, derived
   values, selectors, resources, lifecycle operations, actions, queries, and
-  mutations where the AST establishes a component render context.
+  mutations where the AST establishes a component render context. It reports a
+  call inside a condition or loop, and a call that an earlier `return`, a
+  labelled `break`, or a `throw` caught inside the function can skip. An uncaught
+  `throw` is not reported: it discards the render.
+
+  ```tsx
+  if (props.hidden) return null;
+  const count = state(0); // reported: move it above the return
+  ```
+
 - `askr/stable-control-boundary` reports statically resolved `defineScope()`
   calls created conditionally during rendering. `For`, `Show`, and `Case` are
   lazy controls and may be rendered conditionally.

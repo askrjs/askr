@@ -12,6 +12,10 @@
   mixed scopes are reported without a fix.
 - The `askr/framework-config` fix no longer replaces a `jsxImportSource` the
   project already set to something else.
+- `askr/stable-render-call` now reports calls that an earlier `return`, labelled
+  `break`, or caught `throw` can skip. Existing code may get new errors.
+- `askr/stable-render-call` no longer reports a call in `try` or `finally` that
+  every completed render reaches.
 
 ### Changed
 

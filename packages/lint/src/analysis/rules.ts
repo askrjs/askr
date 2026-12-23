@@ -6,6 +6,7 @@ import {
   RENDER_SCOPED_CONCEPTS,
   type ImportedAskrBinding,
 } from "./catalog";
+import { exitCanSkip } from "./hook-order";
 import { workspaceRelativeFile } from "./project";
 import { isTestSourcePath } from "./source-paths";
 import type {
@@ -240,7 +241,7 @@ function isControlFlowAncestor(node: ts.Node, boundary: ts.Node): boolean {
       ts.isForOfStatement(current) ||
       ts.isWhileStatement(current) ||
       ts.isDoStatement(current) ||
-      ts.isTryStatement(current)
+      (ts.isTryStatement(current) && current.catchClause === child)
     ) {
       return true;
     }
@@ -297,8 +298,9 @@ const stableRenderRule: AnalyzeRule = {
           );
           return;
         }
+        const conditional = isControlFlowAncestor(node, owner);
         if (
-          isControlFlowAncestor(node, owner) &&
+          (conditional || exitCanSkip(node, owner, context.checker)) &&
           (!POSITIONAL_DATA_CONCEPTS.has(name) ||
             /^[A-Z]/.test(functionName(owner) ?? "") ||
             containsJsx(owner))
@@ -308,8 +310,12 @@ const stableRenderRule: AnalyzeRule = {
               context,
               node.expression,
               this,
-              `${name}() is called conditionally, so its render position is unstable.`,
-              `Call ${name}() unconditionally at the top level and branch on its result.`,
+              conditional
+                ? `${name}() is called conditionally, so its render position is unstable.`
+                : `${name}() can be skipped by an earlier exit, so its render position is unstable.`,
+              conditional
+                ? `Call ${name}() unconditionally at the top level and branch on its result.`
+                : `Call ${name}() before the first statement that can return or leave early.`,
             ),
           );
         }
