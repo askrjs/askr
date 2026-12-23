@@ -26,6 +26,7 @@ import {
   type VirtualRange,
 } from '../_internal/virtualization';
 import { isJsxElement } from '../_internal/jsx';
+import { takeOverHandler } from '../_internal/take-over';
 import {
   dynamicAttributeSelector,
   removeDynamicStyleRuleWhenUnused,
@@ -1148,6 +1149,10 @@ export function VirtualList<Item>(
       return;
     }
     attachment.pendingDetach += 1;
+    // As on a plain element, a timer moves only within one viewport node.
+    if (attachment.node === node) {
+      takeOverHandler(committedIdentity.onScroll, committedEntry.onScroll);
+    }
     const bindingChanged =
       attachment.node !== node || attachment.binding !== bindingRef;
     if (bindingChanged) releaseAttachment();

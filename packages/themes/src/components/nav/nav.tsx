@@ -1,5 +1,5 @@
 import { indicatorRef } from "./indicator";
-import type { Ref } from "@askrjs/askr/foundations/utilities";
+import { composeHandlers, type Ref } from "@askrjs/askr/foundations/utilities";
 import type { JSX } from "@askrjs/askr/jsx-runtime";
 import { Slot } from "@askrjs/askr/foundations";
 import { currentRoute, Link } from "@askrjs/askr/router";
@@ -130,11 +130,9 @@ function renderRoutedLink(
   const childProps: NavLinkProps = to
     ? ({ ...childRest, to, target, onPress, onClick } as NavLinkProps)
     : ({ ...childRest, href, target, onPress, onClick } as NavLinkProps);
-  const handleClick = (event: MouseEvent) => {
-    onPress?.(event);
-    if (event.defaultPrevented) return;
-    onClick?.(event);
-  };
+  // `onClick` is skipped when `onPress` prevents the default. Composing keeps
+  // the timer of a debounced or throttled handler across renders.
+  const handleClick = composeHandlers<[MouseEvent]>(onPress, onClick);
 
   return (
     <LayoutBlock

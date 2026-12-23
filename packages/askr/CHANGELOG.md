@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.
 - Handle a failure in portal content as it would be handled outside the portal:
   - Content of a portal inside another portal appears again after the next successful update. It previously stayed empty.
   - A portal renders later writes after a failed mount effect or prop update. It previously threw the old error again and never rendered them.

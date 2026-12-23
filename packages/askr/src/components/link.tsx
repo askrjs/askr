@@ -224,10 +224,13 @@ export function Link({
           )
         : (userProps.ref as never),
   });
-  const consumerActivation = (e: Event) => {
-    onPress?.(e);
-    onClick?.(e as MouseEvent);
-  };
+  // Composed, not called from a closure, so a debounced or throttled handler
+  // keeps its timer across renders.
+  const consumerActivation = composeHandlers<[Event]>(
+    onPress,
+    onClick as ((e: Event) => void) | undefined,
+    { checkDefaultPrevented: false }
+  );
 
   const props = mergeProps(interaction, {
     ...rest,

@@ -2,7 +2,7 @@ import type { JSX } from "@askrjs/askr/jsx-runtime";
 import { Link } from "@askrjs/askr/router";
 import { defineScope, readScope, state } from "@askrjs/askr";
 import { controllableState } from "@askrjs/askr/foundations/state";
-import { composeRefs, type Ref } from "@askrjs/askr/foundations/utilities";
+import { composeHandlers, composeRefs, type Ref } from "@askrjs/askr/foundations/utilities";
 import {
   Dialog,
   DialogContent,
@@ -160,15 +160,12 @@ function composeBeforeNavigate(
   beforeNavigate: CommandPaletteLinkProps["onBeforeNavigate"],
   onPress: CommandPaletteLinkProps["onPress"],
 ): (event: Event) => void {
-  return (event) => {
-    beforeNavigate?.(event);
-    if (!event.defaultPrevented) {
-      onPress?.(event);
-    }
-    if (closeOnSelect && !event.defaultPrevented) {
-      close();
-    }
-  };
+  // Each step is skipped once the default is prevented. Composing keeps the
+  // timer of a debounced or throttled `onPress` across renders.
+  return composeHandlers<[Event]>(
+    beforeNavigate,
+    composeHandlers<[Event]>(onPress, closeOnSelect ? () => close() : undefined),
+  );
 }
 
 /** A navigable result row that closes the palette on selection (unless `closeOnSelect` is `false`) and supports cancelling navigation via `onBeforeNavigate`. */

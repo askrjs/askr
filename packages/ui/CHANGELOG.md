@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from a closed trigger to find the content ID now gets nothing. With `asChild`,
   a component used as the trigger receives this `aria-controls` as a getter
   function, which it must pass to its element.
+- Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler
+  created during a render when it is passed as `onInput` to `DebouncedInput` or
+  `onScroll` to `VirtualList` or `VirtualTable`. It previously restarted on every
+  rerender. This needs the matching `@askrjs/askr` release.
 - Pressing an open `Menubar` trigger closes its menu instead of closing and
   reopening it. A click or tap that follows pointing at a trigger or submenu
   trigger, which opens its menu, leaves that menu open. A press that closes a
