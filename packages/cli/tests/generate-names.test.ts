@@ -120,6 +120,60 @@ describe("index signatures TypeScript accepts as written", () => {
     30_000,
   );
 
+  it("reads an optional member that a fitting property does not declare", async () => {
+    const x = object(
+      { a: object({ x: string }, { required: ["x"] }) },
+      {
+        required: ["a"],
+        additionalProperties: object({ x: string, y: string }, { required: ["x"] }),
+      },
+    );
+    const map = object(
+      { a: object({ x: string }, { required: ["x"] }) },
+      { required: ["a"], additionalProperties: { type: "object", additionalProperties: string } },
+    );
+    await expectClientsToTypecheck([
+      {
+        files: generateFiles(spec({ X: x, M: map })),
+        consumer: [
+          'import type { M, X } from "./schemas";',
+          'export const y = (x: X) => x["k"]!.y;',
+          'export const zz = (m: M) => m["k"]!["zz"];',
+          "",
+        ].join("\n"),
+      },
+    ]);
+  }, 30_000);
+
+  it("rejects an unknown property that the additionalProperties type lacks", async () => {
+    const x = object(
+      { a: object({ x: string, z: integer }, { required: ["x", "z"] }) },
+      { required: ["a"], additionalProperties: object({ x: string }, { required: ["x"] }) },
+    );
+    await expectClientsToTypecheck([
+      {
+        files: generateFiles(spec({ X: x })),
+        consumer: [
+          'import type { X } from "./schemas";',
+          "export const write = (x: X) => {",
+          "  // @ts-expect-error excess property",
+          '  x["k"] = { x: "", z: 1 };',
+          "};",
+          "",
+        ].join("\n"),
+      },
+    ]);
+  }, 30_000);
+
+  it("compiles types that lead back to themselves through two maps", async () => {
+    const map = (of: Json) => ({ type: "object", additionalProperties: of });
+    const tree = object(
+      { child: ref("Tree") },
+      { required: ["child"], additionalProperties: map(ref("Tree")) },
+    );
+    await expectClientsToTypecheck([{ files: generateFiles(spec({ Tree: tree })) }]);
+  }, 30_000);
+
   it("accepts literals and variables whose types are similar objects", async () => {
     const string = { type: "string" };
     const x = object(

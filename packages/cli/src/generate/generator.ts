@@ -91,7 +91,16 @@ function shareType(schemas: Json, schema: Json, direction: Direction, type: stri
   if (!shared.types.has(name)) shared.types.set(name, type);
   return name;
 }
-/** Adds to a file the declarations of the shared types that it uses. */
+const helpers = {
+  // The type `T` itself where all of `P` fits it, as TypeScript sees it, and both
+  // otherwise.
+  With$Properties:
+    "type With$Properties<P, T> = [globalThis.Exclude<P, T>] extends [never] ? T : T | P;",
+  // An optional property reads as `undefined` unless `exactOptionalPropertyTypes` is set.
+  Absent$Property:
+    "type Absent$Property = { a: undefined } extends { a?: never } ? undefined : never;",
+};
+/** Adds to a file the declarations of the shared types and helpers that it uses. */
 function declareShared(schemas: Json, source: string): string {
   const types = sharedTypes.get(schemas)?.types;
   const used = new Set<string>();
@@ -104,7 +113,67 @@ function declareShared(schemas: Json, source: string): string {
   };
   visit(source);
   const declarations = [...used].sort().map((name) => `\ntype ${name} = ${types!.get(name)};\n`);
-  return source + declarations.join("");
+  const text = source + declarations.join("");
+  return (
+    text +
+    Object.entries(helpers)
+      .filter(([name]) => text.includes(name))
+      .map(([, declaration]) => `\n${declaration}\n`)
+      .join("")
+  );
+}
+type Cycles = { of: Map<string, number>; uses: WeakMap<object, Set<number>> };
+const cycles = new WeakMap<Json, Cycles>();
+/** Numbers the components so that two share a number if each refers to the other. */
+function referenceCycles(schemas: Json): Map<string, number> {
+  const of = new Map<string, number>();
+  const order = new Map<string, number>();
+  const open: string[] = [];
+  const references = (value: unknown, found: string[]): string[] => {
+    if (!value || typeof value !== "object") return found;
+    const ref = (value as Json).$ref;
+    if (typeof ref === "string") found.push(pointerPart(ref.split("/").at(-1)!));
+    for (const child of Object.values(value)) references(child, found);
+    return found;
+  };
+  // Tarjan's algorithm: returns the earliest component that `name` leads back to.
+  const visit = (name: string): number => {
+    const own = order.size;
+    order.set(name, own);
+    open.push(name);
+    let low = own;
+    for (const next of references(schemas[name], [])) {
+      if (!Object.hasOwn(schemas, next) || of.has(next)) continue;
+      low = Math.min(low, order.get(next) ?? visit(next));
+    }
+    if (low === own) for (const member of open.splice(open.indexOf(name))) of.set(member, own);
+    return low;
+  };
+  for (const name of Object.keys(schemas)) if (!order.has(name)) visit(name);
+  return of;
+}
+/** Whether values in the component at `at` can lead back to that component. */
+function reachesItself(schemas: Json, at: string, values: Json[]): boolean {
+  const owner = /^#\/components\/schemas\/([^/]+)/.exec(at)?.[1];
+  if (owner === undefined) return false;
+  let known = cycles.get(schemas);
+  if (!known) cycles.set(schemas, (known = { of: referenceCycles(schemas), uses: new WeakMap() }));
+  const { of, uses } = known;
+  const cycle = of.get(pointerPart(owner))!;
+  const used = (value: unknown): Set<number> => {
+    if (!value || typeof value !== "object") return new Set();
+    let result = uses.get(value);
+    if (!result) {
+      result = new Set();
+      const ref = (value as Json).$ref;
+      if (typeof ref === "string") result.add(of.get(pointerPart(ref.split("/").at(-1)!))!);
+      for (const child of Object.values(value))
+        for (const number of used(child)) result.add(number);
+      uses.set(value, result);
+    }
+    return result;
+  };
+  return values.some((value) => used(value).has(cycle));
 }
 const omitted = (property: Json, direction: Direction) =>
   direction === "request" ? property.readOnly : property.writeOnly;
@@ -201,9 +270,9 @@ function schemaType(
         direction,
         references,
       );
-      // TypeScript requires every declared property to fit the index signature,
-      // so their types join it unless one is plainly there already.
-      const union = new Set([index]);
+      // TypeScript requires every declared property to fit the index signature.
+      // It decides which of their types have to join it.
+      const union = new Set<string>();
       const members = new Set(/[{(<&]/.test(index) ? [index] : index.split(" | "));
       types.forEach((type, i) => {
         if (members.has(type)) return;
@@ -211,8 +280,20 @@ function schemaType(
           types[i] = shareType(schemas, declared[i]![1], direction, type);
         union.add(types[i]!);
       });
-      if (declared.some(([key]) => !required.has(key))) union.add("undefined");
-      signature = `  [key: string]: ${[...union].join(" | ")};`;
+      if (declared.some(([key]) => !required.has(key))) union.add("Absent$Property");
+      // Where the types lead back to this component, TypeScript can have to
+      // compare with the index signature that it is still working out. A property
+      // that does not fit is then left out, and the client does not compile, so
+      // there the types are simply joined. That gives a wider type than needed to
+      // some recursive schemas whose properties all fit, but a narrower test would
+      // have to compare the types here.
+      const values = [additional, ...declared.map(([, value]) => value)];
+      const joined = !union.size
+        ? index
+        : reachesItself(schemas, at, values)
+          ? [...new Set([index, ...union])].join(" | ")
+          : `With$Properties<${[...union].join(" | ")}, ${index}>`;
+      signature = `  [key: string]: ${joined};`;
     }
     const properties = declared.map(
       ([key], i) => `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${types[i]};`,
