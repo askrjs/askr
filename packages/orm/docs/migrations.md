@@ -88,8 +88,15 @@ constraints, foreign keys and their actions, indexes, collations, conflict
 clauses, `AUTOINCREMENT`, `WITHOUT ROWID`, `STRICT` and views. Application
 property names, codecs and the logical names of types that SQLite stores alike,
 such as `uuid` and `text`, make no difference. Triggers are left to migrations.
-A clause the definition cannot express, such as `ON DELETE CASCADE` or
-`WITHOUT ROWID`, is a difference.
+
+A definition cannot declare `COLLATE` on a column or unique constraint, `STRICT`,
+`WITHOUT ROWID`, `AUTOINCREMENT`, a `DESC` primary key or unique constraint,
+foreign key actions, deferred foreign keys, conflict clauses or virtual
+generated columns. These are not differences. Each command that compares the
+schema warns about them once, naming the table: a table rebuild has to repeat
+them. With `--json` the warnings are in each result, and `runDatabaseCli` passes
+them to `onWarning`. A collation or direction in an index is part of the index
+definition, so it is compared.
 
 Generated SQLite migrations create tables and views, add columns and rename.
 SQLite cannot alter a column or a constraint in place, so write those as a
@@ -106,23 +113,37 @@ non-transactional:
 3. Change the definition, then run `askr database generate` to check the two
    agree and to refresh `generated.ts`.
 
-For example, to change `users.age` to an integer:
+A rebuild drops the table, and with it its indexes and triggers, and SQLite
+refuses to rename a table into place while a view still names it. So drop every
+view that uses the table, directly or through another view, and create the
+indexes, triggers and views again. For example, to change `users.age` to an
+integer, where `users` references `teams`, `posts` references `users`, and it
+has an index, a trigger and a view:
 
 ```sql
 PRAGMA foreign_keys = OFF;
 BEGIN;
-CREATE TABLE "users_new" ("id" integer NOT NULL PRIMARY KEY, "age" integer);
-INSERT INTO "users_new" ("id", "age") SELECT "id", "age" FROM "users";
+DROP VIEW "ages";
+CREATE TABLE "users_new" (
+  "id" integer NOT NULL PRIMARY KEY,
+  "age" integer,
+  "team_id" integer REFERENCES "teams" ("id")
+);
+INSERT INTO "users_new" ("id", "age", "team_id") SELECT "id", "age", "team_id" FROM "users";
 DROP TABLE "users";
 ALTER TABLE "users_new" RENAME TO "users";
+CREATE INDEX "users_by_team" ON "users" ("team_id");
+CREATE TRIGGER "users_age" BEFORE INSERT ON "users" WHEN NEW."age" < 0
+BEGIN SELECT RAISE(ABORT, 'age must not be negative'); END;
+CREATE VIEW "ages" AS SELECT "age" FROM "users";
 COMMIT;
 PRAGMA foreign_keys = ON;
 ```
 
-Recreate the table's indexes and triggers, and run `PRAGMA foreign_key_check`
-before relying on the result. If a statement fails, the runner rolls the open
-transaction back, turns foreign keys on again and records the migration as
-`failed`.
+Triggers on other tables that name the rebuilt one have to be dropped and created
+again too. Run `PRAGMA foreign_key_check` before relying on the result. If a
+statement fails, the runner rolls the open transaction back, turns foreign keys
+on again and records the migration as `failed`.
 
 Opening a database never applies migrations. Programmatic `plan()` and
 `apply()` use the same manifest, ledger checks, session lock, and transaction

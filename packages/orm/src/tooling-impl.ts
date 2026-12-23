@@ -30,6 +30,8 @@ export interface RunDatabaseCliOptions {
   readonly cwd?: string;
   readonly io?: DatabaseCliIo;
   readonly confirm?: (message: string) => Promise<boolean>;
+  /** Receives, once each, what the migrations have that a definition cannot declare. */
+  readonly onWarning?: (warning: SchemaWarning) => void;
 }
 
 /** Serialized column shape stored in a {@link SchemaSnapshot}. */
@@ -55,6 +57,23 @@ export interface SnapshotTable {
   readonly columns: readonly SnapshotColumn[];
   readonly constraints: readonly TableConstraint[];
   readonly primaryKeyColumns?: readonly string[];
+  /** SQLite introspection: foreign keys a column reference cannot hold. */
+  readonly foreignKeys?: readonly string[];
+  /** SQLite introspection: clauses a definition cannot declare. They are not compared. */
+  readonly notes?: readonly TableNote[];
+}
+
+/** A clause of a table that a definition cannot declare, and what it does. */
+export interface TableNote {
+  readonly column?: string;
+  readonly feature: string;
+  readonly meaning: string;
+}
+
+/** A {@link TableNote} about a table of one database's migration history. */
+export interface SchemaWarning extends TableNote {
+  readonly database: string;
+  readonly table: string;
 }
 
 /** Point-in-time serialized shape of a database schema, produced by {@link snapshotDefinition}. */
@@ -952,7 +971,7 @@ async function desiredPhysicalSnapshot(
 function comparisonSnapshot(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnapshot {
   return {
     ...snapshot,
-    tables: snapshot.tables.map((table) => {
+    tables: snapshot.tables.map(({ notes: _notes, ...table }) => {
       const definition = declared.tables.find(
         (entry) =>
           entry.schema === table.schema &&
@@ -1072,13 +1091,35 @@ function mismatch(
   return new Error(found ? `${message} Differences: ${found}.` : message);
 }
 
-async function validateOne(database: LoadedDatabase): Promise<void> {
+type Warn = (warning: SchemaWarning) => void;
+
+/** Warns about what the history has and the definition could not have said. */
+function warnUndeclared(
+  database: LoadedDatabase,
+  history: SchemaSnapshot,
+  physical: SchemaSnapshot,
+  warn: Warn,
+): void {
+  const key = (table: string, note: TableNote) => canonicalJson([table, note.column, note.feature]);
+  const declared = new Set(
+    physical.tables.flatMap((table) => (table.notes ?? []).map((note) => key(table.name, note))),
+  );
+  for (const table of history.tables) {
+    for (const note of table.notes ?? []) {
+      if (!declared.has(key(table.name, note)))
+        warn({ database: database.name, table: table.name, ...note });
+    }
+  }
+}
+
+async function validateOne(database: LoadedDatabase, warn: Warn): Promise<void> {
   const desired = activeSnapshot(snapshotDefinition(database.definition));
   const declared = comparable(database, desired);
   const replayed = await replay(database);
   try {
     const actual = activeSnapshot(replayed.current);
     const physical = await desiredPhysicalSnapshot(database, replayed, declared);
+    warnUndeclared(database, actual, physical, warn);
     if (physicalIdentity(actual, declared) !== physicalIdentity(physical, declared)) {
       throw mismatch(
         database,
@@ -1110,13 +1151,14 @@ function migrationContents(
   return `-- askr:id ${id}\n-- askr:parent ${parent ?? "none"}\n-- askr:transactional ${transactional}\n-- askr:risk ${risk}\n\n${sqlText.trim()}\n`;
 }
 
-async function generateOne(database: LoadedDatabase): Promise<string | null> {
+async function generateOne(database: LoadedDatabase, warn: Warn): Promise<string | null> {
   const desired = snapshotDefinition(database.definition);
   const declared = comparable(database, desired);
   const replayed = await replay(database);
   let created: string | null = null;
   try {
     const physical = await desiredPhysicalSnapshot(database, replayed, declared);
+    warnUndeclared(database, replayed.current, physical, warn);
     const delta = diffSnapshots(
       comparisonSnapshot(replayed.current, declared),
       comparisonSnapshot(physical, declared),
@@ -1166,12 +1208,13 @@ async function generateOne(database: LoadedDatabase): Promise<string | null> {
   }
 }
 
-async function refreshGenerated(database: LoadedDatabase): Promise<void> {
+async function refreshGenerated(database: LoadedDatabase, warn: Warn): Promise<void> {
   const desired = activeSnapshot(snapshotDefinition(database.definition));
   const declared = comparable(database, desired);
   const replayed = await replay(database);
   try {
     const physical = await desiredPhysicalSnapshot(database, replayed, declared);
+    warnUndeclared(database, replayed.current, physical, warn);
     if (physicalIdentity(replayed.current, declared) !== physicalIdentity(physical, declared)) {
       throw mismatch(
         database,
@@ -1374,12 +1417,22 @@ export async function runDatabaseCli(
     const migrationCommand = parsed.command[0] === "migration";
     const selected = selectDatabases(loaded, parsed.database, parsed.all, migrationCommand);
     const results: unknown[] = [];
+    const warnings: SchemaWarning[] = [];
+    const warn: Warn = (warning) => {
+      warnings.push(warning);
+      options.onWarning?.(warning);
+      if (parsed.json) return;
+      const column = warning.column === undefined ? "" : ` on column ${warning.column}`;
+      io.error(
+        `${warning.database}: warning: table ${warning.table} has ${warning.feature}${column}: ${warning.meaning}. A definition cannot declare it, so a table rebuild has to repeat it.`,
+      );
+    };
     for (const database of selected) {
       if (action === "validate") {
-        await validateOne(database);
+        await validateOne(database, warn);
         results.push({ database: database.name, status: "valid" });
       } else if (action === "generate") {
-        const file = await generateOne(database);
+        const file = await generateOne(database, warn);
         results.push({
           database: database.name,
           status: file ? "generated" : "unchanged",
@@ -1388,7 +1441,7 @@ export async function runDatabaseCli(
       } else if (action === "migration create") {
         const file = await createManualMigration(database, !parsed.nonTransactional);
         try {
-          await refreshGenerated(database);
+          await refreshGenerated(database, warn);
         } catch (error) {
           await fs.unlink(file).catch(() => undefined);
           throw error;
@@ -1476,8 +1529,16 @@ export async function runDatabaseCli(
         throw new Error(`Unknown database command: ${action}`);
       }
     }
-    if (parsed.json) io.log(JSON.stringify({ status: "ok", results }));
-    else {
+    if (parsed.json) {
+      const reported = results.map((result) => {
+        const name = (result as { database: string }).database;
+        const own = warnings
+          .filter((warning) => warning.database === name)
+          .map(({ database: _database, ...warning }) => warning);
+        return own.length === 0 ? result : { ...(result as object), warnings: own };
+      });
+      io.log(JSON.stringify({ status: "ok", results: reported }));
+    } else {
       for (const result of results) {
         const value = result as Record<string, unknown>;
         if (value.plan) {

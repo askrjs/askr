@@ -1,11 +1,12 @@
 /**
  * Reads the structure of a SQLite schema for tooling. The declaration is compared with the
- * migration history by reading both through here, so everything SQLite reports counts and
- * nothing else does. What the pragmas leave out is read from the stored `CREATE` statements.
+ * migration history by reading both through here, so what SQLite reports counts and nothing
+ * else does. What a definition has no way to declare is returned as `notes`, which are warned
+ * about and not compared. What the pragmas leave out is read from the stored `CREATE` statements.
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { TableConstraint } from "./schema";
-import type { SchemaSnapshot, SnapshotColumn, SnapshotTable } from "./tooling-impl";
+import type { SchemaSnapshot, SnapshotColumn, SnapshotTable, TableNote } from "./tooling-impl";
 
 interface Token {
   readonly kind: "word" | "quoted" | "string" | "number" | "punct";
@@ -131,8 +132,12 @@ interface TableClauses {
   readonly uniqueNames: Map<string, string>;
   readonly generated: Map<string, string>;
   readonly collations: Map<string, string>;
-  /** Clauses a definition has no way to declare. */
-  readonly options: string[];
+  readonly notes: TableNote[];
+}
+
+/** A clause of the history that a definition has no way to declare, and what it does. */
+function note(feature: string, meaning: string, column?: string): TableNote {
+  return { ...(column === undefined ? {} : { column }), feature, meaning };
 }
 
 /** Reads what no pragma reports from a table's stored `CREATE TABLE` statement. */
@@ -142,7 +147,7 @@ function tableClauses(sql: string, columns: ReadonlySet<string>): TableClauses {
     uniqueNames: new Map(),
     generated: new Map(),
     collations: new Map(),
-    options: [],
+    notes: [],
   };
   const tokens = tokenize(sql);
   const open = tokens.findIndex((token) => token.text === "(");
@@ -153,7 +158,6 @@ function tableClauses(sql: string, columns: ReadonlySet<string>): TableClauses {
       isWord(item[0], word),
     );
     const column = constraint ? undefined : unquote(item[0]!);
-    const subject = column ?? "the table";
     let name: string | undefined;
     for (let index = constraint ? 0 : 1; index < item.length; index += 1) {
       const token = item[index]!;
@@ -192,11 +196,24 @@ function tableClauses(sql: string, columns: ReadonlySet<string>): TableClauses {
         if (collation !== "binary") clauses.collations.set(column, collation);
         index += 1;
       } else if (isWord(token, "conflict") && next && !isWord(next, "abort")) {
-        clauses.options.push(`on conflict ${next.text.toLowerCase()} on ${subject}`);
+        const resolution = next.text.toUpperCase();
+        clauses.notes.push(
+          note(
+            `ON CONFLICT ${resolution}`,
+            `a write that breaks this constraint applies ${resolution} instead of failing`,
+            column,
+          ),
+        );
       } else if (isWord(token, "autoincrement")) {
-        clauses.options.push(`autoincrement on ${subject}`);
+        clauses.notes.push(note("AUTOINCREMENT", "the ids of deleted rows are not reused", column));
       } else if (isWord(token, "deferred") && isWord(item[index - 1], "initially")) {
-        clauses.options.push(`deferred foreign key on ${subject}`);
+        clauses.notes.push(
+          note(
+            "DEFERRABLE INITIALLY DEFERRED",
+            "the foreign key is checked at commit, not at each statement",
+            column ?? foreignKeyColumns(item),
+          ),
+        );
       } else if (isWord(token, "default") && !isWord(item[index - 1], "set")) {
         // The value is read from the pragma; skip it so it cannot look like a clause.
         index = next?.text === "(" ? closing(item, index + 1) : index + 1;
@@ -206,6 +223,13 @@ function tableClauses(sql: string, columns: ReadonlySet<string>): TableClauses {
     }
   }
   return clauses;
+}
+
+function foreignKeyColumns(item: readonly Token[]): string {
+  const open = item.findIndex((token) => token.text === "(");
+  return splitList(item.slice(open + 1, closing(item, open)))
+    .map((part) => unquote(part[0]!))
+    .join(", ");
 }
 
 interface ColumnRow {
@@ -269,14 +293,21 @@ function readTable(
   entry: SchemaObject,
   objects: readonly SchemaObject[],
   tableNames: ReadonlyMap<string, string>,
-): SnapshotTable & { readonly options?: readonly string[] } {
+): SnapshotTable {
   const rows = pragma<ColumnRow>(database, "table_xinfo", entry.name);
   const columnNames = new Set(rows.map((row) => row.name.toLowerCase()));
   const clauses = tableClauses(entry.sql!, columnNames);
-  const options = [...clauses.options];
+  const notes = [...clauses.notes];
   const [list] = pragma<{ wr: number; strict: number }>(database, "table_list", entry.name);
-  if (list?.wr) options.push("without rowid");
-  if (list?.strict) options.push("strict");
+  if (list?.wr)
+    notes.push(note("WITHOUT ROWID", "rows are stored by primary key and have no rowid"));
+  if (list?.strict) notes.push(note("STRICT", "SQLite rejects a value of the wrong type"));
+  for (const [column, collation] of clauses.collations) {
+    const name = collation.toUpperCase();
+    notes.push(
+      note(`COLLATE ${name}`, `text is compared, sorted and kept unique by ${name}`, column),
+    );
+  }
 
   const constraints: TableConstraint[] = clauses.checks.map((check) => ({
     kind: "check",
@@ -291,14 +322,22 @@ function readTable(
     if (index.origin === "u") {
       const columns = parts.map((part) => part.name!);
       const name = clauses.uniqueNames.get(columns.join(",").toLowerCase());
-      constraints.push({
-        kind: "unique",
-        ...(name === undefined ? {} : { name }),
-        columns: parts.map(
-          (part) =>
-            `${part.name}${part.coll === "BINARY" ? "" : ` collate ${part.coll.toLowerCase()}`}${part.desc ? " desc" : ""}`,
-        ),
-      });
+      constraints.push({ kind: "unique", ...(name === undefined ? {} : { name }), columns });
+      for (const part of parts) {
+        const collation = part.coll.toLowerCase();
+        if (collation !== (clauses.collations.get(part.name!) ?? "binary"))
+          notes.push(
+            note(
+              `COLLATE ${part.coll.toUpperCase()} IN UNIQUE`,
+              `uniqueness is decided by ${part.coll.toUpperCase()}`,
+              part.name!,
+            ),
+          );
+        if (part.desc)
+          notes.push(
+            note("DESC IN UNIQUE", "the unique index is kept in descending order", part.name!),
+          );
+      }
     } else if (index.origin === "c") {
       constraints.push({
         kind: "index",
@@ -310,16 +349,23 @@ function readTable(
         ),
       });
     } else if (parts.some((part) => part.desc)) {
-      options.push("descending primary key");
+      notes.push(
+        note(
+          "DESC PRIMARY KEY",
+          "the key is kept in descending order, and an integer key is not the rowid",
+        ),
+      );
     }
   }
 
-  const foreignKeys = new Map<number, ForeignKeyRow[]>();
+  const grouped = new Map<number, ForeignKeyRow[]>();
   for (const row of pragma<ForeignKeyRow>(database, "foreign_key_list", entry.name)) {
-    foreignKeys.set(row.id, [...(foreignKeys.get(row.id) ?? []), row]);
+    grouped.set(row.id, [...(grouped.get(row.id) ?? []), row]);
   }
-  const references = new Map<string, NonNullable<SnapshotColumn["reference"]>[]>();
-  for (const parts of foreignKeys.values()) {
+  const references = new Map<string, NonNullable<SnapshotColumn["reference"]>>();
+  /** Composite keys and second keys on a column, which compare as undeclared. */
+  const foreignKeys: string[] = [];
+  for (const parts of grouped.values()) {
     const [first] = parts as [ForeignKeyRow];
     const target = tableNames.get(first.table.toLowerCase()) ?? first.table;
     const targetColumns = pragma<ColumnRow>(database, "table_xinfo", target);
@@ -330,17 +376,18 @@ function readTable(
         targetColumns.find((row) => row.name.toLowerCase() === name.toLowerCase())?.name ?? name
       );
     });
-    const actions = {
-      ...(first.on_delete === "NO ACTION" ? {} : { onDelete: first.on_delete.toLowerCase() }),
-      ...(first.on_update === "NO ACTION" ? {} : { onUpdate: first.on_update.toLowerCase() }),
-    };
-    if (parts.length === 1) {
-      const reference = { schema: "public", table: target, column: referenced[0]!, ...actions };
-      references.set(first.from, [...(references.get(first.from) ?? []), reference]);
+    const source = parts.map((part) => part.from).join(", ");
+    for (const [event, action, effect] of [
+      ["DELETE", first.on_delete, "deleting the referenced row"],
+      ["UPDATE", first.on_update, "changing the referenced key"],
+    ] as const) {
+      if (action !== "NO ACTION")
+        notes.push(note(`ON ${event} ${action}`, `${effect} applies ${action} here`, source));
+    }
+    if (parts.length === 1 && !references.has(first.from)) {
+      references.set(first.from, { schema: "public", table: target, column: referenced[0]! });
     } else {
-      options.push(
-        `foreign key (${parts.map((part) => part.from).join(", ")}) references ${target} (${referenced.join(", ")}) ${JSON.stringify(actions)}`,
-      );
+      foreignKeys.push(`(${source}) references ${target} (${referenced.join(", ")})`);
     }
   }
 
@@ -348,10 +395,11 @@ function readTable(
   const columns = rows.map((row): SnapshotColumn => {
     const fallback =
       row.dflt_value === null ? "null" : canonical(tokenize(row.dflt_value), "default");
-    const collation = clauses.collations.get(row.name);
-    const [reference, ...others] = references.get(row.name) ?? [];
-    for (const other of others) options.push(`second foreign key ${JSON.stringify(other)}`);
-    if (row.hidden === 2) options.push(`virtual generated column ${row.name}`);
+    const reference = references.get(row.name);
+    if (row.hidden === 2)
+      notes.push(
+        note("VIRTUAL GENERATED", "the value is computed when read and not stored", row.name),
+      );
     return {
       property: row.name,
       name: row.name,
@@ -364,7 +412,6 @@ function readTable(
       ...(row.hidden === 2 || row.hidden === 3
         ? { generated: clauses.generated.get(row.name)! }
         : {}),
-      ...(collation === undefined ? {} : { collation }),
       ...(reference === undefined ? {} : { reference }),
     };
   });
@@ -377,7 +424,8 @@ function readTable(
       JSON.stringify(left).localeCompare(JSON.stringify(right)),
     ),
     ...(primary.length > 1 ? { primaryKeyColumns: primary.map((row) => row.name) } : {}),
-    ...(options.length === 0 ? {} : { options: options.sort() }),
+    ...(foreignKeys.length === 0 ? {} : { foreignKeys: foreignKeys.sort() }),
+    ...(notes.length === 0 ? {} : { notes }),
   };
 }
 

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { runDatabaseCli } from "../src/tooling-impl";
 import { sqliteProject, type SqliteProject } from "./fixtures/sqlite-project.fixture";
 
 const projects: SqliteProject[] = [];
@@ -140,19 +141,7 @@ export default defineDatabase({ driver, tables: { teams, users }, views: [view("
     ["a removed check", "users", ", CHECK (age > 0)", ""],
     ["an extra unique constraint", "users", "CHECK (age > 0)", "CHECK (age > 0), UNIQUE (email)"],
     ["a removed foreign key", "users", " REFERENCES teams (id)", ""],
-    ["a delete action of cascade", "users", "teams (id)", "teams (id) ON DELETE CASCADE"],
-    ["a delete action of set null", "users", "teams (id)", "teams (id) ON DELETE SET NULL"],
-    ["a delete action of set default", "users", "teams (id)", "teams (id) ON DELETE SET DEFAULT"],
-    ["a delete action of restrict", "users", "teams (id)", "teams (id) ON DELETE RESTRICT"],
-    ["an update action of cascade", "users", "teams (id)", "teams (id) ON UPDATE CASCADE"],
-    ["an update action of set null", "users", "teams (id)", "teams (id) ON UPDATE SET NULL"],
-    ["a deferred foreign key", "users", "teams (id)", "teams (id) DEFERRABLE INITIALLY DEFERRED"],
-    ["a collation", "users", "email text", "email text COLLATE NOCASE"],
-    ["a conflict clause", "users", "email text NOT NULL", "email text NOT NULL ON CONFLICT IGNORE"],
-    ["autoincrement", "users", "PRIMARY KEY, email", "PRIMARY KEY AUTOINCREMENT, email"],
     ["a generated column", "users", "age integer DEFAULT 1", "age integer AS (id) STORED"],
-    ["WITHOUT ROWID", "users", "CHECK (age > 0))", "CHECK (age > 0)) WITHOUT ROWID"],
-    ["STRICT", "users", "CHECK (age > 0))", "CHECK (age > 0)) STRICT"],
     ["an index predicate", "rest", "WHERE age > 1", "WHERE age > 2"],
     ["a unique index", "rest", "CREATE INDEX", "CREATE UNIQUE INDEX"],
     ["an index's columns", "rest", "(age) WHERE", "(age DESC) WHERE"],
@@ -178,6 +167,121 @@ export default defineDatabase({ driver, tables: { teams, users }, views: [view("
     const generated = await target.run("generate");
     expect(generated.code, generated.output).toBe(1);
     expect(await target.files()).toHaveLength(1);
+  });
+
+  it.each<[string, keyof typeof SQL, string, string, string]>([
+    ["ON DELETE CASCADE", "users", "teams (id)", "teams (id) ON DELETE CASCADE", "team"],
+    ["ON DELETE SET NULL", "users", "teams (id)", "teams (id) ON DELETE SET NULL", "team"],
+    ["ON DELETE SET DEFAULT", "users", "teams (id)", "teams (id) ON DELETE SET DEFAULT", "team"],
+    ["ON DELETE RESTRICT", "users", "teams (id)", "teams (id) ON DELETE RESTRICT", "team"],
+    ["ON UPDATE CASCADE", "users", "teams (id)", "teams (id) ON UPDATE CASCADE", "team"],
+    ["ON UPDATE SET NULL", "users", "teams (id)", "teams (id) ON UPDATE SET NULL", "team"],
+    [
+      "DEFERRABLE INITIALLY DEFERRED",
+      "users",
+      "teams (id)",
+      "teams (id) DEFERRABLE INITIALLY DEFERRED",
+      "team",
+    ],
+    ["COLLATE NOCASE", "users", "email text", "email text COLLATE NOCASE", "email"],
+    [
+      "ON CONFLICT IGNORE",
+      "users",
+      "email text NOT NULL",
+      "email text NOT NULL ON CONFLICT IGNORE",
+      "email",
+    ],
+    ["AUTOINCREMENT", "users", "PRIMARY KEY, email", "PRIMARY KEY AUTOINCREMENT, email", "id"],
+    ["WITHOUT ROWID", "users", "CHECK (age > 0))", "CHECK (age > 0)) WITHOUT ROWID", ""],
+    ["STRICT", "users", "CHECK (age > 0))", "CHECK (age > 0)) STRICT", ""],
+    ["DESC PRIMARY KEY", "users", "PRIMARY KEY, email", "PRIMARY KEY DESC, email", ""],
+  ])("warns about %s and carries on", async (feature, part, before, after, column) => {
+    const target = await project(BASE);
+    expect(SQL[part]).toContain(before);
+    await target.write(
+      Object.values({ ...SQL, [part]: SQL[part].replace(before, after) }).join("\n"),
+    );
+    const warning = `warning: table users has ${feature}${column && ` on column ${column}`}:`;
+    for (const args of [["generate"], ["validate"], ["migration", "create"]]) {
+      const result = await target.run(...args);
+      expect(result.code, result.output).toBe(0);
+      expect(result.output.split(warning), result.output).toHaveLength(2);
+    }
+  });
+
+  it("lets a history with an undeclared collation create, generate, apply and validate", async () => {
+    const declare = (extra: string) =>
+      `const items = table("items", { id: integer().primaryKey(), name: text()${extra} });\nexport default defineDatabase({ driver, tables: { items } });`;
+    const target = await project(declare(""));
+    await target.write(
+      "CREATE TABLE items (id integer NOT NULL PRIMARY KEY, name text COLLATE NOCASE);",
+    );
+    const warning = {
+      table: "items",
+      column: "name",
+      feature: "COLLATE NOCASE",
+      meaning: expect.any(String),
+    };
+    const created = await target.run("migration", "create", "--json");
+    expect(created.code, created.output).toBe(0);
+    expect(JSON.parse(created.output).results[0].warnings).toEqual([warning]);
+    await target.define(declare(", more: integer()"));
+    expect((await target.run("generate")).output).toMatch(/default: generated/);
+    expect((await target.apply()).code).toBe(0);
+
+    const received: unknown[] = [];
+    const io = { log: () => undefined, error: () => undefined };
+    const code = await runDatabaseCli(["validate"], {
+      cwd: target.root,
+      io,
+      onWarning: (entry) => received.push(entry),
+    });
+    expect(code).toBe(0);
+    expect(received).toEqual([{ database: "default", ...warning }]);
+  });
+
+  it.each([
+    [
+      "a virtual generated column",
+      'integer().generatedAlwaysAs("id")',
+      "b integer AS (id) VIRTUAL",
+      /has VIRTUAL GENERATED on column b:/,
+    ],
+    [
+      "a collated unique constraint",
+      "integer().unique()",
+      "b integer, UNIQUE (b COLLATE NOCASE)",
+      /has COLLATE NOCASE IN UNIQUE on column b:/,
+    ],
+    [
+      "a descending unique constraint",
+      "integer().unique()",
+      "b integer, UNIQUE (b DESC)",
+      /has DESC IN UNIQUE on column b:/,
+    ],
+  ])("warns about %s", async (_name, declared, column, warning) => {
+    const target = await project(`
+const items = table("items", { id: integer().primaryKey(), b: ${declared} });
+export default defineDatabase({ driver, tables: { items } });
+`);
+    await target.write(`CREATE TABLE items (id integer NOT NULL PRIMARY KEY, ${column});`);
+    const result = await target.run("generate");
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toMatch(warning);
+    expect(await target.files()).toHaveLength(1);
+  });
+
+  it.each([
+    ["an index collation", "CREATE INDEX i ON items (name COLLATE NOCASE)"],
+    ["an index direction", "CREATE INDEX i ON items (name DESC)"],
+  ])("rejects a mismatch in %s, which a definition can declare", async (_name, sql) => {
+    const target = await project(`
+const items = table("items", { id: integer().primaryKey(), name: text() }, { constraints: [index(["name"], { name: "i" })] });
+export default defineDatabase({ driver, tables: { items } });
+`);
+    await target.write(`CREATE TABLE items (id integer NOT NULL PRIMARY KEY, name text); ${sql};`);
+    const result = await target.run("validate");
+    expect(result.code, result.output).toBe(1);
   });
 
   it("is unchanged by the hand-written schema the changes above start from", async () => {
@@ -231,42 +335,78 @@ export default defineDatabase({ driver, tables: { users, teams }, views: [view("
     ]);
   });
 
-  it("keeps rows and foreign keys through a hand-written table rebuild", async () => {
-    const declare = (age: string) => `
-const users = table("users", { id: integer().primaryKey(), age: ${age} });
+  const REBUILD = (age: string) => `
+const teams = table("teams", { id: integer().primaryKey() });
+const users = table("users", { id: integer().primaryKey(), age: ${age}, teamId: integer().references(() => teams.id) }, { constraints: [index(["team_id"], { name: "users_by_team" })] });
 const posts = table("posts", { id: integer().primaryKey(), userId: integer().notNull().references(() => users.id) });
-export default defineDatabase({ driver, tables: { users, posts } });
+export default defineDatabase({ driver, tables: { teams, users, posts }, views: [view("ages", 'SELECT "age" FROM "users"')] });
 `;
-    const target = await project(declare("text()"));
+  const TRIGGER = `CREATE TRIGGER "users_age" BEFORE INSERT ON "users" WHEN NEW."age" < 0
+BEGIN SELECT RAISE(ABORT, 'age must not be negative'); END;`;
+
+  async function beforeRebuild() {
+    const target = await project(REBUILD("text()"));
     await roundTrip(target);
+    await target.write(TRIGGER);
+    expect((await target.run("generate")).code).toBe(0);
+    expect((await target.apply()).code).toBe(0);
     target.execute(
-      "INSERT INTO users (id, age) VALUES (1, '41'); INSERT INTO posts (id, user_id) VALUES (7, 1)",
+      "INSERT INTO teams (id) VALUES (3); INSERT INTO users (id, age, team_id) VALUES (1, '41', 3); INSERT INTO posts (id, user_id) VALUES (7, 1)",
     );
     const created = await target.run("migration", "create", "--non-transactional");
     expect(created.code, created.output).toBe(0);
     const draft = path.join(target.migrations, (await target.files()).at(-1)!);
     const header = (await target.last()).split("\n\n")[0]!;
-
     const guide = await fs.readFile(
       path.resolve(import.meta.dirname, "../docs/migrations.md"),
       "utf8",
     );
     const recipe = /```sql\n(PRAGMA foreign_keys = OFF;[\s\S]*?)```/.exec(guide)![1]!;
+    return { target, draft, header, recipe };
+  }
+
+  it("keeps rows, keys, the index, trigger and view through the documented rebuild", async () => {
+    const { target, draft, header, recipe } = await beforeRebuild();
     await fs.writeFile(draft, `${header}\n\n${recipe}`);
-    await target.define(declare("integer()"));
+    await target.define(REBUILD("integer()"));
     const refreshed = await target.run("generate");
     expect(refreshed, refreshed.output).toMatchObject({ code: 0, output: "default: unchanged" });
     const applied = await target.apply();
     expect(applied.code, applied.output).toBe(0);
 
-    expect(target.query("SELECT id, age FROM users")).toEqual([{ id: 1, age: 41 }]);
+    expect(target.query("SELECT id, age, team_id FROM users")).toEqual([
+      { id: 1, age: 41, team_id: 3 },
+    ]);
     expect(target.query("SELECT * FROM posts")).toEqual([{ id: 7, user_id: 1 }]);
+    expect(target.query("SELECT * FROM ages")).toEqual([{ age: 41 }]);
     expect(target.query("PRAGMA foreign_key_check")).toEqual([]);
     expect(() => target.execute("INSERT INTO posts (id, user_id) VALUES (8, 99)")).toThrow(
       /FOREIGN KEY/,
     );
+    expect(() => target.execute("INSERT INTO users (id, team_id) VALUES (2, 99)")).toThrow(
+      /FOREIGN KEY/,
+    );
+    expect(() => target.execute("INSERT INTO users (id, age) VALUES (2, -1)")).toThrow(/negative/);
+    expect(
+      target.query("SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'users'"),
+    ).toEqual([{ name: "users_by_team" }]);
     const generated = await target.run("generate");
     expect(generated, generated.output).toMatchObject({ code: 0, output: "default: unchanged" });
+  });
+
+  it("records a rebuild that fails as failed, with the schema and rows as they were", async () => {
+    const { target, draft, header, recipe } = await beforeRebuild();
+    await fs.writeFile(draft, `${header}\n\n${recipe}`);
+    await target.define(REBUILD("integer()"));
+    expect((await target.run("generate")).code).toBe(0);
+    // Something in the live database that the recipe did not expect.
+    target.execute('CREATE TABLE "users_new" (x)');
+    expect((await target.apply()).code).toBe(1);
+    expect(target.query("SELECT state FROM _askr_migrations ORDER BY id DESC LIMIT 1")).toEqual([
+      { state: "failed" },
+    ]);
+    expect(target.query("SELECT * FROM ages")).toEqual([{ age: "41" }]);
+    expect(target.query("SELECT * FROM posts")).toEqual([{ id: 7, user_id: 1 }]);
   });
 
   it("creates no migration for an empty definition", async () => {

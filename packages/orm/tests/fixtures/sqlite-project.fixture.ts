@@ -46,7 +46,8 @@ ${body}
     async write(sql: string, transactional = true) {
       const files = (await fs.readdir(migrations)).filter((name) => name.endsWith(".sql")).sort();
       const parent = files.at(-1)?.slice(0, -4) ?? "none";
-      const id = `7Z${String(files.length).padStart(24, "0")}`;
+      // After the last one, and before any id the CLI makes later.
+      const id = files.length === 0 ? "00000000000000000000000000" : `${parent}A`;
       await fs.writeFile(
         path.join(migrations, `${id}.sql`),
         `-- askr:id ${id}\n-- askr:parent ${parent}\n-- askr:transactional ${transactional}\n-- askr:risk review\n\n${sql}\n`,
