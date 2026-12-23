@@ -137,6 +137,36 @@ describe("MCP server", () => {
     expect(second).toHaveLength(2);
   });
 
+  it.each([
+    "resources/subscribe",
+    "resources/unsubscribe",
+    "resources/templates/read",
+    "prompts/run",
+    "prompts/",
+  ])("should answer %s with method not found and run no handler", async (method) => {
+    const calls: string[] = [];
+    const server = createMcpServer({ name: "test", version: "1" })
+      .resource("item://one", {}, () => {
+        calls.push("resource");
+        return { type: "text", text: "one" };
+      })
+      .prompt("greet", { arguments: schema.object({}) }, () => {
+        calls.push("prompt");
+        return { messages: [] };
+      });
+    const params = { uri: "item://one", name: "greet" };
+
+    await expect(server.handle(request(1, method, params), environment)).resolves.toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32601, message: "Method not found" },
+    });
+    await expect(
+      server.handle({ jsonrpc: "2.0", method, params }, environment),
+    ).resolves.toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
     "should reject invalid page size %s during construction",
     (pageSize) => {

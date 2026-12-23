@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- Answer MCP `-32601 Method not found` for a `resources/*` or `prompts/*` method
+  that the server does not have, such as `resources/subscribe`. It ran the
+  resource or prompt handler. Call `resources/read` or `prompts/get` instead.
+
 - Limit registration and sign-in email addresses to 254 characters. Accounts with
   longer addresses now get 422 at sign-in. The limit on these routes is fixed.
   Their OpenAPI request schema gains `maxLength: 254`, so committed OpenAPI files
