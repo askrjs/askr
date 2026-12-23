@@ -414,4 +414,29 @@ describe('owner tree', () => {
     expect(last.read()).toBe(0);
     expect(runs).toBe(base);
   });
+
+  it('should follow its reads after subscriptions were restored between failures', () => {
+    const a = new Signal(1);
+    const b = new Signal(1);
+    let run: () => number = () => b.read();
+    const value = computed(() => run());
+    const failing = (read?: () => unknown) => () => {
+      read?.();
+      throw new Error('failed');
+    };
+    const rerun = (next: () => number) => {
+      run = next;
+      value.invalidate();
+      return value.read();
+    };
+    value.read();
+    rerun(() => a.read());
+    expect(() => rerun(failing())).toThrow('failed');
+    value.restoreSources(new Set([b]));
+    expect(() => rerun(failing())).toThrow('failed');
+    expect(rerun(() => a.read())).toBe(1);
+
+    a.write(5);
+    expect(value.read()).toBe(5);
+  });
 });

@@ -320,6 +320,7 @@ export class Computation<T = unknown> extends Owner implements Source {
 
   /** Restore subscriptions captured before a discarded component pass. */
   restoreSources(sources: ReadonlySet<Source>): void {
+    this._completedSources = null;
     this.setSources(new Set(sources), null, null);
     passOnNextChange(sources);
   }
