@@ -53,9 +53,9 @@ required names are present. Supply a validator for every path value when runtime
 is required.
 
 A path parameter that would change which address is requested fails with `kind: "request"` before
-anything is sent: `null`, `undefined`, an empty value (including `[]`), and any value that
-turns its path segment into `.` or `..`. Values such as `..` are still allowed where literal text in
-the same segment keeps them harmless, as in `/files/{name}.json`.
+anything is sent: `null`, `undefined`, and any value that makes a whole path segment empty, `.` or
+`..`. Such values are still allowed where the address stays right, as in `/files/{name}.json` or a
+`?q={q}` in the template.
 
 Every call returns a discriminated result instead of throwing for request, transport, HTTP, or
 decode failures. Use `unwrap(result)` when exception-based control flow is more convenient.

@@ -367,12 +367,13 @@ export function createFetch(options: ClientOptions = {}) {
     const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let streamOwnsCleanup = false;
-    let pendingStream: ReadableStream<Uint8Array> | undefined;
-    const discardStream = (reason: unknown) => {
-      void pendingStream?.cancel(reason).catch(() => {});
-      pendingStream = undefined;
-      streamOwnsCleanup = false;
+    // Middleware such as retry() may discard streams while the call is still running,
+    // so they release the timer and abort listener only once the call has returned.
+    const openStreams = new Set<ReadableStream<Uint8Array>>();
+    let returned = false;
+    const discardStreams = (reason: unknown) => {
+      for (const stream of openStreams) void stream.cancel(reason).catch(() => {});
+      openStreams.clear();
     };
     const abort = () => controller.abort(call.signal?.reason);
     const cleanup = () => {
@@ -445,12 +446,15 @@ export function createFetch(options: ClientOptions = {}) {
         if (context.request.signal.aborted) return cancelled(context.request.signal);
         let resultResponse = response;
         if (selected?.kind === "stream" && response.body) {
-          resultResponse = responseWithStreamCleanup(response, cleanup);
-          streamOwnsCleanup = true;
-          data = resultResponse.body;
-          pendingStream = resultResponse.body!;
+          resultResponse = responseWithStreamCleanup(response, () => {
+            openStreams.delete(stream);
+            if (returned && !openStreams.size) cleanup();
+          });
+          const stream = resultResponse.body!;
+          openStreams.add(stream);
+          data = stream;
         }
-        if (!streamOwnsCleanup) activeResponse = undefined;
+        if (!openStreams.size) activeResponse = undefined;
         return response.ok
           ? {
               ok: true,
@@ -511,14 +515,13 @@ export function createFetch(options: ClientOptions = {}) {
       const result = await new Promise<FetchResult>((resolve, reject) => {
         const onAbort = () => {
           controller.signal.removeEventListener("abort", onAbort);
-          discardStream(controller.signal.reason);
+          discardStreams(controller.signal.reason);
           resolve(cancelled());
         };
         controller.signal.addEventListener("abort", onAbort, { once: true });
         pending.then(
           (value) => {
             controller.signal.removeEventListener("abort", onAbort);
-            pendingStream = undefined;
             activeResponse = undefined;
             resolve(value);
           },
@@ -535,10 +538,11 @@ export function createFetch(options: ClientOptions = {}) {
         ? failure("timeout", controller.signal.reason, url)
         : result;
     } catch (error) {
-      discardStream(error);
+      discardStreams(error);
       return failure("middleware", error, url);
     } finally {
-      if (!streamOwnsCleanup) cleanup();
+      returned = true;
+      if (!openStreams.size) cleanup();
     }
   };
 }
@@ -619,7 +623,6 @@ export function createClient<A extends ApiDefinition>(
               parameterValue(endpoint.params, key, value),
               parameterSpec(endpoint.params, key),
             );
-            if (!parameter) throw new TypeError(`Path parameter ${key} must not be empty`);
             rendered.set(key, parameter);
             path = path.replace(name[0], parameter);
           }

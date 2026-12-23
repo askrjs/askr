@@ -27,6 +27,7 @@ describe("path parameters that would change the address", () => {
     ["/files/{name}/meta", { name: ".." }, "name"],
     ["/users/{id}", { id: [] }, "id"],
     ["/users/{id}", { id: [""] }, "id"],
+    ["/users/{a}{b}", { a: "", b: "" }, "a"],
     ["/users/{id}", { id: [".."] }, "id"],
     ["/users/{id}", { id: null }, "id"],
     ["/users/{id}", { id: undefined }, "id"],
@@ -59,6 +60,11 @@ describe("path parameters that would change the address", () => {
     ["/files/{name}.json", { name: ".." }, "/files/...json"],
     ["/files/{name}.json", { name: "." }, "/files/..json"],
     ["/files/a.{ext}", { ext: "." }, "/files/a.."],
+    ["/files/{name}.json", { name: "" }, "/files/.json"],
+    ["/files/{name}.json", { name: [] }, "/files/.json"],
+    ["/files/v{version}", { version: "" }, "/files/v"],
+    ["/search?q={q}", { q: "" }, "/search?q="],
+    ["/search?q={q}", { q: ".." }, "/search?q=.."],
   ])("sends %s with %j unchanged", async (template, params, path) => {
     const { result, sent } = await send(template, params);
     expect(result.ok).toBe(true);
