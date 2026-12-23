@@ -10,6 +10,30 @@ import { ComponentInstance } from './instance';
 
 const errorOrigins = new WeakMap<object, Owner>();
 
+/**
+ * Boundaries that only hand a render failure on to another owner chain (a
+ * portal layer). Delivery walks past them: they are never where an error ends.
+ */
+const relays = new WeakSet<Owner>();
+
+/**
+ * Make `instance` hand failures thrown while rendering below it to the
+ * boundaries of `source`. When none accepts, the error goes on up the render
+ * stack as if `instance` were not there.
+ */
+export function relayErrors(
+  instance: ComponentInstance,
+  source: Owner | null,
+  onAccepted: () => void
+): void {
+  relays.add(instance);
+  instance.boundary = (error) => {
+    if (!deliverToBoundary(source, error, true)) return false;
+    onAccepted();
+    return true;
+  };
+}
+
 /** Remember the logical owner where an error first escaped rendering. */
 export function noteErrorOrigin(owner: Owner | null, error: unknown): void {
   if (
@@ -27,15 +51,18 @@ export function noteErrorOrigin(owner: Owner | null, error: unknown): void {
 
 /**
  * Deliver `error` to the nearest boundary at or above `owner` and schedule it
- * to re-render. Returns false when no boundary accepted it.
+ * to re-render. Returns false when no boundary accepted it. `relayed` marks a
+ * failure a portal layer hands on.
  */
 export function deliverToBoundary(
   owner: Owner | null,
-  error: unknown
+  error: unknown,
+  relayed?: boolean
 ): boolean {
   for (let o = owner; o; o = o.parent) {
     if (o instanceof ComponentInstance && o.boundary && !o.disposed) {
-      if (o.boundary(error)) {
+      if (relays.has(o)) continue;
+      if (o.boundary(error, relayed)) {
         o.computation.invalidate();
         return true;
       }

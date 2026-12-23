@@ -10,16 +10,15 @@
  * and `<DefaultPortal>` (or the automatic host a root appends) renders it.
  */
 
-import { ELEMENT_TYPE, type JSXElement } from '../../common/jsx';
+import { ELEMENT_TYPE, Fragment, type JSXElement } from '../../common/jsx';
 import { recordUndo } from '../component/journal';
-import { getRenderHost } from '../component/instance';
+import { getRenderHost, requireInstance } from '../component/instance';
 import { Owner, getOwner } from '../reactive/owner';
 import { Signal } from '../reactive/graph';
 import { OWNED_TYPE } from '../view/children';
-import { currentComponent } from './hooks';
-import { deliverToBoundary } from '../component/errors';
+import { currentComponent, hookSlot } from './hooks';
+import { relayErrors } from '../component/errors';
 import {
-  ErrorBoundary,
   holdUntilBoundaryRecovers,
   nearestErrorBoundary,
 } from './error-boundary';
@@ -82,18 +81,31 @@ function renderWrite(writes: ReadonlySet<Write>): JSXElement[] {
   );
 }
 
-function PortalLayer(props: { write: Write }): JSXElement {
+/**
+ * One writer's content. It renders at the host, so a render failure unwinds
+ * through the host's ancestors; the layer hands it to the writer's boundaries
+ * first. Other failures reach those by ownership.
+ */
+function PortalLayer(props: { write: Write }): JSXElement | null {
+  const instance = requireInstance('PortalLayer()');
+  const slot = hookSlot(instance, 'portalLayer', () => ({ failed: false }));
+  // Read before returning, so that a later write renders the layer again.
   const children = props.write.children.read();
+  relayErrors(instance, props.write.owner, () => {
+    slot.failed = true;
+  });
+  if (slot.failed) {
+    // The boundary that accepted normally removes the writer. If the writer
+    // survives, the next render tries its content again.
+    slot.failed = false;
+    return null;
+  }
+  // A fragment, so that a function child stays a child.
   return {
     $$typeof: ELEMENT_TYPE,
-    type: ErrorBoundary,
-    props: {
-      children,
-      fallback: (error: unknown) => {
-        if (deliverToBoundary(props.write.owner, error)) return null;
-        throw error;
-      },
-    },
+    type: Fragment,
+    props: { children },
+    key: null,
   } as unknown as JSXElement;
 }
 

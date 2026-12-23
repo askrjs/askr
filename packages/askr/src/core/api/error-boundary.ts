@@ -22,18 +22,25 @@ interface BoundarySlot {
   caught: boolean;
   error: unknown;
   resetKey: unknown;
+  /** Set from catching an error until the fallback renders. */
+  pending: boolean;
 }
 
-type BoundaryState = Pick<BoundarySlot, 'caught' | 'error' | 'resetKey'>;
+type BoundaryState = Pick<
+  BoundarySlot,
+  'caught' | 'error' | 'resetKey' | 'pending'
+>;
 
 function boundaryState(slot: BoundarySlot): BoundaryState {
-  return { caught: slot.caught, error: slot.error, resetKey: slot.resetKey };
+  const { caught, error, resetKey, pending } = slot;
+  return { caught, error, resetKey, pending };
 }
 
 function restoreBoundaryState(slot: BoundarySlot, previous: BoundaryState) {
   slot.caught = previous.caught;
   slot.error = previous.error;
   slot.resetKey = previous.resetKey;
+  slot.pending = previous.pending;
 }
 
 const boundarySlots = new WeakMap<Owner, BoundarySlot>();
@@ -148,6 +155,7 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
     caught: false,
     error: undefined,
     resetKey: props.resetKey,
+    pending: false,
   }));
   if (!Object.is(slot.resetKey, props.resetKey)) {
     const previous = boundaryState(slot);
@@ -158,14 +166,20 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
   }
 
   const previousBoundary = instance.boundary;
-  instance.boundary = (error) => {
-    // A failure while showing the fallback belongs to an outer boundary.
-    if (slot.caught && Object.is(slot.resetKey, props.resetKey)) return false;
-    const previous = boundaryState(slot);
-    recordUndo(() => restoreBoundaryState(slot, previous));
-    slot.resetKey = props.resetKey;
-    slot.caught = true;
-    slot.error = error;
+  instance.boundary = (error, relayed) => {
+    const failed = slot.caught && Object.is(slot.resetKey, props.resetKey);
+    // A failure while showing the fallback belongs to an outer boundary. A
+    // portal host can render several failing writers before this boundary has
+    // rendered its fallback; those failures are all this boundary's.
+    if (failed && !(relayed && slot.pending)) return false;
+    if (!failed) {
+      const previous = boundaryState(slot);
+      recordUndo(() => restoreBoundaryState(slot, previous));
+      slot.resetKey = props.resetKey;
+      slot.caught = true;
+      slot.error = error;
+      slot.pending = true;
+    }
     try {
       props.onError?.(error);
     } catch (hookError) {
@@ -179,6 +193,11 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
   });
 
   boundarySlots.set(instance, slot);
+  if (slot.pending) {
+    const previous = boundaryState(slot);
+    recordUndo(() => restoreBoundaryState(slot, previous));
+    slot.pending = false;
+  }
 
   if (!slot.caught) {
     if (recoveryHolds.has(instance)) {

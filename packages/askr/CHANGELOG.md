@@ -11,6 +11,10 @@
 
 ### Fixed
 
+- Handle a failure in portal content as it would be handled outside the portal:
+  - Content of a portal inside another portal appears again after the next successful update. It previously stayed empty.
+  - Without an `ErrorBoundary`, a failed effect or prop update no longer removes the content, and `ErrorBoundary caught render error` is no longer logged for it. A boundary logs each failure once instead of once per portal.
+  - When several writers to one portal fail together, the nearest boundary handles them all. The second failure previously replaced the next boundary out.
 - Check static generation output paths for collisions in linear time. A build with thousands of routes or copied assets no longer spends seconds or minutes comparing every pair.
 - Stop static generation from making the output directory readable only by its owner. A new `outputDir` now follows the umask, and an existing one keeps its group and mode, so change the mode once on an output that 0.7.0 left owner-only.
 - Stop static generation from replacing a directory it did not create. `createStaticGen().generate()` now rejects, changing nothing, when `outputDir` is a file or a directory that is not empty and holds no earlier generated site. A folder holding only `.gitkeep`, `.keep` or `.DS_Store` counts as empty. To reuse any other folder, empty it first. A `gh-pages` checkout holding only `.git` or `CNAME` is refused; build elsewhere and copy the site there.
