@@ -1,10 +1,20 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { generateFiles } from "../src/generate/generator";
 import { ref, spec, type Json } from "./helpers/openapi-client";
+
+/** Lets a test generate what there would be without the repair. */
+const repair = vi.hoisted(() => ({ off: false }));
+vi.mock("../src/generate/index-signatures", async (original) => {
+  const actual = await original<typeof import("../src/generate/index-signatures")>();
+  return {
+    repairIndexSignatures: <T extends Record<string, string>>(files: T) =>
+      repair.off ? { files, unresolved: [] } : actual.repairIndexSignatures(files),
+  };
+});
 
 // Raise the count to search further, for example ASKR_OPENAPI_SEEDS=5000.
 const seeds = Number(process.env.ASKR_OPENAPI_SEEDS ?? 120);
@@ -399,6 +409,15 @@ function failing(root: string, names: string[], exact: boolean) {
   return { result, codes };
 }
 
+function unrepaired(schemas: Json): string {
+  repair.off = true;
+  try {
+    return generateFiles(spec(schemas))["schemas.ts"];
+  } finally {
+    repair.off = false;
+  }
+}
+
 describe("index signatures of random schemas", () => {
   it(
     "accept all the code that the additionalProperties type alone accepts",
@@ -415,6 +434,7 @@ describe("index signatures of random schemas", () => {
           const files = {
             [`plain${seed}.ts`]: declarations(schemas),
             [`generated${seed}.ts`]: generateFiles(spec(schemas))["schemas.ts"],
+            [`unrepaired${seed}.ts`]: unrepaired(schemas),
             ...uses,
           };
           for (const [name, content] of Object.entries(files))
@@ -431,9 +451,14 @@ describe("index signatures of random schemas", () => {
           for (const { seed, schemas, valid } of cases) {
             const what = `seed ${seed}, exact ${exact}: ${JSON.stringify(schemas)}`;
             const of = (name: string) => result.get(`${name}${seed}.ts`) ?? new Map();
-            // TypeScript cannot resolve every recursive type. Those that compile
-            // with the `additionalProperties` type alone have to compile.
-            if (of("generated").size && of("plain").size && recursive(schemas)) continue;
+            // What compiles without the repair is left as it is.
+            if (!exact && !of("unrepaired").size)
+              expect(await readFile(join(root, `generated${seed}.ts`), "utf8"), what).toBe(
+                await readFile(join(root, `unrepaired${seed}.ts`), "utf8"),
+              );
+            // TypeScript cannot resolve every recursive type with
+            // `exactOptionalPropertyTypes`, which the repair does not look at.
+            if (exact && of("generated").size && of("plain").size && recursive(schemas)) continue;
             expect([...of("generated")], what).toEqual([]);
             const before = of("before");
             const rejected = [...of("after")].filter(([line]) => !before.has(line));

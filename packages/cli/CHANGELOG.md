@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `oneOf` or `anyOf` of objects and `null` whose objects set
   `additionalProperties`. Such an `allOf` still rejects `null` when every member
   would accept it.
+- `askr generate` no longer writes a client that fails to type-check for some
+  recursive schemas with `additionalProperties`. It type-checks the types of a
+  document that refers to itself, which takes a little longer, and where
+  TypeScript cannot resolve an index signature writes it as a union of the
+  `additionalProperties` type and the property types. Other output is unchanged.
+  `exactOptionalPropertyTypes` is not checked. It warns about signatures that
+  TypeScript 6 cannot resolve either way, and writes them as before.
 - `askr generate` accepts `{}` and types it as `unknown`.
 - `askr generate` accepts an `operationId` such as `users.list` and names the
   client method `usersList`. Two ids that would get the same name are an error.

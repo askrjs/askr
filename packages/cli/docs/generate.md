@@ -77,9 +77,17 @@ and `undefined` for an optional property without `exactOptionalPropertyTypes`.
 The validator still checks each declared property with its own schema and every
 other property with `additionalProperties`.
 
-Some recursive schemas with `additionalProperties` still do not type-check, as
-before, or type-check but reject a valid value. A long object type that would be
-written twice is declared once, under a name that starts with `Shared$`.
+In a recursive schema TypeScript may not be able to work that out, so `askr
+generate` type-checks a document that refers to itself, with TypeScript 6.0 in
+strict mode, and writes such a signature as the union of the
+`additionalProperties` type and the property types. The check follows the
+stricter TypeScript 6 rules, so a type may be written as a union that a newer
+compiler would not need. Where no union resolves a signature, it is written as
+it was and `askr generate` warns, naming the types. With
+`exactOptionalPropertyTypes`, some recursive schemas still do not type-check or
+reject a valid value, and where the compiler itself fails the output is left
+unchecked. A long object type that would be written twice is declared once,
+under a name that starts with `Shared$`.
 
 Types are named after component schemas in PascalCase. Operation types are named
 after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
@@ -174,3 +182,19 @@ await stats.getKvStats();
 The main generated entry still exports `api` and `createApiClient` with every
 operation. Regenerate after renaming or removing groups to update the owned
 output tree.
+
+## Extra keys on open objects
+
+For an object that accepts keys it does not declare, through
+`additionalProperties: true` or by leaving it out, the generated type has no
+index signature, because one would turn a misspelled property name into
+`unknown` instead of an error. TypeScript therefore refuses an object literal
+with an extra key, although the schema and the server accept it. To send one,
+put the object in a variable first, which TypeScript does not check for extra
+keys, or set `additionalProperties` to a schema so that the type gets an index
+signature.
+
+```ts
+const body = { name: "Ada", nickname: "A" };
+await client.createUser({ body });
+```

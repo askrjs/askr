@@ -23,6 +23,7 @@ import {
   redirectsOnly,
   relaxUncheckedOneOf,
 } from "./formats";
+import { repairIndexSignatures } from "./index-signatures";
 import { pointerPart, resolvePartReferences } from "./references";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { load } from "js-yaml";
@@ -351,6 +352,29 @@ function directReferences(schema: Json): string[] {
     );
   if (schema.const !== undefined || schema.enum) return [];
   return (schema.oneOf ?? schema.anyOf ?? schema.allOf ?? []).flatMap(directReferences);
+}
+/** Whether any component leads back to itself. */
+function refersToItself(schemas: Json): boolean {
+  const next = new Map(
+    Object.entries(schemas).map(([name, schema]) => [
+      name,
+      [...JSON.stringify(schema).matchAll(/"#\/components\/schemas\/([^"/]+)"/g)].map((match) =>
+        pointerPart(match[1]!),
+      ),
+    ]),
+  );
+  const done = new Set<string>();
+  const open = new Set<string>();
+  const leadsBack = (name: string): boolean => {
+    if (open.has(name)) return true;
+    if (done.has(name)) return false;
+    open.add(name);
+    const found = (next.get(name) ?? []).some(leadsBack);
+    open.delete(name);
+    done.add(name);
+    return found;
+  };
+  return Object.keys(schemas).some(leadsBack);
 }
 // TypeScript rejects a type alias that names itself this way, and its validator
 // would never return.
@@ -1200,6 +1224,7 @@ function renderEndpointDefinitions(module: EndpointModule, parent: string) {
 
 export function generateFiles(
   input: Json,
+  warn: (warning: string) => void = () => {},
 ): Record<(typeof OWNED)[number] | `groups/${string}.ts`, string> {
   const document = relaxUncheckedOneOf(resolvePartReferences(input));
   const version = String(document.openapi ?? "");
@@ -1526,7 +1551,13 @@ export function generateFiles(
   });
   files[".askr-generated.json"] =
     `${JSON.stringify({ version: 1, files: [...OWNED, ...groupFiles] }, null, 2)}\n`;
-  return files;
+  if (!refersToItself(schemas)) return files;
+  const repaired = repairIndexSignatures(files);
+  if (repaired.unresolved.length)
+    warn(
+      `TypeScript 6 cannot resolve the index signatures of ${repaired.unresolved.join(", ")}; they are written unrepaired`,
+    );
+  return repaired.files;
 }
 async function outputEntries(directory: string) {
   try {
@@ -1641,8 +1672,9 @@ export async function generate(
     }
   }
   const document = await loadOpenApi(input, loadOptions);
-  const files = generateFiles(document);
+  const warnings: string[] = [];
+  const files = generateFiles(document, (warning) => warnings.push(warning));
   if (!check) await mkdir(dirname(resolve(output)), { recursive: true });
   await writeGenerated(output, files, check);
-  generationWarnings(document).forEach(warn);
+  [...generationWarnings(document), ...warnings].forEach(warn);
 }
