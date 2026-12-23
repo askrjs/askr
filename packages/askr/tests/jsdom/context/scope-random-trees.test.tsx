@@ -10,12 +10,7 @@ import { cleanupApp, createSPA } from '../../../src/boot';
 import { logger } from '../../../src/common/logger';
 import { ErrorBoundary } from '../../../src/components';
 import { For, Show } from '../../../src/control';
-import {
-  defineScope,
-  derive,
-  readScope,
-  state,
-} from '../../../src/index';
+import { defineScope, derive, readScope, state } from '../../../src/index';
 import { definePortal } from '../../../src/foundations/structures/portal';
 import { watch } from '../../../src/resources';
 import { navigate } from '../../../src/router/navigate';
