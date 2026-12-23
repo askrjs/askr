@@ -4096,14 +4096,15 @@ const frameworkConfigRule: AnalyzeRule = {
     const jsxImportSource = context.program.getCompilerOptions().jsxImportSource;
     const references = jsxImportSource === "@askrjs/askr" ? null : solutionReferences(tsconfigPath);
     if (references) {
-      // A file no readable reference includes has no known compiler options.
+      // A file that no readable reference includes gets no JSX settings.
       for (const sourceFile of sources) {
         const owners = references.filter((config) =>
           config.files.has(path.resolve(sourceFile.fileName)),
         );
-        const owner = owners[0];
-        if (!owner || owners.some((config) => config.jsxImportSource === "@askrjs/askr")) continue;
-        const name = workspaceRelativeFile(context, owner.path);
+        if (owners.some((config) => config.jsxImportSource === "@askrjs/askr")) continue;
+        const name = owners[0]
+          ? workspaceRelativeFile(context, owners[0].path)
+          : "a referenced config that includes this file";
         diagnostics.push(
           diagnostic(
             context,
@@ -4622,6 +4623,48 @@ function nonRenderCallbackOwner(
   return false;
 }
 
+// A component, route handler or render callback gets its own render scope, or
+// runs at a time the source does not show. Either way the continuation or
+// handler it is written in says nothing about its body.
+function startsRenderScope(callback: ts.SignatureDeclaration, bindings: SourceBindings): boolean {
+  if (/^[A-Z]/.test(functionName(callback) ?? "") || containsJsx(callback)) return true;
+  if (ts.isMethodDeclaration(callback) && callback.name.getText() === "component") return true;
+  let value: ts.Node = callback;
+  while (
+    ts.isParenthesizedExpression(value.parent) ||
+    ts.isObjectLiteralExpression(value.parent) ||
+    ts.isPropertyAssignment(value.parent) ||
+    ts.isMethodDeclaration(value) ||
+    ts.isArrayLiteralExpression(value.parent)
+  ) {
+    if (ts.isPropertyAssignment(value.parent) && value.parent.name.getText() === "component")
+      return true;
+    value = value.parent;
+  }
+  const parent = value.parent;
+  if (ts.isJsxExpression(parent)) return true;
+  if (ts.isCallExpression(parent) && parent.expression !== value) {
+    const name = canonicalCallName(parent.expression, bindings);
+    if (name && name !== "task") return true;
+  }
+  // A named function handed around by value, such as `component: view`.
+  const name = functionName(callback);
+  const checker = bindings.checker;
+  if (!name || !checker) return false;
+  const declared = ts.isFunctionDeclaration(callback) ? callback : callback.parent;
+  const identifier = (declared as ts.NamedDeclaration).name;
+  if (!identifier || !ts.isIdentifier(identifier)) return false;
+  const symbol = checker.getSymbolAtLocation(identifier);
+  return identifiersNamed(callback.getSourceFile(), name, checker).some((use) => {
+    if (use === identifier) return false;
+    if (ts.isCallExpression(use.parent) && use.parent.expression === use) return false;
+    const used = ts.isShorthandPropertyAssignment(use.parent)
+      ? checker.getShorthandAssignmentValueSymbol(use.parent)
+      : checker.getSymbolAtLocation(use);
+    return used === symbol;
+  });
+}
+
 function isResourceLoader(callback: ts.SignatureDeclaration, bindings: SourceBindings): boolean {
   const parent = callback.parent;
   return (
@@ -4685,6 +4728,7 @@ const renderScopeRequiredRule: AnalyzeRule = {
             return;
           }
           if (name === "readScope" && isResourceLoader(current, bindings)) return;
+          if (startsRenderScope(current, bindings)) return;
         }
       });
     }
@@ -5389,8 +5433,13 @@ const FRAGMENT_ATTRIBUTES = new Set([
   "xlinkHref",
 ]);
 const FRAGMENT_PROPERTIES = new Set(["hash", "href", "url", "xlink:href", "xlinkHref"]);
-const FRAGMENT_BINDING =
-  /^(?:anchor|fragment|hash|href)$|(?:Anchor|Fragment|Hash|Href|_HASH|_HREF)$/;
+const NAVIGATION_PROPERTIES = new Set(["hash", "href", "params", "replace", "search"]);
+const FRAGMENT_NAMES = new Set(["anchor", "hash", "id", "selector"]);
+const COLOR_WORDS = new Set(
+  "accent background bg border brand color colour fg fill foreground hex paint palette shade stroke swatch theme tint".split(
+    " ",
+  ),
+);
 const SELECTOR_METHODS = new Set(["closest", "matches", "querySelector", "querySelectorAll"]);
 
 function memberName(node: ts.Node): string | null {
@@ -5398,12 +5447,44 @@ function memberName(node: ts.Node): string | null {
   return ts.isPropertyAccessExpression(node) ? node.name.text : null;
 }
 
-function namesFragment(node: ts.Node): boolean {
+// Whether a variable or property that holds `text` is named for a URL fragment.
+function namesFragment(node: ts.Node, text: string): boolean {
+  // `location.hash` and `link.href` are platform properties, not just names.
+  if (ts.isPropertyAccessExpression(node) && /^(?:hash|href)$/.test(node.name.text)) return true;
   const name = memberName(node);
-  return name !== null && FRAGMENT_BINDING.test(name);
+  if (name === null) return false;
+  if (FRAGMENT_NAMES.has(name.toLowerCase())) return true;
+  // Six or eight digits are a colour unless the name says nothing else.
+  if (text.length > 5) return false;
+  const words = name.split(/_|(?<=[a-z0-9])(?=[A-Z])/).map((word) => word.toLowerCase());
+  return words.includes("hash") && !words.some((word) => COLOR_WORDS.has(word));
 }
 
-function isFragmentArgument(call: ts.CallExpression | ts.NewExpression, value: ts.Node): boolean {
+function isLinkAttribute(attribute: ts.JsxAttributeLike): boolean {
+  return /(?:^a|Link)$/.test(attribute.parent.parent.tagName.getText());
+}
+
+// Whether an object literal describes where to navigate.
+function isNavigationTarget(object: ts.ObjectLiteralExpression): boolean {
+  if (
+    object.properties.some(
+      (property) => property.name && NAVIGATION_PROPERTIES.has(property.name.getText()),
+    )
+  )
+    return true;
+  const parent = object.parent;
+  if (ts.isCallExpression(parent)) return memberName(parent.expression) === "navigate";
+  if (ts.isJsxSpreadAttribute(parent)) return isLinkAttribute(parent);
+  return (
+    ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent) && isLinkAttribute(parent.parent)
+  );
+}
+
+function isFragmentArgument(
+  call: ts.CallExpression | ts.NewExpression,
+  value: ts.Node,
+  text: string,
+): boolean {
   const args: readonly ts.Expression[] = call.arguments ?? [];
   const index = args.indexOf(value as ts.Expression);
   const name = memberName(call.expression);
@@ -5419,11 +5500,11 @@ function isFragmentArgument(call: ts.CallExpression | ts.NewExpression, value: t
   if (index !== 0 || !owner) return false;
   if (SELECTOR_METHODS.has(name ?? "")) return true;
   if (name === "assign" || name === "replace") return memberName(owner) === "location";
-  return (name === "startsWith" || name === "endsWith") && namesFragment(owner);
+  return (name === "startsWith" || name === "endsWith") && namesFragment(owner, text);
 }
 
 // "#add" and "#feed" are also hex colors. Where a string is used tells them apart.
-function isUrlFragmentUse(node: ts.Node): boolean {
+function isUrlFragmentUse(node: ts.Node, text: string): boolean {
   let value = node;
   let parent = node.parent;
   while (
@@ -5448,16 +5529,13 @@ function isUrlFragmentUse(node: ts.Node): boolean {
     const name = parent.name.getText();
     if (FRAGMENT_ATTRIBUTES.has(name)) return true;
     // `to` is also a gradient or animation end; only links make it a destination.
-    return name === "to" && /(?:^a|Link)$/.test(parent.parent.parent.tagName.getText());
+    return name === "to" && isLinkAttribute(parent);
   }
   if (ts.isPropertyAssignment(parent) && parent.initializer === value) {
     if (!ts.isIdentifier(parent.name) && !ts.isStringLiteral(parent.name)) return false;
-    const { text } = parent.name;
-    if (FRAGMENT_PROPERTIES.has(text)) return true;
-    return (
-      text === "to" &&
-      !parent.parent.properties.some((property) => property.name?.getText() === "from")
-    );
+    const property = parent.name.text;
+    if (FRAGMENT_PROPERTIES.has(property)) return true;
+    return (property === "to" || property === "via") && isNavigationTarget(parent.parent);
   }
   if (
     (ts.isVariableDeclaration(parent) ||
@@ -5466,11 +5544,11 @@ function isUrlFragmentUse(node: ts.Node): boolean {
       ts.isPropertyDeclaration(parent)) &&
     parent.initializer === value
   )
-    return namesFragment(parent.name);
+    return namesFragment(parent.name, text);
   if (ts.isBinaryExpression(parent)) {
     const operator = parent.operatorToken.kind;
     if (operator === ts.SyntaxKind.EqualsToken) {
-      return parent.right === value && namesFragment(parent.left);
+      return parent.right === value && namesFragment(parent.left, text);
     }
     if (
       operator === ts.SyntaxKind.EqualsEqualsToken ||
@@ -5478,12 +5556,13 @@ function isUrlFragmentUse(node: ts.Node): boolean {
       operator === ts.SyntaxKind.ExclamationEqualsToken ||
       operator === ts.SyntaxKind.ExclamationEqualsEqualsToken
     )
-      return namesFragment(parent.left === value ? parent.right : parent.left);
+      return namesFragment(parent.left === value ? parent.right : parent.left, text);
     return false;
   }
-  if (ts.isCaseClause(parent)) return namesFragment(parent.parent.parent.expression);
+  if (ts.isCaseClause(parent)) return namesFragment(parent.parent.parent.expression, text);
   return (
-    (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && isFragmentArgument(parent, value)
+    (ts.isCallExpression(parent) || ts.isNewExpression(parent)) &&
+    isFragmentArgument(parent, value, text)
   );
 }
 
@@ -5521,7 +5600,7 @@ const hardcodedThemeTokenRule: AnalyzeRule = {
         } else if (
           checkColors &&
           color.test(text.trim()) &&
-          !(text.startsWith("#") && isUrlFragmentUse(node))
+          !(text.startsWith("#") && isUrlFragmentUse(node, text))
         ) {
           diagnostics.push(
             diagnostic(

@@ -512,14 +512,14 @@ test.each([
   ["conditional href", 'export const a = (on: boolean) => <a href={on ? "#add" : "#feed"} />;'],
   ["link destination", 'export const a = <Link to="#feed">Feed</Link>;'],
   ["SVG reference", 'export const a = <svg><use xlinkHref="#bad" /></svg>;'],
-  ["href property", 'export const items = [{ href: "#add" }, { to: "#feed" }];'],
+  ["href property", 'export const items = [{ href: "#add" }, { to: "#feed", params: {} }];'],
   ["hash comparison", 'export const a = () => location.hash === "#add";'],
   ["hash assignment", 'export const a = () => { location.hash = "#add"; };'],
   ["switch on the hash", 'export const a = () => { switch (location.hash) { case "#add": } };'],
   ["selector", 'export const a = () => document.querySelector("#add");'],
   ["navigation", 'export const a = () => navigate("#feed");'],
   ["history entry", 'export const a = () => history.replaceState(null, "", "#feed");'],
-  ["named link constant", 'export const addHref = "#add";'],
+  ["named hash constant", 'export const addHash = "#add";'],
 ])("theme tokens accept a URL fragment used as %s", async (_name, source) => {
   const actual = await findings("no-hardcoded-theme-token", { "src/page.tsx": source });
   expect(actual).toEqual([]);
@@ -564,7 +564,6 @@ test.each([
       "tsconfig.web.json": appConfig("@askrjs/askr"),
     },
   ],
-  ["a missing reference", {}],
 ])("framework config accepts a solution tsconfig with %s", async (_name, files) => {
   const actual = await findings("framework-config", {
     "package.json": askrManifest,
@@ -604,4 +603,111 @@ test.each([
     `,
   });
   expect(actual.length >= 1 ? 1 : 0).toBe(count);
+});
+
+const promiseSources = [
+  ["Promise.resolve", "Promise.resolve(1).then"],
+  ["fetch", 'fetch("/a").then'],
+  ["a chain", 'fetch("/a").then((r) => r).catch'],
+  ["an async declaration", "load().finally"],
+  ["an async arrow", "later().then"],
+  ["a stored promise", "request.then"],
+  ["a constructed promise", "new Promise((done) => done(1)).then"],
+  ["a dynamic import", 'import("./other").then'],
+  ["an annotated value", "annotated.then"],
+  ["a declared return type", "declared().then"],
+] as const;
+
+const promisePage = (body: string) => `
+  import { createIsland, getSignal, readScope, state } from "@askrjs/askr";
+  import { route } from "@askrjs/askr/router";
+  import { For } from "@askrjs/askr/control";
+  declare const annotated: Promise<number>, root: Element, Scope: any;
+  declare function declared(): Promise<number>;
+  async function load() {}
+  const later = async () => 1;
+  const request = fetch("/a");
+  export function run() { ${body} }
+`;
+
+test.each(promiseSources)(
+  "render scope stops at a component defined after %s",
+  async (_name, then) => {
+    const actual = await findings("render-scope-required", {
+      "src/page.tsx": promisePage(`
+        ${then}(() => {
+          createIsland({ root, component: () => { const count = state(0); return <p />; } });
+        });
+        ${then}(() => { function Page() { const open = state(false); return <p />; } });
+        ${then}(() => { const App = () => { readScope(Scope); return null; }; return App; });
+        ${then}(() => { createIsland({ root, component() { state(0); return null; } }); });
+        ${then}(() => {
+          const view = () => { state(0); return null; };
+          createIsland({ root, component: view });
+        });
+        ${then}(() => { route("/a", () => { getSignal(); return null; }); });
+        ${then}(() => <For each={[]} by={(item) => item}>{() => { state(0); return null; }}</For>);
+      `),
+    });
+    expect(actual).toEqual([]);
+  },
+);
+
+test.each(promiseSources)(
+  "render scope still reports calls run by a continuation of %s",
+  async (_name, then) => {
+    const actual = await findings("render-scope-required", {
+      "src/page.tsx": promisePage(`
+        ${then}(() => { [1].forEach(() => state(0)); });
+        ${then}(() => { function setup() { state(0); } setup(); });
+      `),
+    });
+    expect(actual).toHaveLength(2);
+  },
+);
+
+test.each([
+  ["a lone end", 'export const a = { to: "#fff" };'],
+  ["gradient stops", 'export const a = { via: "#abc", to: "#def" };'],
+  ["a spread theme", 'declare const theme: object; export const a = { ...theme, to: "#fed" };'],
+  ["a default constant", 'export const defaultHash = "#ff0000";'],
+  ["a colour hash comparison", 'export const a = (colorHash: string) => colorHash === "#abc";'],
+  ["a colour hash constant", 'export const colorHash = "#abc";'],
+  ["a six-digit named hash", 'export const addHash = "#ff0000";'],
+  ["an anchor colour", 'export const anchorColor = "#abc";'],
+])("theme tokens report a colour in %s", async (_name, source) => {
+  const actual = await findings("no-hardcoded-theme-token", { "src/page.ts": source });
+  expect(actual).toHaveLength(source.includes("via:") ? 2 : 1);
+});
+
+test.each([
+  ["a six-digit hash constant", 'export const hash = "#facade";'],
+  ["an id constant", 'export const id = "#decade";'],
+  ["a current hash", 'export const a = (currentHash: string) => currentHash === "#add";'],
+  ["a navigate argument", 'export const a = () => navigate({ to: "#add" });'],
+  ["a link object", 'export const a = <Link to={{ to: "#add" }} />;'],
+  ["a navigation target", 'export const a = { to: "#add", replace: true };'],
+])("theme tokens accept a fragment in %s", async (_name, source) => {
+  const actual = await findings("no-hardcoded-theme-token", { "src/page.tsx": source });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  ["a missing reference", {}],
+  [
+    "a file no reference includes",
+    {
+      "tsconfig.app.json": appConfig("@askrjs/askr"),
+      "other/page.tsx": "export const Other = () => <div />;",
+    },
+  ],
+])("framework config still reports a solution tsconfig with %s", async (_name, files) => {
+  const actual = await findings("framework-config", {
+    "package.json": askrManifest,
+    "tsconfig.json": solution,
+    "src/page.tsx": "export const Page = () => <div />;",
+    ...files,
+  });
+  expect(actual).toHaveLength(1);
+  expect(actual[0]).not.toHaveProperty("fix");
 });
