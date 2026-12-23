@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fail lint and tests. If the starter no longer contains something the auth
   wiring has to change, the command now stops and writes nothing instead of
   skipping that change.
+- Pages from `askr add page` typecheck and build. They use valid `gap` values,
+  show braces in `--title` and `--route` as text, and get a distinct component
+  name when the route file already uses theirs, as with `ops-log` and `ops/log`.
 
 ## [0.7.0] - 2026-12-12
 

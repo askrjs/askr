@@ -64,3 +64,20 @@ describe.each(templates)("%s with provider auth", { timeout: 180_000 }, (templat
     await checkProject(project);
   });
 });
+
+test("spa passes its checks with every kind of added page", { timeout: 180_000 }, async () => {
+  const project = await create("spa", "spa-pages");
+  for (const args of [
+    ["plain"],
+    ["ops/audit-log", "--branch", "public"],
+    ["2024"],
+    // Route parameters and titles reach the page as text, not as expressions.
+    ["user", "--route", "/users/{id}", "--title", "Users {beta} <b> & }"],
+    // Names that would otherwise repeat an import in the route file.
+    ["ops-log"],
+    ["ops/log"],
+    ["admin/home"],
+  ])
+    await cli(runAddCli, ["page", ...args, "--cwd", project]);
+  await checkProject(project);
+});
