@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as pathModule from 'node:path';
 import type { SSGAssetSource } from './types';
@@ -74,13 +75,44 @@ export async function withOutputDirectoryLock<T>(
   }
 }
 
+async function directoryMode(directory: string): Promise<number | null> {
+  try {
+    return (await fs.stat(directory)).mode & 0o7777;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/**
+ * Create the sibling directory that becomes the next output. It follows the
+ * umask, unlike `mkdtemp`, and is never more open than the output it replaces.
+ */
 export async function createStagingDirectory(
   outputDir: string
 ): Promise<string> {
   const parent = pathModule.dirname(outputDir);
   const base = pathModule.basename(outputDir);
   await fs.mkdir(parent, { recursive: true });
-  return fs.mkdtemp(pathModule.join(parent, `.${base}.askr-staging-`));
+  const staging = pathModule.join(
+    parent,
+    `.${base}.askr-staging-${randomUUID()}`
+  );
+  const mode = await directoryMode(outputDir);
+  // The build itself needs to write into the staging directory.
+  await fs.mkdir(staging, mode === null ? {} : { mode: mode | 0o700 });
+  return staging;
+}
+
+/** Give the staging directory the mode of the output it is about to replace. */
+export async function keepDirectoryMode(
+  outputDir: string,
+  stagingDir: string
+): Promise<void> {
+  const mode = await directoryMode(outputDir);
+  if (mode !== null && mode !== (await directoryMode(stagingDir))) {
+    await fs.chmod(stagingDir, mode);
+  }
 }
 
 function resolveAssetDestination(

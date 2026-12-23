@@ -16,6 +16,7 @@ import { resolveParallelism } from './parallelism';
 import {
   withOutputDirectoryLock,
   createStagingDirectory,
+  keepDirectoryMode,
   copyStaticAssets,
   replaceOutputDirectory,
   validateAssetOutputCollisions,
@@ -273,6 +274,7 @@ async function publishGeneration({
     );
 
     if (effectiveMode === 'full') {
+      await keepDirectoryMode(outputDir, targetOutputDir);
       await replaceOutputDirectory(targetOutputDir, outputDir);
     }
   } catch (error) {
