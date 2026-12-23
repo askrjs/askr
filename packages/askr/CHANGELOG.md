@@ -17,6 +17,7 @@
 - Keep typed text and checked state when the `value` or `checked` prop of an input or textarea stays `null` or `undefined` across a render. A checkbox or radio without a value now submits `on` instead of an empty string, including after a written value is removed.
   - `value={false}` over an absent value no longer clears the control.
   - Removing the value of a submit, reset or button input removes its attribute, restoring the browser's default label.
+- Update `readScope()` readers below an element the provider's render reuses, such as `{props.children}` inside a `<div>`, when the scope value changes. Function children and prop bindings update too, and prop bindings now read the provided value instead of the scope's default. Compound components like `Collapsible` work with their parts inside your own elements.
 - Keep the user's choice when the `value` of a `<select>` is `null`, `undefined` or `false` and its owner renders again. The choice stays while its option, or one with the same value, exists; a form reset, a written value or a script that changes the selection forgets it. Until the user chooses, nothing is selected, as before. A choice made before hydration is also kept.
 
 ## 0.7.0 - 2026-12-12

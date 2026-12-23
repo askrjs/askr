@@ -14,7 +14,7 @@ import type {
 } from '../../common/component';
 import type { Props } from '../../common/props';
 import { Owner, getOwner, runWithOwner, type Cleanup } from '../reactive/owner';
-import { Computation } from '../reactive/graph';
+import { Computation, Signal, notifySource } from '../reactive/graph';
 import { schedule, type Job } from '../reactive/scheduler';
 import { withRendering } from './render-state';
 import { isTimingRenders, reportRenderTime } from './diagnostics';
@@ -24,7 +24,6 @@ import {
   type SetupDefinition,
   type SetupRender,
 } from './setup';
-import { Signal } from '../reactive/graph';
 
 export type HookKind = string;
 
@@ -54,6 +53,9 @@ export function getContextEpoch(): number {
 export function setRenderHost(host: RenderHost): void {
   renderHost = host;
 }
+
+/** The current value of one provider of a lexical scope. */
+export class ScopeCell extends Signal<unknown> {}
 
 export class ComponentInstance extends Owner {
   fn: ComponentFunction;
@@ -208,6 +210,22 @@ export class ComponentInstance extends Owner {
       if (had) this.setContext(key, previous);
       else this.deleteContext(key);
     });
+  }
+
+  /**
+   * `provide()` for a lexical scope. Readers subscribe to the cell holding
+   * the value they read, so a change also reaches those the provider's render
+   * does not revisit (below an element whose props are unchanged). Each value
+   * gets a new cell: the previous one's readers are told only once the change
+   * commits, and those rerendered by the same pass have left it by then.
+   */
+  provideScope(key: unknown, value: unknown): void {
+    const previous = this.context?.get(key);
+    if (previous instanceof ScopeCell) {
+      if (Object.is(previous.peek(), value)) return;
+      this.onCommitSync(() => notifySource(previous));
+    }
+    this.provide(key, new ScopeCell(value));
   }
 
   /** Replace props for the render that follows; undone if it is discarded. */

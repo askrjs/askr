@@ -3,7 +3,7 @@ import { Computation } from '../reactive/graph';
 import { deliverToBoundary } from '../component/errors';
 import { readValue } from '../reactive/readable';
 import { effectScheduler } from '../reactive/scheduler';
-import { throwCollected } from '../reactive/owner';
+import { runWithOwner, throwCollected } from '../reactive/owner';
 import { attachRefTo, detachRefFrom } from './refs';
 import {
   parseEventProp,
@@ -118,11 +118,14 @@ export function bind(
   let last = previousValue;
   let installing = true;
   let propertyBacked = false;
+  const source = key.startsWith('prop:') ? read : () => readValue(read);
   const binding: Computation<void> = new Computation<void>(
     node.owner,
     () => {
       try {
-        const value = key.startsWith('prop:') ? read() : readValue(read);
+        // Scopes are lexical: read them from the component that rendered
+        // the element, not from whatever happens to be running.
+        const value = node.owner ? runWithOwner(node.owner, source) : source();
         propertyBacked = hasDomPropertyWrite(el, key, value, tag);
         const propertyUndo = propertyBacked
           ? captureDomPropertyUndo(el, key, value, tag)
