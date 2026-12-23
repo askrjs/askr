@@ -752,3 +752,73 @@ test.each([
   });
   expect(actual).toHaveLength(1);
 });
+
+const boundaryPage = (body: string) => `
+  import { batch, createSPA, readScope, state } from "@askrjs/askr";
+  import { route } from "@askrjs/askr/router";
+  import { For } from "@askrjs/askr/control";
+  declare const S: any, items: any[], run: any, el: any, Button: any;
+  export function Page() { return ${body}; }
+`;
+
+test.each([
+  ["a batched callback", "batch(() => readScope(S))"],
+  ["a function iterated by name", "{ const read = () => readScope(S); items.forEach(read); }"],
+  ["a recursive timer", "{ function retry() { readScope(S); setTimeout(retry, 1); } retry(); }"],
+  ["a listener by name", '{ const read = () => readScope(S); el.addEventListener("x", read); }'],
+  ["a returned function", "{ const read = () => readScope(S); read(); return read; }"],
+  ["an unknown call", "run(() => readScope(S))"],
+  [
+    "a function that only builds markup",
+    "{ const read = () => { readScope(S); el.x = <p />; }; read(); }",
+  ],
+  ["an inline iteration", "items.map(() => readScope(S))"],
+])("render scope reports %s inside a handler", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": boundaryPage(`<button onClick={() => ${body}} />`),
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test("render scope reports a handler given by name to an element", async () => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": boundaryPage(
+      `<button onClick={() => { const read = () => readScope(S); return <a onClick={read} />; }} />`,
+    ),
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test.each([
+  ["a batched callback", "batch(() => { state(0); })"],
+  ["a factory result", "{ const make = () => () => state(0); run(make()); }"],
+  ["a callback of an unknown call", "run(() => { const c = state(0); return () => c(); })"],
+])("render scope reports %s inside a continuation", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": boundaryPage(`fetch("/a").then(() => ${body})`),
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test.each([
+  [
+    "a JSX-returning function",
+    "{ const view = () => { state(0); return items.length ? <p /> : null; }; run(view); }",
+  ],
+  ["a component property", "run({ component: () => state(0) })"],
+  ["a component method", "run({ component() { return state(0); } })"],
+  ["a component by name", "{ const view = () => state(0); run({ component: view }); }"],
+  ["a component shorthand", "{ const component = () => state(0); run({ component }); }"],
+  ["a route handler by name", '{ const view = () => state(0); route("/a", view); }'],
+  ["a registered config function", "createSPA(() => state(0))"],
+  ["a JSX value", "<Button render={() => state(0)} />"],
+  [
+    "a render callback by name",
+    "{ const row = () => state(0); return <For each={items}>{row}</For>; }",
+  ],
+])("render scope stops at %s", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": boundaryPage(`fetch("/a").then(() => ${body})`),
+  });
+  expect(actual).toEqual([]);
+});

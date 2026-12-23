@@ -4623,31 +4623,83 @@ function nonRenderCallbackOwner(
   return false;
 }
 
-// A component, route handler or render callback gets its own render scope, or
-// runs at a time the source does not show. Either way the continuation or
-// handler it is written in says nothing about its body.
-function startsRenderScope(callback: ts.SignatureDeclaration, bindings: SourceBindings): boolean {
-  if (/^[A-Z]/.test(functionName(callback) ?? "") || containsJsx(callback)) return true;
-  if (ts.isMethodDeclaration(callback) && callback.name.getText() === "component") return true;
-  let value: ts.Node = callback;
+// The askr functions that register or render the callbacks passed to them.
+const COMPONENT_CONSUMERS = new Set([
+  "createIsland",
+  "createIslands",
+  "createRouteRegistry",
+  "createSPA",
+  "createStaticGen",
+  "fallback",
+  "group",
+  "hydrateSPA",
+  "index",
+  "lazy",
+  "page",
+  "render",
+  "renderRoute",
+  "renderToStream",
+  "renderToString",
+  "renderToStringSync",
+  "route",
+]);
+
+function returnsJsx(callback: ts.SignatureDeclaration): boolean {
+  const isJsx = (expression: ts.Expression): boolean => {
+    const value = unwrapStaticExpression(expression);
+    if (ts.isConditionalExpression(value)) return isJsx(value.whenTrue) || isJsx(value.whenFalse);
+    if (ts.isBinaryExpression(value)) return isJsx(value.right) || isJsx(value.left);
+    return ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value);
+  };
+  const body = (callback as ts.FunctionLikeDeclaration).body;
+  if (!body) return false;
+  if (!ts.isBlock(body)) return isJsx(body);
+  const search = (node: ts.Node): boolean => {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isReturnStatement(node)) return node.expression !== undefined && isJsx(node.expression);
+    return ts.forEachChild(node, search) ?? false;
+  };
+  return search(body);
+}
+
+// Whether a function, or a reference to one, is used as something to render.
+function isRenderPosition(node: ts.Node, bindings: SourceBindings): boolean {
+  let value = node;
+  let parent = node.parent;
+  if (ts.isShorthandPropertyAssignment(parent)) return parent.name.text === "component";
   while (
-    ts.isParenthesizedExpression(value.parent) ||
-    ts.isObjectLiteralExpression(value.parent) ||
-    ts.isPropertyAssignment(value.parent) ||
-    ts.isMethodDeclaration(value) ||
-    ts.isArrayLiteralExpression(value.parent)
+    ts.isParenthesizedExpression(parent) ||
+    ts.isAsExpression(parent) ||
+    ts.isSatisfiesExpression(parent) ||
+    ts.isArrayLiteralExpression(parent) ||
+    ts.isConditionalExpression(parent) ||
+    ts.isBinaryExpression(parent)
   ) {
-    if (ts.isPropertyAssignment(value.parent) && value.parent.name.getText() === "component")
-      return true;
-    value = value.parent;
+    value = parent;
+    parent = parent.parent;
   }
-  const parent = value.parent;
-  if (ts.isJsxExpression(parent)) return true;
+  if (ts.isPropertyAssignment(parent)) return parent.name.getText() === "component";
   if (ts.isCallExpression(parent) && parent.expression !== value) {
     const name = canonicalCallName(parent.expression, bindings);
-    if (name && name !== "task") return true;
+    return name !== null && COMPONENT_CONSUMERS.has(name);
   }
-  // A named function handed around by value, such as `component: view`.
+  if (!ts.isJsxExpression(parent)) return false;
+  const attribute = parent.parent;
+  // An element's event listener is a handler, not something it renders.
+  return !(
+    ts.isJsxAttribute(attribute) &&
+    /^on[A-Z]/.test(attribute.name.getText()) &&
+    /^[a-z]/.test(attribute.parent.parent.tagName.getText())
+  );
+}
+
+// A component gets its own render scope, so the handler or continuation it is
+// written in says nothing about its body.
+function startsRenderScope(callback: ts.SignatureDeclaration, bindings: SourceBindings): boolean {
+  if (/^[A-Z]/.test(functionName(callback) ?? "") || returnsJsx(callback)) return true;
+  if (ts.isMethodDeclaration(callback)) return callback.name.getText() === "component";
+  if (isRenderPosition(callback, bindings)) return true;
+  // A named function counts by how it is used, such as `component: view`.
   const name = functionName(callback);
   const checker = bindings.checker;
   if (!name || !checker) return false;
@@ -4655,14 +4707,14 @@ function startsRenderScope(callback: ts.SignatureDeclaration, bindings: SourceBi
   const identifier = (declared as ts.NamedDeclaration).name;
   if (!identifier || !ts.isIdentifier(identifier)) return false;
   const symbol = checker.getSymbolAtLocation(identifier);
-  return identifiersNamed(callback.getSourceFile(), name, checker).some((use) => {
-    if (use === identifier) return false;
-    if (ts.isCallExpression(use.parent) && use.parent.expression === use) return false;
-    const used = ts.isShorthandPropertyAssignment(use.parent)
-      ? checker.getShorthandAssignmentValueSymbol(use.parent)
-      : checker.getSymbolAtLocation(use);
-    return used === symbol;
-  });
+  return identifiersNamed(callback.getSourceFile(), name, checker).some(
+    (use) =>
+      use !== identifier &&
+      isRenderPosition(use, bindings) &&
+      (ts.isShorthandPropertyAssignment(use.parent)
+        ? checker.getShorthandAssignmentValueSymbol(use.parent)
+        : checker.getSymbolAtLocation(use)) === symbol,
+  );
 }
 
 function isResourceLoader(callback: ts.SignatureDeclaration, bindings: SourceBindings): boolean {
