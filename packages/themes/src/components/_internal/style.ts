@@ -224,13 +224,22 @@ const styleCollisionCache = new Map<string, StyleRule>();
 type StyleRegistry = {
   root: ThemeRoot;
   element: HTMLStyleElement;
-  ruleCount: number;
+  published: Set<string>;
   rules: Map<string, StyleRule>;
   leases: Map<string, number>;
 };
 const registries = new WeakMap<ThemeRoot, Map<string, StyleRegistry>>();
-function countRegisteredRules(value: string | null): number {
-  return value?.match(/\.ak-style-[a-z0-9]+\{/g)?.length ?? 0;
+// Class names of the rules in each style element, so publishing never searches its text. Several
+// registries can share one element; server-rendered rules are read from it once.
+const publishedClasses = new WeakMap<HTMLStyleElement, Set<string>>();
+function publishedIn(element: HTMLStyleElement): Set<string> {
+  let published = publishedClasses.get(element);
+  if (!published) {
+    const rules = element.textContent?.matchAll(/\.(ak-style-[a-z0-9]+)\{/g) ?? [];
+    published = new Set(Array.from(rules, (match) => match[1]!));
+    publishedClasses.set(element, published);
+  }
+  return published;
 }
 
 function styleClassName(declarations: string): string {
@@ -285,10 +294,17 @@ function rememberStyleRule(entry: StyleRule): void {
   }
 }
 
-function evictUnusedStyleRule(registry: StyleRegistry): boolean {
+function evictUnusedStyleRule(registry: StyleRegistry): void {
+  let used: Set<string> | undefined;
   for (const [declarations, entry] of registry.rules) {
     if (registry.leases.has(declarations)) continue;
-    if (registry.root.querySelector(`.${entry.className}`)) continue;
+    // One query however many rules are still used by elements without a lease.
+    used ??= new Set(
+      Array.from(registry.root.querySelectorAll('[class*="ak-style-"]')).flatMap((node) =>
+        Array.from(node.classList),
+      ),
+    );
+    if (used.has(entry.className)) continue;
 
     const cssText = registry.element.textContent ?? "";
     const index = cssText.indexOf(entry.rule);
@@ -296,12 +312,11 @@ function evictUnusedStyleRule(registry: StyleRegistry): boolean {
       const end = index + entry.rule.length;
       const suffix = cssText[end] === "\n" ? end + 1 : end;
       registry.element.textContent = cssText.slice(0, index) + cssText.slice(suffix);
-      registry.ruleCount = countRegisteredRules(registry.element.textContent);
+      registry.published.delete(entry.className);
     }
     registry.rules.delete(declarations);
-    return true;
+    return;
   }
-  return false;
 }
 
 function registerSSRStyle(entry: StyleRule): void {
@@ -345,7 +360,7 @@ function ensureStyleRegistry(
   const registry: StyleRegistry = {
     root,
     element: styleElement,
-    ruleCount: countRegisteredRules(styleElement.textContent),
+    published: publishedIn(styleElement),
     rules: new Map(),
     leases: new Map(),
   };
@@ -381,13 +396,11 @@ function publishStyleRule(entry: StyleRule, registry: StyleRegistry | null): voi
   }
 
   if (registry) {
-    if (!registry.rules.has(normalized) && !registry.element.textContent?.includes(entry.rule)) {
+    if (!registry.published.has(entry.className)) {
       // Keep rules still used by mounted elements; a later insertion can reclaim stale ones.
-      if (registry.ruleCount >= MAX_STYLE_RULES) evictUnusedStyleRule(registry);
-    }
-    if (!registry.element.textContent?.includes(entry.rule)) {
+      if (registry.published.size >= MAX_STYLE_RULES) evictUnusedStyleRule(registry);
       registry.element.append(entry.rule, "\n");
-      registry.ruleCount += 1;
+      registry.published.add(entry.className);
     }
     registry.rules.set(normalized, entry);
   }

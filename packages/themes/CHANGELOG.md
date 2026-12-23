@@ -21,6 +21,7 @@
   you change it.
 - Keep the `aria-label` passed to `Close`. It was replaced by `label`, or by
   "Close"; it now wins over both.
+- Publish generated layout styles faster when a page uses many different values.
 
 ## 0.7.0 - 2026-12-12
 
