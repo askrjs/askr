@@ -41,9 +41,10 @@ function open(
   path = "/",
   headers: Record<string, string> = {},
   agent?: Agent,
+  method = "GET",
 ): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
-    nodeRequest({ host: "127.0.0.1", port, path, headers, agent }, resolve)
+    nodeRequest({ host: "127.0.0.1", port, path, headers, agent, method }, resolve)
       .once("error", reject)
       .end();
   });
@@ -244,6 +245,65 @@ describe.each(hosts)("%s shutdown", (_name, start) => {
       vi.useRealTimers();
     }
     await expect(text(await response)).resolves.toBe("aborted");
+    await closing;
+  });
+
+  it.each(["POST", "PUT"])("should let an event stream answering a %s finish", async (method) => {
+    let signal!: AbortSignal;
+    let answer!: ReadableStreamDefaultController<Uint8Array>;
+    const encode = (value: string) => new TextEncoder().encode(value);
+    const running = await start(
+      {
+        async fetch(request) {
+          signal = request.signal;
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                answer = controller;
+                controller.enqueue(encode("data: one\n\n"));
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        },
+      },
+      { shutdownTimeout: 60_000 },
+    );
+    const response = await open(running.port, "/", {}, undefined, method);
+    const body = text(response);
+    const closing = running.close();
+    expect(signal.aborted).toBe(false);
+    answer.enqueue(encode("data: two\n\n"));
+    answer.close();
+    await expect(body).resolves.toBe("data: one\n\ndata: two\n\n");
+    await closing;
+  });
+
+  it("should abort an event stream answering a POST after the grace period", async () => {
+    let signal!: AbortSignal;
+    const app = createServerApp({
+      router: createRouter().post("/", async (context) => {
+        signal = context.signal;
+        const stream = context.sse();
+        await stream.comment("connected");
+        return stream.response;
+      }),
+    });
+    const running = await start(app, {});
+    const response = await open(running.port, "/", {}, undefined, "POST");
+    const body = text(response);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let closing: Promise<void>;
+    try {
+      closing = running.close();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect(body).resolves.toContain(": connected");
     await closing;
   });
 

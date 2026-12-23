@@ -28,8 +28,10 @@ function isEventStream(result: Response): boolean {
 }
 
 /**
- * Makes `server.close()` terminate. Event streams never end by themselves, so their signals
- * abort at once. Other in-flight requests get `shutdownTimeout` to finish before theirs do.
+ * Makes `server.close()` terminate. An event stream answering a GET is an open-ended
+ * subscription that `EventSource` reconnects, so its signal aborts at once. Other in-flight
+ * requests, including streamed answers to other methods, get `shutdownTimeout` to finish before
+ * theirs do.
  * Whatever is still connected shortly after its signal aborted is destroyed.
  * Upgraded connections are no longer the HTTP server's and are closed by `webSockets`.
  *
@@ -108,7 +110,7 @@ export function installGracefulClose(
   return {
     add: (controller, response) => void requests.set(controller, response),
     respond(controller, result) {
-      if (!isEventStream(result)) return;
+      if (requests.get(controller)?.req.method !== "GET" || !isEventStream(result)) return;
       streams.add(controller);
       if (draining) endStream(controller);
     },

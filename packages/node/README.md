@@ -74,15 +74,16 @@ Pass an `AbortSignal` to integrate shutdown with your process lifecycle.
 all shut down the same way. The server stops accepting connections, closes idle ones, and closes
 each remaining connection after its response.
 
-An event stream never ends by itself, so its `request.signal` aborts as soon as shutdown starts.
-This applies to every response sent as `text/event-stream`, including `context.sse()`, the MCP
-notification stream and a `POST` that streams its answer. Other in-flight requests have
-`shutdownTimeout` milliseconds (default 5 000) to finish before their signals abort. Either way,
-a connection still open one second after the abort is destroyed.
+An event stream answering a `GET` is an open-ended subscription, which `EventSource` reconnects,
+so its `request.signal` aborts as soon as shutdown starts. This includes `context.sse()` on a
+`GET` route and the MCP notification stream. All other in-flight requests, including a
+`text/event-stream` answer to a `POST` such as a streamed reply, have `shutdownTimeout`
+milliseconds (default 5 000) to finish before their signals abort. Either way, a connection still
+open one second after the abort is destroyed.
 
 So `close()` settles within `shutdownTimeout` plus one second (six seconds by default), or
 `websocket.closeTimeout` if that is longer, plus the time your application's own `close()` takes.
-With only event streams open it does not wait for `shutdownTimeout`. A second delivery of the
+With only `GET` event streams open it does not wait for `shutdownTimeout`. A second delivery of the
 same OS signal exits immediately.
 
 Enable the built-in `ws` transport with `websocket: true`. It defaults to a

@@ -11,8 +11,8 @@
 - Give a POST, PUT, PATCH or DELETE that carries no body a `null` request body, as
   `app.fetch` does. Optional declared bodies and body-less provider logout no longer answer 400.
 - Finish `server.close()`, `serve().close()` and SIGTERM while an event stream is open. The
-  signal of a `text/event-stream` response now aborts as soon as shutdown starts. Other
-  in-flight requests have `shutdownTimeout` milliseconds (default 5 000) before their signals
+  signal of a `text/event-stream` answer to a GET now aborts as soon as shutdown starts. Other
+  in-flight requests, including streamed answers to a POST, have `shutdownTimeout` milliseconds (default 5 000) before their signals
   abort, and are then cut off; connections still open one second after an abort are destroyed.
 - Keep draining when the first OS signal arrives during a programmatic `close()`.
 - Deliver WebSocket messages and close events that arrive before the handler subscribes. A

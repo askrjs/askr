@@ -18,8 +18,8 @@ export type ListeningServer = Server & {
  * Starts a Node HTTP server for an `@askrjs/server` application and resolves once it is listening.
  *
  * Optionally installs WebSocket support and wires up graceful shutdown on
- * `options.signal`. `server.close()` aborts event streams at once and gives other in-flight
- * requests `options.shutdownTimeout` milliseconds before aborting them. Unlike {@link serve}, this does not serve static assets
+ * `options.signal`. `server.close()` aborts event streams answering a GET at once and gives
+ * other in-flight requests `options.shutdownTimeout` milliseconds before aborting them. Unlike {@link serve}, this does not serve static assets
  * or install OS signal handlers.
  *
  * @param app - The application to serve.
