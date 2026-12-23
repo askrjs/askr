@@ -98,6 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gets that schema, instead of `export type User = User`. External schemas are no
   longer lost when only component schemas refer to them, and an external file may
   refer back into the root document.
+- An external schema is no longer replaced by a different root schema of the same
+  name. It gets a numbered name, such as `User2`. An identical copy still uses the
+  root schema.
 
 ## [0.7.0] - 2026-12-12
 

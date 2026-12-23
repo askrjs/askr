@@ -47,6 +47,10 @@ name or another operation's type gets a numbered suffix (`CreateUserBody_2`).
 Two component schemas whose PascalCase names are equal are rejected, as are
 schemas that refer to themselves without an object or array in between.
 
+A schema from another document is named after the last part of its reference.
+If another schema already has that name, it gets a number (`User2`); one that is
+identical to the root component of that name uses the root component instead.
+
 ## Formats
 
 A `format` never stops generation. In OpenAPI 3.1 and JSON Schema it is an

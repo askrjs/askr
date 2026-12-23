@@ -1,3 +1,5 @@
+import { sameSchema } from "./same-schema";
+
 type Json = Record<string, any>;
 
 /** A schema from another document, held until every reference has been read. */
@@ -26,7 +28,7 @@ const annotations = new Set([
 export const isAnnotation = (key: string) => annotations.has(key) || key.startsWith("x-");
 
 /** A schema that says nothing beyond "the same as that one". */
-const isAlias = (schema: Json) =>
+export const isAlias = (schema: Json) =>
   typeof schema?.$ref === "string" &&
   Object.keys(schema).every((key) => key === "$ref" || isAnnotation(key));
 
@@ -66,8 +68,47 @@ export function addExternalSchemas(
     }
   }
 
-  // Other names follow the order in which the document reaches each schema.
+  const follow = (schema: Json) => {
+    const external = target(schema);
+    if (external) {
+      const root = names.get(external);
+      return root === undefined ? external.body : schemas[root];
+    }
+    const local = /^#\/components\/schemas\/([^/]+)$/.exec(schema.$ref)?.[1];
+    if (local === undefined) return undefined;
+    return schemas[decodeURIComponent(local).replace(/~1/g, "/").replace(/~0/g, "~")];
+  };
+  const roots = new Map(Object.keys(schemas).map((name) => [pascal(name), name]));
+  /** The root component of this name, if it is a different schema. */
+  const conflicts = (name: string, external: ExternalSchema) => {
+    const root = roots.get(name);
+    return root !== undefined && !sameSchema(external.body, schemas[root], follow);
+  };
+
   const taken = new Set<string>();
+  const bases = new Set([...externals.values()].map(({ base }) => base));
+  const numbered = (base: string, unusable: (name: string) => boolean) => {
+    let candidate = base;
+    for (let suffix = 2; taken.has(candidate) || unusable(candidate); suffix++)
+      candidate = `${base}${suffix}`;
+    taken.add(candidate);
+    return candidate;
+  };
+  // Schemas that a root component keeps from their own name are numbered first,
+  // by where they come from, so the order of the document does not matter.
+  const renamed = new Map<ExternalSchema, string>();
+  for (const [, external] of [...externals].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (names.has(external) || !conflicts(external.base, external)) continue;
+    renamed.set(
+      external,
+      numbered(
+        external.base,
+        (name) => bases.has(name) || (roots.has(name) && conflicts(name, external)),
+      ),
+    );
+  }
+
+  // Other names follow the order in which the document reaches each schema.
   const added: [string, Json][] = [];
   const references: Json[] = [];
   const visit = (value: unknown): void => {
@@ -80,11 +121,12 @@ export function addExternalSchemas(
     for (const [key, child] of Object.entries(value)) if (key !== "x-adapter-group") visit(child);
   };
   const name = (external: ExternalSchema) => {
-    let candidate = external.base;
-    for (let suffix = 2; taken.has(candidate); suffix++) candidate = `${external.base}${suffix}`;
-    taken.add(candidate);
-    names.set(external, candidate);
-    if (Object.hasOwn(schemas, candidate)) return;
+    const candidate =
+      renamed.get(external) ?? numbered(external.base, (name) => conflicts(name, external));
+    const root = roots.get(candidate);
+    names.set(external, root ?? candidate);
+    // An identical root component stands in for the external schema.
+    if (root !== undefined) return;
     added.push([candidate, external.body]);
     visit(external.body);
   };

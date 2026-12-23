@@ -234,6 +234,98 @@ describe("external references", () => {
     30_000,
   );
 
+  it("does not replace an external schema with a different root schema", async () => {
+    const files = await generateFrom({
+      "openapi.json": spec(
+        {
+          User: object({ root: string }, { required: ["root"] }),
+          User2: object({ second: string }, { required: ["second"] }),
+          Wrapper: object({ user: from("models.json", "User") }, { required: ["user"] }),
+        },
+        { "/root": returns("root", ref("User")), "/ext": returns("ext", ref("Wrapper")) },
+      ),
+      "models.json": external({ User: user }),
+    });
+    await expectClientsToTypecheck([{ files }]);
+    const valid = await responseChecker(files);
+    expect(await valid("root", { root: "" })).toBe(true);
+    expect(await valid("root", { external: "" })).toBe(false);
+    expect(await valid("ext", { user: { external: "" } })).toBe(true);
+    expect(await valid("ext", { user: { root: "" } })).toBe(false);
+    expect(await valid("ext", { user: { second: "" } })).toBe(false);
+  }, 30_000);
+
+  it("compares what schemas refer to before treating them as the same", async () => {
+    const holder = object({ address: ref("Address") }, { required: ["address"] });
+    const files = await generateFrom({
+      "openapi.json": spec(
+        { User: holder, Address: integer, W: object({ user: from("models.json", "User") }) },
+        { "/w": returns("w", ref("W")) },
+      ),
+      "models.json": external({ User: holder, Address: string }),
+    });
+    await expectClientsToTypecheck([{ files }]);
+    const valid = await responseChecker(files);
+    expect(await valid("w", { user: { address: "" } })).toBe(true);
+    expect(await valid("w", { user: { address: 1 } })).toBe(false);
+  }, 30_000);
+
+  it("uses the root schema for an identical external copy", async () => {
+    const files = await generateFrom({
+      "openapi.json": spec({
+        User: user,
+        W: object({ user: from("models.json", "User") }),
+      }),
+      "models.json": external({ User: { ...user, description: "copy" } }),
+    });
+    expect(files["schemas.ts"]).not.toContain("User2");
+    await expectClientsToTypecheck([{ files }]);
+  }, 30_000);
+
+  it("keeps same-named schemas of different files, chains, cycles and repeated paths apart", async () => {
+    const files = await generateFrom({
+      "openapi.json": spec(
+        {
+          W: object({
+            a: from("a.json", "Node"),
+            again: from("sub/../a.json", "Node"),
+            b: from("sub/b.json", "Node"),
+            chain: from("a.json", "Chain"),
+          }),
+        },
+        {
+          "/w": returns("w", ref("W")),
+          "/list": returns("list", {
+            anyOf: [from("a.json", "Leaf"), from("sub/b.json", "Leaf")],
+          }),
+        },
+      ),
+      "a.json": external({
+        Node: object({ a: string, next: from("sub/b.json", "Node") }),
+        Chain: from("sub/b.json", "Chain"),
+        Leaf: object({ x: string }, { required: ["x"] }),
+      }),
+      "sub/b.json": external({
+        Node: object({ b: integer, next: from("../a.json", "Node") }),
+        Chain: from("../c.json", "Chain"),
+        Leaf: object({ y: string }, { required: ["y"] }),
+      }),
+      "c.json": external({ Chain: integer }),
+    });
+    await expectClientsToTypecheck([{ files }]);
+    const valid = await responseChecker(files);
+    expect(await valid("w", { a: { next: { next: { a: "" }, b: 1 } } })).toBe(true);
+    expect(await valid("w", { a: { next: { b: "" } } })).toBe(false);
+    expect(await valid("w", { again: { a: 1 } })).toBe(false);
+    expect(await valid("w", { b: { b: 1, next: { a: "" } } })).toBe(true);
+    expect(await valid("w", { b: { b: "" } })).toBe(false);
+    expect(await valid("w", { chain: 1 })).toBe(true);
+    expect(await valid("w", { chain: "" })).toBe(false);
+    expect(await valid("list", { x: "" })).toBe(true);
+    expect(await valid("list", { y: "" })).toBe(true);
+    expect(await valid("list", {})).toBe(false);
+  }, 30_000);
+
   it("keeps an external schema that only a root schema refers to", async () => {
     const files = await generateFrom({
       "openapi.json": {

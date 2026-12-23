@@ -37,6 +37,8 @@ const fail = (message: string, at: string, operationId?: string): never => {
   throw new GenerationError(`${operationId ? `${operationId}: ` : ""}${message} at ${at}`);
 };
 type SchemaReferenceCollector = {
+  /** Leaves index signatures unwidened, to compare the types of two schemas. */
+  comparing?: boolean;
   requestNames?: ReadonlyMap<string, string>;
   add(name: string): void;
 };
@@ -135,16 +137,20 @@ function schemaType(
         references,
       );
       // TypeScript requires every declared property to fit the index signature.
-      const quiet = references && { requestNames: references.requestNames, add() {} };
+      // Comparing with widened types would not end for recursive schemas.
+      const quiet = { requestNames: references?.requestNames, comparing: true, add() {} };
       const types: SchemaTypes = {
         render: (value) => schemaType(schemas, value, at, direction, quiet),
         resolve: (ref) => schemas[pointerPart(ref.split("/").at(-1)!)] ?? {},
         omits,
       };
       const union = new Set([index]);
-      for (const [, value] of declared)
-        if (!assignable(value, additional, types)) union.add(types.render(value));
-      if (declared.some(([key]) => !required.has(key))) union.add("undefined");
+      if (!references?.comparing) {
+        for (const [, value] of declared)
+          if (!assignable(value, additional, types))
+            union.add(schemaType(schemas, value, at, direction, references));
+        if (declared.some(([key]) => !required.has(key))) union.add("undefined");
+      }
       properties.push(`  [key: string]: ${[...union].join(" | ")};`);
     }
     type = `{\n${properties.join("\n")}\n}`;
