@@ -2414,3 +2414,153 @@ it.each(lifecycleRetirements)(
     expect(f.refreshes()).toBe(1);
   },
 );
+
+/** A second engine on the same store whose provider transport can be taken down. */
+function secondEngine(f: Awaited<ReturnType<typeof fixture>>) {
+  let down = false;
+  const engine = createProviderSession({
+    ...f.options,
+    fetch: (input, init) =>
+      down ? Promise.reject(new TypeError("network down")) : f.options.fetch!(input, init),
+  });
+  cleanup.push(() => engine.close());
+  return {
+    engine,
+    network: (up: boolean) => {
+      down = !up;
+    },
+  };
+}
+
+it("keeps the refresh token when the provider is down after discovery was cached", async () => {
+  const store = memoryAuthority(100, () => 0);
+  const f = await fixture("query", { provider: { capabilities: apiPolicy }, session: { store } });
+  const signed = await f.signIn({ resource: "https://api.test", scopes: ["read"] });
+  const second = secondEngine(f);
+  f.advance(45_000);
+  await f.start(signed.cookie, {}, second.engine);
+  const token = () =>
+    second.engine.token(new Request(origin, { headers: { cookie: signed.cookie } }), "oidc", {
+      scopes: ["read"],
+    });
+  second.network(false);
+  await expect(token()).rejects.toMatchObject({ code: "provider-unavailable" });
+  second.network(true);
+  expect(await token()).toBe("RENEWED_1");
+});
+
+it("keeps the session when an account check meets an outage after discovery was cached", async () => {
+  const store = memoryAuthority(100, () => 0);
+  const f = await fixture("query", {
+    provider: { capabilities: { renewal: "account-check" } },
+    session: { store, maxAgeSeconds: 200_000 },
+  });
+  const signed = await f.signIn();
+  const second = secondEngine(f);
+  f.advance(86_400_000);
+  await f.start(signed.cookie, {}, second.engine);
+  const resolve = () =>
+    second.engine.resolve(new Request(origin, { headers: { cookie: signed.cookie } }));
+  second.network(false);
+  await expect(resolve()).rejects.toMatchObject({ code: "provider-unavailable" });
+  second.network(true);
+  expect((await resolve()).authenticated).toBe(true);
+  expect(f.refreshes()).toBe(1);
+});
+
+const twoAudiences = {
+  ...apiPolicy,
+  resources: [
+    { resource: "https://api.test", scopes: ["read"] },
+    { resource: "https://other.test", scopes: ["read"] },
+  ],
+};
+async function renewalFixture(beforeDelivery?: () => Promise<void>) {
+  const backing = memoryAuthority(100, () => 0);
+  let locks = 0;
+  let armed = false;
+  const store: typeof backing = {
+    ...backing,
+    async withLock(key, operation, options) {
+      // A renewal takes this lock to mark the refresh, to commit it and then to deliver it.
+      if (armed && key.startsWith("authority:") && ++locks === 3) {
+        armed = false;
+        await beforeDelivery?.();
+      }
+      return backing.withLock(key, operation, options);
+    },
+  };
+  const f = await fixture("query", {
+    provider: { capabilities: twoAudiences },
+    session: { store },
+  });
+  const first = await f.signIn({ resource: "https://api.test", scopes: ["read"] });
+  const login = await f.start(first.cookie, { resource: "https://other.test", scopes: ["read"] });
+  const consent = f.callback(login.location, login.cookie);
+  const response = await f.engine.finalize(
+    consent,
+    await f.engine.callback(consent, { provider: "oidc" }),
+  );
+  const cookie = cookies(response, login.cookie);
+  const other = createProviderSession({
+    ...f.options,
+    session: { ...f.options.session, store: backing },
+  });
+  cleanup.push(() => other.close());
+  f.advance(30_000);
+  const token = (resource: string, engine = f.engine) =>
+    engine.token(new Request(origin, { headers: { cookie } }), "oidc", {
+      resource,
+      scopes: ["read"],
+    });
+  return {
+    ...f,
+    cookie,
+    other,
+    token,
+    arm: () => {
+      armed = true;
+    },
+  };
+}
+
+it.each(["another audience renews", "a new login starts"])(
+  "delivers a renewed token when %s before delivery",
+  async (change) => {
+    const f: Awaited<ReturnType<typeof renewalFixture>> = await renewalFixture(async () => {
+      if (change === "a new login starts") await f.start(f.cookie, {}, f.other);
+      else await f.token("https://other.test", f.other);
+    });
+    f.arm();
+    await expect(f.token("https://api.test")).resolves.toBe("RENEWED_1");
+  },
+);
+
+it("renews different audiences from two engines at once", async () => {
+  const f = await renewalFixture();
+  const tokens = await Promise.all([
+    f.token("https://api.test"),
+    f.token("https://other.test", f.other),
+  ]);
+  expect(tokens.sort()).toEqual(["RENEWED_1", "RENEWED_2"]);
+  expect(f.refreshes()).toBe(2);
+});
+
+it("completes a renewal while a new login starts during the refresh request", async () => {
+  const f = await renewalFixture();
+  let release!: () => void;
+  f.delay(
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const pending = f.token("https://api.test");
+  void pending.catch(() => undefined);
+  try {
+    await expect.poll(() => f.refreshes(), { timeout: 1000 }).toBe(1);
+    await f.start(f.cookie, {}, f.other);
+  } finally {
+    release();
+  }
+  expect(await pending).toBe("RENEWED_1");
+});

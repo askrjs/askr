@@ -653,6 +653,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
               const transport = providerTransport(fetcher, signal, async () => {
                 await current();
               });
+              // Not cached: an outage must fail here, before the refresh is marked as started.
               const metadata = await waitFor(
                 providerMetadata(
                   provider,
@@ -661,7 +662,6 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                     await current();
                   },
                   signal,
-                  discovery,
                 ),
                 signal,
               );
@@ -1318,7 +1318,8 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                 };
                 const transport = providerTransport(fetcher, signal, current);
                 const metadata = await waitFor(
-                  providerMetadata(provider, transport, current, signal, discovery),
+                  // Not cached: an outage must fail here, before the refresh is marked as started.
+                  providerMetadata(provider, transport, current, signal),
                   signal,
                 );
                 await current();

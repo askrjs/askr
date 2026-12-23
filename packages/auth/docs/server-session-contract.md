@@ -37,8 +37,10 @@ providerLogout/revocation capabilities require their explicit endpoints. Presets
 may declare their documented discovery operation, but a missing/malformed remote
 endpoint fails safely as configuration before that operation, never as silent
 local-only success or an interaction-required login/consent outcome. A discovery
-document that passes these checks is reused by that session owner for one hour;
-failures are not cached, and JWKS is not cached with it.
+document that passes these checks is reused by that session owner for one hour
+for login, callback and logout. Token refresh and account checks always fetch it,
+so an outage fails before the refresh is marked as started. Failures are not
+cached, and JWKS is not cached with it.
 
 `resolve` returns a constructed `AuthContext`, never the private session record
 or provider token response. Its `session` is only `{id, subject, expiresAt}`.

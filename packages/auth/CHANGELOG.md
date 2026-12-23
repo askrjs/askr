@@ -25,9 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The built-in session store no longer checks every stored record on each read
   and write, so request time no longer grows with the number of sessions.
 - `createProviderSession` now reuses a provider's discovery document for an
-  hour instead of fetching it on every login, callback, refresh and logout.
-  Signing keys are still fetched as before. Restart to pick up a changed
-  endpoint sooner.
+  hour instead of fetching it on every login, callback and logout. Token
+  refresh and account checks still fetch it, so a provider outage is found
+  before the refresh token is used. Signing keys are still fetched as before.
+  Restart to pick up a changed endpoint sooner.
 - SAML responses whose base64 is wrapped over several lines are no longer
   rejected as malformed.
 - TOTP provisioning URIs now write spaces in the issuer as `%20`, so
@@ -42,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sign-in no longer fails when the provider's clock is slightly ahead of yours.
   ID tokens now allow 60 seconds of clock skew, and you can set
   `clockSkewSeconds` on `createOidcClient`, `validateOidcIdToken` or
-  `createProviderSession`; 0 restores the previous strict check. Other JWT
+  `createProviderSession`, from 0 to 300; 0 restores the previous strict check. Other JWT
   validation is unchanged.
 - Sign-in and token refresh without a session store no longer fail with
   `session-oversize` when the provider's tokens are long. The session cookie no
