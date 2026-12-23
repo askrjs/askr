@@ -6,7 +6,8 @@
 
 - Show the switch position, progress and slider values, and the current or
   selected tab, pill, nav item, pagination link, calendar day, select item and
-  command item in forced colors. Rendering outside forced colors is unchanged.
+  command item in forced colors. Disabled items stay grey, selected or not.
+  Rendering outside forced colors is unchanged.
 
 ## 0.7.0 - 2026-12-12
 

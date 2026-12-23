@@ -24,8 +24,8 @@ const STATES: readonly [name: string, one: string, other: string][] = [
   ],
   [
     "slider values",
-    `<div data-slot="slider" style="--ak-slider-percentage: 20%"><span data-slot="slider-track"><span data-slot="slider-range"></span><span data-slot="slider-thumb"></span></span></div>`,
-    `<div data-slot="slider" style="--ak-slider-percentage: 80%"><span data-slot="slider-track"><span data-slot="slider-range"></span><span data-slot="slider-thumb"></span></span></div>`,
+    `<div data-slot="slider" style="--ak-slider-percentage: 20%"><span data-slot="slider-track"><span data-slot="slider-range"></span></span></div>`,
+    `<div data-slot="slider" style="--ak-slider-percentage: 80%"><span data-slot="slider-track"><span data-slot="slider-range"></span></span></div>`,
   ],
   ...(
     [
@@ -59,6 +59,8 @@ for (const [name, one, other] of STATES) {
       await markup(`<div id="state" style="inline-size: 12rem; padding: 1rem">${html}</div>`);
       return root.locator("#state").screenshot({ animations: "disabled" });
     };
+    const fill = () =>
+      root.locator("#state > *").evaluate((element) => getComputedStyle(element).backgroundColor);
     const first = await shot(one);
     expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
     const second = await shot(other);
@@ -89,5 +91,15 @@ for (const [name, one, other] of STATES) {
     );
 
     expect(changed).toBeGreaterThan(60);
+    // Selection is a fill; a change of weight or corner shape alone is too faint.
+    if (name.startsWith("inactive")) {
+      const highlight = await root.evaluate((element) => {
+        const probe = document.createElement("div");
+        probe.style.color = "Highlight";
+        element.append(probe);
+        return getComputedStyle(probe).color;
+      });
+      expect(await fill()).toBe(highlight);
+    }
   });
 }

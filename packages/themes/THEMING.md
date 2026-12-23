@@ -1170,7 +1170,8 @@ The documented exceptions are state that only a fill can show: checkbox marks,
 pressed toggles, the switch position, progress and slider values, and the current
 or selected tab, pill, nav item, pagination link, calendar day, select item and
 command item. They use the system colors above, and `Highlight` with
-`HighlightText` for the selected state.
+`HighlightText` for the selected state. Disabled items stay `GrayText`, and a
+disabled selection is filled with it.
 
 Normal browser CI resolves every canonical pairing in light and dark mode.
 Chromium CI also runs a real forced-colors context, while the stylesheet and

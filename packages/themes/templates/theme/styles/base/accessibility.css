@@ -128,20 +128,48 @@
     background: HighlightText;
   }
 
-  :where([data-slot="switch"]:where([data-disabled], :disabled)) {
+  :where(
+    [data-slot="switch"]:where(
+      [data-disabled],
+      :disabled,
+      [aria-disabled="true"],
+      fieldset:disabled *
+    )
+  ) {
     background: Canvas;
     border-color: GrayText;
   }
 
-  :where([data-slot="switch"]:where([data-disabled], :disabled))::after {
+  :where(
+    [data-slot="switch"]:where(
+      [data-disabled],
+      :disabled,
+      [aria-disabled="true"],
+      fieldset:disabled *
+    )
+  )::after {
     background: GrayText;
   }
 
-  :where([data-slot="switch"][data-state="checked"]:where([data-disabled], :disabled)) {
+  :where(
+    [data-slot="switch"][data-state="checked"]:where(
+        [data-disabled],
+        :disabled,
+        [aria-disabled="true"],
+        fieldset:disabled *
+      )
+  ) {
     background: GrayText;
   }
 
-  :where([data-slot="switch"][data-state="checked"]:where([data-disabled], :disabled))::after {
+  :where(
+    [data-slot="switch"][data-state="checked"]:where(
+        [data-disabled],
+        :disabled,
+        [aria-disabled="true"],
+        fieldset:disabled *
+      )
+  )::after {
     background: Canvas;
   }
 
@@ -257,6 +285,73 @@
     [data-slot="command-item"]:is([data-selected="true"], [aria-selected="true"])
   ):focus-visible {
     outline-color: HighlightText;
+  }
+
+  /* Disabled items stay grey. A disabled selection keeps a fill, in grey. */
+  :where(
+    :is(.tab, [data-slot="tab"], .pill, [data-slot="pill"], .nav-item, .navbar-item),
+    [data-slot="nav-item"],
+    [data-slot="tabs-trigger"],
+    [data-slot="pagination-link"],
+    [data-slot="calendar-day"],
+    :is(.select-item, [data-slot="select-item"]),
+    [data-slot="command-item"]
+  ):where(
+    :disabled,
+    [aria-disabled="true"],
+    [data-disabled]:not([data-disabled="false"]),
+    fieldset:disabled :not(fieldset > legend:first-of-type *)
+  ) {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+
+  :where(
+    :is(.tab, [data-slot="tab"], .pill, [data-slot="pill"]):is(
+      [aria-current="page"],
+      [data-active="true"]
+    ),
+    :is(.nav-item, .navbar-item, [data-slot="nav-item"]):is(
+      [aria-current="page"],
+      [data-active="true"]
+    ),
+    [data-slot="tabs-trigger"]:is([data-state="active"], [data-active="true"]),
+    [data-slot="pagination-link"]:is([aria-current="page"], [data-active="true"]),
+    [data-slot="calendar-day"]:is(
+      [data-selected="true"],
+      [data-range-start="true"],
+      [data-range-middle="true"],
+      [data-range-end="true"]
+    ),
+    :is(.select-item, [data-slot="select-item"])[data-state="checked"],
+    [data-slot="command-item"]:is([data-selected="true"], [aria-selected="true"])
+  ):where(
+    :disabled,
+    [aria-disabled="true"],
+    [data-disabled]:not([data-disabled="false"]),
+    fieldset:disabled :not(fieldset > legend:first-of-type *)
+  ) {
+    background: GrayText;
+    color: Canvas;
+  }
+
+  :where(
+      :is(.tab, [data-slot="tab"], .pill, [data-slot="pill"], .nav-item, .navbar-item),
+      [data-slot="nav-item"],
+      [data-slot="tabs-trigger"],
+      [data-slot="pagination-link"],
+      [data-slot="calendar-day"],
+      :is(.select-item, [data-slot="select-item"]),
+      [data-slot="command-item"]
+    ):where(
+      :disabled,
+      [aria-disabled="true"],
+      [data-disabled]:not([data-disabled="false"]),
+      fieldset:disabled :not(fieldset > legend:first-of-type *)
+    )
+    * {
+    color: inherit;
   }
 
   :where([data-slot="calendar-day"][data-today="true"]) {
