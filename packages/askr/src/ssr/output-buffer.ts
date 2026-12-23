@@ -81,17 +81,34 @@ export class BufferedSink {
 /** Buffers output once a portal host appears so tokens can be resolved. */
 export class PortalSink {
   private buffered: string[] | null = null;
+  /** Characters passed straight to the sink, by this and earlier passes. */
+  readonly streamed: number;
+  private skip: number;
 
   constructor(
     private readonly sink: { write(html: string): void },
     private readonly references: ReferenceAttributes,
-    private readonly finalize: (html: string) => string
-  ) {}
+    private readonly finalize: (html: string) => string,
+    streamed = 0
+  ) {
+    this.streamed = this.skip = streamed;
+  }
 
   write(html: string): void {
     if (!html) return;
-    if (this.buffered) this.buffered.push(html);
-    else this.sink.write(html);
+    if (this.buffered) {
+      this.buffered.push(html);
+      return;
+    }
+    // A repeated pass writes the same start again; it is already sent.
+    if (this.skip) {
+      const sent = Math.min(this.skip, html.length);
+      this.skip -= sent;
+      html = html.slice(sent);
+      if (!html) return;
+    }
+    (this as { streamed: number }).streamed += html.length;
+    this.sink.write(html);
   }
 
   writePortalHost(token: string): void {

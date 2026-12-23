@@ -166,7 +166,7 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
   }
 
   const previousBoundary = instance.boundary;
-  instance.boundary = (error, relayed) => {
+  instance.boundary = (error, relayed, reported) => {
     const failed = slot.caught && Object.is(slot.resetKey, props.resetKey);
     // A failure while showing the fallback belongs to an outer boundary. A
     // portal host can render several failing writers before this boundary has
@@ -180,6 +180,8 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
       slot.error = error;
       slot.pending = true;
     }
+    // A server render repeats after portal content failed, and reports once.
+    if (reported) return true;
     try {
       props.onError?.(error);
     } catch (hookError) {

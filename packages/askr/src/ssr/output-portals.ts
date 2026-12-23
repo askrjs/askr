@@ -1,8 +1,5 @@
 import { comparePortalWriterOrder } from '../common/portal';
-import type {
-  SSRPortalWrite,
-  SSRPortalHostRegistration,
-} from '../common/render-context';
+import type { SSRPortalWrite } from '../common/render-context';
 import type { Owner } from '../core/reactive/owner';
 import type { RenderContext } from './context';
 
@@ -34,10 +31,7 @@ export function capturePortalWrites(ctx: RenderContext): () => void {
 export function resolvePortals(
   html: string,
   ctx: RenderContext,
-  renderWrite: (
-    write: SSRPortalWrite,
-    host: SSRPortalHostRegistration
-  ) => string
+  renderWrite: (write: SSRPortalWrite, hostToken: string) => string
 ): string {
   let resolved = html;
   const rendered = new Set<string>();
@@ -49,6 +43,9 @@ export function resolvePortals(
         if (rendered.has(host.token)) continue;
         found = true;
         rendered.add(host.token);
+        // A host that a boundary fallback discarded shows nothing, so nothing
+        // renders for it; an explicit one still counts as the host.
+        if (!resolved.includes(host.token)) continue;
         const active = host.automatic ? explicit.length === 0 : true;
         const content = active
           ? [...slot.writers.values()]
@@ -60,7 +57,7 @@ export function resolvePortals(
                   right.order
                 )
               )
-              .map((write) => renderWrite(write, host))
+              .map((write) => renderWrite(write, host.token))
               .join('')
           : '';
         // An unused automatic host renders nothing; a used one whose content
