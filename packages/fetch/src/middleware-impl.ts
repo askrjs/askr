@@ -155,13 +155,11 @@ export function retry(options: RetryOptions = {}): Middleware {
           ? fallback()
           : Math.min(parsedRetryAfter, maxRetryAfter);
       if (context.deadline !== undefined && Date.now() + wait >= context.deadline) break;
-      let request: Request;
-      try {
-        request = (replayable ?? context.request).clone();
-      } catch {
-        break;
-      }
-      // Discard the response only now that another attempt will replace it.
+      // A consumed request cannot be sent again.
+      const source = replayable ?? context.request;
+      if (source.bodyUsed) break;
+      // Discard the response only now that another attempt will replace it, and before
+      // the wait so that its connection is not held.
       const discarded = result.response?.body;
       if (discarded) void discarded.cancel().catch(() => {});
       const ready = await new Promise<boolean>((resolve) => {
@@ -186,6 +184,13 @@ export function retry(options: RetryOptions = {}): Middleware {
           headers: new Headers(),
           url: context.request.url,
         };
+      // Copy only after the wait: a copy listens to the signal for as long as it lives.
+      let request: Request;
+      try {
+        request = source.clone();
+      } catch {
+        break;
+      }
       result = await next(Object.freeze({ ...context, attempt, request }));
     }
     return result;

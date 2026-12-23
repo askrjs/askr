@@ -420,3 +420,25 @@ describe("retry after discarding a streamed error body", () => {
     expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
 });
+
+describe("retry back-off", () => {
+  it("should not hold a copy of the request while waiting", async () => {
+    // A copy listens to the request's abort signal for as long as it lives.
+    const clone = vi.spyOn(Request.prototype, "clone");
+    const cancel = vi.fn();
+    const transport = vi.fn(
+      async () => new Response(new ReadableStream({ cancel }), { status: 503 }),
+    );
+    const pending = createFetch({
+      fetch: transport,
+      middleware: [retry({ attempts: 2, delay: () => 1000 })],
+    })({ url: "https://example.test", response: text() });
+    await settle();
+    expect(transport).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalled();
+    expect(clone).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    await pending;
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+});
