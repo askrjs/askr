@@ -24,7 +24,7 @@ import { Pass } from '../core/dom/pass';
 import { createRoot, type Root } from '../core/dom/root';
 import type { HydrationOptions } from '../core/dom/hydration';
 import { ROOT, type Parent } from '../core/dom/tree';
-import { flushSync } from '../core/reactive/scheduler';
+import { flushSync, getHeldBatchCount } from '../core/reactive/scheduler';
 import { validateCspNonce } from '../csp-nonce';
 import {
   assertDataRuntimeActive,
@@ -191,6 +191,8 @@ export interface MountOptions {
   hydrate?: boolean;
   /** How hydration treats server markup: strict attributes, mismatch reports. */
   hydrateOptions?: HydrationOptions;
+  /** Navigation is registered for this root once it has mounted. */
+  routed?: boolean;
   /** Runs after the render commits, before the work it scheduled flushes. */
   onCommit?: () => void;
 }
@@ -209,9 +211,10 @@ export function finishCommit(work: () => void): void {
 
 /**
  * Commit the app's view. Throws when nothing was committed; an app that
- * fails that way on its first render is removed.
+ * fails that way on its first render is removed. A failing ref is reported for
+ * a routed app, which still has to start its navigation, and thrown otherwise.
  */
-function commitView(app: AppRoot, created: boolean): void {
+function commitView(app: AppRoot, created: boolean, routed: boolean): void {
   let prepared: ReturnType<Root['prepare']>;
   try {
     prepared = app.root.prepare(app.view());
@@ -227,7 +230,18 @@ function commitView(app: AppRoot, created: boolean): void {
     }
     throw error;
   }
-  finishCommit(() => prepared.publish());
+  if (routed) finishCommit(() => prepared.publish());
+  else prepared.publish();
+}
+
+/**
+ * Render what a commit scheduled. A failure is reported for a routed app, and
+ * for a write by a handler or `batch()` during the commit, which would have
+ * been reported like any handler's. Anything else is thrown to the caller.
+ */
+function flushCommit(routed: boolean, heldBefore: number): void {
+  if (routed || getHeldBatchCount() !== heldBefore) finishCommit(flushSync);
+  else flushSync();
 }
 
 /** Mount `component` at `rootElement`, or re-render the app already there. */
@@ -263,9 +277,11 @@ export function mountOrUpdate(
   if (typeof options?.cleanupStrict === 'boolean') {
     app.cleanupStrict = options.cleanupStrict;
   }
-  commitView(app, created);
+  const routed = options?.routed === true || app.routed;
+  const heldBefore = getHeldBatchCount();
+  commitView(app, created, routed);
   options?.onCommit?.();
-  finishCommit(flushSync);
+  flushCommit(routed, heldBefore);
   if (replacingIsland) {
     const callbacks = Array.from(app.callbacks);
     app.callbacks.clear();
@@ -326,7 +342,8 @@ export function activateHydrationBoundary(
     for (const failure of pass.discard()) reportUncaughtErrorLater(failure);
     throw clarifyRenderOverflow(error);
   }
-  finishCommit(() => pass.commit());
+  pass.commit();
+  // A caller retries a throwing activation; this one has committed.
   finishCommit(flushSync);
   return true;
 }
@@ -376,13 +393,14 @@ export function replaceDataRuntime(
     app.appRuntime = previous;
     throw error;
   }
+  const heldBefore = getHeldBatchCount();
   try {
     prepared.publish();
   } catch (error) {
     if (prepared.aborted) app.appRuntime = previous;
     throw error;
   }
-  finishCommit(flushSync);
+  flushCommit(app.routed, heldBefore);
 }
 
 /** Check whether an app is currently mounted at `root`. */

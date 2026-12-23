@@ -296,6 +296,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
       return withHydrationRenderData(() =>
         mountOrUpdate(args[0], args[1], {
           ...args[2],
+          routed: true,
           cspNonce: config.cspNonce,
           hydrate: true,
           hydrateOptions: hydrationOptions,

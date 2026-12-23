@@ -181,6 +181,7 @@ const queued = new Set<Job>();
 let flushing = false;
 let batchDepth = 0;
 let holdDepth = 0;
+let heldBatches = 0;
 let kickScheduled = false;
 let droppingQueued = false;
 let flushVersion = 0;
@@ -279,6 +280,7 @@ export function batch<T>(fn: () => T): T {
   }
 
   batchDepth--;
+  if (batchDepth === 0 && holdDepth > 0 && queued.size > 0) heldBatches++;
   let flushError: unknown;
   let flushFailed = false;
   if (batchDepth === 0 && holdDepth === 0 && !flushing && queued.size > 0) {
@@ -322,6 +324,15 @@ export function holdFlushes<T>(work: () => T): T {
     // A batch that ended inside the work queued without asking for a flush.
     if (--holdDepth === 0 && queued.size > 0) kick();
   }
+}
+
+/**
+ * How many batches have left their flush to the commit they ran inside. A
+ * caller that flushes for its commit compares this to tell whether a handler
+ * or `batch()` wrote during it.
+ */
+export function getHeldBatchCount(): number {
+  return heldBatches;
 }
 
 /** Drain every queued job now. Nested calls during a flush are no-ops. */

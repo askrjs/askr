@@ -160,6 +160,7 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
               params: resolved.params,
             }),
       {
+        routed: true,
         cleanupStrict: config.cleanupStrict,
         appRuntime,
         cspNonce: config.cspNonce,

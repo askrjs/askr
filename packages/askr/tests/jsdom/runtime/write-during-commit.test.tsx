@@ -372,6 +372,38 @@ describe('state writes during a commit', () => {
     expect(String(reported[0])).toContain('broken on update');
   });
 
+  it('should still throw a failing ref from an update of a mounted island', () => {
+    function Ready() {
+      return <p>ready</p>;
+    }
+    function Broken() {
+      return (
+        <input
+          ref={(el) => {
+            if (el) throw new Error('ref failed');
+          }}
+        />
+      );
+    }
+    createIsland({ root: container, component: Ready });
+    expect(() => createIsland({ root: container, component: Broken })).toThrow(
+      'ref failed'
+    );
+    expect(container.querySelector('input')).not.toBeNull();
+  });
+
+  it('should still throw from an island when a ref writes state that cannot render', () => {
+    function Broken() {
+      const broken = state(false);
+      if (broken()) throw new Error('broken by ref');
+      return <p ref={(el) => el && broken.set(true)}>first</p>;
+    }
+    expect(() => createIsland({ root: container, component: Broken })).toThrow(
+      'broken by ref'
+    );
+    expect(container.textContent).toBe('first');
+  });
+
   it('should leave no app behind when the first render throws', () => {
     function Broken(): never {
       throw new Error('first render');
