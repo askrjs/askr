@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is open by default hydrates with markup verification on when positioning
   moves it to another side. `data-side` takes the resolved side a microtask
   after positioning, still before the next paint.
+- `Home` and `End` now move to the first and last enabled item in `Select`,
+  `Dropdown` and `Menubar`, on menubar triggers and in menus and submenus.
+  `Menu` leaves both keys to a text field in its content and to the browser
+  when `Ctrl`, `Alt` or `Meta` is held, and reaches the ends of a virtualized
+  list rather than of its mounted rows.
 - An `AvatarImage` that loaded or failed before hydration now shows that result
   and calls `onLoadingStatusChange`, which is no longer repeated when the avatar
   re-renders. A `loading="lazy"` avatar loads when it nears the viewport instead

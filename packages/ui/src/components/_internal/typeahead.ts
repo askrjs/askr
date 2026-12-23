@@ -66,18 +66,21 @@ function resolvePrintableKey(event: KeyboardEvent): string | null {
     return null;
   }
 
-  const target = event.target;
-
-  if (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLSelectElement ||
-    target instanceof HTMLTextAreaElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
-  ) {
+  if (isTextEntryTarget(event.target)) {
     return null;
   }
 
   return event.key.toLowerCase();
+}
+
+/** A form field or editable region, where keys keep their normal meaning. */
+export function isTextEntryTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLSelectElement ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
 }
 
 function resolveSearchQuery(search: string): string {

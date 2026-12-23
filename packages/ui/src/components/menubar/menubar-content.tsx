@@ -8,7 +8,7 @@ import {
   registerRenderedPartId,
   setSsrIdAssociation,
 } from '../_internal/ssr-id-association';
-import { rovingFocus } from '../_internal/roving-focus';
+import { handleBoundaryKeyDown, rovingFocus } from '../_internal/roving-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
 import {
@@ -314,6 +314,14 @@ function renderMenubarSurfaceContent(
         return;
       }
 
+      handleBoundaryKeyDown(event, {
+        itemCount,
+        isDisabled: (index) => disabledItemIndexes.includes(index),
+        onNavigate: (index) => {
+          contentContext.setCurrentIndex(index);
+          contentContext.focusItem(index);
+        },
+      });
       nav.container.onKeyDown?.(event);
 
       if (event.defaultPrevented) {

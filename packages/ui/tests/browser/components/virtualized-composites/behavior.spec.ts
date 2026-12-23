@@ -49,6 +49,29 @@ test.describe('virtualized composite navigation', () => {
     });
   }
 
+  for (const name of ['Menu', 'Select', 'Dropdown', 'Menubar']) {
+    test(`should move ${name} focus to both ends of the dataset with End and Home`, async ({
+      page,
+      render,
+      run,
+    }) => {
+      await render('compositeBeyondWindow', { name });
+      await run('scrollTo', 800);
+      await run('click', 'Item 42');
+      await run('focus', 'Item 42');
+
+      await page.keyboard.press('End');
+      await expect
+        .poll(() => windowedNavigation(run))
+        .toEqual({ startsBeyond40: true, activeText: 'Item 99' });
+
+      await page.keyboard.press('Home');
+      await expect
+        .poll(() => windowedNavigation(run))
+        .toEqual({ startsBeyond40: false, activeText: 'Item 0' });
+    });
+  }
+
   test('should preserve dataset indices inside a virtualized Menubar menu surface', async ({
     page,
     render,

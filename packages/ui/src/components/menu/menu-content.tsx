@@ -4,6 +4,7 @@ import { nativeRef } from '../_internal/native-ref';
 import { Slot } from '@askrjs/askr/foundations/structures';
 import { mergeComponentProps } from '../_internal/component-props';
 import { moveFocusOutsideCompositeWithTab } from '../_internal/focus';
+import { handleBoundaryKeyDown } from '../_internal/roving-focus';
 import {
   omitMenuStateAriaProps,
   readMenuRootContext,
@@ -41,21 +42,17 @@ export function MenuContent(props: MenuContentProps | MenuContentAsChildProps) {
         return;
       }
 
-      if (event.key === 'Home' || event.key === 'End') {
-        const enabledItems = root.resolvedState.items.filter(
-          (item) => !item.disabled
-        );
-        const item =
-          event.key === 'Home'
-            ? enabledItems[0]
-            : enabledItems[enabledItems.length - 1];
-
-        if (item) {
-          event.preventDefault();
-          root.setCurrentIndex(item.index);
-          root.focusItem(item.index);
-          return;
-        }
+      handleBoundaryKeyDown(event, {
+        itemCount: root.resolvedState.itemCount,
+        isDisabled: (index) =>
+          root.resolvedState.disabledIndexes.includes(index),
+        onNavigate: (index) => {
+          root.setCurrentIndex(index);
+          root.focusItem(index);
+        },
+      });
+      if (event.defaultPrevented) {
+        return;
       }
 
       root.navigation.container.onKeyDown?.(event);

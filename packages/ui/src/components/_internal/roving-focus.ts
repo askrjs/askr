@@ -2,6 +2,7 @@ import type {
   RovingFocusOptions,
   RovingFocusResult,
 } from '@askrjs/askr/foundations/interactions';
+import { isTextEntryTarget } from './typeahead';
 
 type RovingFocusKeyEvent = Parameters<
   RovingFocusResult['container']['onKeyDown']
@@ -82,6 +83,40 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocusResult {
       'data-roving-index': index,
     }),
   };
+}
+
+/**
+ * Moves to the first enabled item on Home and the last on End. Modified keys
+ * stay with the browser, and a text field keeps its caret keys.
+ */
+export function handleBoundaryKeyDown(
+  event: KeyboardEvent,
+  options: Pick<RovingFocusOptions, 'itemCount' | 'isDisabled' | 'onNavigate'>
+): void {
+  if (
+    (event.key !== 'Home' && event.key !== 'End') ||
+    event.defaultPrevented ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    isTextEntryTarget(event.target)
+  ) {
+    return;
+  }
+
+  const { itemCount, isDisabled, onNavigate } = options;
+  const step = event.key === 'Home' ? 1 : -1;
+
+  for (
+    let index = step === 1 ? 0 : itemCount - 1;
+    index >= 0 && index < itemCount;
+    index += step
+  ) {
+    if (isDisabled?.(index)) continue;
+    event.preventDefault();
+    onNavigate?.(index);
+    return;
+  }
 }
 
 function resolveTextDirection(event: RovingFocusKeyEvent): 'ltr' | 'rtl' {
