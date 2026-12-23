@@ -17,7 +17,7 @@
 
   Registered queries and `sql` expressions still return what the driver reads.
 
-- Refuse writes in a SQLite transaction opened with `readOnly: true`. They were committed.
+- Refuse writes in a SQLite transaction opened with `readOnly: true`, and in a nested one on both databases. They were committed.
 - Cancel a running PostgreSQL query when its `signal` aborts, over a second connection outside the pool. The query ran to its end before. A query that finishes before the cancellation arrives still resolves.
 - Read PostgreSQL histories that have what a definition cannot declare, such as `ON DELETE CASCADE`, deferrable constraints or column collations, instead of refusing them. Each is reported as a warning. `generate` stops before a change that would drop or alter one.
 - Wait for the PostgreSQL migration lock by asking for it repeatedly instead of blocking on it. `statement_timeout` and `lock_timeout` no longer end the wait; set `lockTimeoutMs`, or `--lock-timeout-ms` in the CLI, or pass `signal`. A limit that is negative or not finite is rejected. `migration apply` also waits for a running apply before it prints its plan.

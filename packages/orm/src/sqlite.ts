@@ -413,7 +413,9 @@ class SqliteAdapter implements DatabaseAdapter {
         current.nestedQueue
           .run(async () => {
             current.ended.throwIfAborted();
-            return this.currentOwner() ? { result: await this.nested(callback) } : undefined;
+            return this.currentOwner()
+              ? { result: await this.nested(callback, options) }
+              : undefined;
           }, signal)
           .then((completed) =>
             completed ? completed.result : this.transaction(callback, options),
@@ -505,7 +507,10 @@ class SqliteAdapter implements DatabaseAdapter {
     }
   }
 
-  private async nested<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {
+  private async nested<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions | undefined,
+  ): Promise<T> {
     this.assertOpen();
     this.settleStreams();
     const name = `askr_${++this.savepoint}`;
@@ -513,7 +518,9 @@ class SqliteAdapter implements DatabaseAdapter {
     // A savepoint would begin a deferred transaction, which SQLite may refuse to upgrade.
     const immediate = this.migrating && !this.database.isTransaction;
     this.database.exec(immediate ? "BEGIN IMMEDIATE" : `SAVEPOINT ${name}`);
+    let allowWrites: (() => void) | undefined;
     try {
+      if (options?.readOnly) allowWrites = this.refuseWrites();
       const result = await this.withOwner(() => callback(this));
       parent?.ended.throwIfAborted();
       this.database.exec(immediate ? "COMMIT" : `RELEASE SAVEPOINT ${name}`);
@@ -528,6 +535,8 @@ class SqliteAdapter implements DatabaseAdapter {
         }
       }
       throw error;
+    } finally {
+      allowWrites?.();
     }
   }
 

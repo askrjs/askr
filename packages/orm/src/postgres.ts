@@ -280,7 +280,7 @@ class PgAdapter implements DatabaseAdapter {
       parent.queue.run(async () => {
         parent.ended.throwIfAborted();
         return parent.inTransaction
-          ? this.savepoint(client, parent, callback)
+          ? this.savepoint(client, parent, callback, options)
           : this.begin(client, parent, callback, options);
       }, signal),
     );
@@ -313,10 +313,13 @@ class PgAdapter implements DatabaseAdapter {
     client: CheckedOutClient,
     parent: Scope,
     callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions,
   ): Promise<T> {
     const savepoint = `askr_${Math.random().toString(36).slice(2)}`;
     await client.query(`SAVEPOINT ${savepoint}`);
     try {
+      // PostgreSQL restores the setting when the savepoint ends.
+      if (options.readOnly) await client.query("SET LOCAL transaction_read_only = on");
       parent.ended.throwIfAborted();
       const value = await this.level(client, parent, callback);
       parent.ended.throwIfAborted();

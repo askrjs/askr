@@ -21,6 +21,8 @@ The runtime and tooling adapters are deliberately separate.
   cancellation arrives still resolves. SQLite runs synchronously, so there the
   signal is only checked before the query starts, and `timeoutMs` is ignored.
   `isolation` is ignored on SQLite, whose transactions are serializable.
+- A nested transaction opened with `readOnly: true` refuses writes until it ends,
+  including those made through an outer client meanwhile.
 - `session` pins a physical database session.
 - `migrationLock` holds the dialect lock for the full plan and apply operation:
   PostgreSQL uses an advisory lock and SQLite uses its serialized connection.

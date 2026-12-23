@@ -131,3 +131,38 @@ describe("SQLite transaction options", () => {
     });
   });
 });
+
+const dialects = ["sqlite", ...(postgresUrl ? (["postgres"] as const) : [])] as const;
+
+describe.each(dialects)("nested read-only transaction on %s", (dialect) => {
+  const databases = scratchDatabases("nested");
+  beforeAll(async () => {
+    if (dialect === "postgres") await databases.reset();
+  });
+  afterAll(async () => {
+    if (dialect === "postgres") await databases.drop();
+  });
+
+  it("refuses writes inside it, and only there", async () => {
+    const adapter = await (
+      dialect === "sqlite" ? sqlite({ filename: ":memory:" }) : postgres({ url: databases.url })
+    ).open();
+    await adapter.execute({ text: "CREATE TABLE items (id integer primary key)", values: [] });
+    const db = createDatabaseClient({ items }, adapter);
+    await db.transaction(async (tx) => {
+      await tx.items.insert({ id: 1 });
+      await expect(
+        tx.transaction((inner) => inner.items.insert({ id: 2 }), { readOnly: true }),
+      ).rejects.toThrow(/read-?\s?only/);
+      await expect(
+        tx.transaction((inner) => inner.items.all(), { readOnly: true }),
+      ).resolves.toHaveLength(1);
+      await tx.items.insert({ id: 3 });
+    });
+    await expect(db.items.orderBy((refs) => refs.items.id).execute()).resolves.toEqual([
+      { id: 1 },
+      { id: 3 },
+    ]);
+    await adapter.close!();
+  });
+});
