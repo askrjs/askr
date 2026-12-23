@@ -15,6 +15,13 @@ function captureLifecycleOwner(): () => OwnershipRecord | null {
 function ownCleanup(owner: OwnershipRecord, cleanup: () => void): void {
   owner.onCleanup(cleanup);
 }
+import type { ComponentInstance } from '../core/api/hooks';
+import {
+  createEventTimer,
+  type CreateTimer,
+  type EdgeOptions,
+  type EventTimer,
+} from './event-timer';
 import { isPromiseLike } from '../common/promise';
 import { reportUncaughtError } from '../common/report-error';
 import { noopEventListener, noopEventListenerWithFlush } from './noop';
@@ -28,7 +35,6 @@ export type RetryOutcome<T> =
 
 // Platform-specific timer handle types
 type TimeoutHandle = ReturnType<typeof setTimeout> | null;
-type EventInvoke = (thisArg: unknown, args: unknown[]) => void;
 // rAF may fall back to setTimeout in some environments/tests, include both
 type RafHandle =
   | ReturnType<typeof requestAnimationFrame>
@@ -108,19 +114,88 @@ export function scheduleEventHandler(handler: EventListener): EventListener {
   };
 }
 
-function enqueueEventHandler(handler: EventListener): EventInvoke {
-  return (_thisArg, [event, owner]) => {
-    enqueueOwnedHandler(
-      handler,
-      event as Event,
-      owner as OwnershipRecord | null
-    );
-  };
+const deliverToOwner = (
+  event: Event,
+  owner: OwnershipRecord | null,
+  handler: EventListener
+) => enqueueOwnedHandler(handler, event, owner);
+
+/**
+ * The timer behind one event wrapper. A wrapper created during a component
+ * render shares its component's single cleanup; one created elsewhere is
+ * cancelled with the current lifecycle owner.
+ */
+function eventTimer(
+  instance: ComponentInstance | null,
+  kind: string,
+  createTimer: CreateTimer,
+  handler: EventListener,
+  ms: number,
+  options?: EdgeOptions
+): EventTimer<OwnershipRecord | null> {
+  const timer = createEventTimer(
+    instance,
+    kind,
+    createTimer,
+    deliverToOwner,
+    handler,
+    ms,
+    options
+  );
+  if (!instance) {
+    const owner = getCurrentLifecycleOwner();
+    if (owner) ownCleanup(owner, timer.cancel);
+  }
+  return timer;
 }
+
+/** A timer that runs once per animation frame with the latest call. */
+const createFrameTimer: CreateTimer = (invoke) => {
+  let frameId: RafHandle = null;
+  let lastArgs: unknown[] | null = null;
+
+  return {
+    idle: () => frameId === null,
+    call(_thisArg, args) {
+      lastArgs = args;
+      if (frameId !== null) return;
+      const rAF =
+        typeof requestAnimationFrame !== 'undefined'
+          ? requestAnimationFrame
+          : (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 16);
+
+      frameId = rAF(() => {
+        frameId = null;
+        const pending = lastArgs;
+        lastArgs = null;
+        if (pending) invoke(null, pending);
+      });
+    },
+    cancel() {
+      if (frameId !== null) {
+        // If frameId is numeric and cancelAnimationFrame is available, use it;
+        // otherwise fall back to clearTimeout for the setTimeout fallback.
+        if (
+          typeof cancelAnimationFrame !== 'undefined' &&
+          typeof frameId === 'number'
+        ) {
+          cancelAnimationFrame(frameId);
+        } else {
+          clearTimeout(frameId as ReturnType<typeof setTimeout>);
+        }
+        frameId = null;
+      }
+      lastArgs = null;
+    },
+  };
+};
 
 // ---------- Event handlers ----------
 
-/** Wrap an event handler so rapid events are coalesced and delayed by `ms`. */
+/**
+ * Wrap an event handler so rapid events are coalesced and delayed by `ms`.
+ * A wrapper set directly as an event prop keeps its timer across renders.
+ */
 export function debounceEvent(
   ms: number,
   handler: EventListener,
@@ -133,25 +208,32 @@ export function debounceEvent(
   }
 
   const resolveOwner = captureLifecycleOwner();
-  const debouncer = createDebouncer(enqueueEventHandler(handler), ms, options);
+  const timer = eventTimer(
+    inst,
+    'debounce',
+    createDebouncer,
+    handler,
+    ms,
+    options
+  );
 
   const debounced = function (this: unknown, ev: Event) {
     // Disallow using returned handler during render
     throwIfDuringRender();
-    debouncer.call(null, [ev, resolveOwner()]);
+    timer.call(ev, resolveOwner());
   } as EventListener & { cancel(): void; flush(): void };
 
-  debounced.cancel = debouncer.cancel;
-  debounced.flush = debouncer.flush;
-
-  // Auto-cleanup when the creating component (or committed work) unmounts
-  const owner = inst ?? getCurrentLifecycleOwner();
-  if (owner) ownCleanup(owner, debounced.cancel);
+  debounced.cancel = timer.cancel;
+  debounced.flush = timer.flush;
+  timer.attach(debounced);
 
   return debounced;
 }
 
-/** Wrap an event handler so it runs at most once per `ms` interval. */
+/**
+ * Wrap an event handler so it runs at most once per `ms` interval.
+ * A wrapper set directly as an event prop keeps its timer across renders.
+ */
 export function throttleEvent(
   ms: number,
   handler: EventListener,
@@ -163,22 +245,31 @@ export function throttleEvent(
   }
 
   const resolveOwner = captureLifecycleOwner();
-  const throttler = createThrottler(enqueueEventHandler(handler), ms, options);
+  const timer = eventTimer(
+    inst,
+    'throttle',
+    createThrottler,
+    handler,
+    ms,
+    options
+  );
 
   const throttled = function (this: unknown, ev: Event) {
     throwIfDuringRender();
-    throttler.call(null, [ev, resolveOwner()]);
+    timer.call(ev, resolveOwner());
   } as EventListener & { cancel(): void };
 
-  throttled.cancel = throttler.cancel;
-
-  const owner = inst ?? getCurrentLifecycleOwner();
-  if (owner) ownCleanup(owner, throttled.cancel);
+  throttled.cancel = timer.cancel;
+  timer.attach(throttled);
 
   return throttled;
 }
 
-/** Wrap an event handler so it runs at most once per animation frame, using the latest event. */
+/**
+ * Wrap an event handler so it runs at most once per animation frame, using the
+ * latest event. A wrapper set directly as an event prop keeps its pending
+ * frame across renders.
+ */
 export function rafEvent(
   handler: EventListener
 ): EventListener & { cancel(): void } {
@@ -188,55 +279,15 @@ export function rafEvent(
   }
 
   const resolveOwner = captureLifecycleOwner();
-  let frameId: RafHandle = null;
-  let lastEvent: Event | null = null;
-  let lastOwner: OwnershipRecord | null = null;
-
-  const scheduleFrame = () => {
-    const rAF =
-      typeof requestAnimationFrame !== 'undefined'
-        ? requestAnimationFrame
-        : (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 16);
-
-    frameId = rAF(() => {
-      frameId = null;
-      if (lastEvent) {
-        const ev = lastEvent;
-        const owner = lastOwner;
-        lastEvent = null;
-        lastOwner = null;
-        enqueueOwnedHandler(handler, ev, owner);
-      }
-    });
-  };
+  const timer = eventTimer(inst, 'raf', createFrameTimer, handler, 0);
 
   const fn = function (this: unknown, ev: Event) {
     throwIfDuringRender();
-    lastEvent = ev;
-    lastOwner = resolveOwner();
-    if (frameId === null) scheduleFrame();
+    timer.call(ev, resolveOwner());
   } as EventListener & { cancel(): void };
 
-  fn.cancel = () => {
-    if (frameId !== null) {
-      // If frameId is numeric and cancelAnimationFrame is available, use it;
-      // otherwise fall back to clearTimeout for the setTimeout fallback.
-      if (
-        typeof cancelAnimationFrame !== 'undefined' &&
-        typeof frameId === 'number'
-      ) {
-        cancelAnimationFrame(frameId);
-      } else {
-        clearTimeout(frameId as ReturnType<typeof setTimeout>);
-      }
-      frameId = null;
-    }
-    lastEvent = null;
-    lastOwner = null;
-  };
-
-  const owner = inst ?? getCurrentLifecycleOwner();
-  if (owner) ownCleanup(owner, fn.cancel);
+  fn.cancel = timer.cancel;
+  timer.attach(fn);
 
   return fn;
 }

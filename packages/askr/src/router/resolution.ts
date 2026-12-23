@@ -55,6 +55,7 @@ import { withPageFramework } from '../common/page-render-envelope';
 import {
   checkAccessDecision,
   exposeRedirectDecision,
+  markRouterRedirect,
   redirectDecision,
 } from './policy';
 import { formatNavigationUrl, resolveNavigationUrl } from '../common/url';
@@ -690,16 +691,20 @@ function mapAuthDecision(
     context
   );
   const finalize = (path: PathTarget): AccessDecision =>
-    redirectDecision(
-      path,
-      {
-        replace:
-          decision.reason === 'unauthenticated' ? context.mode === 'spa' : true,
-      },
-      (href) =>
-        decision.reason === 'unauthenticated'
-          ? appendNext(href, context.href)
-          : href
+    markRouterRedirect(
+      redirectDecision(
+        path,
+        {
+          replace:
+            decision.reason === 'unauthenticated'
+              ? context.mode === 'spa'
+              : true,
+        },
+        (href) =>
+          decision.reason === 'unauthenticated'
+            ? appendNext(href, context.href)
+            : href
+      )
     );
   return isPromiseLike(target)
     ? Promise.resolve(target).then(finalize)
@@ -952,7 +957,11 @@ function resolveRouteRequestInternal(
           );
         return null;
       }
-      return { kind: 'redirect', to: recovery.href, replace: true };
+      return markRouterRedirect({
+        kind: 'redirect',
+        to: recovery.href,
+        replace: true,
+      });
     };
     // A server render shows a declared error component for a failing route.
     const serverErrors =

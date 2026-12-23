@@ -34,6 +34,7 @@ const IDLE: NavigationState = Object.freeze({
 let snapshot: NavigationState = IDLE;
 let pendingRequest: number | null = null;
 let pendingTo: string | null = null;
+let pendingHistory: 'push' | 'replace' = 'replace';
 let blockedTo: string | null = null;
 const source = createSource();
 
@@ -56,10 +57,26 @@ function publish(): void {
 onRouteRevalidationChange(publish);
 
 /** The navigation request `id` is waiting on resolution of `to`. */
-export function beginPendingNavigation(id: number, to: string): void {
+export function beginPendingNavigation(
+  id: number,
+  to: string,
+  history: 'push' | 'replace'
+): void {
+  pendingHistory = history;
   pendingRequest = id;
   pendingTo = to;
   publish();
+}
+
+/**
+ * How a redirect of the pending navigation to `to` writes history. A push that
+ * has not committed has no entry yet; anything else is about the page on
+ * screen and replaces.
+ */
+export function pendingNavigationHistory(to: string): 'push' | 'replace' {
+  return pendingRequest !== null && pendingTo === to
+    ? pendingHistory
+    : 'replace';
 }
 
 /** Resolution of request `id` finished; a newer request keeps its own state. */
