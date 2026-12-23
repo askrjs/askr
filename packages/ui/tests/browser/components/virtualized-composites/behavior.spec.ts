@@ -72,6 +72,50 @@ test.describe('virtualized composite navigation', () => {
     });
   }
 
+  for (const name of [
+    'Menu',
+    'Select',
+    'Dropdown',
+    'Menubar',
+    'Menubar menu',
+    'Menubar submenu',
+  ]) {
+    const cases = [
+      { key: 'End', from: 9999, to: 9999, start: 2, end: 9998 },
+      { key: 'Home', from: 0, to: 0, start: 9999, end: 1 },
+      { key: 'End', from: 9700, to: 9999, start: 2, end: 9699 },
+      { key: 'Home', from: 0, to: 299, start: 9999, end: 300 },
+      // Nothing else is enabled.
+      { key: 'End', from: 3, to: 9999, start: 2, end: 2 },
+    ];
+    for (const { key, from, to, start, end } of cases) {
+      test(`should step ${name} past disabled rows on ${key} (${from}-${to})`, async ({
+        page,
+        render,
+        run,
+      }) => {
+        await render('disabledBoundary', { name, from, to });
+        expect(await run('start', start)).toBe(`Item ${start}`);
+
+        await page.keyboard.press(key);
+
+        await expect
+          .poll(() => run('focused'), { timeout: 30_000 })
+          .toEqual({ text: `Item ${end}`, lost: 0 });
+        // Later frames must not move focus again, and keys still work.
+        await page.waitForTimeout(300);
+        expect(await run('focused')).toEqual({ text: `Item ${end}`, lost: 0 });
+        const next = name === 'Menubar' ? 'ArrowLeft' : 'ArrowUp';
+        if (end > 300) {
+          await page.keyboard.press(next);
+          await expect
+            .poll(() => run('focused'))
+            .toEqual({ text: `Item ${end - 1}`, lost: 0 });
+        }
+      });
+    }
+  }
+
   test('should preserve dataset indices inside a virtualized Menubar menu surface', async ({
     page,
     render,

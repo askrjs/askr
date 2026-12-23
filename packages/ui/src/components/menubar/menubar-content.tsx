@@ -8,7 +8,8 @@ import {
   registerRenderedPartId,
   setSsrIdAssociation,
 } from '../_internal/ssr-id-association';
-import { handleBoundaryKeyDown, rovingFocus } from '../_internal/roving-focus';
+import { rovingFocus } from '../_internal/roving-focus';
+import { handleBoundaryKeyDown } from '../_internal/boundary-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
 import {
@@ -316,7 +317,7 @@ function renderMenubarSurfaceContent(
 
       handleBoundaryKeyDown(event, {
         itemCount,
-        isDisabled: (index) => disabledItemIndexes.includes(index),
+        collection: getCompositeCollection(contentContext.contentId),
         onNavigate: (index) => {
           contentContext.setCurrentIndex(index);
           contentContext.focusItem(index);

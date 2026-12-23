@@ -47,14 +47,18 @@ const byText = (text: string) =>
 
 const active = () => document.activeElement?.textContent?.trim();
 
-async function press(key: string, init: KeyboardEventInit = {}) {
+async function press(
+  key: string,
+  init: KeyboardEventInit = {},
+  target: Element = document.activeElement!
+) {
   const event = new KeyboardEvent('keydown', {
     key,
     bubbles: true,
     cancelable: true,
     ...init,
   });
-  document.activeElement!.dispatchEvent(event);
+  target.dispatchEvent(event);
   await settle();
   return event;
 }
@@ -185,6 +189,69 @@ describe.each(families)('%s Home and End', (name, render) => {
         expect(event.defaultPrevented).toBe(false);
         expect(active()).toBe('Two');
       }
+    }
+  );
+
+  function content() {
+    return byText('Two').closest<HTMLElement>(
+      '[role="menu"], [role="listbox"]'
+    )!;
+  }
+
+  test('should leave the keys to a text field inside a shadow root', async () => {
+    await open();
+    const host = content().appendChild(document.createElement('div'));
+    const field = document.createElement('input');
+    host.attachShadow({ mode: 'open' }).append(field);
+    field.focus();
+
+    for (const key of ['Home', 'End']) {
+      const event = await press(key, { composed: true }, field);
+      expect(event.defaultPrevented).toBe(false);
+      expect(host.shadowRoot!.activeElement).toBe(field);
+    }
+  });
+
+  test.each(['checkbox', 'radio', 'button', 'submit', 'color', 'file'])(
+    'should move on from a %s input in the content',
+    async (type) => {
+      await open();
+      const field = content().appendChild(document.createElement('input'));
+      field.type = type;
+      field.focus();
+
+      expect((await press('End')).defaultPrevented).toBe(true);
+      expect(active()).toBe('Three');
+    }
+  );
+
+  test.each(['text', 'search', 'email', 'number', 'range', 'date', 'time'])(
+    'should leave the keys to a %s input in the content',
+    async (type) => {
+      await open();
+      const field = content().appendChild(document.createElement('input'));
+      field.type = type;
+      field.focus();
+
+      expect((await press('Home')).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(field);
+    }
+  );
+
+  test.each(['textarea', 'select', 'div'])(
+    'should leave the keys to a %s that uses them',
+    async (tag) => {
+      await open();
+      const field = content().appendChild(document.createElement(tag));
+      // jsdom does not implement contenteditable itself.
+      if (tag === 'div') {
+        field.tabIndex = 0;
+        Object.defineProperty(field, 'isContentEditable', { value: true });
+      }
+      field.focus();
+
+      expect((await press('End')).defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(field);
     }
   );
 

@@ -11,7 +11,8 @@ import { mergeComponentProps } from '../_internal/component-props';
 import { collectJsxElements } from '../_internal/jsx';
 import { registerRenderedPartId } from '../_internal/ssr-id-association';
 import { trackCompositeOrder } from '../_internal/virtual-composite';
-import { handleBoundaryKeyDown, rovingFocus } from '../_internal/roving-focus';
+import { rovingFocus } from '../_internal/roving-focus';
+import { handleBoundaryKeyDown } from '../_internal/boundary-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
 import { SelectItem } from './select-item';
@@ -168,7 +169,7 @@ export function SelectContent(
 
       handleBoundaryKeyDown(event, {
         itemCount: root.resolvedState.itemCount,
-        isDisabled: (index) => disabledIndexes.includes(index),
+        collection,
         onNavigate: (index) => {
           root.setCurrentIndex(index);
           root.focusItem(index);

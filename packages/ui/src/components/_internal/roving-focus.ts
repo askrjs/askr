@@ -2,11 +2,37 @@ import type {
   RovingFocusOptions,
   RovingFocusResult,
 } from '@askrjs/askr/foundations/interactions';
-import { isTextEntryTarget } from './typeahead';
 
 type RovingFocusKeyEvent = Parameters<
   RovingFocusResult['container']['onKeyDown']
 >[0];
+
+/** The next enabled index after `from`, one step at a time. */
+export function findEnabledIndex(
+  from: number,
+  direction: 1 | -1,
+  itemCount: number,
+  loop: boolean,
+  isDisabled?: (index: number) => boolean
+): number | undefined {
+  let next = from;
+
+  for (let steps = 0; steps < itemCount; steps += 1) {
+    next += direction;
+
+    if (loop) {
+      if (next < 0) next = itemCount - 1;
+      if (next >= itemCount) next = 0;
+    } else if (next < 0 || next >= itemCount) {
+      return undefined;
+    }
+
+    if (next === from) return undefined;
+    if (!isDisabled?.(next)) return next;
+  }
+
+  return undefined;
+}
 
 /** Direction-aware roving focus for every UI composite consumer. */
 export function rovingFocus(options: RovingFocusOptions): RovingFocusResult {
@@ -24,29 +50,6 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocusResult {
       : Array.from({ length: itemCount }, (_, index) => index).find(
           (index) => !isDisabled?.(index)
         );
-
-  const findNextIndex = (
-    from: number,
-    direction: 1 | -1
-  ): number | undefined => {
-    let next = from;
-
-    for (let steps = 0; steps < itemCount; steps += 1) {
-      next += direction;
-
-      if (loop) {
-        if (next < 0) next = itemCount - 1;
-        if (next >= itemCount) next = 0;
-      } else if (next < 0 || next >= itemCount) {
-        return undefined;
-      }
-
-      if (next === from) return undefined;
-      if (!isDisabled?.(next)) return next;
-    }
-
-    return undefined;
-  };
 
   const handleKeyDown = (event: RovingFocusKeyEvent) => {
     if (event.defaultPrevented) return;
@@ -68,7 +71,13 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocusResult {
     }
 
     if (direction === undefined) return;
-    const nextIndex = findNextIndex(effectiveCurrentIndex ?? 0, direction);
+    const nextIndex = findEnabledIndex(
+      effectiveCurrentIndex ?? 0,
+      direction,
+      itemCount,
+      loop,
+      isDisabled
+    );
     if (nextIndex === undefined) return;
 
     event.preventDefault?.();
@@ -83,40 +92,6 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocusResult {
       'data-roving-index': index,
     }),
   };
-}
-
-/**
- * Moves to the first enabled item on Home and the last on End. Modified keys
- * stay with the browser, and a text field keeps its caret keys.
- */
-export function handleBoundaryKeyDown(
-  event: KeyboardEvent,
-  options: Pick<RovingFocusOptions, 'itemCount' | 'isDisabled' | 'onNavigate'>
-): void {
-  if (
-    (event.key !== 'Home' && event.key !== 'End') ||
-    event.defaultPrevented ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    isTextEntryTarget(event.target)
-  ) {
-    return;
-  }
-
-  const { itemCount, isDisabled, onNavigate } = options;
-  const step = event.key === 'Home' ? 1 : -1;
-
-  for (
-    let index = step === 1 ? 0 : itemCount - 1;
-    index >= 0 && index < itemCount;
-    index += step
-  ) {
-    if (isDisabled?.(index)) continue;
-    event.preventDefault();
-    onNavigate?.(index);
-    return;
-  }
 }
 
 function resolveTextDirection(event: RovingFocusKeyEvent): 'ltr' | 'rtl' {

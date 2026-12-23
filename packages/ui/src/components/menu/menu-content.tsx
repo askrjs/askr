@@ -4,7 +4,8 @@ import { nativeRef } from '../_internal/native-ref';
 import { Slot } from '@askrjs/askr/foundations/structures';
 import { mergeComponentProps } from '../_internal/component-props';
 import { moveFocusOutsideCompositeWithTab } from '../_internal/focus';
-import { handleBoundaryKeyDown } from '../_internal/roving-focus';
+import { getMenuCollection } from '../_internal/menu';
+import { handleBoundaryKeyDown } from '../_internal/boundary-focus';
 import {
   omitMenuStateAriaProps,
   readMenuRootContext,
@@ -44,8 +45,7 @@ export function MenuContent(props: MenuContentProps | MenuContentAsChildProps) {
 
       handleBoundaryKeyDown(event, {
         itemCount: root.resolvedState.itemCount,
-        isDisabled: (index) =>
-          root.resolvedState.disabledIndexes.includes(index),
+        collection: getMenuCollection(root.menuId),
         onNavigate: (index) => {
           root.setCurrentIndex(index);
           root.focusItem(index);

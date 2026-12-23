@@ -213,10 +213,6 @@ export function Select(props: SelectProps) {
       const active = content.ownerDocument.activeElement;
       if (active !== content.ownerDocument.body && active !== removedNode)
         return;
-      // Navigating to an unmounted row also removes the focused one. The
-      // pending move owns focus then.
-      if (pendingFocus.index !== null && pendingFocus.index !== removedIndex)
-        return;
 
       pendingFocus.index = null;
       resetTypeahead(overlayIdentity);

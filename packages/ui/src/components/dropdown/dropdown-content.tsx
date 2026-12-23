@@ -5,7 +5,8 @@ import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import { mergeComponentProps } from '../_internal/component-props';
 import { registerRenderedPartId } from '../_internal/ssr-id-association';
 import { trackCompositeOrder } from '../_internal/virtual-composite';
-import { handleBoundaryKeyDown, rovingFocus } from '../_internal/roving-focus';
+import { rovingFocus } from '../_internal/roving-focus';
+import { handleBoundaryKeyDown } from '../_internal/boundary-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
 import { claimOpenAutoFocus, dismissPopupWithTab } from '../_internal/focus';
@@ -150,7 +151,7 @@ export function DropdownContent(
 
       handleBoundaryKeyDown(event, {
         itemCount: root.resolvedState.itemCount,
-        isDisabled: (index) => disabledIndexes.includes(index),
+        collection,
         onNavigate: (index) => {
           root.setCurrentIndex(index);
           root.focusItem(index);
