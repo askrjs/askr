@@ -1,0 +1,622 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { requireUser } from '@askrjs/auth';
+import {
+  createRouteRegistry,
+  createSessionAuth,
+  currentRoute,
+  group,
+  lazy,
+  lazyRouteData,
+  navigate,
+  redirect,
+  resolveRouteRequest,
+  route,
+  type SessionAuth,
+} from '../../../src/router';
+import { cleanupApp, createSPA, hydrateSPA } from '../../../src/boot';
+import { resetRouterState } from '../../../src/router/reset';
+import { loadDocument } from '../../../src/router/document-navigation';
+import { renderRouteRequestToString } from '../../../src/ssr';
+import type { RenderableChild } from '../../../src/common/vnode';
+import {
+  createTestContainer,
+  flushScheduler,
+} from '../../../test-utils/render/test-renderer';
+
+vi.mock('../../../src/router/document-navigation', () => ({
+  loadDocument: vi.fn(),
+  reloadDocument: vi.fn(),
+}));
+
+/** A failing test must end instead of restarting forever. */
+const CAP = 8;
+
+let view: ReturnType<typeof createTestContainer>;
+beforeEach(() => {
+  resetRouterState();
+  view = createTestContainer();
+  vi.stubGlobal('BroadcastChannel', undefined);
+  vi.mocked(loadDocument).mockClear();
+  window.history.replaceState({}, '', '/orders?tab=one#section');
+});
+afterEach(() => {
+  cleanupApp(view.container);
+  view.cleanup();
+  resetRouterState();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState({}, '', '/');
+});
+
+const signedIn = {
+  authenticated: true,
+  principal: { id: 'a', subject: 'a' },
+  tenant: null,
+  scopes: ['openid'],
+};
+const guest = {
+  authenticated: false,
+  principal: null,
+  tenant: null,
+  scopes: [],
+};
+const visitors = [
+  ['signed-in', signedIn],
+  ['anonymous', guest],
+] as const;
+
+const problem = (reason: 'login' | 'consent' = 'login') => ({
+  code: 'interaction-required',
+  reason,
+  provider: 'auth0',
+  scopes: ['openid'],
+});
+
+function failure(reason: 'login' | 'consent' = 'login') {
+  return Object.assign(new Error('interaction required'), {
+    result: {
+      ok: false,
+      kind: 'http',
+      status: 401,
+      error: problem(reason),
+    },
+  });
+}
+
+function failing(reason: 'login' | 'consent' = 'login') {
+  const loader = vi.fn(async (): Promise<never> => {
+    if (loader.mock.calls.length > CAP) throw new Error('loader cap reached');
+    throw failure(reason);
+  });
+  return loader;
+}
+
+function sessionAuth(
+  session: object = signedIn,
+  loginPath?: string
+): SessionAuth {
+  return createSessionAuth({
+    fetch: vi.fn(async () => Response.json(session)),
+    ...(loginPath && { loginPath }),
+  });
+}
+
+const Login = () => <main>login</main>;
+const Orders = () => <main>orders</main>;
+const Home = () => <main>{currentRoute().path}</main>;
+
+const path = () =>
+  `${window.location.pathname}${window.location.search}${window.location.hash}`;
+const loginAt = (next: string, base = '') =>
+  `${base}/login?next=${new URLSearchParams({ next }).toString().slice(5)}`;
+const ORDERS = '/orders?tab=one#section';
+
+async function settle() {
+  for (let index = 0; index < 20; index++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushScheduler();
+  }
+}
+
+async function expectLogin(next = ORDERS, base = '') {
+  await settle();
+  expect(view.container.textContent).toBe('login');
+  expect(path()).toBe(loginAt(next, base));
+  expect(loadDocument).not.toHaveBeenCalled();
+}
+
+it.each(visitors)(
+  'should send a %s visitor to the login page after one call of a public loader',
+  async (_name, session) => {
+    const load = failing();
+    const registry = createRouteRegistry(
+      () => {
+        route('/orders', Orders, { loader: load });
+        route('/login', Login);
+      },
+      { auth: sessionAuth(session) }
+    );
+
+    await createSPA({ root: view.container, registry });
+
+    await expectLogin();
+    expect(load).toHaveBeenCalledTimes(1);
+  }
+);
+
+it.each(['lazy data', 'lazy component', 'layout', 'layout and leaf'] as const)(
+  'should recover a public first page failing in %s after one call',
+  async (stage) => {
+    const load = failing();
+    const other = failing();
+    const registry = createRouteRegistry(
+      () => {
+        if (stage === 'layout' || stage === 'layout and leaf') {
+          group(
+            {
+              loader: load,
+              layout: ({ children }: { children?: RenderableChild }) => (
+                <div>{children}</div>
+              ),
+            },
+            () => {
+              route(
+                '/orders',
+                Orders,
+                stage === 'layout and leaf' ? { loader: other } : {}
+              );
+            }
+          );
+        } else {
+          route(
+            '/orders',
+            stage === 'lazy component' ? lazy(async () => Orders) : Orders,
+            { loader: stage === 'lazy data' ? lazyRouteData(load) : load }
+          );
+        }
+        route('/login', Login);
+      },
+      { auth: sessionAuth() }
+    );
+
+    await createSPA({ root: view.container, registry });
+
+    await expectLogin();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(other.mock.calls.length).toBeLessThanOrEqual(1);
+  }
+);
+
+it('should replace the first history entry, keeping the one behind it', async () => {
+  window.history.replaceState({}, '', '/home');
+  window.history.pushState({}, '', ORDERS);
+  const length = window.history.length;
+  const registry = createRouteRegistry(
+    () => {
+      route('/home', Home);
+      route('/orders', Orders, { loader: failing() });
+      route('/login', Login);
+    },
+    { auth: sessionAuth() }
+  );
+
+  await createSPA({ root: view.container, registry });
+  await expectLogin();
+  expect(window.history.length).toBe(length);
+
+  window.history.back();
+
+  await vi.waitFor(() => {
+    flushScheduler();
+    expect(path()).toBe('/home');
+    expect(view.container.textContent).toBe('/home');
+  });
+});
+
+it('should keep the base path once, with a next the app can navigate to', async () => {
+  window.history.replaceState({}, '', `/site${ORDERS}`);
+  const load = failing();
+  const registry = createRouteRegistry(
+    () => {
+      route('/orders', Orders, { loader: load });
+      route('/login', Login);
+    },
+    { auth: sessionAuth(), basePath: '/site' }
+  );
+
+  await createSPA({ root: view.container, registry });
+
+  await expectLogin(ORDERS, '/site');
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('should load the provider page as a document for consent', async () => {
+  const load = failing('consent');
+  const registry = createRouteRegistry(
+    () => {
+      route('/orders', Orders, { loader: load });
+      route('/login', Login);
+    },
+    { auth: sessionAuth() }
+  );
+
+  await createSPA({ root: view.container, registry });
+  await settle();
+
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(loadDocument).toHaveBeenCalledTimes(1);
+  const target = new URL(vi.mocked(loadDocument).mock.calls[0]![0]);
+  expect(target.pathname).toBe('/auth/login/auth0');
+  expect(target.searchParams.get('returnTo')).toBe(ORDERS);
+});
+
+it.each(visitors)(
+  'should reject start-up with an explanation when the login page needs sign-in (%s)',
+  async (_name, session) => {
+    const load = failing();
+    const loginLoad = failing();
+    const registry = createRouteRegistry(
+      () => {
+        route('/orders', Orders, { loader: load });
+        route('/login', Login, { loader: loginLoad });
+      },
+      { auth: sessionAuth(session) }
+    );
+
+    await expect(createSPA({ root: view.container, registry })).rejects.toThrow(
+      /login page/
+    );
+    await settle();
+
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(loginLoad).toHaveBeenCalledTimes(1);
+  }
+);
+
+it('should show the error component of a login page that needs sign-in', async () => {
+  const load = failing();
+  window.history.replaceState({}, '', '/login');
+  const registry = createRouteRegistry(
+    () =>
+      route('/login', Login, {
+        loader: load,
+        error: () => <main>login failed</main>,
+      }),
+    { auth: sessionAuth() }
+  );
+
+  await createSPA({ root: view.container, registry });
+  await settle();
+
+  expect(view.container.textContent).toBe('login failed');
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('should reject start-up when the login page redirects back to a page needing sign-in', async () => {
+  const load = failing();
+  const registry = createRouteRegistry(
+    () => {
+      route('/orders', Orders, { loader: load });
+      route('/login', Login, { policies: [() => redirect('/orders')] });
+    },
+    { auth: sessionAuth() }
+  );
+
+  await expect(createSPA({ root: view.container, registry })).rejects.toThrow(
+    /sign-in/
+  );
+  await settle();
+
+  expect(load.mock.calls.length).toBeLessThanOrEqual(2);
+});
+
+it('should stop after one call when the login route does not exist', async () => {
+  const load = failing();
+  const registry = createRouteRegistry(
+    () => route('/orders', Orders, { loader: load }),
+    { auth: sessionAuth() }
+  );
+
+  await createSPA({ root: view.container, registry });
+  await settle();
+
+  expect(path()).toBe(loginAt(ORDERS));
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it.each(['session pending', 'session settled'] as const)(
+  'should keep the login target of a failure reported during start-up (%s)',
+  async (stage) => {
+    let reports = 0;
+    let answer!: (response: Response) => void;
+    const auth = createSessionAuth({
+      fetch: vi.fn(() =>
+        stage === 'session pending' && reports === 0
+          ? new Promise<Response>((resolve) => {
+              answer = resolve;
+            })
+          : Promise.resolve(Response.json(signedIn))
+      ),
+    });
+    const report = () => {
+      if (reports < CAP) {
+        reports++;
+        auth.handleAuthFailure(problem());
+      }
+    };
+    const registry = createRouteRegistry(
+      () => {
+        route('/orders', Orders, {
+          loader: async () => {
+            report();
+            return 'data';
+          },
+        });
+        route('/login', Login);
+      },
+      { auth }
+    );
+
+    const boot = createSPA({ root: view.container, registry });
+    if (stage === 'session pending') {
+      report();
+      answer(Response.json(signedIn));
+    }
+    await boot;
+
+    await expectLogin();
+    expect(reports).toBe(1);
+  }
+);
+
+it.each(['metadata', 'first render'] as const)(
+  'should keep the login target of a failure reported by %s',
+  async (stage) => {
+    let reports = 0;
+    const auth = sessionAuth();
+    const report = () => {
+      if (reports < CAP) {
+        reports++;
+        auth.handleAuthFailure(problem());
+      }
+    };
+    const registry = createRouteRegistry(
+      () => {
+        route(
+          '/orders',
+          () => {
+            if (stage === 'first render') report();
+            return <main>orders</main>;
+          },
+          stage === 'metadata'
+            ? {
+                meta: () => {
+                  report();
+                  return { title: 'Orders' };
+                },
+              }
+            : {}
+        );
+        route('/login', Login);
+      },
+      { auth }
+    );
+
+    await createSPA({ root: view.container, registry });
+
+    await expectLogin();
+    expect(reports).toBe(1);
+  }
+);
+
+it('should stay on the login page when it reports a failure itself', async () => {
+  window.history.replaceState({}, '', '/login?next=%2Forders');
+  let reports = 0;
+  const auth = sessionAuth(guest);
+  const registry = createRouteRegistry(
+    () =>
+      route('/login', Login, {
+        loader: async () => {
+          if (reports < CAP) {
+            reports++;
+            auth.handleAuthFailure(problem());
+          }
+          return 'data';
+        },
+      }),
+    { auth }
+  );
+
+  await createSPA({ root: view.container, registry });
+  await settle();
+
+  expect(view.container.textContent).toBe('login');
+  expect(path()).toBe('/login?next=%2Forders');
+  expect(reports).toBeLessThanOrEqual(2);
+});
+
+it.each(['without', 'with'] as const)(
+  'should recover during hydration %s a server identity snapshot',
+  async (snapshot) => {
+    let browser = false;
+    let reports = 0;
+    const load = failing();
+    const auth = sessionAuth();
+    const registry = createRouteRegistry(
+      () => {
+        route('/orders', Orders, {
+          ...(snapshot === 'without' ? { loader: load } : {}),
+          ...(snapshot === 'with'
+            ? {
+                meta: () => {
+                  if (browser && reports < CAP) {
+                    reports++;
+                    auth.handleAuthFailure(problem());
+                  }
+                  return { title: 'Orders' };
+                },
+              }
+            : {}),
+        });
+        route('/login', Login);
+      },
+      { auth }
+    );
+    if (snapshot === 'with') {
+      const rendered = await renderRouteRequestToString({
+        url: ORDERS,
+        registry,
+        authContext: { ...signedIn, session: null },
+      });
+      if (rendered.kind !== 'render') throw new Error('expected SSR render');
+      view.container.innerHTML = rendered.html;
+    }
+    browser = true;
+
+    await hydrateSPA({ root: view.container, registry });
+
+    await expectLogin();
+    expect(snapshot === 'with' ? reports : load.mock.calls.length).toBe(1);
+  }
+);
+
+async function atHome(
+  register: () => void,
+  auth: SessionAuth = sessionAuth()
+): Promise<void> {
+  window.history.replaceState({}, '', '/home');
+  await createSPA({
+    root: view.container,
+    registry: createRouteRegistry(
+      () => {
+        route('/home', Home);
+        register();
+      },
+      { auth }
+    ),
+  });
+}
+
+it('should return Back to the departing page after a navigation needs sign-in', async () => {
+  const load = failing();
+  await atHome(() => {
+    route('/orders', Orders, { loader: load });
+    route('/login', Login);
+  });
+
+  navigate(ORDERS);
+  await expectLogin();
+  window.history.back();
+
+  await vi.waitFor(() => {
+    flushScheduler();
+    expect(path()).toBe('/home');
+    expect(view.container.textContent).toBe('/home');
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+
+  // The login page was shown, so a later visit recovers again.
+  navigate(ORDERS);
+  await expectLogin();
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it.each(['needs sign-in', 'redirects back'] as const)(
+  'should end a navigation in an error when the login page %s',
+  async (login) => {
+    const load = failing();
+    const loginLoad = failing();
+    await atHome(() => {
+      route('/orders', Orders, {
+        loader: load,
+        error: () => <main>orders failed</main>,
+      });
+      route(
+        '/login',
+        Login,
+        login === 'needs sign-in'
+          ? { loader: loginLoad, error: () => <main>login failed</main> }
+          : { policies: [() => redirect('/orders')] }
+      );
+    });
+
+    navigate('/orders');
+    await settle();
+
+    expect(view.container.textContent).toBe(
+      login === 'needs sign-in' ? 'login failed' : 'orders failed'
+    );
+    expect(load.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(loginLoad.mock.calls.length).toBeLessThanOrEqual(1);
+  }
+);
+
+it('should reject on the server without recovering or looping', async () => {
+  const load = failing();
+  const registry = createRouteRegistry(
+    () => route('/orders', Orders, { loader: load }),
+    { auth: sessionAuth() }
+  );
+
+  await expect(
+    renderRouteRequestToString({ url: '/orders', registry })
+  ).rejects.toThrow('interaction required');
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('should still recover a protected page to the login page with one call', async () => {
+  const load = failing();
+  const registry = createRouteRegistry(
+    () => {
+      route('/orders', Orders, { auth: requireUser(), loader: load });
+      route('/login', Login);
+    },
+    { auth: sessionAuth() }
+  );
+
+  await createSPA({ root: view.container, registry });
+
+  await expectLogin();
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('should redirect a direct browser resolution below the base path once', async () => {
+  const registry = createRouteRegistry(
+    () => route('/orders', Orders, { loader: failing() }),
+    { auth: sessionAuth(), basePath: '/site' }
+  );
+
+  const result = await resolveRouteRequest('/site/orders?tab=one', {
+    registry,
+    mode: 'spa',
+  });
+
+  expect(result).toMatchObject({
+    kind: 'redirect',
+    to: `/site${loginAt('/orders?tab=one')}`,
+  });
+});
+
+it.each(['/login', '/site/login', '/site/login/'])(
+  'should know the login page %s below the base path',
+  async (loginPath) => {
+    const load = failing();
+    const registry = createRouteRegistry(
+      () => route('/login', Login, { loader: load }),
+      { auth: sessionAuth(signedIn, loginPath), basePath: '/site' }
+    );
+
+    await expect(
+      Promise.resolve(
+        resolveRouteRequest('/site/login', { registry, mode: 'spa' })
+      )
+    ).rejects.toThrow(/login page/);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    window.history.replaceState({}, '', '/site/login');
+    await expect(createSPA({ root: view.container, registry })).rejects.toThrow(
+      /login page/
+    );
+    expect(load).toHaveBeenCalledTimes(2);
+  }
+);

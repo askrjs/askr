@@ -124,6 +124,17 @@ loader's typed interaction error follows the same recovery path, including a
 login page with `next`; consent recovery constructs the known server provider
 login route from the validated provider, canonical resource and scopes. It
 never follows a URL supplied by an arbitrary error body.
+
+This also applies to the first page of an application, whether or not its route
+requires a user: the login page replaces that page's history entry. The login
+page cannot use a loader that needs sign-in. Such a failure, or a login page that
+redirects back to the failing page, ends in an error that starts with
+`[Askr] Session recovery stopped`; the route's `error` component shows it when
+one is declared. On the login page, `handleAuthFailure()` leaves an anonymous
+visitor where they are.
+
+Only route loaders and `handleAuthFailure()` start recovery. An error thrown by
+route metadata, or by a loader during server rendering, stays an error.
 If another navigation supersedes a queued recovery before it runs, that newer
 navigation remains in control.
 
