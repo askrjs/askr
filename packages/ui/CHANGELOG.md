@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A server-rendered `Tooltip`, `Popover`, `HoverCard`, `Dropdown` or `Select`
+  that is open by default hydrates with markup verification on when positioning
+  moves it to another side. `data-side` takes the resolved side a microtask
+  after positioning, still before the next paint.
 - An `AvatarImage` that loaded or failed before hydration now shows that result
   and calls `onLoadingStatusChange`, which is no longer repeated when the avatar
   re-renders. A `loading="lazy"` avatar loads when it nears the viewport instead

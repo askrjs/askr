@@ -224,7 +224,12 @@ function applyAnchoredPosition(
     viewportHeight - contentRect.height - options.viewportPadding
   );
 
-  content.dataset.side = resolvedSide;
+  // Positioning can run while the commit that rendered the content is still
+  // being applied. Hydration compares the markup at the end of that commit, so
+  // the resolved side lands a microtask later, still ahead of the next paint.
+  queueMicrotask(() => {
+    content.dataset.side = resolvedSide;
+  });
 
   return {
     position: 'fixed',

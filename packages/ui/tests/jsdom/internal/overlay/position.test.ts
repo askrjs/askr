@@ -26,7 +26,7 @@ describe('overlay positioning', () => {
     content.remove();
   });
 
-  it('should attach and detach positioning effects around an overlay content node', () => {
+  it('should attach and detach positioning effects around an overlay content node', async () => {
     const identity = createOverlayIdentity();
     const trigger = document.createElement('button');
     const content = document.createElement('div');
@@ -38,6 +38,7 @@ describe('overlay positioning', () => {
     registerOverlayNode(identity, 'content', content, owner);
 
     expect(() => syncOverlayPosition(identity, 'sync-test')).not.toThrow();
+    await Promise.resolve();
     expect(content.dataset.side).toBeDefined();
 
     clearOverlayPosition(identity);
