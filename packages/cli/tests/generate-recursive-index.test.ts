@@ -149,6 +149,26 @@ type With$Properties<P, T> = T | P;
     });
   });
 
+  it("names the types that use a shared declaration", () => {
+    const source = `export type Shared$1 = {
+  "a": string;
+  [key: string]: number;
+};
+
+type Shared$2 = { "b": Shared$1 };
+
+export type First = Shared$1;
+
+export type Second = { "c"?: Shared$2 };
+
+export type Other = With$Properties<string, number>;
+
+type With$Properties<P, T> = T | P;
+`;
+
+    expect(repairIndexSignatures({ "schemas.ts": source }).unresolved).toEqual(["First", "Second"]);
+  });
+
   // TypeScript 6 cannot resolve `B`, with the conditional type or a union.
   const unresolved = {
     B: {

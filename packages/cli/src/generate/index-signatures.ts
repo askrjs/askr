@@ -116,6 +116,23 @@ function asUnions(files: Files, signatures: ReadonlySet<string>): Files {
   );
 }
 
+const SHARED = /Shared\$[\w$]+/g;
+
+/** The names of `types`, with the ones that use it in place of a `Shared$` type. */
+function documentedNames(files: Files, types: ReadonlySet<string>): string[] {
+  const users = new Map<string, Set<string>>();
+  for (const content of Object.values(files))
+    for (const [text, name] of content.matchAll(
+      /^(?:export )?type ([\w$]+)[^\0]*?(?=^(?:export )?(?:type|const|function) |$(?![^\0]))/gm,
+    ))
+      for (const [shared] of text.matchAll(SHARED))
+        if (shared !== name) users.set(shared, (users.get(shared) ?? new Set()).add(name!));
+  const names = new Set(types);
+  // This also visits the names that it adds.
+  for (const type of names) for (const user of users.get(type) ?? []) names.add(user);
+  return [...names].filter((name) => !users.get(name)?.size).sort();
+}
+
 /**
  * Each round after the first repairs what an earlier repair uncovered. Random
  * documents need a few; the limit keeps generation linear in their size.
@@ -156,8 +173,8 @@ export function repairIndexSignatures<T extends Files>(
     }
     // Taking one back must not break a type that compiled.
     if ([...failures.types].some((type) => !before.has(type)))
-      return { files, unresolved: [...before].sort() };
-    return { files: result as T, unresolved: [...failures.types].sort() };
+      return { files, unresolved: documentedNames(files, before) };
+    return { files: result as T, unresolved: documentedNames(result, failures.types) };
   } catch {
     // The compiler can fail on a type itself, so no repair could be verified.
     return untouched;
