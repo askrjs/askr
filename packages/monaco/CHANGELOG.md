@@ -9,12 +9,15 @@
 - An async `beforeMount` is called once when the editor re-renders while it is
   pending, instead of once per render.
 - An inline `loadMonaco` function no longer restarts the load on every render.
-  While a load is pending, a new loader replaces it only if its source differs.
-- A failed load or editor creation is no longer retried on every re-render, so
-  an `onError` that stores the error cannot loop. It is tried again when
-  `monaco`, `loadMonaco`, `path`, `model`, `value`, `defaultValue` or
-  `language` changes. To retry with all of these unchanged, for example from a
-  retry button, give the editor a new `key`.
+  Behaviour change: the first loader is kept while its load is pending, so
+  passing another one does not replace it. The new one is tried on the next
+  render only if the first load fails.
+  Give the editor a new `key` to switch loaders.
+- An `onError` that stores the error in state no longer loops. A failed load,
+  `beforeMount`, `path` model or editor creation is still tried again on the
+  next render, but `onError` is not called again for the same step with an error
+  of the same name and message, until that step has worked or `path`, `model` or
+  `monaco` has changed.
 - Changing `path` shows the new file's `value` or `defaultValue` instead of the
   previous file's text. Each path now keeps its own model, so returning to it
   restores unsaved text, undo history and view state. These models are disposed

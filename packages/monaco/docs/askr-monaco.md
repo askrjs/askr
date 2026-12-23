@@ -20,19 +20,21 @@ should use that hook to dispose registrations they create in `onMount`.
 
 ## Loading Monaco
 
-`loadMonaco` may be written inline. Loaders that are the same function, or have
-the same source text, count as one loader, so a re-render does not restart a
-pending load. Passing a loader with different source does. Two loaders made by
-one factory have the same source: give the editor a different `key` to switch
-between them.
+`loadMonaco` may be written inline. The loader the editor starts with is kept
+while its load is pending and once it has loaded: a re-render that passes another
+function does not restart it. To switch loaders on purpose, give the editor a
+new `key`.
 
 `beforeMount` is called once for each editor that is created. Re-renders while it
 is pending wait for that call.
 
-A failed load or editor creation is reported to `onError` once. It is tried again
-when `monaco`, `loadMonaco` (as compared above), `path`, `model`, `value`,
-`defaultValue` or `language` changes. A re-render alone does not retry; to retry
-with all of these unchanged, give the editor a new `key`.
+A failure of `loadMonaco`, `beforeMount`, the model for `path`, or editor
+creation is tried again on the next render, with the props of that render.
+`onError` is not called again for the same step with an error of the same name
+and message, until that step has worked or `path`, `model` or `monaco` has
+changed. So an `onError` that stores the error in state causes one more render
+and one more attempt, not an endless loop. An error whose message differs every
+time is reported every time.
 
 ## Switching files with `path`
 
