@@ -2025,6 +2025,27 @@ function routeScopeProof(
 // The route walk only shows where a call can run. Rewriting a path also needs
 // proof that it cannot run anywhere else, so follow every use of each enclosing
 // function back to the registry, group() or page() callback that receives it.
+const IDENTIFIER_CACHE = new WeakMap<ts.SourceFile, Map<string, ts.Identifier[]>>();
+
+function identifiersNamed(
+  sourceFile: ts.SourceFile,
+  text: string,
+  checker: ts.TypeChecker,
+): readonly ts.Identifier[] {
+  let index = IDENTIFIER_CACHE.get(sourceFile);
+  if (!index) {
+    index = new Map();
+    for (const node of sourceFacts(sourceFile, checker).nodes) {
+      if (!ts.isIdentifier(node)) continue;
+      const uses = index.get(node.text);
+      if (uses) uses.push(node);
+      else index.set(node.text, [node]);
+    }
+    IDENTIFIER_CACHE.set(sourceFile, index);
+  }
+  return index.get(text) ?? [];
+}
+
 function proveRouteScope(
   node: ts.Node,
   context: WorkspaceAnalysisContext,
@@ -2048,8 +2069,8 @@ function proveRouteScope(
     return "unknown";
   const symbol = context.checker.getSymbolAtLocation(name);
   const proofs = new Set<RouteScopeProof>();
-  for (const use of sourceFacts(owner.getSourceFile(), context.checker).nodes) {
-    if (!ts.isIdentifier(use) || use === name || use.text !== name.text) continue;
+  for (const use of identifiersNamed(owner.getSourceFile(), name.text, context.checker)) {
+    if (use === name) continue;
     const used = ts.isShorthandPropertyAssignment(use.parent)
       ? context.checker.getShorthandAssignmentValueSymbol(use.parent)
       : ts.isExportSpecifier(use.parent)
