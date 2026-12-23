@@ -1,3 +1,4 @@
+import { indexSchema } from "./assignable";
 import { isAlias, isAnnotation } from "./external-schemas";
 
 type Json = Record<string, any>;
@@ -31,6 +32,16 @@ export function sameSchema(
     Array.isArray(b) &&
     a.length === b.length &&
     a.every((v, i) => same(v, b[i]));
+  // Choices, and the values of an enum, mean the same in any order. References
+  // are left out of the order because their spelling says nothing.
+  const sorted = (values: unknown[]) =>
+    values
+      .map((value) => ({
+        value,
+        key: JSON.stringify(value, (key, item) => (key === "$ref" ? "" : item)),
+      }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map(({ value }) => value);
   const same = (a: unknown, b: unknown): boolean => {
     const one = resolve(a);
     const other = resolve(b);
@@ -41,7 +52,12 @@ export function sameSchema(
     assumed.set(one, pairs.add(other));
     const keys = (schema: Json) =>
       Object.keys(schema)
-        .filter((key) => !isAnnotation(key) && schema[key] !== defaults[key])
+        .filter(
+          (key) =>
+            !isAnnotation(key) &&
+            schema[key] !== defaults[key] &&
+            !(key === "additionalProperties" && schema[key] !== false && !indexSchema(schema)),
+        )
         .sort();
     const names = keys(one);
     if (JSON.stringify(names) !== JSON.stringify(keys(other))) return false;
@@ -56,9 +72,11 @@ export function sameSchema(
         );
       }
       if (key === "items" || key === "additionalProperties") return same(x, y);
-      if (key === "oneOf" || key === "anyOf" || key === "allOf") return list(x, y);
+      if (key === "oneOf" || key === "anyOf" || key === "allOf") return list(sorted(x), sorted(y));
       if (key === "required")
         return JSON.stringify([...x].sort()) === JSON.stringify([...y].sort());
+      if (Array.isArray(x) && Array.isArray(y))
+        return JSON.stringify(sorted(x)) === JSON.stringify(sorted(y));
       return JSON.stringify(x) === JSON.stringify(y);
     });
   };

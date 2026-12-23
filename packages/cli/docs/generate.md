@@ -37,7 +37,7 @@ validated before code is written.
 
 When a schema has both declared properties and an `additionalProperties` schema,
 TypeScript needs one index signature that fits all of them. The generated type
-lists the declared property types in it where they differ, and `undefined` when a
+lists in it the declared property types that do not fit, and `undefined` when a
 property is optional. The validator still checks each declared property with its
 own schema and every other property with `additionalProperties`.
 
@@ -47,9 +47,14 @@ name or another operation's type gets a numbered suffix (`CreateUserBody_2`).
 Two component schemas whose PascalCase names are equal are rejected, as are
 schemas that refer to themselves without an object or array in between.
 
+A reference to part of a component schema, such as
+`#/components/schemas/User/properties/name`, gets the type of that part. It uses
+the component named after the part (`name`) when the two are identical.
+
 A schema from another document is named after the last part of its reference.
-If another schema already has that name, it gets a number (`User2`); one that is
-identical to the root component of that name uses the root component instead.
+If another schema already has that name, it gets a number (`User2`). The first one
+that is identical to the root component of its name uses that component instead,
+and any further copy is numbered.
 
 ## Formats
 

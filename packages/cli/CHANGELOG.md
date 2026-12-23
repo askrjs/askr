@@ -86,14 +86,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A client generated from a document without component schemas or without
   operations now type-checks through its `index.ts`.
 - A schema with declared properties and an `additionalProperties` schema of a
-  different type now type-checks. Its index signature also lists the types of the
-  declared properties, and `undefined` when one is optional.
+  different type now type-checks. Its index signature also lists the declared
+  property types that do not fit, and `undefined` when a property is optional.
+  `additionalProperties: {}` means the same as `true`.
+- The `oneOf`, `anyOf` and other unions inside an `allOf` are parenthesized, so
+  the type requires every member of the `allOf`.
 - Generated clients type-check when names collide. An operation type that would
   repeat a schema name or another operation's type gets a numbered suffix, such as
   `CreateUserBody_2`, and schemas named `Array` or `ClientOptions` keep their names.
 - `askr generate` now reports a schema that refers only to itself, and a reference
-  that does not name a component schema, instead of writing code that does not
-  compile.
+  that points to nothing, instead of writing code that does not compile. A
+  reference to part of a component schema, such as
+  `#/components/schemas/User/properties/name`, gets that part's type.
 - A component schema that only refers to an external schema of the same name now
   gets that schema, instead of `export type User = User`. External schemas are no
   longer lost when only component schemas refer to them, and an external file may

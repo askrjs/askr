@@ -17,6 +17,7 @@ import {
   relaxUncheckedOneOf,
 } from "./formats";
 import { addExternalSchemas, pascal, type ExternalSchema } from "./external-schemas";
+import { pointerPart, resolvePartReferences } from "./references";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { load } from "js-yaml";
 
@@ -443,8 +444,6 @@ type ResolvedLoadOptions = Required<Omit<OpenApiLoadOptions, "allowedReferenceOr
   remoteRootOrigin?: string;
 };
 
-const pointerPart = (value: string): string =>
-  decodeURIComponent(value).replace(/~1/g, "/").replace(/~0/g, "~");
 const pointerValue = (document: Json, fragment: string): unknown => {
   let value: unknown = document;
   for (const part of fragment
@@ -956,7 +955,7 @@ function renderEndpointDefinitions(module: EndpointModule, parent: string) {
 export function generateFiles(
   input: Json,
 ): Record<(typeof OWNED)[number] | `groups/${string}.ts`, string> {
-  const document = relaxUncheckedOneOf(input);
+  const document = relaxUncheckedOneOf(resolvePartReferences(input));
   const version = String(document.openapi ?? "");
   if (!/^3\.(0|1)\.\d+$/.test(version))
     fail(`Unsupported OpenAPI version ${version || "missing"}`, "#/openapi");

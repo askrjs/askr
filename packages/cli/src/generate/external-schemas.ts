@@ -1,3 +1,4 @@
+import { componentRef, referenced } from "./references";
 import { sameSchema } from "./same-schema";
 
 type Json = Record<string, any>;
@@ -32,9 +33,6 @@ export const isAlias = (schema: Json) =>
   typeof schema?.$ref === "string" &&
   Object.keys(schema).every((key) => key === "$ref" || isAnnotation(key));
 
-const componentRef = (name: string) =>
-  `#/components/schemas/${name.replace(/%/g, "%25").replace(/~/g, "~0").replace(/\//g, "~1")}`;
-
 /**
  * Names the external schemas, adds them to the root components and points every
  * reference at its component. `externals` is keyed by the `$ref` that stands for
@@ -68,21 +66,29 @@ export function addExternalSchemas(
     }
   }
 
+  const roots = new Map(Object.keys(schemas).map((name) => [pascal(name), name]));
+  // What each schema refers to does not depend on the names still to be given.
+  const aliased = new Map(names);
   const follow = (schema: Json) => {
     const external = target(schema);
-    if (external) {
-      const root = names.get(external);
-      return root === undefined ? external.body : schemas[root];
-    }
-    const local = /^#\/components\/schemas\/([^/]+)$/.exec(schema.$ref)?.[1];
-    if (local === undefined) return undefined;
-    return schemas[decodeURIComponent(local).replace(/~1/g, "/").replace(/~0/g, "~")];
+    if (!external) return referenced(document, schema.$ref);
+    const root = aliased.get(external);
+    return root === undefined ? external.body : schemas[root];
   };
-  const roots = new Map(Object.keys(schemas).map((name) => [pascal(name), name]));
+  const same = (external: ExternalSchema, name: string) =>
+    sameSchema(external.body, schemas[name], follow);
+  // Every comparison with a root component of the same name is made up front.
+  const identical = new Set(
+    [...externals.values()].filter((external) => {
+      const root = roots.get(external.base);
+      return root !== undefined && same(external, root);
+    }),
+  );
   /** The root component of this name, if it is a different schema. */
   const conflicts = (name: string, external: ExternalSchema) => {
     const root = roots.get(name);
-    return root !== undefined && !sameSchema(external.body, schemas[root], follow);
+    if (root === undefined) return false;
+    return name === external.base ? !identical.has(external) : !same(external, root);
   };
 
   const taken = new Set<string>();

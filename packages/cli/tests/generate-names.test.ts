@@ -60,23 +60,6 @@ describe("additionalProperties beside declared properties", () => {
     },
   );
 
-  it("accepts a property with more keys than other properties may have", async () => {
-    const files = generateFiles(
-      spec({
-        Wide: object(
-          { a: object({ x: string, y: string }, { required: ["x"] }) },
-          { required: ["a"], additionalProperties: object({ x: string }, { required: ["x"] }) },
-        ),
-      }),
-    );
-    await expectClientsToTypecheck([
-      {
-        files,
-        consumer: `import type { Wide } from "./schemas"; export const w: Wide = { a: { x: "", y: "" } };`,
-      },
-    ]);
-  }, 30_000);
-
   it("types every valid document and validates each property with its own schema", async () => {
     const files = generateFiles(document);
     await expectClientsToTypecheck([
@@ -101,6 +84,117 @@ describe("additionalProperties beside declared properties", () => {
     expect(await valid("nested", { child: { id: 1 }, other: { a: "1" } })).toBe(false);
   }, 30_000);
 });
+describe("index signatures TypeScript accepts as written", () => {
+  const base = object({ x: string }, { required: ["x"] });
+  const derived = object({ x: string, y: string }, { required: ["x"] });
+
+  it.each<[string, Json, Json]>([
+    ["a type with more properties", ref("Derived"), ref("Base")],
+    ["an object in an empty object", ref("Base"), { type: "object" }],
+    ["an allOf", { allOf: [ref("Base"), object({ z: string })] }, ref("Base")],
+    ["both booleans", { type: "boolean", enum: [true, false] }, { type: "boolean" }],
+    ["a missing optional property", ref("Base"), ref("Derived")],
+    ["a nullable value", ref("Derived"), { ...base, nullable: true }],
+    [
+      "a discriminated union",
+      object({ k: { type: "string", enum: ["a", "b"] } }, { required: ["k"] }),
+      {
+        anyOf: ["a", "b"].map((value) =>
+          object({ k: { type: "string", enum: [value] } }, { required: ["k"] }),
+        ),
+      },
+    ],
+  ])("keeps the additionalProperties type for %s", (_label, property, additional) => {
+    const lastIndex = (x: Json) => {
+      const source = generateFiles(spec({ Base: base, Derived: derived, X: x }))["schemas.ts"];
+      return source.slice(source.lastIndexOf("  [key: string]: "));
+    };
+    expect(
+      lastIndex(object({ a: property }, { required: ["a"], additionalProperties: additional })),
+    ).toBe(lastIndex({ type: "object", additionalProperties: additional }));
+  });
+
+  it("compares many schemas that refer to each other quickly", () => {
+    const schemas: Json = {};
+    const count = 14;
+    for (const side of ["A", "B"])
+      for (let at = 0; at < count; at++) {
+        const properties: Json = {};
+        for (let to = 0; to < count; to++) properties[`p${to}`] = ref(`${side}${to}`);
+        schemas[`${side}${at}`] = object(properties, { required: Object.keys(properties) });
+      }
+    schemas.X = object({ a: ref("A0") }, { required: ["a"], additionalProperties: ref("B0") });
+    const started = performance.now();
+    generateFiles(spec(schemas));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  }, 10_000);
+
+  it("treats an empty additionalProperties schema as true", () => {
+    const document = (additional: unknown) =>
+      spec(
+        { X: object({ a: string }, { required: ["a"], additionalProperties: additional }) },
+        { "/x": returns("x", ref("X")) },
+      );
+    expect(generateFiles(document({}))).toEqual(generateFiles(document(true)));
+  });
+
+  it.each(["oneOf", "anyOf"])(
+    "keeps a %s together inside an allOf",
+    async (keyword) => {
+      const one = (name: string) => object({ [name]: string }, { required: [name] });
+      const files = generateFiles(
+        spec({ X: { allOf: [{ [keyword]: [one("a"), one("b")] }, one("c")] } }),
+      );
+      await expectClientsToTypecheck([
+        {
+          files,
+          consumer: `
+            import type { X } from "./schemas";
+            export const x: X = { a: "", c: "" };
+            // @ts-expect-error c is required beside either choice
+            export const y: X = { a: "" };
+          `,
+        },
+      ]);
+    },
+    30_000,
+  );
+});
+
+describe("references to a property of a schema", () => {
+  const target = { $ref: "#/components/schemas/W/properties/Name" };
+  const document = (schemas: Json) =>
+    spec(
+      {
+        W: object({ Name: string }, { required: ["Name"] }),
+        ...schemas,
+        V: object({ n: target }),
+      },
+      { "/v": returns("v", ref("V")) },
+    );
+
+  it("uses an identical schema of the property's name", async () => {
+    const files = generateFiles(document({ Name: string }));
+    expect(files["schemas.ts"]).toContain('"n"?: Name;');
+    await expectClientsToTypecheck([{ files }]);
+  }, 30_000);
+
+  it.each<[string, Json]>([
+    ["no schema has the property's name", {}],
+    ["the schema of that name differs", { Name: integer }],
+  ])(
+    "writes the property's schema when %s",
+    async (_label, schemas) => {
+      const files = generateFiles(document(schemas));
+      await expectClientsToTypecheck([{ files }]);
+      const valid = await responseChecker(files);
+      expect(await valid("v", { n: "" })).toBe(true);
+      expect(await valid("v", { n: 1 })).toBe(false);
+    },
+    30_000,
+  );
+});
+
 describe("declaration names", () => {
   const body = jsonContent(object({ name: string }, { required: ["name"] }));
   const operation = (operationId: string, schema: Json) => ({
@@ -189,7 +283,7 @@ describe("declaration names", () => {
     expect(() => generateFiles(spec(schemas))).toThrow(/itself.*#\/components\/schemas\/A/);
   });
 
-  it.each(["#/components/schemas/Missing", "#/components/schemas/A/properties/id"])(
+  it.each(["#/components/schemas/Missing", "#/components/schemas/A/properties/missing"])(
     "names the place of the unusable reference %s",
     (target) => {
       expect(() =>
@@ -281,6 +375,34 @@ describe("external references", () => {
     expect(files["schemas.ts"]).not.toContain("User2");
     await expectClientsToTypecheck([{ files }]);
   }, 30_000);
+
+  it.each(["the schema itself", "what it refers to"])(
+    "uses an identical root schema when the document reaches %s first",
+    async (first) => {
+      const text = object({ s: string });
+      const paths = [
+        ["/address", returns("address", from("models.json", "Address"))],
+        ["/item", returns("item", from("models.json", "Item"))],
+      ];
+      if (first === "the schema itself") paths.reverse();
+      const files = await generateFrom({
+        "openapi.json": spec({ Item: object({ a: text }) }, Object.fromEntries(paths)),
+        "models.json": external({ Item: object({ a: ref("Address") }), Address: text }),
+      });
+      expect(files["schemas.ts"]).not.toContain("Item2");
+    },
+  );
+
+  it.each<[string, Json, Json]>([
+    ["enum", { type: "string", enum: ["a", "b"] }, { type: "string", enum: ["b", "a"] }],
+    ["anyOf", { anyOf: [string, integer] }, { anyOf: [integer, string] }],
+  ])("treats a reordered %s as the same schema", async (_label, one, other) => {
+    const files = await generateFrom({
+      "openapi.json": spec({ C: one, W: object({ c: from("models.json", "C") }) }),
+      "models.json": external({ C: other }),
+    });
+    expect(files["schemas.ts"]).not.toContain("C2");
+  });
 
   it("keeps same-named schemas of different files, chains, cycles and repeated paths apart", async () => {
     const files = await generateFrom({
