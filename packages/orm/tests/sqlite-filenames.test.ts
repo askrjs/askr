@@ -96,6 +96,16 @@ describe("SQLite filenames", () => {
     await expect(async () => sqlite({ filename: url }).open()).rejects.toThrow(TypeError);
   });
 
+  it.runIf(process.platform !== "win32").each([["relative"], ["absolute"]])(
+    "follows a symlink before the .. after it in a %s path",
+    async (kind) => {
+      await fs.mkdir("d/sub");
+      await fs.symlink("d/sub", "ln");
+      await migrate(kind === "relative" ? "ln/../p.db" : `${directory}/ln/../p.db`);
+      expect((await fs.readdir("d")).sort()).toEqual(["p.db", "p.db.migration-lock", "sub"]);
+    },
+  );
+
   it("keeps a relative path on the file it first named", async () => {
     const driver = sqlite({ filename: "x.db" });
     await (await driver.open()).close?.();

@@ -318,20 +318,35 @@ const c = table("c", { x: integer().references(() => q.id) });`,
     expect(result.output).toMatch(/default: unchanged/);
   });
 
-  it("warns about a view's column list, and still compares its query", async () => {
+  const viewProject = async (list: string, declared: string) => {
     const declare = (query: string) => `
-const p = table("p", { id: integer().primaryKey() });
+const p = table("p", { id: integer().primaryKey(), name: text() });
 export default defineDatabase({ driver, tables: { p }, views: [view("v", ${JSON.stringify(query)})] });`;
-    const target = await project(declare("SELECT id FROM p"));
+    const target = await project(declare(declared));
     await target.write(
-      "CREATE TABLE p (id integer NOT NULL PRIMARY KEY); CREATE VIEW v (key) AS SELECT id FROM p;",
+      `CREATE TABLE p (id integer NOT NULL PRIMARY KEY, name text); CREATE VIEW v (${list}) AS SELECT id, name FROM p;`,
     );
+    return { target, declare };
+  };
+
+  it("warns about a view's column list that changes nothing, and still compares its query", async () => {
+    const { target, declare } = await viewProject("id, name", "SELECT id, name FROM p");
     const result = await target.run("generate");
     expect(result.code, result.output).toBe(0);
     expect(result.output).toMatch(/view v has COLUMN LIST:/);
-    await target.define(declare("SELECT id + 1 FROM p"));
+    await target.define(declare("SELECT id + 1 AS id, name FROM p"));
     expect((await target.run("generate")).code).toBe(1);
   });
+
+  it.each(["name, id", "key, name", "Id, name"])(
+    "reports a view's column list (%s) that names its columns differently",
+    async (list) => {
+      const { target } = await viewProject(list, "SELECT id, name FROM p");
+      const result = await target.run("generate");
+      expect(result.code, result.output).toBe(1);
+      expect(result.output).toMatch(/view v/);
+    },
+  );
 
   it("prints a warning once however many clauses earn it", async () => {
     const target = await project(`

@@ -81,7 +81,8 @@ file locking, so it does not protect a database on a network file system, and tw
 hard links to one database have two locks. A lock file that cannot be written,
 such as one left by another user, is refused, because SQLite would lock nothing.
 `apply()` with nothing pending reads the ledger and takes no lock, so it works in
-a read-only directory. Each transactional migration takes SQLite's write lock as
+a read-only directory, except for a database in WAL mode, where SQLite has to
+write even to read (`attempt to write a readonly database`). Each transactional migration takes SQLite's write lock as
 it begins, and a migration waits up to five seconds for an application write to
 finish. A runner from 0.7.0 or earlier does not take the lock, so do not run one
 alongside a newer one. A database in memory needs no lock and has no file.

@@ -510,9 +510,14 @@ export function sqlite(options: SqliteOptions = {}): DatabaseDriver {
       );
     const identity = filename === ":memory:" ? filename : path.resolve(filename);
     // Node gets what was written, because SQLite reads `:memory:` and `file:` URIs itself. A
-    // plain relative path is made absolute, so a later change of directory selects no other file.
-    const verbatim = filename === ":memory:" || filename.startsWith("file:");
-    chosen = { filename: verbatim ? filename : identity, identity };
+    // plain relative path gets the working directory in front, so a later change of directory
+    // selects no other file. Its `..` is left for the file system, which follows symlinks first.
+    const relative =
+      filename !== ":memory:" && !filename.startsWith("file:") && !path.parse(filename).root;
+    chosen = {
+      filename: relative ? `${process.cwd()}${path.sep}${filename}` : filename,
+      identity,
+    };
     return chosen;
   };
   return {

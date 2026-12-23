@@ -475,7 +475,11 @@ export function canonicalQuery(sql: string): string {
 }
 
 /** The query of a `CREATE VIEW` statement, and the column list before it if it has one. */
-function viewQuery(sql: string): { readonly query: string; readonly columnList?: string } {
+function viewQuery(
+  database: DatabaseSync,
+  name: string,
+  sql: string,
+): { readonly query: string; readonly columnList?: string } {
   const tokens = tokenize(sql);
   let index = tokens.findIndex((token) => isWord(token, "view")) + 2;
   let columns: Token[] = [];
@@ -486,7 +490,20 @@ function viewQuery(sql: string): { readonly query: string; readonly columnList?:
     index = end;
   }
   const query = queryText(tokens.slice(index + 1));
-  return columns.length === 0 ? { query } : { query, columnList: canonical(columns, "view") };
+  if (columns.length === 0) return { query };
+  const columnList = canonical(columns, "view");
+  // A list that only repeats the query's own names changes nothing. Any other is part of it.
+  const names = (rows: readonly { readonly name: string }[]) =>
+    JSON.stringify(rows.map((row) => row.name));
+  const own = database.prepare(
+    tokens
+      .slice(index + 1)
+      .map((token) => token.text)
+      .join(" "),
+  );
+  return names(pragma<ColumnRow>(database, "table_xinfo", name)) === names(own.columns())
+    ? { query, columnList }
+    : { query: `${columnList} as ${query}` };
 }
 
 function virtualTable(name: string): SnapshotTable {
@@ -534,7 +551,7 @@ export function readSqliteSchema(database: DatabaseSync): SchemaSnapshot {
         kind: "view" as const,
         schema: "public",
         name: entry.name,
-        ...viewQuery(entry.sql!),
+        ...viewQuery(database, entry.name, entry.sql!),
       }))
       .sort(order),
   };
