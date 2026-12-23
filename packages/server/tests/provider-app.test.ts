@@ -96,7 +96,7 @@ async function fixture(
       sub: "account",
       aud: "client",
       iat: seconds,
-      exp: seconds + (identityFailure === "expired" ? -1 : 3600),
+      exp: seconds + (identityFailure === "expired" ? -120 : 3600),
       nonce: identityFailure === "nonce" ? "WRONG_NONCE_CANARY" : flow.nonce,
       email: "private@example.test",
       access_token: "CLAIM_TOKEN_CANARY",
