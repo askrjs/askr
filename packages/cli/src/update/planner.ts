@@ -1,14 +1,17 @@
 import semver from "semver";
 import { analyzeRange, isBreakingChange, rewriteRange } from "./range";
+import { solve, type SolverConstraint, type SolverVariable } from "./solver";
 import { parseDependencySpecification } from "./specification";
-import type {
-  DependencyOccurrence,
-  PackageDecision,
-  Packument,
-  PlannedOccurrence,
-  UpdatePlan,
-  UpdateStatus,
-  UpdateSummary,
+import {
+  DEPENDENCY_SECTIONS,
+  type DependencyOccurrence,
+  type LocalPackage,
+  type PackageDecision,
+  type Packument,
+  type PlannedOccurrence,
+  type UpdatePlan,
+  type UpdateStatus,
+  type UpdateSummary,
 } from "./types";
 
 export type PlannerMode = "update" | "upgrade" | "force";
@@ -22,7 +25,13 @@ interface PlannerOptions {
   cliTag?: string;
   mode?: PlannerMode;
   localVersions?: ReadonlyMap<string, string>;
+  localPackages?: ReadonlyMap<string, LocalPackage>;
+  /** Work the peer search may spend on one group of related dependencies. */
+  searchBudget?: number;
 }
+
+/** Finishes ordinary sets with room to spare, and a few seconds when it runs out. */
+const SEARCH_BUDGET = 10_000_000;
 
 interface VersionMetadata extends Record<string, unknown> {
   deprecated?: unknown;
@@ -113,6 +122,7 @@ function planOne(
   mode: PlannerMode,
   chosen?: string,
   blocker?: string,
+  unproven?: boolean,
 ): { occurrence: PlannedOccurrence; targetVersion: string | null } {
   const base = baseOccurrence(occurrence);
   if (occurrence.kind === "local")
@@ -169,25 +179,33 @@ function planOne(
     mode === "update" && semver.gt(target, allowed) && isBreakingChange(allowed, target)
       ? target
       : null;
-  const withBreaking = (reason: string): string =>
-    breakingTarget
-      ? `${reason}; breaking update ${tag}@${breakingTarget} is available via askr upgrade`
+  const withBudget = (reason: string): string =>
+    unproven
+      ? `${reason}; the peer search stopped at its budget, so a newer compatible set may exist`
       : reason;
+  const withBreaking = (reason: string): string => {
+    const complete = withBudget(reason);
+    return breakingTarget
+      ? `${complete}; breaking update ${tag}@${breakingTarget} is available via askr upgrade`
+      : complete;
+  };
   const unchanged = (reason: string): ReturnType<typeof planOne> => ({
     targetVersion: target,
     occurrence: breakingTarget
       ? {
           ...withVersions,
           status: "breaking",
-          reason: "breaking update is available via askr upgrade",
+          reason: withBudget("breaking update is available via askr upgrade"),
         }
-      : { ...withVersions, status: "current", reason },
+      : { ...withVersions, status: "current", reason: withBudget(reason) },
   });
   if (blocker)
     return {
       targetVersion: target,
       occurrence: { ...withVersions, status: "manual", reason: withBreaking(blocker) },
     };
+  if (semver.gt(selected, target))
+    return unchanged(`allowed version ${selected} is ahead of ${tag}@${target}`);
   if (
     occurrence.section === "peerDependencies" &&
     semver.satisfies(selected, occurrence.currentSpecification, { includePrerelease: true })
@@ -238,10 +256,19 @@ function planOne(
 }
 
 interface WorkspaceState {
-  occurrence: DependencyOccurrence;
   selected: boolean;
   current: string | null;
-  candidates: string[];
+  /** Versions the solver may choose, most wanted first. */
+  domain: string[];
+  /** How many leading versions of the domain are newer than the current one. */
+  advancing: number;
+}
+
+interface Requirement {
+  dependency: string;
+  range: string;
+  peer: boolean;
+  optional: boolean;
 }
 
 function optionalPeer(meta: VersionMetadata, peer: string): boolean {
@@ -254,37 +281,68 @@ function optionalPeer(meta: VersionMetadata, peer: string): boolean {
   );
 }
 
+const byCodeUnit = (left: string, right: string): number =>
+  left < right ? -1 : left > right ? 1 : 0;
+
+/** Peer ranges first, then the ranges of direct dependencies, each by name. */
+function requirementsOf(meta: VersionMetadata, local: boolean): Requirement[] {
+  return [meta.peerDependencies, meta.dependencies].flatMap((section, index) =>
+    Object.entries(section ?? {})
+      .sort(([left], [right]) => byCodeUnit(left, right))
+      .flatMap(([dependency, range]) => {
+        const peer = index === 0;
+        if (typeof range !== "string") return [];
+        // A local manifest may use protocols such as `workspace:` here.
+        if ((local || !peer) && !semver.validRange(range)) return [];
+        return [{ dependency, range, peer, optional: peer && optionalPeer(meta, dependency) }];
+      }),
+  );
+}
+
+interface Solved {
+  choices: Map<string, string>;
+  blockers: Map<string, string>;
+  unproven: Set<string>;
+}
+
 function solveWorkspace(
   workspace: string,
   selectedOccurrences: DependencyOccurrence[],
   context: DependencyOccurrence[],
-  packuments: Map<string, Packument>,
-  tags: Record<string, string>,
-  cliTag: string | undefined,
-  localVersions: ReadonlyMap<string, string>,
+  options: PlannerOptions,
+  localPackages: ReadonlyMap<string, LocalPackage>,
   mode: "update" | "upgrade",
-): {
-  choices: Map<string, string>;
-  blockers: Map<string, string>;
-} {
+): Solved {
+  const { packuments } = options;
+  const tags = options.tags ?? {};
   const selectedNames = new Set(
     selectedOccurrences.filter((entry) => entry.kind === "fetch").map((entry) => entry.package),
   );
   const byName = new Map<string, DependencyOccurrence>();
-  for (const item of context.filter((entry) => entry.workspace === workspace))
+  for (const item of context
+    .filter((entry) => entry.workspace === workspace)
+    .sort(
+      (left, right) =>
+        byCodeUnit(left.package, right.package) ||
+        DEPENDENCY_SECTIONS.indexOf(left.section) - DEPENDENCY_SECTIONS.indexOf(right.section) ||
+        byCodeUnit(left.currentSpecification, right.currentSpecification),
+    ))
     if (!byName.has(item.package)) byName.set(item.package, item);
+
   const states = new Map<string, WorkspaceState>();
   for (const [name, occurrence] of byName) {
     const packument = packuments.get(name);
     const current = packument
       ? resolveSpecificationVersion(occurrence.currentSpecification, packument)
-      : (localVersions.get(name) ?? null);
-    let candidates = current ? [current] : [];
-    if (selectedNames.has(name) && packument && current) {
-      const target = selectedTarget(packument, cliTag ?? tags[name] ?? "latest");
+      : (options.localVersions?.get(name) ?? null);
+    const selected = selectedNames.has(name);
+    let domain: string[] = [];
+    let advancing = 0;
+    if (selected && packument && current) {
+      const target = selectedTarget(packument, options.cliTag ?? tags[name] ?? "latest");
       const minimum = semver.minVersion(occurrence.currentSpecification)?.version ?? current;
       if (target)
-        candidates = publishedVersions(packument)
+        domain = publishedVersions(packument)
           .filter(
             (version) =>
               semver.gte(version, minimum) &&
@@ -292,206 +350,213 @@ function solveWorkspace(
               eligible(packument, version, target, minimum) &&
               (mode === "upgrade" || !isBreakingChange(current, version)),
           )
-          .sort(semver.rcompare);
+          .reverse();
+      advancing = domain.filter((version) => semver.gt(version, current)).length;
+      // Staying put is always possible, even above the tag target.
+      if (!domain.includes(current)) domain.push(current);
     }
-    states.set(name, { occurrence, selected: selectedNames.has(name), current, candidates });
+    states.set(name, { selected, current, domain, advancing });
   }
-  const variables = [...states.entries()]
-    .filter(([, state]) => state.selected && state.candidates.length > 0)
-    .sort(([a], [b]) => a.localeCompare(b));
-  const fixed = new Map<string, string>(
-    [...states].flatMap(([name, state]) =>
-      state.selected ? [] : state.current ? [[name, state.current] as const] : [],
-    ),
-  );
-  const currentChoices = new Map(
-    variables.flatMap(([name, state]) => (state.current ? [[name, state.current] as const] : [])),
-  );
 
-  const validate = (
-    choices: ReadonlyMap<string, string>,
-    domains?: ReadonlyMap<string, readonly string[]>,
-  ): string | null => {
-    const installed = new Map([...fixed, ...choices]);
-    for (const [name, version] of installed) {
+  const requirements = new Map<string, Requirement[]>();
+  const required = (name: string, version: string | null): Requirement[] => {
+    const key = `${name}@${version}`;
+    let found = requirements.get(key);
+    if (!found) {
       const packument = packuments.get(name);
-      if (!packument) continue;
-      const meta = metadata(packument, version);
-      if (!meta) continue;
-      for (const [peer, requirement] of Object.entries(meta.peerDependencies ?? {}).sort(
-        ([a], [b]) => a.localeCompare(b),
-      )) {
-        if (typeof requirement !== "string") continue;
-        const providerChanged = states.get(name)?.current !== version;
-        const assignedPeer = choices.get(peer);
-        const peerChanged =
-          assignedPeer !== undefined && states.get(peer)?.current !== assignedPeer;
-        if (!providerChanged && !peerChanged) continue;
-        const peerVersion =
-          assignedPeer ?? (states.get(peer)?.selected ? undefined : installed.get(peer));
-        if (!peerVersion) {
-          const peerDomain = domains?.get(peer);
-          if (
-            peerDomain?.some((candidate) =>
-              semver.satisfies(candidate, requirement, { includePrerelease: true }),
-            )
-          )
-            continue;
-          if (optionalPeer(meta, peer)) continue;
-          return `${name}@${version} requires missing peer ${peer}@${requirement}`;
+      const local = packument ? undefined : localPackages.get(name);
+      const meta = packument ? version && metadata(packument, version) : local;
+      found = meta ? requirementsOf(meta, local !== undefined) : [];
+      requirements.set(key, found);
+    }
+    return found;
+  };
+  const satisfied = new Map<string, boolean>();
+  const satisfies = (version: string, range: string): boolean => {
+    const key = `${version} ${range}`;
+    let result = satisfied.get(key);
+    if (result === undefined) {
+      result = semver.satisfies(version, range, { includePrerelease: true });
+      satisfied.set(key, result);
+    }
+    return result;
+  };
+  /**
+   * The rule every chosen set obeys. A range is left alone while neither side
+   * moves, so a problem that was already there never blocks anything.
+   */
+  const violates = (
+    requirement: Requirement,
+    providerMoves: boolean,
+    version: string | null | undefined,
+    dependencyMoves: boolean,
+  ): boolean => {
+    if (!providerMoves && !dependencyMoves) return false;
+    if (!version) return requirement.peer && !requirement.optional;
+    return !satisfies(version, requirement.range);
+  };
+
+  const names = [...states.keys()].sort(byCodeUnit);
+  const variables = names.filter((name) => states.get(name)!.domain.length > 0);
+  const indexOf = new Map(variables.map((name, index) => [name, index]));
+  /** Installed and not moving: unselected dependencies and local workspaces. */
+  const fixed = new Map<string, string | null>(
+    names.flatMap((name) => {
+      const state = states.get(name)!;
+      if (state.selected) return [];
+      return state.current || localPackages.has(name) ? [[name, state.current] as const] : [];
+    }),
+  );
+  const domainOf = (name: string): string[] => states.get(name)!.domain;
+  const moves = (name: string, version: string): boolean => version !== states.get(name)!.current;
+
+  const solverVariables: SolverVariable[] = variables.map((name) => {
+    const state = states.get(name)!;
+    return {
+      allowed: state.domain.map(() => true),
+      advancing: state.advancing,
+      keep: state.domain.indexOf(state.current!),
+    };
+  });
+  const constraints = new Map<string, SolverConstraint>();
+  const forbid = (provider: number, value: number, dependency: number, other: number): void => {
+    const left = Math.min(provider, dependency);
+    const right = Math.max(provider, dependency);
+    const key = `${left} ${right}`;
+    let constraint = constraints.get(key);
+    if (!constraint) {
+      const width = solverVariables[right].allowed.length;
+      const pairs = solverVariables[left].allowed.map(() =>
+        Array.from({ length: width }, () => true),
+      );
+      constraint = { left, right, pairs };
+      constraints.set(key, constraint);
+    }
+    if (provider === left) constraint.pairs[value][other] = false;
+    else constraint.pairs[other][value] = false;
+  };
+
+  variables.forEach((name, index) => {
+    domainOf(name).forEach((version, value) => {
+      const providerMoves = moves(name, version);
+      for (const requirement of required(name, version)) {
+        const { dependency } = requirement;
+        const other = indexOf.get(dependency);
+        if (other !== undefined && other !== index) {
+          domainOf(dependency).forEach((candidate, otherValue) => {
+            if (violates(requirement, providerMoves, candidate, moves(dependency, candidate)))
+              forbid(index, value, other, otherValue);
+          });
+          continue;
         }
-        if (!semver.satisfies(peerVersion, requirement, { includePrerelease: true }))
-          return `${name}@${version} requires ${peer}@${requirement}`;
+        const installed = other === index ? version : fixed.get(dependency);
+        if (violates(requirement, providerMoves, installed, false))
+          solverVariables[index].allowed[value] = false;
       }
-      for (const [dependency, requirement] of Object.entries(meta.dependencies ?? {}).sort(
-        ([a], [b]) => a.localeCompare(b),
-      )) {
-        if (typeof requirement !== "string" || !semver.validRange(requirement)) continue;
-        const providerChanged = states.get(name)?.current !== version;
-        const assignedDependency = choices.get(dependency);
-        const dependencyChanged =
-          assignedDependency !== undefined &&
-          states.get(dependency)?.current !== assignedDependency;
-        if (!providerChanged && !dependencyChanged) continue;
-        const dependencyVersion = assignedDependency ?? installed.get(dependency);
-        if (!dependencyVersion) continue;
-        if (!semver.satisfies(dependencyVersion, requirement, { includePrerelease: true }))
-          return `${name}@${version} requires ${dependency}@${requirement}`;
+    });
+  });
+  for (const [name, version] of fixed) {
+    for (const requirement of required(name, version)) {
+      const index = indexOf.get(requirement.dependency);
+      if (index === undefined) continue;
+      domainOf(requirement.dependency).forEach((candidate, value) => {
+        if (violates(requirement, false, candidate, moves(requirement.dependency, candidate)))
+          solverVariables[index].allowed[value] = false;
+      });
+    }
+  }
+
+  // Search only packages that constrain one another together, so independent
+  // groups neither share a budget nor multiply each other's search space.
+  const neighbors = variables.map(() => new Set<number>());
+  for (const { left, right } of constraints.values()) {
+    neighbors[left].add(right);
+    neighbors[right].add(left);
+  }
+  const choices = new Map<string, string>();
+  const unproven = new Set<string>();
+  const seen = new Set<number>();
+  variables.forEach((_, start) => {
+    if (seen.has(start)) return;
+    const component = [start];
+    seen.add(start);
+    for (const member of component) {
+      for (const neighbor of neighbors[member]) {
+        if (seen.has(neighbor)) continue;
+        seen.add(neighbor);
+        component.push(neighbor);
+      }
+    }
+    component.sort((left, right) => left - right);
+    const position = new Map(component.map((member, index) => [member, index]));
+    const solution = solve(
+      component.map((member) => solverVariables[member]),
+      [...constraints.values()]
+        .filter(({ left }) => position.has(left))
+        .sort((a, b) => a.left - b.left || a.right - b.right)
+        .map(({ left, right, pairs }) => ({
+          left: position.get(left)!,
+          right: position.get(right)!,
+          pairs,
+        })),
+      options.searchBudget ?? SEARCH_BUDGET,
+    );
+    component.forEach((member, index) => {
+      const name = variables[member];
+      choices.set(name, domainOf(name)[solution.values[index]]);
+      if (!solution.complete) unproven.add(name);
+    });
+  });
+
+  const explain = (attempted: ReadonlyMap<string, string>): string | null => {
+    const installed = new Map([...fixed, ...attempted]);
+    for (const name of [...installed.keys()].sort(byCodeUnit)) {
+      const version = installed.get(name)!;
+      for (const requirement of required(name, version)) {
+        const { dependency, range } = requirement;
+        const other = installed.get(dependency);
+        const providerMoves = attempted.has(name) && moves(name, version);
+        const dependencyMoves = attempted.has(dependency) && moves(dependency, other!);
+        if (!violates(requirement, providerMoves, other, dependencyMoves)) continue;
+        const provider = version ? `${name}@${version}` : name;
+        return other
+          ? `${provider} requires ${dependency}@${range}`
+          : `${provider} requires missing peer ${dependency}@${range}`;
       }
     }
     return null;
   };
 
-  // Join only packages that can constrain one another. Independent packages are
-  // resolved immediately instead of inflating a whole-workspace Cartesian search.
-  const edges = new Map(variables.map(([name]) => [name, new Set<string>()]));
-  for (const [name, state] of variables) {
-    for (const version of state.candidates) {
-      const meta = metadata(packuments.get(name)!, version);
-      for (const constraints of [meta?.dependencies, meta?.peerDependencies]) {
-        for (const dependency of Object.keys(constraints ?? {})) {
-          if (!edges.has(dependency)) continue;
-          edges.get(name)!.add(dependency);
-          edges.get(dependency)!.add(name);
-        }
-      }
-    }
-  }
-  const components: string[][] = [];
-  const unseen = new Set(edges.keys());
-  while (unseen.size > 0) {
-    const start = [...unseen].sort()[0];
-    const component: string[] = [];
-    const pending = [start];
-    unseen.delete(start);
-    while (pending.length > 0) {
-      const name = pending.pop()!;
-      component.push(name);
-      for (const neighbor of [...edges.get(name)!].sort().reverse()) {
-        if (!unseen.delete(neighbor)) continue;
-        pending.push(neighbor);
-      }
-    }
-    components.push(component.sort());
-  }
-
-  const choices = new Map(currentChoices);
   const blockers = new Map<string, string>();
-  for (const component of components) {
-    const componentSet = new Set(component);
-    const baseChoices = new Map([...choices].filter(([name]) => !componentSet.has(name)));
-    const domains = new Map(component.map((name) => [name, states.get(name)!.candidates] as const));
-    let best: Map<string, string> | null = null;
-    let bestVector: number[] = [];
-    let statesVisited = 0;
-    let exhausted = false;
-    let firstFailure = "no jointly peer-compatible published version set exists";
-    const memo = new Set<string>();
-
-    const visit = (assigned: Map<string, string>): void => {
-      if (exhausted) return;
-      statesVisited += 1;
-      if (statesVisited > 50_000) {
-        exhausted = true;
-        return;
-      }
-      const merged = new Map([...baseChoices, ...assigned]);
-      const remaining = component.filter((name) => !assigned.has(name));
-      const pruned = new Map<string, readonly string[]>();
-      for (const name of remaining) {
-        const viable = domains
-          .get(name)!
-          .filter((version) => validate(new Map([...merged, [name, version]]), domains) === null);
-        if (viable.length === 0) {
-          firstFailure = validate(merged, domains) ?? firstFailure;
-          return;
-        }
-        pruned.set(name, viable);
-      }
-      const failure = validate(merged, new Map([...domains, ...pruned]));
-      if (failure) {
-        firstFailure = failure;
-        return;
-      }
-      if (remaining.length === 0) {
-        const vector = component.map((name) =>
-          states.get(name)!.candidates.indexOf(assigned.get(name)!),
-        );
-        const newer = vector.some(
-          (value, index) =>
-            value < (bestVector[index] ?? Number.POSITIVE_INFINITY) &&
-            vector.slice(0, index).every((prior, priorIndex) => prior === bestVector[priorIndex]),
-        );
-        if (!best || newer) {
-          best = new Map(assigned);
-          bestVector = vector;
-        }
-        return;
-      }
-      const next = remaining
-        .map((name) => [name, pruned.get(name)!] as const)
-        .sort(
-          ([leftName, left], [rightName, right]) =>
-            left.length - right.length || leftName.localeCompare(rightName),
-        )[0];
-      const signature = component
-        .map((name) =>
-          assigned.has(name)
-            ? `${name}=assigned:${assigned.get(name)}`
-            : `${name}=domain:${(pruned.get(name) ?? []).join(",")}`,
-        )
-        .join("|");
-      if (memo.has(signature)) return;
-      memo.add(signature);
-      for (const version of next[1]) {
-        assigned.set(next[0], version);
-        visit(assigned);
-        assigned.delete(next[0]);
-      }
-    };
-    visit(new Map());
-
-    if (exhausted) {
-      const reason =
-        "peer compatibility search exceeded the 50,000-state budget; resolve this component manually";
-      for (const name of component) blockers.set(name, reason);
-    } else if (!best) {
-      for (const name of component) blockers.set(name, firstFailure);
-    } else {
-      for (const [name, version] of best as Map<string, string>) choices.set(name, version);
-    }
-  }
-
-  for (const [name, state] of variables) {
-    if (blockers.has(name)) continue;
-    if (choices.get(name) !== state.current || state.candidates[0] === state.current) continue;
-    const attempted = new Map(choices).set(name, state.candidates[0]);
+  for (const name of variables) {
+    const state = states.get(name)!;
+    if (state.advancing === 0 || choices.get(name) !== state.current) continue;
+    const attempted = new Map(choices).set(name, state.domain[0]);
     blockers.set(
       name,
-      validate(attempted) ?? "no jointly peer-compatible update advances this dependency",
+      explain(attempted) ?? "no jointly peer-compatible update advances this dependency",
     );
   }
-  return { choices, blockers };
+  return { choices, blockers, unproven };
+}
+
+/** Workspaces that others depend on come first, so their new ranges are known. */
+function workspaceOrder(context: DependencyOccurrence[]): string[] {
+  const dependencies = new Map<string, Set<string>>();
+  for (const { workspace } of context) dependencies.set(workspace, new Set());
+  for (const occurrence of context)
+    if (dependencies.has(occurrence.package))
+      dependencies.get(occurrence.workspace)!.add(occurrence.package);
+  const ordered = new Set<string>();
+  const visiting = new Set<string>();
+  const visit = (name: string): void => {
+    if (ordered.has(name) || visiting.has(name)) return;
+    visiting.add(name);
+    for (const dependency of [...dependencies.get(name)!].sort(byCodeUnit)) visit(dependency);
+    ordered.add(name);
+  };
+  for (const name of [...dependencies.keys()].sort(byCodeUnit)) visit(name);
+  return [...ordered];
 }
 
 function aggregateStatus(occurrences: PlannedOccurrence[]): UpdateStatus {
@@ -532,22 +597,42 @@ export function planUpdates(options: PlannerOptions): UpdatePlan {
   const tags = options.tags ?? {};
   const mode: PlannerMode = options.mode ?? "update";
   const context = options.contextOccurrences ?? options.occurrences;
-  const workspaceSolutions = new Map<string, ReturnType<typeof solveWorkspace>>();
-  if (mode !== "force") {
-    for (const workspace of new Set(options.occurrences.map((entry) => entry.workspace)))
-      workspaceSolutions.set(
-        workspace,
-        solveWorkspace(
-          workspace,
-          options.occurrences.filter((entry) => entry.workspace === workspace),
-          context,
-          options.packuments,
-          tags,
-          options.cliTag,
-          options.localVersions ?? new Map(),
-          mode,
-        ),
+  const localPackages = new Map(options.localPackages);
+  const results = new Map<DependencyOccurrence, ReturnType<typeof planOne>>();
+  const workspaces = new Set([
+    ...workspaceOrder(context),
+    ...options.occurrences.map((entry) => entry.workspace),
+  ]);
+  for (const workspace of workspaces) {
+    const occurrences = options.occurrences.filter((entry) => entry.workspace === workspace);
+    if (occurrences.length === 0) continue;
+    const solution =
+      mode === "force"
+        ? undefined
+        : solveWorkspace(workspace, occurrences, context, options, localPackages, mode);
+    for (const occurrence of occurrences) {
+      const name = occurrence.package;
+      const result = planOne(
+        occurrence,
+        options.packuments.get(name),
+        failures.get(name),
+        options.cliTag ?? tags[name] ?? "latest",
+        mode,
+        solution?.choices.get(name),
+        solution?.blockers.get(name),
+        solution?.unproven.has(name),
       );
+      if (solution?.unproven.has(name)) result.occurrence.searchIncomplete = true;
+      results.set(occurrence, result);
+      // Dependents of this workspace see the peer range this run writes.
+      const local = localPackages.get(workspace);
+      const proposed = result.occurrence.proposedSpecification;
+      if (local && proposed && occurrence.section === "peerDependencies")
+        localPackages.set(workspace, {
+          ...local,
+          peerDependencies: { ...local.peerDependencies, [name]: proposed },
+        });
+    }
   }
   const grouped = new Map<string, DependencyOccurrence[]>();
   for (const occurrence of options.occurrences)
@@ -556,20 +641,7 @@ export function planUpdates(options: PlannerOptions): UpdatePlan {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([packageName, occurrences]): PackageDecision => {
       const selectedTag = options.cliTag ?? tags[packageName] ?? "latest";
-      const planned = occurrences.map((occurrence) => {
-        const solution = workspaceSolutions.get(occurrence.workspace);
-        const blocker = solution?.blockers.get(packageName);
-        const chosen = solution?.choices.get(packageName);
-        return planOne(
-          occurrence,
-          options.packuments.get(packageName),
-          failures.get(packageName),
-          selectedTag,
-          mode,
-          chosen,
-          blocker,
-        );
-      });
+      const planned = occurrences.map((occurrence) => results.get(occurrence)!);
       const targetVersion = planned.find((entry) => entry.targetVersion)?.targetVersion ?? null;
       const plannedOccurrences = planned.map((entry) => entry.occurrence);
       const status = aggregateStatus(plannedOccurrences);

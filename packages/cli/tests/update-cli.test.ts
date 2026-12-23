@@ -516,3 +516,36 @@ describe("update CLI", () => {
     );
   });
 });
+
+describe("update CLI peer search budget", () => {
+  test("should apply the best set and say it may not be the newest", async () => {
+    // Linked triples in which one member can move, too many to prove optimal.
+    const count = 16;
+    const name = (index: number): string => `p-${String(index).padStart(2, "0")}`;
+    const packages: Record<string, Packument> = {};
+    const dependencies: Record<string, string> = {};
+    for (let index = 0; index < count * 3; index += 1) {
+      const triple = index - (index % 3);
+      const others = [triple, triple + 1, triple + 2].filter((other) => other !== index);
+      if (index % 3 === 2 && index + 1 < count * 3) others.push(index + 1);
+      dependencies[name(index)] = "1.0.0";
+      packages[name(index)] = {
+        "dist-tags": { latest: "1.1.0" },
+        versions: {
+          "1.0.0": {},
+          "1.1.0": {
+            peerDependencies: Object.fromEntries(others.map((other) => [name(other), "1.0.0"])),
+          },
+        },
+      };
+    }
+    const root = await tempRoot(JSON.stringify({ name: "fixture", dependencies }));
+    const capture = ioCapture();
+
+    const code = await runUpgradeCli(["--cwd", root], capture.io, { registry: registry(packages) });
+
+    expect(code).toBe(0);
+    expect(capture.logs.join("\n")).toContain(`Updated ${count} manifest occurrences.`);
+    expect(capture.logs.join("\n")).toMatch(/budget.*may not be the newest.*p-00/);
+  }, 60_000);
+});

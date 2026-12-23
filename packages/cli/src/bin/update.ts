@@ -291,6 +291,18 @@ function emitHuman(
     .filter((status) => summary[status] > 0)
     .map((status) => `${summary[status]} ${status}`)
     .join(", ");
+  const incomplete = decisions.filter((decision) =>
+    decision.occurrences.some((occurrence) => occurrence.searchIncomplete),
+  );
+  if (incomplete.length > 0) {
+    io.log("");
+    io.log(
+      `The peer search stopped at its budget, so these may not be the newest compatible versions: ${incomplete
+        .map((decision) => decision.package)
+        .join(", ")}`,
+    );
+  }
+
   io.log("");
   io.log(
     `Scanned ${summary.packages} package${summary.packages === 1 ? "" : "s"}${counts ? `: ${counts}` : "."}`,
@@ -399,6 +411,7 @@ async function runDependencyCli(
       cliTag: parsed.tag,
       mode: command === "upgrade" ? (parsed.force ? "force" : "upgrade") : "update",
       localVersions: project.localVersions,
+      localPackages: project.localPackages,
     });
 
     let applied = 0;

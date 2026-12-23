@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exists, instead of writing nothing, and still reports the major. `outdated`
   previews the same rows. `update` and `upgrade` no longer choose a prerelease or
   a deprecated release unless the dist-tag or the declared range names it.
+- The peer search in `update`, `outdated` and `upgrade` upgrades large
+  compatible sets instead of giving up on small ones. When it does run out of
+  budget, it applies the best compatible set found and says a newer one may
+  exist. It now advances as many dependencies as it can before preferring newer
+  versions by package name, keeps the peer ranges of local workspaces satisfied,
+  and reports a dependency that is ahead of its dist-tag as current.
 
 ## [0.7.0] - 2026-12-12
 

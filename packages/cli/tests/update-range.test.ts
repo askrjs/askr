@@ -481,9 +481,9 @@ describe("update range planner", () => {
     });
   });
 
-  test("should leave a dense component unchanged when the exact search budget is exhausted", () => {
-    const names = Array.from({ length: 7 }, (_, index) => `dense-${index}`);
-    const versions = Array.from({ length: 8 }, (_, index) => `1.${index}.0`);
+  test("should upgrade a dense component in which every combination is compatible", () => {
+    const names = Array.from({ length: 24 }, (_, index) => `dense-${index}`);
+    const versions = Array.from({ length: 10 }, (_, index) => `1.${index}.0`);
     const occurrences = names.map((name) => occurrence("1.0.0", name));
     const packuments = new Map(
       names.map((name) => [
@@ -511,13 +511,9 @@ describe("update range planner", () => {
       packuments,
     });
 
-    expect(
-      plan.decisions.every((decision) => decision.occurrences[0].selectedVersion === "1.0.0"),
-    ).toBe(true);
-    expect(
-      plan.decisions.every((decision) =>
-        decision.occurrences[0].reason.includes("50,000-state budget"),
-      ),
-    ).toBe(true);
-  }, 60_000);
+    expect(plan.decisions.map((decision) => decision.occurrences[0].selectedVersion)).toEqual(
+      names.map(() => "1.9.0"),
+    );
+    expect(plan.decisions.some((decision) => decision.reason.includes("budget"))).toBe(false);
+  });
 });

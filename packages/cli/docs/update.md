@@ -95,13 +95,33 @@ of the same version.
 | Wildcard or tracking tag | No manifest change                                        | No manifest change                                 |
 | Complex or hyphen range  | Manual review                                             | Manual review                                      |
 
-Normal `upgrade` considers every published version between the currently allowed
-version and the selected tag target. It solves required peer dependencies jointly
-within each workspace, including discovered local-workspace versions; missing
-optional peers are allowed. It first maximizes the number of selected dependencies
-that advance, then prefers versions closest to their targets with deterministic
-package-name ordering. Compatible independent groups can advance even when another
-group is blocked, and blocked rows report the concrete peer requirement.
+`update`, `outdated`, and normal `upgrade` solve required peer dependencies, and
+the ranges of direct dependencies on one another, jointly within each workspace.
+`upgrade` considers every published version from the declared floor up to the
+selected tag target; `update` considers only those that are not breaking. Missing
+optional peers are allowed. A missing required peer holds back the package that
+asks for it.
+
+A chosen set never breaks a range that was satisfied before. A range is only
+ignored while neither the package declaring it nor the one it names changes.
+Local workspaces count: their versions satisfy ranges, and the
+`peerDependencies` of a workspace the project depends on constrain that project.
+When the same run rewrites one of those peer ranges, the new range applies.
+`overrides` and `resolutions` are not read.
+
+Among the sets that satisfy these rules, the command prefers, in order:
+
+1. the most dependencies moved above the version their range currently allows;
+2. then, taking packages in name order, the newest version for each.
+
+A dependency whose allowed version is already ahead of the tag target can always
+stay where it is. Compatible independent groups advance even when another group
+is blocked, and blocked rows report the concrete peer requirement.
+
+The search is bounded. When a tightly conflicting group exhausts its budget, the
+best compatible set found is still used. The output names the affected packages,
+and their JSON reasons say that a newer set may exist. The result depends only on the manifests and registry metadata,
+not on their order or on timing.
 
 `askr upgrade --force` bypasses peer conflicts and missing-peer checks and writes
 each selected tag target directly. It still preserves supported range styles and
