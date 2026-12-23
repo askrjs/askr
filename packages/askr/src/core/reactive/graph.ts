@@ -8,6 +8,14 @@
  * one of them actually changed, so updates are glitch-free and unchanged
  * derived values cut propagation off.
  *
+ * Invariant: a value that is marked stale always has its readers scheduled or
+ * gets read again. A mark stops at a computation that is already stale, so
+ * one that loses that guarantee is flagged `_dropped`: the next mark passes
+ * through it and reaches its readers. It is lost when the scheduler abandons
+ * a run, when a comparison throws, when a failed or discarded run keeps a
+ * subscription to a stale value it did not read, and when a value changes
+ * for a reader that did not ask for it.
+ *
  * There is one subscriber kind. `derive()`, `selector()`, fine-grained
  * bindings, `watch()`, and component renders are all computations; they
  * differ only in how they are scheduled when they go stale.
@@ -156,8 +164,10 @@ export class Computation<T = unknown> extends Owner implements Source {
   /** Sources read so far by the run in progress. */
   _tracked: Set<Source> | null = null;
   _invalidatedWhileRunning = false;
-  /** The scheduler dropped this computation's pending run. */
+  /** Stale, but nothing will run it unless another mark gets through. */
   _dropped = false;
+  /** The run in progress failed and reported the error itself. */
+  private _failureReported = false;
   readonly _equals: Equals<T> | null;
   readonly _failedRunSources: 'union' | 'previous';
   /** How this computation reacts to going stale; null for lazily read values. */
@@ -228,6 +238,7 @@ export class Computation<T = unknown> extends Owner implements Source {
     if (this._derived) derivedRunDepth++;
     this._invalidatedWhileRunning = false;
     this._dropped = false;
+    this._failureReported = false;
     let value: T | undefined;
     let error: unknown;
     let failed = false;
@@ -250,13 +261,16 @@ export class Computation<T = unknown> extends Owner implements Source {
       return;
     }
     this._state = this._invalidatedWhileRunning ? DIRTY : CLEAN;
+    const incomplete = failed || this._failureReported;
     this.setSources(
       failed && this._failedRunSources === 'previous'
         ? new Set(this._sources ?? EMPTY)
         : nextSources,
-      failed && this._failedRunSources === 'union',
+      incomplete && this._failedRunSources === 'union',
       nextSources
     );
+    // The run kept subscriptions to values it may not have read.
+    if (incomplete && this._sources) passOnNextChange(this._sources);
     if (failed) {
       const changed = !this._hasError || this._error !== error;
       this._hasError = true;
@@ -300,6 +314,15 @@ export class Computation<T = unknown> extends Owner implements Source {
   /** Restore subscriptions captured before a discarded component pass. */
   restoreSources(sources: ReadonlySet<Source>): void {
     this.setSources(new Set(sources), false, null);
+    passOnNextChange(sources);
+  }
+
+  /**
+   * The run in progress failed, but handles the error itself. Keep what the
+   * last run read, so that a change to any of it runs this again.
+   */
+  keepSources(): void {
+    this._failureReported = true;
   }
 
   /** Force a re-run on the next update, as if a source changed. */
@@ -317,7 +340,12 @@ export class Computation<T = unknown> extends Owner implements Source {
   private markObserversDirty(): void {
     const observers = this._observers;
     if (!observers) return;
-    for (const observer of observers) observer._state = DIRTY;
+    for (const observer of observers) {
+      // A clean observer did not ask for this value, so it is not queued:
+      // its failed run kept the subscription without reading it.
+      if (observer._state === CLEAN) observer._dropped = true;
+      observer._state = DIRTY;
+    }
   }
 
   /**
@@ -368,25 +396,12 @@ export class Computation<T = unknown> extends Owner implements Source {
   /**
    * This computation's pending run was abandoned (loop guard, clear, or a
    * source that threw). It stays stale, and the next change schedules it
-   * again. A stale derived value below it must pass that change on, or it
-   * would stop there.
+   * again.
    */
   dropScheduled(): void {
     if (this.disposed || this._state === CLEAN) return;
-    const pending: Computation[] = [this as Computation];
-    for (const computation of pending) {
-      computation._dropped = true;
-      for (const source of computation._sources ?? EMPTY) {
-        if (
-          source instanceof Computation &&
-          !source._schedule &&
-          source.stale &&
-          !source._dropped
-        ) {
-          pending.push(source);
-        }
-      }
-    }
+    this._dropped = true;
+    if (this._sources) passOnNextChange(this._sources);
   }
 
   _mark(state: NodeState, from?: Source): void {
@@ -440,6 +455,27 @@ export class Computation<T = unknown> extends Owner implements Source {
 }
 
 const EMPTY: ReadonlySet<Source> = new Set();
+
+/**
+ * Flag the stale derived values among `sources`, and below them, whose reader
+ * will not read them: a later change would otherwise stop there.
+ */
+function passOnNextChange(sources: ReadonlySet<Source>): void {
+  const pending: ReadonlySet<Source>[] = [sources];
+  for (const set of pending) {
+    for (const source of set) {
+      if (
+        source instanceof Computation &&
+        !source._schedule &&
+        source.stale &&
+        !source._dropped
+      ) {
+        source._dropped = true;
+        if (source._sources) pending.push(source._sources);
+      }
+    }
+  }
+}
 
 /**
  * Mark everything downstream of `root` CHECK, depth first and in observer

@@ -157,6 +157,12 @@ mounted. `createSPA()` and `hydrateSPA()` report the error and resolve.
 `createIsland()` throws it, unless the failure follows a write that a handler or
 `batch()` made during the commit: it reports those.
 
+A component whose render throws outside an `ErrorBoundary` keeps its last
+rendered content and stays subscribed to what that render read. The next change
+to any of it, directly or through `derive()`, renders the component again, and
+each render that fails is reported once. A `watch()` whose source throws keeps
+watching in the same way.
+
 `untrack(fn)` does not relax the purity rules: a `state.set()` inside
 `untrack()` within a `derive()` or `selector()` is still rejected, because the
 derived computation is still the one running.

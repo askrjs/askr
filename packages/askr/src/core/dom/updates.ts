@@ -55,13 +55,16 @@ function rerenderInstance(instance: ComponentInstance): void {
     const computation = instance.computation;
     const sources = new Set(computation._sources ?? []);
     pass.onDiscard(() => computation.restoreSources(sources));
+    let failed = false;
     try {
+      // Throws only if it ran and failed: an earlier failure that it still
+      // holds has been reported.
       computation.update();
-      if (computation._hasError) throw computation._error;
     } catch (error) {
       if (!instance.boundary) throw error;
+      failed = computation._hasError;
     }
-    if (instance.renderCount === before && !computation._hasError) return;
+    if (instance.renderCount === before && !failed) return;
     const ctx = createRenderContext(
       pass,
       instance.parent,
