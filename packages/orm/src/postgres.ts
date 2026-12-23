@@ -66,6 +66,7 @@ function createScope(inTransaction: boolean, parent?: Scope): Scope {
 }
 
 class PgAdapter implements DatabaseAdapter {
+  readonly dialect = "postgres";
   readonly identity: string;
   private closed = false;
   /** Streams that each hold a connection of their own from the pool. */

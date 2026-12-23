@@ -2,6 +2,7 @@ import type { SqlQuery } from "./sql";
 import { assertLockTimeout, UNQUEUED_READ, type UnqueuedReader } from "./migration-options";
 import type { DatabaseAdapter, MigrationLockHolder, QueryOptions } from "./adapter";
 import { normalizeDatabaseError } from "./errors";
+import { splitStatements } from "./sql-statements";
 
 /** A single migration bundled into a {@link MigrationManifest} by codegen. */
 export interface BundledMigration {
@@ -244,7 +245,7 @@ async function applyOne(
     if (await alreadyApplied(adapter, migration, options)) return false;
     await recordState(adapter, migration, "applying", null, options);
     try {
-      await executeScript(adapter, migration.sql, options);
+      await executeStandalone(adapter, migration.sql, options);
       await recordState(adapter, migration, "applied", performance.now() - started, options);
     } catch (error) {
       await recordState(adapter, migration, "failed", performance.now() - started, options).catch(
@@ -256,6 +257,34 @@ async function applyOne(
   const durationMs = performance.now() - started;
   options.onEvent?.({ type: "applied", migration: migration.id, durationMs });
   return true;
+}
+
+const TRANSACTION_CONTROL = new Set(["abort", "begin", "commit", "end", "rollback", "start"]);
+
+/**
+ * Runs a script that has no transaction around it. PostgreSQL still runs a script sent whole as
+ * one transaction, which statements such as `CREATE INDEX CONCURRENTLY` refuse. Such a script
+ * is sent again one statement at a time, unless it controls transactions itself and so may have
+ * committed something already.
+ */
+async function executeStandalone(
+  adapter: DatabaseAdapter,
+  sql: string,
+  options: QueryOptions,
+): Promise<void> {
+  try {
+    await executeScript(adapter, sql, options);
+  } catch (error) {
+    const refused =
+      adapter.dialect === "postgres" && (error as { readonly code?: unknown }).code === "25001";
+    const statements = refused ? splitStatements(sql) : [];
+    if (
+      statements.length < 2 ||
+      statements.some((statement) => TRANSACTION_CONTROL.has(statement.keyword))
+    )
+      throw error;
+    for (const statement of statements) await executeScript(adapter, statement.sql, options);
+  }
 }
 
 async function executeScript(

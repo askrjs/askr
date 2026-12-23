@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- Run a non-transactional PostgreSQL migration that holds several statements which cannot share a transaction, such as two `CREATE INDEX CONCURRENTLY`. Its statements are then sent one at a time.
 - Ignore line endings in migration checksums, so a CRLF checkout of an applied migration no longer reports checksum drift. Checksums already recorded stay valid. If your migration files have CRLF line endings, run `generate` once to refresh `database/generated.ts`.
 - Reuse prepared SQLite statements, up to 100 per connection, instead of preparing one for every query.
 - Reject `client.queries.*` calls with `DatabaseError`, like the table methods. They rejected with the driver's error, which stays on `cause`.
