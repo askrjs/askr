@@ -90,6 +90,71 @@ describe("allOf with unevaluatedProperties: false", { timeout: 60_000 }, () => {
     await expectClientToTypecheck(files);
   });
 
+  it("accepts a union member whose objects say what they do with other keys", async () => {
+    const union = { anyOf: [{ ...member("b"), additionalProperties: true }, strict("c")] };
+    const files = await check(
+      { Union: union },
+      {
+        inlineUnion: [
+          composed(member("a"), union),
+          [
+            { ...ab, x: 1 },
+            { a: "a", b: "b" },
+          ],
+          [{ a: "a" }, { b: "b" }, { a: "a", c: "c" }],
+        ],
+        unionReference: [composed(member("a"), ref("Union")), [ab], [{ a: "a", c: "c" }]],
+        orNull: [
+          composed(member("a"), {
+            anyOf: [{ ...member("b"), additionalProperties: true }, { type: "null" }],
+          }),
+          [ab],
+          [{ a: "a" }, null],
+        ],
+        closingBranch: [
+          composed({}, { anyOf: [composed(member("a"), member("b")), strict("c")] }),
+          [ab, { c: "c" }],
+          [{ a: "a" }, { ...ab, x: 1 }],
+        ],
+        oneOfStrict: [
+          composed({}, { oneOf: [strict("a"), ref("Union")] }),
+          [{ a: "a" }, { c: "c" }],
+          [{ a: "a", x: 1 }],
+        ],
+      },
+    );
+
+    await expectClientToTypecheck(files);
+  });
+
+  it("rejects null when every member would accept it", async () => {
+    const orNull = (name: string) => ({
+      anyOf: [{ ...member(name), additionalProperties: true }, { type: "null" }],
+    });
+    const files = await check(
+      { OrNull: orNull("a"), Both: composed(ref("OrNull"), orNull("b")) },
+      {
+        one: [composed(orNull("a")), [{ a: "a" }, { a: "a", x: 1 }], [null, {}, 1]],
+        two: [composed(ref("OrNull"), orNull("b")), [ab], [null, { a: "a" }]],
+        nested: [composed(composed(orNull("a"))), [{ a: "a" }], [null]],
+        component: [ref("Both"), [ab], [null]],
+        branch: [{ anyOf: [composed(orNull("a")), string] }, [{ a: "a" }, "s"], [null]],
+      },
+    );
+
+    await expectClientsToTypecheck([
+      {
+        files,
+        consumer: `import type * as T from "./operations";
+// @ts-expect-error The schema says it is an object.
+export const one: T.OneResponse200 = null;
+// @ts-expect-error The schema says it is an object.
+export const two: T.TwoResponse200 = null;
+`,
+      },
+    ]);
+  });
+
   it("validates request bodies and leaves read-only properties out of them", async () => {
     const id = { type: "string", readOnly: true };
     const files = await generateFrom(

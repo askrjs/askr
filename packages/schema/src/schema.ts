@@ -35,6 +35,14 @@ export interface Schema<T = unknown> {
   readonly __type?: T;
   /** Validates `value`, returning either the parsed data or a list of issues. */
   safeParse(value: unknown, options?: ParseOptions): SafeParseResult<T>;
+  /**
+   * The schema that this one is a reference to, when `jsonSchema` is only a
+   * `$ref`. `createApi().schema()` of `@askrjs/server` sets it. `schema.allOf`
+   * reads it to write a member that is closed on its own open, so that the
+   * whole can be closed instead. `optional` keeps it, because its JSON Schema
+   * stays the reference. `nullable` and other builders do not.
+   */
+  readonly target?: Schema;
 }
 
 /** An executable schema whose successful value is always a plain object. */
@@ -540,20 +548,59 @@ function childSchemas<T extends readonly Schema[]>(values: T, builder: string): 
   ) as unknown as T;
 }
 
-function allOfProjection(values: readonly Schema[]): Record<string, unknown> {
-  let composesStrictObjects = false;
+/**
+ * The built projections that reject the keys they do not declare: strict objects
+ * and `allOf`s of them. A hand-written schema is not one, because its parser
+ * decides for itself what it accepts.
+ */
+const closedProjections = new WeakSet<object>();
+
+/**
+ * The form of a member that leaves unknown keys to the enclosing `allOf`, or
+ * undefined if the member is not closed on its own. A union stays as it is,
+ * because it does not report the keys that its branches reject.
+ */
+function openMember(member: Schema): Record<string, unknown> | undefined {
+  let named = member;
+  const seen = new Set<Schema>();
+  while (named.target && !seen.has(named)) {
+    seen.add(named);
+    named = named.target;
+  }
+  const projection = named.jsonSchema;
+  // The parser also tells for an object built by another copy of this package.
+  const closed =
+    closedProjections.has(projection) ||
+    (projection.additionalProperties === false && strictObjectOf(named) !== undefined);
+  if (!closed) return undefined;
+  const {
+    additionalProperties: _additionalProperties,
+    unevaluatedProperties: _unevaluatedProperties,
+    ...open
+  } = projection;
+  // An `allOf` gets `type: "object"` from its members.
+  if (open.allOf) delete (open as Record<string, unknown>).type;
+  return open;
+}
+
+function allOfSchema<T>(values: readonly Schema[], parse: Parser<T>): Schema<T> {
+  let closes = false;
   const projections = values.map((value) => {
-    if (!("kind" in value) || value.kind !== "object") return value.jsonSchema;
-    if (value.jsonSchema.additionalProperties !== false) return value.jsonSchema;
-    composesStrictObjects = true;
-    const { additionalProperties: _additionalProperties, ...projection } = value.jsonSchema;
-    return projection;
+    const open = openMember(value);
+    if (!open) return value.jsonSchema;
+    closes = true;
+    return open;
   });
-  return {
-    ...(composesStrictObjects ? { type: "object" } : {}),
-    allOf: canonicalProjectionArray(projections),
-    ...(composesStrictObjects ? { unevaluatedProperties: false } : {}),
-  };
+  const result = make<T>(
+    {
+      ...(closes ? { type: "object" } : {}),
+      allOf: canonicalProjectionArray(projections),
+      ...(closes ? { unevaluatedProperties: false } : {}),
+    },
+    parse,
+  );
+  if (closes) closedProjections.add(result.jsonSchema);
+  return result;
 }
 
 function isOneEditAway(left: string, right: string): boolean {
@@ -749,6 +796,7 @@ function object<T extends Record<string, Schema>>(
       } satisfies StrictObject,
     });
   }
+  if (additional === undefined || additional === false) closedProjections.add(result.jsonSchema);
   return result;
 }
 
@@ -903,6 +951,8 @@ export const schema = Object.freeze({
       __optional: true as const,
       safeParse: (input: unknown, options?: ParseOptions) =>
         input === undefined ? ok(undefined) : child.safeParse(input, options),
+      // Its JSON Schema is the child's, so a reference stays one.
+      ...(child.target ? { target: child.target } : {}),
     });
     optionalSchemas.add(result);
     return result;
@@ -1061,7 +1111,7 @@ export const schema = Object.freeze({
       if (truncated) return parse(input, path);
       return ok(output as UnionToIntersection<InferSchema<T[number]>>);
     };
-    return make(allOfProjection(children), parse);
+    return allOfSchema(children, parse);
   },
   /**
    * Creates a schema from a hand-written JSON Schema and parser, for cases the built-in

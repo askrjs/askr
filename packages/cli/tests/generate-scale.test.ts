@@ -43,7 +43,7 @@ async function work(document: Json) {
 }
 
 const string = { type: "string" };
-const object = (properties: Json, additionalProperties?: Json) => ({
+const object = (properties: Json, additionalProperties?: Json | boolean) => ({
   type: "object",
   properties,
   ...(additionalProperties ? { additionalProperties } : {}),
@@ -82,6 +82,18 @@ const documents: [string, number, (size: number) => Json][] = [
       return spec(schemas);
     },
   ],
+  ...(["anyOf", "allOf"] as const).map((keyword): [string, number, (size: number) => Json] => [
+    `chains of ${keyword} that refer to each component twice, in a closed allOf`,
+    12,
+    (size) => {
+      const schemas: Json = {};
+      for (let i = 0; i < size; i++)
+        schemas[`C${i}`] = { [keyword]: [ref(`C${i + 1}`), ref(`C${i + 1}`)] };
+      schemas[`C${size}`] = object({ a: string }, true);
+      schemas.X = { type: "object", allOf: [ref("C0")], unevaluatedProperties: false };
+      return spec(schemas);
+    },
+  ]),
   [
     "objects nested inline that mix properties and maps",
     9,

@@ -20,6 +20,8 @@
 
 ### Added
 
+- Add an optional `target` property to `Schema`: the schema that a reference
+  stands for. `createApi().schema()` sets it, and `schema.allOf` reads it.
 - Accept the `uri-reference` string format, which checks an RFC 3986 URI or a
   relative reference such as `about:blank` or `/problems/1`.
 - Add `safeParse(value, { maxIssues })` to stop parsing once enough issues are
@@ -32,6 +34,12 @@
 
 - Report every issue for large nested arrays and objects instead of throwing a
   `RangeError`.
+- The JSON Schema of `schema.allOf` now means the same to a standard validator
+  as to `safeParse` when a member is a component from `createApi().schema()`, a
+  nested `allOf` or an optional object. Such a member is written inline without
+  `additionalProperties: false`, or without its own
+  `unevaluatedProperties: false`, and the whole has
+  `unevaluatedProperties: false`. Other documents are unchanged.
 
 ## 0.7.0 - 2026-12-12
 
