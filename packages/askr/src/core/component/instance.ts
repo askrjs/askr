@@ -14,7 +14,12 @@ import type {
 } from '../../common/component';
 import type { Props } from '../../common/props';
 import { Owner, getOwner, runWithOwner, type Cleanup } from '../reactive/owner';
-import { Computation } from '../reactive/graph';
+import {
+  Computation,
+  Signal,
+  writeHeld,
+  type HeldWrite,
+} from '../reactive/graph';
 import { schedule, type Job } from '../reactive/scheduler';
 import { withRendering } from './render-state';
 import { isTimingRenders, reportRenderTime } from './diagnostics';
@@ -24,7 +29,6 @@ import {
   type SetupDefinition,
   type SetupRender,
 } from './setup';
-import { Signal } from '../reactive/graph';
 
 export type HookKind = string;
 
@@ -53,6 +57,20 @@ export function getContextEpoch(): number {
 
 export function setRenderHost(host: RenderHost): void {
   renderHost = host;
+}
+
+/** The current value of one provider of a lexical scope. */
+export class ScopeCell extends Signal<unknown> {
+  /**
+   * Writes whose readers are stale and not yet scheduled. Kept here, not in a
+   * commit callback: a provider that renders again before it commits discards
+   * the callbacks of the earlier render.
+   */
+  readonly unpublished: HeldWrite[] = [];
+
+  readonly publish = (): void => {
+    for (const write of this.unpublished.splice(0)) write.publish();
+  };
 }
 
 export class ComponentInstance extends Owner {
@@ -208,6 +226,38 @@ export class ComponentInstance extends Owner {
       if (had) this.setContext(key, previous);
       else this.deleteContext(key);
     });
+  }
+
+  /**
+   * `provide()` for a lexical scope. The provider keeps one cell for its
+   * whole life and readers subscribe to it, so a change also reaches those
+   * its render does not revisit (below an element whose props are unchanged).
+   * Readers the same pass renders see the new value at once; the others are
+   * scheduled only when this render commits, and never if it is discarded.
+   */
+  provideScope(key: unknown, value: unknown): void {
+    const cell = this.context?.get(key);
+    if (!(cell instanceof ScopeCell)) {
+      this.provide(key, new ScopeCell(value));
+      return;
+    }
+    const previous = cell.peek();
+    if (!Object.is(previous, value)) {
+      const write = writeHeld(cell, value);
+      cell.unpublished.push(write);
+      const previousRevision = this.contextRevision;
+      this.contextRevision = ++nextContextRevision;
+      contextEpoch++;
+      recordUndo(() => {
+        this.contextRevision = previousRevision;
+        contextEpoch++;
+        const index = cell.unpublished.indexOf(write);
+        if (index >= 0) cell.unpublished.splice(index, 1);
+        write.revert();
+      });
+    }
+    // Every render with readers still to schedule asks again.
+    if (cell.unpublished.length) this.onCommitSync(cell.publish);
   }
 
   /** Replace props for the render that follows; undone if it is discarded. */

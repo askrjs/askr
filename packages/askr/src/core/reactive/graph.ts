@@ -77,6 +77,9 @@ export function getTrackingComputation(): Computation | null {
   return tracking;
 }
 
+/** Computations a held write has marked stale and not yet scheduled. */
+let held: Computation[] | null = null;
+
 /** Derived computations (derive, selector) currently running, nested. */
 let derivedRunDepth = 0;
 
@@ -376,7 +379,7 @@ export class Computation<T = unknown> extends Owner implements Source {
       this._invalidatedWhileRunning = true;
       if (state > this._state) this._state = state;
       this._dropped = false;
-      this._schedule?.(this as Computation);
+      this._wake();
       return firstInvalidation;
     }
     const dropped = this._dropped;
@@ -385,8 +388,14 @@ export class Computation<T = unknown> extends Owner implements Source {
     if (state > this._state) this._state = state;
     if (!wasClean && !dropped) return false;
     this._dropped = false;
-    if (this._schedule) this._schedule(this as Computation);
+    this._wake();
     return true;
+  }
+
+  private _wake(): void {
+    if (!this._schedule) return;
+    if (held) held.push(this as Computation);
+    else this._schedule(this as Computation);
   }
 
   protected override onDispose(): void {
@@ -493,4 +502,96 @@ function walkStaleSources(
       else node._state = CLEAN;
     }
   }
+}
+
+/** A write whose effect on other computations waits for a commit. */
+export interface HeldWrite {
+  /** Schedule what the write left stale. */
+  publish(): void;
+  /** Undo the write and the staleness it caused. */
+  revert(): void;
+}
+
+/**
+ * Write a value a render pass may still abandon. Everything downstream is
+ * marked stale at once, so work the pass does itself reads the new value, but
+ * nothing is scheduled until `publish()`.
+ */
+export function writeHeld<T>(signal: Signal<T>, value: T): HeldWrite {
+  const previous = signal._value;
+  const downstream = downstreamOf(signal);
+  const restores = Array.from(downstream, snapshot);
+  const woken: Computation[] = [];
+  const outer = held;
+  held = woken;
+  try {
+    signal.write(value);
+  } finally {
+    held = outer;
+  }
+  // Stale and not scheduled is what a dropped run is: a later change, such as
+  // a reader's own state, marks and schedules it again.
+  for (const computation of downstream) {
+    if (computation.stale) computation._dropped = true;
+  }
+  return {
+    publish() {
+      for (const computation of woken) {
+        if (computation.stale && !computation.disposed) {
+          computation._dropped = false;
+          computation._schedule!(computation);
+        }
+      }
+    },
+    revert() {
+      signal._value = previous;
+      for (const restore of restores) restore();
+      // A derived value first computed since the write holds the abandoned
+      // value and was in no snapshot.
+      for (const computation of downstreamOf(signal)) {
+        if (computation._derived && !downstream.has(computation)) {
+          computation.deferRetry();
+        }
+      }
+    },
+  };
+}
+
+/** Everything that reads `source`, directly or through other computations. */
+function downstreamOf(source: Source): Set<Computation> {
+  const found = new Set<Computation>(source._observers);
+  // A set's iterator also visits what is added while it runs.
+  for (const computation of found) {
+    for (const observer of computation._observers ?? []) found.add(observer);
+  }
+  return found;
+}
+
+/** How to put `computation` back as it is now. */
+function snapshot(computation: Computation): () => void {
+  const state = computation._state;
+  const dropped = computation._dropped;
+  // Marked again since the held write, by a change that stays: leave it stale.
+  const remarked = () => computation.stale && !computation._dropped;
+  if (!computation._derived) {
+    return () => {
+      if (remarked()) return;
+      computation._state = state;
+      computation._dropped = dropped;
+    };
+  }
+  // A derived value may be recomputed before the write is undone.
+  const { _value, _error, _hasError, _hasValue } = computation;
+  const sources = new Set(computation._sources ?? []);
+  return () => {
+    if (computation.disposed || remarked()) return;
+    if (computation._schedule) {
+      computation.invalidate();
+      return;
+    }
+    computation.restoreSources(sources);
+    Object.assign(computation, { _value, _error, _hasError, _hasValue });
+    computation._state = state;
+    computation._dropped = dropped;
+  };
 }

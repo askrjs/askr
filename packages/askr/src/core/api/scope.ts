@@ -5,6 +5,7 @@
  */
 
 import { ELEMENT_TYPE, Fragment, type JSXElement } from '../../common/jsx';
+import { ScopeCell } from '../component/instance';
 import { getOwner, type Owner } from '../reactive/owner';
 import { currentComponent } from './hooks';
 
@@ -46,7 +47,7 @@ function ScopeProvider(props: ProviderProps): unknown {
   const instance = currentComponent();
   if (instance?.serverContext)
     scopes.set(instance, new Map([[props.scopeKey, props.value]]));
-  instance?.provide(props.scopeKey, props.value);
+  instance?.provideScope(props.scopeKey, props.value);
   if (typeof Node !== 'undefined' && props.children instanceof Node) {
     return null;
   }
@@ -88,5 +89,7 @@ export function readScope<T>(scope: Scope<T>): T {
     );
   }
   const value = owner.lookupScope(scope.key, NOT_FOUND);
-  return value === NOT_FOUND ? scope.defaultValue : (value as T);
+  if (value === NOT_FOUND) return scope.defaultValue;
+  // A deferred pass holds copied values (see captureScope), not cells.
+  return (value instanceof ScopeCell ? value.read() : value) as T;
 }

@@ -83,8 +83,13 @@ there.
 Lexical scopes (`src/core/api/scope.ts`) are values recorded on a provider's
 owner. `readScope()` walks up the owner tree from the running code. The result is cached on owners along the
 walk (every eighth owner of a long path), so reading a scope in a deep tree walks
-the chain about once; the caches are dropped whenever a provider's value changes
-or a subtree with descendants is detached.
+the chain about once; the caches are dropped whenever an owner gains or loses a
+scope value or a subtree with descendants is detached.
+
+A provider keeps its value in one signal for its whole life, and whatever reads
+the scope subscribes to it. A render that changes the value marks those
+subscribers stale at once but schedules them only when it commits; a discarded
+render restores the value and their state.
 
 ## Components and hooks
 
