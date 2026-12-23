@@ -310,6 +310,57 @@ it("should ignore image declaration examples inside strings and comments", async
   expect(output.some((file) => file.includes("missing-"))).toBe(false);
 });
 
+it("should build declarations that a formatter wrapped with trailing commas", async () => {
+  const root = await createFixture({
+    declarations: [
+      "const bare = image(",
+      '  new URL("./hero.jpg", import.meta.url),',
+      ");",
+      "const sized = image(",
+      '  new URL("./hero.jpg", import.meta.url),',
+      "  {",
+      "    widths: [100],",
+      "  },",
+      ");",
+      "const wrappedUrl = image(",
+      "  new URL(",
+      '    "./hero.jpg",',
+      "    import.meta.url,",
+      "  ),",
+      "  { widths: [200] },",
+      ");",
+      "globalThis.__images = [bare, sized, wrappedUrl];",
+    ].join("\n"),
+  });
+
+  const { metadata } = await buildFixture(root);
+  expect(Object.keys(metadata.entries)).toHaveLength(3);
+});
+
+it.each([
+  ["export { image }", 'export { image } from "@askrjs/vite/image";', "{ image }"],
+  ["export *", 'export * from "@askrjs/vite/image";', "{ image }"],
+  ["a rename", 'export { image as picture } from "@askrjs/vite/image";', "{ picture as image }"],
+])(
+  "should build a declaration imported through a barrel with %s",
+  async (_label, barrel, names) => {
+    const root = await createFixture();
+    await fs.writeFile(path.join(root, "src/barrel.ts"), `${barrel}\n`);
+    await fs.writeFile(
+      path.join(root, "src/main.ts"),
+      [
+        'import { Image } from "@askrjs/vite/image";',
+        `import ${names} from "./barrel";`,
+        'globalThis.__hero = [Image, image(new URL("./hero.jpg", import.meta.url), { widths: [100] })];',
+      ].join("\n"),
+    );
+
+    const { metadata } = await buildFixture(root);
+
+    expect(Object.keys(metadata.entries)).toHaveLength(1);
+  },
+);
+
 it("should pass through SVG, animated, and already-small images without rewriting other assets", async () => {
   const declarations = [
     'const hero = image(new URL("./hero.jpg", import.meta.url));',

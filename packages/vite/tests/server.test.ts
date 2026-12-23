@@ -405,6 +405,7 @@ describe("Vite server integration", () => {
   });
 
   it("should pass resolved server origin into the node request handler", () => {
+    let middleware;
     const server = {
       config: {
         server: {
@@ -413,23 +414,30 @@ describe("Vite server integration", () => {
         },
       },
       middlewares: {
-        use: vi.fn(),
+        use: (handler) => {
+          middleware = handler;
+        },
       },
     };
-    const plugin = askrServer({ entry: "./server.ts" });
-    const installFallback = plugin.configureServer(server);
-    expect(createNodeHandlerMock).toHaveBeenCalledTimes(1);
-    installFallback();
-    expect(createNodeHandlerMock).toHaveBeenCalledTimes(1);
+    const handle = vi.fn();
+    createNodeHandlerMock.mockReturnValueOnce(handle);
+    askrServer({ entry: "./server.ts" }).configureServer(server)();
+    const request = { headers: { host: "localhost:5173" } };
+    const response = {};
+    const next = vi.fn();
+
+    middleware(request, response, next);
+
     expect(createNodeHandlerMock).toHaveBeenCalledWith(
       expect.objectContaining({
         fetch: expect.any(Function),
       }),
       {
         baseUrl: "http://example.test:5173",
-        allowedHosts: ["example.test"],
+        allowedHosts: ["localhost:5173"],
       },
     );
+    expect(handle).toHaveBeenCalledWith(request, response, next);
   });
 
   it("should preserve page URLs given the Vite development server when configuring app type", () => {
