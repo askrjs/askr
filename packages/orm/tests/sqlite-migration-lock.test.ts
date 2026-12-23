@@ -5,11 +5,13 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { DatabaseAdapter } from "../src/adapter";
+import { createDatabaseClient } from "../src/client";
 import {
   createMigrationsApi,
   type MigrationEvent,
   type MigrationManifest,
 } from "../src/migrations";
+import { integer, table, text } from "../src/schema";
 import { sqlite } from "../src/sqlite";
 import { pause, settlesWithin } from "./fixtures/databases.fixture";
 
@@ -218,6 +220,39 @@ describe("SQLite migration runners", { timeout: 120_000 }, () => {
       }
       // Each of the three writers and each of the three writes added one.
       expect(count(file)).toBe(6);
+    },
+  );
+
+  it.each(["delete", "wal"] as const)(
+    "waits for another process's write in a bulk write that reads a column default (%s journal)",
+    async (journal) => {
+      const file = createDatabase(`defaults-${journal}.sqlite`, journal);
+      const adapter = await sqlite({ filename: file }).open();
+      adapters.push(adapter);
+      const run = (text: string) => adapter.execute({ text, values: [] });
+      await run("CREATE TABLE items (id integer primary key, label text DEFAULT 'none')");
+      await run("PRAGMA busy_timeout = 5000");
+      const db = createDatabaseClient(
+        { items: table("items", { id: integer().primaryKey(), label: text().default("'none'") }) },
+        adapter,
+      );
+      // A row that sets nothing, then one that does, need two statements and a transaction.
+      for (const write of [
+        () => db.items.upsertMany([{}, { label: "a" }]),
+        () => db.items.insertMany([{}, { label: "b" }]),
+      ]) {
+        const writer = fork(
+          path.join(import.meta.dirname, "fixtures/sqlite-writer.fixture.ts"),
+          [file],
+          { execArgv: ["--import", "tsx"], stdio: ["ignore", "inherit", "inherit", "ipc"] },
+        );
+        children.push(writer);
+        await next(writer, "writing");
+        await expect(settlesWithin(write(), 15_000)).resolves.toEqual({ rowsAffected: 2 });
+      }
+      await expect(run("SELECT label FROM items ORDER BY id")).resolves.toMatchObject({
+        rows: [{ label: "none" }, { label: "a" }, { label: "none" }, { label: "b" }],
+      });
     },
   );
 

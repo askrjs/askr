@@ -39,6 +39,7 @@
 
 ### Fixed
 
+- Wait for another process's write in a SQLite `insertMany` or `upsertMany` whose first rows set no columns. It failed with `database is locked` despite a busy timeout.
 - Bind JavaScript booleans on SQLite, as `1` and `0`. Writing or comparing a `boolean()` column with `true` or `false` threw.
 - Give an expired `timeoutMs`, and an `AbortSignal.timeout()`, the `timeout` error category.
 - Do not start a SQLite transaction whose `signal` has already aborted.

@@ -23,6 +23,11 @@ The runtime and tooling adapters are deliberately separate.
   `isolation` is ignored on SQLite, whose transactions are serializable.
 - A nested transaction opened with `readOnly: true` refuses writes until it ends,
   including those made through an outer client meanwhile.
+- A SQLite transaction takes the write lock at its first write. One that read
+  before it cannot wait for another process's write and fails with `database is
+  locked`, whatever the busy timeout. `insertMany` and `upsertMany` read a
+  column default for rows that set no columns, so where such a call starts your
+  own transaction, make another write before it.
 - `session` pins a physical database session.
 - `migrationLock` holds the dialect lock for the full plan and apply operation:
   PostgreSQL uses an advisory lock and SQLite uses its serialized connection.

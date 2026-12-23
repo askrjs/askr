@@ -471,6 +471,20 @@ export class TableClient<T extends AnyTable> {
     let rowsAffected = 0;
     const rows: InferRow<T>[] = [];
     const sqlite = this.sqlite;
+    const { preparedName: _name, ...unnamed } = options;
+    // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES, so a run of entirely omitted
+    // rows writes the database's declared default for its column.
+    let defaultTuple: string | undefined;
+    const readDefaultTuple = async () => {
+      const result = await this.adapter.execute<{ dflt_value: string | null }>(
+        {
+          text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
+          values: [this.definition.$name, columnsByProperty[allProperties[0]!]!.ast.name],
+        },
+        unnamed,
+      );
+      return `(${result.rows[0]?.dflt_value ?? "NULL"})`;
+    };
     const write = async (
       connection: DatabaseAdapter,
       { rows: group, columns: properties }: ColumnRun,
@@ -479,24 +493,11 @@ export class TableClient<T extends AnyTable> {
       // A run of entirely omitted rows still has to name one column.
       const written = properties.length ? properties : [allProperties[0]!];
       const values: unknown[] = [];
-      // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES, so read the
-      // database's declared default for that column.
-      let defaultTuple: string | undefined;
-      if (sqlite && properties.length === 0) {
-        const result = await connection.execute<{ dflt_value: string | null }>(
-          {
-            text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
-            values: [this.definition.$name, columnsByProperty[written[0]!]!.ast.name],
-          },
-          statementOptions,
-        );
-        defaultTuple = `(${result.rows[0]?.dflt_value ?? "NULL"})`;
-      }
       const columns = written.map((property) =>
         quoteIdentifier(columnsByProperty[property]!.ast.name),
       );
       const tuples = group.map((record) => {
-        if (defaultTuple) return defaultTuple;
+        if (sqlite && properties.length === 0) return defaultTuple!;
         return `(${written
           .map((property) => {
             if (!Object.hasOwn(record, property)) return "DEFAULT";
@@ -550,12 +551,15 @@ export class TableClient<T extends AnyTable> {
     };
     // PostgreSQL can insert mixed rows in one statement by writing DEFAULT for a missing value.
     const split = operation === "upsertMany" || sqlite;
-    const { preparedName: _name, ...unnamed } = options;
     for (let index = 0; index < records.length; index += effectiveChunkSize) {
       const chunk = records.slice(index, index + effectiveChunkSize);
       const runs = split
         ? columnRuns(chunk, allProperties)
         : [{ rows: chunk, columns: allProperties }];
+      // Read before the transaction: a read inside it would keep SQLite from waiting for
+      // another writer when the transaction then writes.
+      if (sqlite && runs.some((run) => run.columns.length === 0))
+        defaultTuple ??= await readDefaultTuple();
       // A prepared name identifies one statement text.
       const single = runs.length === 1 && chunk.length === records.length;
       const writeRuns = async (connection: DatabaseAdapter) => {
