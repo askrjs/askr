@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `cors` lets the application's own same-origin requests through when their
+  origin is not configured, instead of answering 403. A request is same-origin
+  when `Origin` matches the request URL or the browser sends
+  `Sec-Fetch-Site: same-origin`. Do not use `cors` to block your own pages from
+  a route; use `csrf` or authorization.
+- `cors` adds `Vary: Origin` to responses for requests without `Origin`, so a
+  shared cache does not serve them to cross-origin callers.
+
 - `createAskrApp` answers 404 to every method on an unknown path under the API
   prefix. Methods other than `GET` and `HEAD` got 405 or, for `OPTIONS`, 204. A
   known path now answers 405 to `GET` when it has no `GET` route, and its `Allow`
