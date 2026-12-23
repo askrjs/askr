@@ -357,12 +357,14 @@ function foreignKeysSql(table: SnapshotTable): string[] {
 
 /** Comments and strings, which name nothing, then quoted names, words and punctuation. */
 const VIEW_TOKEN =
-  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"((?:[^"]|"")*)"|([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|([(),.])|\S/g;
+  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]()]*)\]|([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|([(),.])|\S/g;
 /** The words that end a `FROM` list, after which a comma no longer introduces a relation. */
 const AFTER_FROM = new Set(
   "select where group having order limit offset window union except intersect returning".split(" "),
 );
 
+/** The functions that take `FROM` between their arguments. */
+const TAKES_FROM = new Set(["extract", "overlay", "substring", "trim"]);
 /** The words that may stand before a relation's name. */
 const SKIPPED = new Set(["only", "lateral"]);
 
@@ -376,26 +378,30 @@ function relationsIn(query: string): Set<string> {
   );
   const names = new Set<string>();
   // One level per open parenthesis: whether a relation comes next, and whether in a `FROM` list.
-  let level = { expects: false, inFrom: false };
+  let level = { expects: false, inFrom: false, arguments: false };
   const outer: (typeof level)[] = [];
-  tokens.forEach(([token, quoted, word], index) => {
+  tokens.forEach(([token, double, backtick, bracket, word], index) => {
+    const quoted = double ?? backtick ?? bracket;
+    const previous = tokens[index - 1]?.[0].toLowerCase() ?? "";
     const keyword = word?.toLowerCase();
     const next = tokens[index + 1]?.[0];
     if (token === "(") {
       outer.push(level);
       // Parentheses in a `FROM` list hold a join or a subquery.
       const list = level.expects && level.inFrom;
-      level = { expects: list, inFrom: list };
+      level = { expects: list, inFrom: list, arguments: TAKES_FROM.has(previous) };
     } else if (token === ")") {
       level = { ...(outer.pop() ?? level), expects: false };
     } else if (keyword === "from" || keyword === "join") {
-      level = { expects: true, inFrom: true };
+      // Neither the `FROM` of a function's arguments nor of `IS DISTINCT FROM` names a relation.
+      if (!level.arguments && previous !== "distinct")
+        level = { expects: true, inFrom: true, arguments: false };
     } else if (keyword === "in") {
       level.expects = next !== "(";
     } else if (token === ",") {
       level.expects = level.inFrom;
     } else if (keyword !== undefined && AFTER_FROM.has(keyword)) {
-      level = { expects: false, inFrom: false };
+      level = { expects: false, inFrom: false, arguments: false };
     } else if (token !== ".") {
       // Before a `.` is the schema, and before a `(` a function.
       if (level.expects && next !== "." && next !== "(" && !SKIPPED.has(keyword ?? "")) {

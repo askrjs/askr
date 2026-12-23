@@ -209,6 +209,20 @@ describe("view order", () => {
   });
 
   it.each([
+    "SELECT EXTRACT(year FROM a_top) AS y FROM t",
+    "SELECT SUBSTRING(t.a FROM a_top) AS y FROM t",
+    "SELECT TRIM(BOTH FROM a_top) AS y FROM t",
+    "SELECT OVERLAY(t.a PLACING 'x' FROM a_top) AS y FROM t",
+    "SELECT id FROM t WHERE a IS NOT DISTINCT FROM a_top",
+  ])("does not take the FROM in %s to name a relation", (query) => {
+    // A false reading would make the two views seem to read each other.
+    expect(order(view("a_top", "SELECT y FROM z_base"), view("z_base", query))).toEqual([
+      "z_base",
+      "a_top",
+    ]);
+  });
+
+  it.each([
     "SELECT id FROM z_report",
     "SELECT id FROM public.z_report r",
     'SELECT id FROM "z_report"',
@@ -221,6 +235,9 @@ describe("view order", () => {
     "SELECT q.id FROM ( SELECT id FROM t) q, z_report",
     "SELECT id FROM t WHERE id IN z_report",
     "SELECT id FROM t UNION SELECT id FROM z_report",
+    "SELECT id FROM `z_report`",
+    "SELECT id FROM [z_report]",
+    "SELECT EXTRACT(year FROM (SELECT max(id) FROM z_report)) AS y",
   ])("creates the view that %s reads first", (query) => {
     expect(order(view("a_orders", query), view("z_report", "SELECT 1 AS id"))).toEqual([
       "z_report",
