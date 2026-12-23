@@ -9,7 +9,12 @@ import {
   withDirectoryTargetLock,
 } from "../directory-swap";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { annotationWarnings, CHECKED_STRING_FORMATS } from "./formats";
+import {
+  CHECKED_STRING_FORMATS,
+  generationWarnings,
+  redirectsOnly,
+  relaxUncheckedOneOf,
+} from "./formats";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { load } from "js-yaml";
 
@@ -829,8 +834,9 @@ function renderEndpointDefinitions(module: EndpointModule, parent: string) {
 }
 
 export function generateFiles(
-  document: Json,
+  input: Json,
 ): Record<(typeof OWNED)[number] | `groups/${string}.ts`, string> {
+  const document = relaxUncheckedOneOf(input);
   const version = String(document.openapi ?? "");
   if (!/^3\.(0|1)\.\d+$/.test(version))
     fail(`Unsupported OpenAPI version ${version || "missing"}`, "#/openapi");
@@ -886,6 +892,7 @@ export function generateFiles(
         fail("A unique JavaScript-identifier operationId is required", `${at}/operationId`, id);
       if (seen.has(id)) fail("Duplicate operationId", `${at}/operationId`, id);
       seen.add(id);
+      if (redirectsOnly(operation)) continue;
       const group: unknown = operation["x-adapter-group"];
       let module = ungrouped;
       if (group !== undefined) {
@@ -1003,10 +1010,8 @@ export function generateFiles(
         : undefined;
       if (body) operationTypes.push(`export type ${prefix}Body = ${body.type};`);
       const successes = responseSchema(operation, at, true);
+      if (!successes.length) fail("At least one 2xx response is required", `${at}/responses`, id);
       const errors = responseSchema(operation, at, false);
-      // A redirect is a complete answer, so such an operation needs no 2xx response.
-      if (!successes.length && !errors.some(([status]) => /^3\d\d$/.test(status)))
-        fail("At least one 2xx or 3xx response is required", `${at}/responses`, id);
       const chain: string[] = [`${method === "delete" ? "del" : method}(${JSON.stringify(path)})`];
       if (params) chain.push(`params<${params.name}>(${params.spec})`);
       if (query) chain.push(`query<${query.name}>(${query.spec})`);
@@ -1212,5 +1217,5 @@ export async function generate(
   const files = generateFiles(document);
   if (!check) await mkdir(dirname(resolve(output)), { recursive: true });
   await writeGenerated(output, files, check);
-  annotationWarnings(document).forEach(warn);
+  generationWarnings(document).forEach(warn);
 }

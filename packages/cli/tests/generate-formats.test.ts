@@ -185,17 +185,173 @@ describe("formats the generator does not check", () => {
     expect(await accepts("getValue", "5550100")).toBe(false);
   });
 
-  it("should accept an operation that only redirects", async () => {
-    const operation = (status: string) => ({
-      post: { operationId: "signIn", responses: { [status]: { description: "" } } },
-    });
+  it.each(["$ref", "anyOf", "oneOf", "allOf"])(
+    "should warn about a checked format beside %s",
+    async (keyword) => {
+      const beside =
+        keyword === "$ref" ? ref("Id") : { [keyword]: [{ type: "string", minLength: 1 }] };
+      const { code, stderr } = await run(
+        spec(
+          { Id: { type: "string" }, Value: { ...beside, format: "uuid" } },
+          { "/v": returns("getValue", ref("Value")) },
+        ),
+      );
+
+      expect(code).toBe(0);
+      expect(stderr).toHaveLength(1);
+      expect(stderr[0]).toContain(keyword);
+      expect(stderr[0]).toContain('"uuid"');
+      expect(stderr[0]).toContain("#/components/schemas/Value/format");
+    },
+  );
+
+  it("should print names and values without control or direction characters", async () => {
+    const hostile = "\u001b[2J\u009b\u202e\u2066\u200f\n\u2028";
+    const long = "n".repeat(5_000);
+    const { code, stderr } = await run(
+      spec(
+        {
+          [`Value${hostile}`]: {
+            type: "object",
+            properties: {
+              [hostile + long]: { type: "string", format: hostile + long },
+              other: { type: "string", contentEncoding: hostile },
+            },
+          },
+        },
+        {},
+      ),
+    );
+
+    expect(code).toBe(0);
+    expect(stderr).toHaveLength(2);
+    for (const line of stderr) {
+      expect(line).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+      expect(line.length).toBeLessThan(600);
+      expect(line).toContain("\\u202e");
+    }
+  });
+});
+
+describe("oneOf branches that differ only in what is not checked", () => {
+  const text = (format?: string) => ({ type: "string", ...(format ? { format } : {}) });
+  const holder = (format: string) => ({
+    type: "object",
+    required: ["address"],
+    properties: { address: text(format) },
+  });
+
+  async function checker(value: Json, schemas: Json = {}) {
     const files = await generateFrom({
-      "openapi.json": spec({}, { "/session": operation("303") }),
+      "openapi.json": spec(
+        { ...schemas, Value: value },
+        { "/v": returns("getValue", ref("Value")) },
+      ),
+    });
+    await expectClientsToTypecheck([{ files }]);
+    return responseChecker(files);
+  }
+
+  it.each<[string, Json[], unknown, unknown, Json?]>([
+    ["two string formats", [text("ipv4"), text("ipv6")], "::1", 1],
+    [
+      "two integer formats",
+      [
+        { type: "integer", format: "int32" },
+        { type: "integer", format: "int64" },
+      ],
+      5,
+      1.5,
+    ],
+    [
+      "a checked and an unknown format",
+      [text("uuid"), text("hostname")],
+      "00000000-0000-0000-0000-000000000000",
+      1,
+    ],
+    ["a format and none", [text("int64"), text()], "1", 1],
+    [
+      "content encodings",
+      [
+        { type: "string", contentEncoding: "base64" },
+        { type: "string", contentEncoding: "base64url" },
+      ],
+      "aGk",
+      1,
+    ],
+    ["properties of objects", [holder("ipv4"), holder("ipv6")], { address: "::1" }, {}],
+    ["components", [ref("Four"), ref("Six")], "::1", 1, { Four: text("ipv4"), Six: text("ipv6") }],
+  ])(
+    "should accept a value of %s",
+    async (_name, oneOf, valid, invalid, schemas) => {
+      const accepts = await checker({ oneOf }, schemas);
+
+      expect(await accepts("getValue", valid)).toBe(true);
+      expect(await accepts("getValue", invalid)).toBe(false);
+    },
+    120_000,
+  );
+
+  it("should still require exactly one of the branches that do differ", async () => {
+    const accepts = await checker({
+      oneOf: [text("ipv4"), text("ipv6"), { type: "integer" }, { type: "number" }],
     });
 
-    await expectClientsToTypecheck([{ files }]);
-    await expect(
-      generateFrom({ "openapi.json": spec({}, { "/session": operation("400") }) }),
-    ).rejects.toThrow("#/paths/~1session/post/responses");
+    expect(await accepts("getValue", "::1")).toBe(true);
+    expect(await accepts("getValue", 1.5)).toBe(true);
+    // Both an integer and a number.
+    expect(await accepts("getValue", 1)).toBe(false);
   }, 120_000);
+});
+
+describe("operations that only redirect", () => {
+  const redirect = (operationId: string, status = "303") => ({
+    operationId,
+    responses: { [status]: { description: "" }, "400": { description: "" } },
+  });
+
+  it("should leave them out and name them in one line", async () => {
+    const document = spec(
+      {},
+      {
+        "/login": { get: redirect("startLogin", "302"), post: redirect("signIn") },
+        "/session": { get: returns("getSession", { type: "string" }).get },
+      },
+    );
+    const text = await run(document);
+    const json = await run(document, "--json");
+
+    expect(text.code).toBe(0);
+    expect(text.stderr).toHaveLength(1);
+    expect(text.stderr[0]).toContain("startLogin");
+    expect(text.stderr[0]).toContain("signIn");
+    expect(text.stderr[0]).not.toContain("getSession");
+    expect(text.api).toContain("getSession");
+    expect(text.api).not.toContain("signIn");
+    expect(json.code).toBe(0);
+    expect(json.stderr).toEqual([]);
+    expect(JSON.parse(json.stdout[0]!).warnings).toEqual([
+      text.stderr[0]!.replace(/^Warning: /, ""),
+    ]);
+  });
+
+  it("should write a client that type-checks when nothing else is left", async () => {
+    const files = await generateFrom({
+      "openapi.json": spec(
+        {},
+        { "/session": { post: { ...redirect("signIn"), "x-adapter-group": "auth" } } },
+      ),
+    });
+
+    expect(Object.keys(files).filter((name) => name.startsWith("groups/"))).toEqual([]);
+    await expectClientsToTypecheck([{ files }]);
+  }, 120_000);
+
+  it("should still require a 2xx response from any other operation", async () => {
+    await expect(
+      generateFrom({
+        "openapi.json": spec({}, { "/session": { post: redirect("signIn", "401") } }),
+      }),
+    ).rejects.toThrow("#/paths/~1session/post/responses");
+  });
 });

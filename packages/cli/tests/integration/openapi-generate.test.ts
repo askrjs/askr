@@ -114,7 +114,10 @@ async function clientFor(name: string, entry: string): Promise<Files> {
   const generated = await runGenerateCli([document, "-o", output, "--json"], generate.io);
   expect(generate.stderr).toEqual([]);
   expect(generated).toBe(0);
-  expect(JSON.parse(generate.stdout[0]!)).not.toHaveProperty("warnings");
+  // The one message allowed: sign-in and similar routes are not client calls.
+  const { warnings = [] } = JSON.parse(generate.stdout[0]!);
+  expect(warnings.length).toBeLessThanOrEqual(1);
+  for (const warning of warnings) expect(warning).toMatch(/^Left out of the client[^\n]*redirect/);
   const files: Record<string, string> = {};
   for (const file of await readdir(output, { recursive: true }))
     if (file.endsWith(".ts") || file.endsWith(".json"))

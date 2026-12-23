@@ -14,16 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `askr generate` accepts the documents that `@askrjs/server` writes. It failed
-  on the `uri-reference` format of their `Problem` schema. The generated client
-  checks that format, so update `@askrjs/schema` together with the CLI.
+- `askr generate` no longer fails on the `uri-reference` format of the `Problem`
+  schema that `@askrjs/server` adds to every document. The generated client
+  checks that format, so update `@askrjs/schema` together with the CLI. Some
+  documents that the server writes are still rejected: `schema.allOf` of objects
+  that reject unknown keys, a schema without a type such as `schema.raw({}, ...)`,
+  an `operationId` that is not a JavaScript identifier, cookie parameters, `2XX`
+  response keys, and media types other than JSON, text, URL-encoded, multipart
+  and `application/octet-stream`.
 - A format never stops `askr generate`. An unknown string or numeric format,
   `contentEncoding` and `contentMediaType` are left unchecked, with one warning
   for each different value. `int32`, `int64`, `float` and `double` are accepted
-  without one.
-- `askr generate` accepts an operation that only redirects, and a `pattern` that
-  `@askrjs/schema` accepts but that is invalid with the regular expression `u`
-  flag.
+  without one. `oneOf` branches that differ only in these are validated as
+  `anyOf`.
+- `askr generate` accepts operations that only redirect. They are left out of the
+  client and named in one warning.
+- `askr generate` accepts a `pattern` that `@askrjs/schema` accepts but that is
+  invalid with the regular expression `u` flag.
 - Stop `askr ssg`, `askr create` and `askr generate` from publishing folders
   that only their owner can read. A new folder now follows the umask, and an
   existing one keeps its group and mode, so change the mode once on a folder that 0.7.0

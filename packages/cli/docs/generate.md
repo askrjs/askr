@@ -54,7 +54,13 @@ to `contentEncoding` and `contentMediaType`, which are not checked either.
 Warnings go to standard error and the exit code stays 0. With `--json` they are
 in the `warnings` array of the result instead, so standard output stays one JSON
 value. A known format on another type, such as `int64` on a string, is ignored
-without a warning.
+without a warning. A checked format beside `$ref`, `oneOf`, `anyOf` or `allOf`
+is not checked and gets a warning. Warnings escape control and direction
+characters and shorten long names.
+
+Branches of a `oneOf` that differ only in what is not checked, such as two
+strings with the formats `ipv4` and `ipv6`, accept the same values. They are
+validated as `anyOf`, because `oneOf` would reject every one of them.
 
 `uri-reference` needs an `@askrjs/schema` release that implements it, which is
 newer than 0.7.0. Update it together with the CLI.
@@ -68,10 +74,11 @@ patterned `2XX` response keys are intentionally rejected with JSON-pointer
 diagnostics because the current `@askrjs/fetch` descriptor contract has no
 equivalent representation.
 
-An operation needs a 2xx or 3xx response. One that only redirects, such as a
-sign-in route, has no success type: its 3xx responses are listed with the errors.
-A `fetch` that follows redirects does not return them, and the client reports the
-response it reached as a `decode` failure.
+An operation needs a 2xx response. One that has none and answers with a 3xx
+redirect, such as a sign-in or provider callback route, is left out of the
+client: it is meant to be opened as a page, by a link or a form. A call with
+`fetch` would follow the redirect and fail to decode the page it reached, also
+when the request worked. One warning names the operations left out.
 
 ## Adapter groups
 
