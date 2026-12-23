@@ -4,10 +4,21 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import ts from "typescript";
-import { afterEach, describe, expect, test } from "vite-plus/test";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { runAddCli } from "../src/bin/add";
 import { runCreateCli } from "../src/bin/create";
 import { writeFileChanges } from "../src/file-changes";
+import { findTemplateDir } from "../src/template-path";
+
+// Lets a test stand in a starter that the auth wiring no longer recognizes.
+const starters = vi.hoisted(() => ({ directory: "" }));
+vi.mock("../src/template-path", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/template-path")>();
+  return {
+    findTemplateDir: async (template: string) =>
+      starters.directory || original.findTemplateDir(template),
+  };
+});
 
 const execFileAsync = promisify(execFile);
 const roots: string[] = [];
@@ -82,6 +93,7 @@ function expectParseable(files: Record<string, string>, before: Record<string, s
 }
 
 afterEach(async () => {
+  starters.directory = "";
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
@@ -314,6 +326,37 @@ test.each(["full-stack", "spa", "startkit"])(
     }
   },
 );
+
+test.each([
+  ["ssr", "src/routes.tsx", "createRouteRegistry(() => {"],
+  ["spa", "src/pages/app/_layout.tsx", "LogOutIcon, "],
+  ["startkit", "src/router.tsx", "./routes/auth-config"],
+  ["startkit", "tests/resources.test.ts", "should sign in and sign out session state"],
+  ["full-stack", "src/server/app.ts", "ctx.auth.session?.id"],
+])("writes nothing when %s wiring is missing from %s", async (template, file, expected) => {
+  const root = await scaffold(template);
+  const starter = await fs.mkdtemp(path.join(os.tmpdir(), "askr-provider-starter-"));
+  roots.push(starter);
+  await fs.cp(await findTemplateDir(template), starter, { recursive: true });
+  // Change the starter and the project alike: the project still matches it.
+  for (const directory of [starter, root]) {
+    const target = path.join(directory, file);
+    const content = await fs.readFile(target, "utf8");
+    expect(content).toContain(expected);
+    await fs.writeFile(target, content.replaceAll(expected, "renamed"));
+  }
+  starters.directory = starter;
+  const before = await contents(root);
+  const output = capture();
+  expect(
+    await runAddCli(
+      ["auth", "google", "--cwd", root, "--origin", "https://app.example"],
+      output.io,
+    ),
+  ).toBe(1);
+  expect(output.errors.join("\n")).toContain(file);
+  expect(await contents(root)).toEqual(before);
+});
 
 test("refuses symlinked output ownership without touching the outside target", async () => {
   const root = await scaffold();

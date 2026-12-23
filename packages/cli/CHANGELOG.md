@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Output longer than a pipe's buffer, such as a large `--json` report, is no
   longer cut off when a command is piped. Commands also exit normally when the
   reader of a pipe stops early.
+- `askr create --auth` and `askr add auth` produce projects that pass their own
+  checks. StartKit projects no longer fail to build, and SPA projects no longer
+  fail lint and tests. If the starter no longer contains something the auth
+  wiring has to change, the command now stops and writes nothing instead of
+  skipping that change.
 
 ## [0.7.0] - 2026-12-12
 

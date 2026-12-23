@@ -19,7 +19,10 @@ describe("SPA template structure", () => {
       ["auth", "AuthLayout", "registerAuthRoutes", "/login"],
       ["app", "AppLayout", "registerAppRoutes", "/app"],
     ]) {
-      expect(registry).toContain(`group({ layout: ${layout} }, () => {`);
+      // The group may carry options, such as an auth requirement.
+      expect(registry).toMatch(
+        new RegExp(`group\\(\\{ layout: ${layout}\\b[^}]*\\}, \\(\\) => \\{`),
+      );
       expect(registry).toContain(`${register}();`);
       expect(readSource(`pages/${directory}/_layout.tsx`)).toContain("export default");
       expect(readSource(`pages/${directory}/_routes.tsx`)).toContain(`route("${route}",`);
