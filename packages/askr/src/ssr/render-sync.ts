@@ -277,13 +277,20 @@ function renderProtected(
   renderFallback: (output: unknown) => void
 ): boolean {
   const { ctx, boundaries, hold } = state();
-  // From here on, portal content rendered last may change the output.
-  hold?.();
   boundaries.register(instance);
+  const { nextHostId, nextWriteOrder } = ctx.ssrPortals;
   const restorePortals = capturePortalWrites(ctx);
   const restoreCollected = captureCollectedData(ctx);
   try {
     subtree();
+    // Portal content renders last and may yet change the output from here on.
+    // Every pass gets here alike, whether this boundary then fails or not.
+    if (
+      ctx.ssrPortals.nextHostId !== nextHostId ||
+      ctx.ssrPortals.nextWriteOrder !== nextWriteOrder
+    ) {
+      hold?.();
+    }
     boundaries.throwRecorded(instance);
     return false;
   } catch (caught) {

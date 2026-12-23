@@ -491,6 +491,34 @@ describe('SSR portal failures across render passes', () => {
     }
   );
 
+  it('should stream past a boundary without portals before the page ends', () => {
+    const chunks: string[] = [];
+    let sentBefore = '';
+    const Probe = () => {
+      sentBefore = chunks.join('');
+      return null;
+    };
+    renderToStream({
+      url: '/',
+      registry: routeRegistryFromTable([
+        {
+          path: '/',
+          handler: () => (
+            <main>
+              <ErrorBoundary fallback="f">
+                <header>top</header>
+              </ErrorBoundary>
+              <Probe />
+            </main>
+          ),
+        },
+      ]),
+      onChunk: (chunk) => chunks.push(chunk),
+      onComplete: () => {},
+    });
+    expect(sentBefore).toContain('<header>top</header>');
+  });
+
   it('should stop repeating a render that never settles', () => {
     let passes = 0;
     expect(() =>
