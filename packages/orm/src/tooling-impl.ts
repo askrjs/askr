@@ -355,33 +355,79 @@ function foreignKeysSql(table: SnapshotTable): string[] {
     });
 }
 
-/** The names a view's query may select from: every identifier in it that is not an alias. */
-function namesIn(query: string): Set<string> {
-  const token =
-    /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"((?:[^"]|"")*)"|([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)/g;
+/** Comments and strings, which name nothing, then quoted names, words and punctuation. */
+const VIEW_TOKEN =
+  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"((?:[^"]|"")*)"|([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|([(),.])|\S/g;
+/** The words that end a `FROM` list, after which a comma no longer introduces a relation. */
+const AFTER_FROM = new Set(
+  "select where group having order limit offset window union except intersect returning".split(" "),
+);
+
+/** The words that may stand before a relation's name. */
+const SKIPPED = new Set(["only", "lateral"]);
+
+/**
+ * The names a view's query reads as relations: those after `FROM`, `JOIN`, a comma in a `FROM`
+ * list or `IN`, in the query and its subqueries. A column or alias of the same name is not one.
+ */
+function relationsIn(query: string): Set<string> {
+  const tokens = [...query.matchAll(VIEW_TOKEN)].filter(
+    (match) => !/^(?:--|\/\*|')/.test(match[0]),
+  );
   const names = new Set<string>();
-  let previous = "";
-  for (const [, quoted, word] of query.matchAll(token)) {
-    const name = (quoted ?? word)?.toLowerCase();
-    if (name !== undefined && previous !== "as") names.add(name);
-    previous = word?.toLowerCase() ?? "";
-  }
+  // One level per open parenthesis: whether a relation comes next, and whether in a `FROM` list.
+  let level = { expects: false, inFrom: false };
+  const outer: (typeof level)[] = [];
+  tokens.forEach(([token, quoted, word], index) => {
+    const keyword = word?.toLowerCase();
+    const next = tokens[index + 1]?.[0];
+    if (token === "(") {
+      outer.push(level);
+      // Parentheses in a `FROM` list hold a join or a subquery.
+      const list = level.expects && level.inFrom;
+      level = { expects: list, inFrom: list };
+    } else if (token === ")") {
+      level = { ...(outer.pop() ?? level), expects: false };
+    } else if (keyword === "from" || keyword === "join") {
+      level = { expects: true, inFrom: true };
+    } else if (keyword === "in") {
+      level.expects = next !== "(";
+    } else if (token === ",") {
+      level.expects = level.inFrom;
+    } else if (keyword !== undefined && AFTER_FROM.has(keyword)) {
+      level = { expects: false, inFrom: false };
+    } else if (token !== ".") {
+      // Before a `.` is the schema, and before a `(` a function.
+      if (level.expects && next !== "." && next !== "(" && !SKIPPED.has(keyword ?? "")) {
+        const name = (quoted ?? word)?.toLowerCase();
+        if (name !== undefined) names.add(name);
+      }
+      if (next !== "." && !SKIPPED.has(keyword ?? "")) level.expects = false;
+    }
+  });
   return names;
 }
 
-/** Orders views so that each comes after those its query names, keeping the order otherwise. */
+/**
+ * Orders views so that each comes after those it reads. Views that seem to read each other
+ * cannot all be right, so they are then left as they were.
+ */
 function dependencyOrder<V extends SchemaSnapshot["views"][number]>(views: readonly V[]): V[] {
   const ordered: V[] = [];
-  const visited = new Set<V>();
+  const state = new Map<V, "visiting" | "done">();
+  let cycle = false;
   const visit = (view: V) => {
-    if (visited.has(view)) return;
-    visited.add(view);
-    const names = namesIn(view.query);
-    for (const other of views) if (names.has(other.name.toLowerCase())) visit(other);
+    if (state.get(view) === "visiting") cycle = true;
+    if (state.has(view)) return;
+    state.set(view, "visiting");
+    const names = relationsIn(view.query);
+    for (const other of views)
+      if (other !== view && names.has(other.name.toLowerCase())) visit(other);
+    state.set(view, "done");
     ordered.push(view);
   };
   views.forEach(visit);
-  return ordered;
+  return cycle ? [...views] : ordered;
 }
 
 function renderInitialSchema(

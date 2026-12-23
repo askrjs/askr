@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { diffSnapshots } from "../src/tooling-impl";
 import { postgresUrl, scratchDatabases } from "./fixtures/postgres-scratch.fixture";
 import { sqliteProject, type SqliteProject } from "./fixtures/sqlite-project.fixture";
 
@@ -145,5 +146,61 @@ const posts = table("posts", { author: integer().references(() => people.key) })
     expect(result.code, result.output).toBe(1);
     expect(result.output).toMatch(message);
     expect(await target.files()).toEqual(files);
+  });
+});
+
+describe("view order", () => {
+  const view = (name: string, query: string) => ({
+    kind: "view" as const,
+    schema: "public",
+    name,
+    query,
+  });
+  const order = (...views: ReturnType<typeof view>[]) =>
+    [
+      ...diffSnapshots(
+        { version: 1, tables: [], enums: [], views: [] },
+        { version: 1, tables: [], enums: [], views },
+      ).matchAll(/CREATE VIEW "public"\."(\w+)"/g),
+    ].map((match) => match[1]);
+
+  it.each([
+    ["a column", "SELECT t.id, t.z_report FROM t"],
+    ["a selected column", "SELECT id, z_report FROM t WHERE z_report > 0 ORDER BY id, z_report"],
+    ["a function and its argument", "SELECT coalesce(z_report, 0), z_report(id) FROM t"],
+  ])("is not led astray by %s with the name of a view", (_name, query) => {
+    expect(
+      order(view("a_orders", query), view("z_report", "SELECT a_orders.id FROM a_orders")),
+    ).toEqual(["a_orders", "z_report"]);
+  });
+
+  it.each([
+    "SELECT id FROM z_report",
+    "SELECT id FROM public.z_report r",
+    'SELECT id FROM "z_report"',
+    "SELECT t.id FROM t, z_report",
+    "SELECT t.id FROM t AS a, z_report AS b",
+    "SELECT t.id FROM (t JOIN z_report r ON ((r.id = t.id)))",
+    "SELECT t.id FROM t LEFT JOIN z_report USING (id)",
+    "SELECT id FROM t WHERE (id IN ( SELECT z_report.id FROM z_report))",
+    "SELECT ( SELECT max(id) AS max FROM z_report) AS latest",
+    "SELECT q.id FROM ( SELECT id FROM t) q, z_report",
+    "SELECT id FROM t WHERE id IN z_report",
+    "SELECT id FROM t UNION SELECT id FROM z_report",
+  ])("creates the view that %s reads first", (query) => {
+    expect(order(view("a_orders", query), view("z_report", "SELECT 1 AS id"))).toEqual([
+      "z_report",
+      "a_orders",
+    ]);
+  });
+
+  it("keeps the order of views that seem to read each other", () => {
+    expect(
+      order(
+        view("a", "SELECT id FROM b"),
+        view("b", "SELECT id FROM a"),
+        view("c", "SELECT id FROM a"),
+      ),
+    ).toEqual(["a", "b", "c"]);
   });
 });
