@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-## 0.8.0 - 2026-12-23
-
 ### Breaking changes
 
 - Compile `schema.string({ pattern })` with the regular expression `u` flag, as
@@ -13,6 +11,10 @@
   outside a class or `\_`, and escape a literal `{`, `}` or `]`. A hyphen beside
   `\w`, `\d` or `\s` in a class is no longer literal: write `[\w.-]` or
   `[\w\-.]` instead of `[\w-.]`.
+
+## 0.8.0 - 2026-12-23
+
+### Breaking changes
 
 - Limit `email` strings to 254 characters by default. Longer addresses now fail
   wherever the schema runs, including response validation of stored accounts.

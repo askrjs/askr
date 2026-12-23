@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-## 0.8.0 - 2026-12-23
-
 ### Breaking
 
 - `cors` lets the application's own same-origin requests through when their
@@ -22,15 +20,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `@askrjs/node`, or check the `Host` header in a middleware.
 - `cors` adds `Vary: Origin` to responses for requests without `Origin`, so a
   shared cache does not serve them to cross-origin callers.
-
 - `createAskrApp` answers 404 to every method on an unknown path under the API
   prefix. Methods other than `GET` and `HEAD` got 405 or, for `OPTIONS`, 204. A
   known path now answers 405 to `GET` when it has no `GET` route, and its `Allow`
   header no longer lists a `GET` that does not exist.
-
 - Answer MCP `-32601 Method not found` for a `resources/*` or `prompts/*` method
   that the server does not have, such as `resources/subscribe`. It ran the
   resource or prompt handler. Call `resources/read` or `prompts/get` instead.
+
+### Fixed
+
+- Match route paths that contain spaces, non-ASCII or other characters that a
+  URL percent-encodes, such as `/café` and `/a b`. They answered 404 before.
+- Keep the memory rate-limit store fast when it is full. Every new key searched
+  all entries.
+- Keep one MCP change listener for each session. A repeated
+  `notifications/initialized` added another one, which used memory and sent every
+  list-changed notification again.
+- Apply `registerMcpRoutes({ maxRequestBytes })` above the application limit.
+  Larger requests answered 413.
+- Without `maxRequestBytes` on `registerMcpRoutes`, a request body sent without
+  `Content-Length` now keeps a lower application limit.
+
+## 0.8.0 - 2026-12-23
+
+### Breaking
 
 - Limit registration and sign-in email addresses to 254 characters. Accounts with
   longer addresses now get 422 at sign-in. The limit on these routes is fixed.
@@ -52,17 +66,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Match route paths that contain spaces, non-ASCII or other characters that a
-  URL percent-encodes, such as `/café` and `/a b`. They answered 404 before.
-- Keep the memory rate-limit store fast when it is full. Every new key searched
-  all entries.
-- Keep one MCP change listener for each session. A repeated
-  `notifications/initialized` added another one, which used memory and sent every
-  list-changed notification again.
-- Apply `registerMcpRoutes({ maxRequestBytes })` above the application limit.
-  Larger requests answered 413.
-- Without `maxRequestBytes` on `registerMcpRoutes`, a request body sent without
-  `Content-Length` now keeps a lower application limit.
 - The OpenAPI document for `schema.allOf` no longer makes standard validators
   refuse data that the server accepts. A component that rejects unknown keys is
   written inline and open where it is a member of the `allOf`, which then has
