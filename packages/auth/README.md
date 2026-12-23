@@ -43,6 +43,14 @@ state before network access, then validates the required ID token against discov
 returning `{ tokens, principal }`. ID-token audiences must identify only this client; any explicit
 `azp` must match the configured client ID. Additional-audience trust is not part of this client profile.
 
+ID-token `exp`, `iat` and `nbf` allow 60 seconds of difference from the provider's clock. Change it
+with `clockSkewSeconds` on `createOidcClient`, `validateOidcIdToken` or `createProviderSession`. All three accept 0 to 300 seconds.
+Other JWT validation still allows none unless configured.
+
+A JWT validator fetches its JWKS at most once per `jwksRefreshCooldownSeconds` (default 30), whether
+the last fetch succeeded or failed. After a failure, tokens that need a refresh are rejected with
+that error until the cooldown passes; cached keys keep verifying.
+
 The OIDC entrypoint also runs in browsers with Web Crypto, Fetch, and UTF-8
 encoding support. JWT decoding uses browser-native bytes and needs no Node
 `Buffer` polyfill. Browser clients omit `clientSecret`; retain the authorization

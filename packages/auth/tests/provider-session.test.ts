@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createJwtSigner } from "../src/jwt";
 import { codeChallenge } from "../src/oidc-crypto";
 import { createOidcProvider, createProviderSession } from "../src/server";
@@ -45,6 +45,7 @@ async function fixture(
   configure: {
     provider?: Partial<OidcProviderOptions>;
     session?: Partial<ProviderSessionOptions["session"]>;
+    clockSkewSeconds?: number;
     onSignIn?: ProviderSessionOptions["onSignIn"];
     ignoreCancellation?: boolean;
   } = {},
@@ -53,6 +54,8 @@ async function fixture(
   let exchanges = 0;
   let refreshes = 0;
   let jwksRequests = 0;
+  let discoveries = 0;
+  let discoveryFails = false;
   let refreshError: string | undefined;
   let padding = "";
   const refreshTokens = new Set<string>();
@@ -69,13 +72,19 @@ async function fixture(
         response.setHeader("content-type", "application/json");
         response.end(JSON.stringify(body));
       };
-      if (url.pathname === "/.well-known/openid-configuration")
+      if (url.pathname === "/.well-known/openid-configuration") {
+        discoveries++;
+        if (discoveryFails) {
+          response.statusCode = 503;
+          return response.end();
+        }
         return json({
           issuer,
           authorization_endpoint: `${issuer}/authorize`,
           token_endpoint: `${issuer}/token`,
           jwks_uri: `${issuer}/jwks`,
         });
+      }
       if (url.pathname === "/jwks") {
         jwksRequests++;
         await jwksDelay;
@@ -116,7 +125,18 @@ async function fixture(
             refresh_token: `ROTATED_${sequence}${padding}`,
             token_type: "Bearer",
             expires_in: 60,
-            scope: form.get("scope"),
+            scope: form.get("scope") ?? undefined,
+            ...(configure.provider?.capabilities?.renewal === "account-check" && {
+              id_token: await signer.sign({
+                claims: {
+                  iss: issuer,
+                  sub: "account-one",
+                  aud: "client",
+                  iat: now / 1000,
+                  exp: now / 1000 + 600,
+                },
+              }),
+            }),
           });
         }
         exchanges++;
@@ -199,6 +219,7 @@ async function fixture(
     session: { secrets: [key], ...configure.session },
     fetch: providerFetch,
     clock: () => now,
+    clockSkewSeconds: configure.clockSkewSeconds,
     onSignIn: configure.onSignIn,
   };
   const engine = createProviderSession(options);
@@ -252,6 +273,10 @@ async function fixture(
     exchanges: () => exchanges,
     refreshes: () => refreshes,
     jwksRequests: () => jwksRequests,
+    discoveries: () => discoveries,
+    discoveryFails: (value: boolean) => {
+      discoveryFails = value;
+    },
     refreshSignals: () => [...refreshSignals],
     pendingTransports: () => [...pendingTransports],
     refreshError: (value: string) => {
@@ -472,7 +497,7 @@ it("rejects a slow exchange after its original transaction expiry", async () => 
 });
 
 it("rejects an ID token that expires during awaited JWKS verification", async () => {
-  const f = await fixture();
+  const f = await fixture("query", { clockSkewSeconds: 0 });
   const started = await f.start();
   f.claims({ exp: 1_800_000_001 });
   let release!: () => void;
@@ -498,6 +523,166 @@ it("rejects an ID token that expires during awaited JWKS verification", async ()
     (await f.engine.resolve(new Request(origin, { headers: { cookie: started.cookie } })))
       .authenticated,
   ).toBe(false);
+});
+
+it("reuses discovery metadata for an hour and does not cache failures", async () => {
+  const f = await fixture();
+  f.discoveryFails(true);
+  await expect(f.signIn()).rejects.toMatchObject({ code: "provider-unavailable" });
+  f.discoveryFails(false);
+  await f.signIn();
+  await f.signIn();
+  expect(f.discoveries()).toBe(2);
+  // Keys are not cached with it: every callback still reads the current JWKS.
+  expect(f.jwksRequests()).toBe(2);
+  f.advance(3_599_999);
+  await f.start();
+  expect(f.discoveries()).toBe(2);
+  f.advance(1);
+  await f.start();
+  expect(f.discoveries()).toBe(3);
+});
+
+describe("memory session store", () => {
+  const signal = new AbortController().signal;
+  const item = (expiresAt: number) => ({ revision: 0, expiresAt, retired: false, value: "sealed" });
+
+  it("never returns an expired record and reclaims expired entries when full", async () => {
+    let time = 0;
+    const store = memoryAuthority(2, () => time);
+    await store.compareAndSwap("a", null, item(10), { signal });
+    await store.compareAndSwap("b", null, item(1_000_000), { signal });
+    await expect(store.compareAndSwap("c", null, item(20), { signal })).rejects.toMatchObject({
+      code: "capacity",
+    });
+    time = 10;
+    expect(await store.read("a", { signal })).toBeNull();
+    expect(await store.compareAndSwap("c", null, item(20), { signal })).toBe(true);
+    time = 20;
+    // No read touched "c"; the insert has to find it.
+    expect(await store.compareAndSwap("d", null, item(1_000_000), { signal })).toBe(true);
+    time = 30;
+    expect(
+      await store.compareAndSwap("d", 0, { ...item(1_000_000), revision: 1 }, { signal }),
+    ).toBe(true);
+  });
+
+  it("treats an expired record as absent when writing", async () => {
+    let time = 0;
+    const store = memoryAuthority(10, () => time);
+    await store.compareAndSwap("a", null, item(10), { signal });
+    time = 10;
+    expect(await store.compareAndSwap("a", 0, { ...item(20), revision: 1 }, { signal })).toBe(
+      false,
+    );
+    expect(await store.compareAndSwap("a", null, item(20), { signal })).toBe(true);
+  });
+
+  it("sweeps at intervals instead of walking every record on each call", async () => {
+    let time = 0;
+    const store = memoryAuthority(10, () => time);
+    await store.compareAndSwap("a", null, item(1_000_000), { signal });
+    const walks = vi.spyOn(Map.prototype, Symbol.iterator);
+    try {
+      for (let index = 0; index < 100; index++) await store.read("a", { signal });
+      expect(walks).not.toHaveBeenCalled();
+      time = 60_000;
+      await store.read("a", { signal });
+      expect(walks).toHaveBeenCalledTimes(1);
+    } finally {
+      walks.mockRestore();
+    }
+  });
+});
+
+describe("client secret failure before a refresh", () => {
+  function flakySecret() {
+    let fail = false;
+    return {
+      fail: () => {
+        fail = true;
+      },
+      clientAuthentication: {
+        method: "client_secret_basic" as const,
+        secret: async () => {
+          if (!fail) return "SECRET_CANARY";
+          fail = false;
+          throw new Error("PRIVATE_KMS_CANARY");
+        },
+      },
+    };
+  }
+
+  it("keeps the refresh token for the next token request", async () => {
+    const secret = flakySecret();
+    const f = await fixture("query", {
+      provider: { capabilities: apiPolicy, clientAuthentication: secret.clientAuthentication },
+    });
+    const signed = await f.signIn({ resource: "https://api.test", scopes: ["read"] });
+    const request = () => new Request(origin, { headers: { cookie: signed.cookie } });
+    f.advance(30_000);
+    secret.fail();
+    await expect(f.engine.token(request(), "oidc", { scopes: ["read"] })).rejects.toMatchObject({
+      code: "configuration",
+    });
+    expect(f.refreshes()).toBe(0);
+    expect(await f.engine.token(request(), "oidc", { scopes: ["read"] })).toBe("RENEWED_1");
+  });
+
+  it("keeps the session for the next account check", async () => {
+    const secret = flakySecret();
+    const f = await fixture("query", {
+      provider: {
+        capabilities: { renewal: "account-check" },
+        clientAuthentication: secret.clientAuthentication,
+      },
+      session: { maxAgeSeconds: 200_000 },
+    });
+    const signed = await f.signIn();
+    const request = () => new Request(origin, { headers: { cookie: signed.cookie } });
+    f.advance(86_400_000);
+    secret.fail();
+    await expect(f.engine.resolve(request())).rejects.toMatchObject({ code: "configuration" });
+    expect(f.refreshes()).toBe(0);
+    expect((await f.engine.resolve(request())).authenticated).toBe(true);
+    expect(f.refreshes()).toBe(1);
+  });
+});
+
+describe("ID token clock skew", () => {
+  const at = 1_800_000_000;
+  async function signInWith(claims: Record<string, unknown>, clockSkewSeconds?: number) {
+    const f = await fixture("query", { clockSkewSeconds });
+    f.claims(claims);
+    return f.signIn();
+  }
+
+  it.each([{ iat: at + 60 }, { nbf: at + 60 }, { exp: at - 59 }])(
+    "accepts %o by default",
+    async (claims) => {
+      await expect(signInWith(claims)).resolves.toMatchObject({ response: { status: 303 } });
+    },
+  );
+
+  it.each([{ iat: at + 61 }, { nbf: at + 61 }, { exp: at - 60 }])(
+    "rejects %o by default",
+    async (claims) => {
+      await expect(signInWith(claims)).rejects.toMatchObject({ code: "invalid-callback" });
+    },
+  );
+
+  it("applies a configured skew", async () => {
+    await expect(signInWith({ iat: at + 1 }, 0)).rejects.toMatchObject({
+      code: "invalid-callback",
+    });
+    await expect(signInWith({ iat: at + 120 }, 120)).resolves.toBeDefined();
+  });
+
+  it.each([-1, 301, 1.5])("refuses a skew of %s at setup", async (clockSkewSeconds) => {
+    await expect(fixture("query", { clockSkewSeconds })).rejects.toMatchObject({
+      code: "configuration",
+    });
+  });
 });
 
 it("rejects an invalid signed issuer without exposing token/provider canaries", async () => {
@@ -2229,3 +2414,153 @@ it.each(lifecycleRetirements)(
     expect(f.refreshes()).toBe(1);
   },
 );
+
+/** A second engine on the same store whose provider transport can be taken down. */
+function secondEngine(f: Awaited<ReturnType<typeof fixture>>) {
+  let down = false;
+  const engine = createProviderSession({
+    ...f.options,
+    fetch: (input, init) =>
+      down ? Promise.reject(new TypeError("network down")) : f.options.fetch!(input, init),
+  });
+  cleanup.push(() => engine.close());
+  return {
+    engine,
+    network: (up: boolean) => {
+      down = !up;
+    },
+  };
+}
+
+it("keeps the refresh token when the provider is down after discovery was cached", async () => {
+  const store = memoryAuthority(100, () => 0);
+  const f = await fixture("query", { provider: { capabilities: apiPolicy }, session: { store } });
+  const signed = await f.signIn({ resource: "https://api.test", scopes: ["read"] });
+  const second = secondEngine(f);
+  f.advance(45_000);
+  await f.start(signed.cookie, {}, second.engine);
+  const token = () =>
+    second.engine.token(new Request(origin, { headers: { cookie: signed.cookie } }), "oidc", {
+      scopes: ["read"],
+    });
+  second.network(false);
+  await expect(token()).rejects.toMatchObject({ code: "provider-unavailable" });
+  second.network(true);
+  expect(await token()).toBe("RENEWED_1");
+});
+
+it("keeps the session when an account check meets an outage after discovery was cached", async () => {
+  const store = memoryAuthority(100, () => 0);
+  const f = await fixture("query", {
+    provider: { capabilities: { renewal: "account-check" } },
+    session: { store, maxAgeSeconds: 200_000 },
+  });
+  const signed = await f.signIn();
+  const second = secondEngine(f);
+  f.advance(86_400_000);
+  await f.start(signed.cookie, {}, second.engine);
+  const resolve = () =>
+    second.engine.resolve(new Request(origin, { headers: { cookie: signed.cookie } }));
+  second.network(false);
+  await expect(resolve()).rejects.toMatchObject({ code: "provider-unavailable" });
+  second.network(true);
+  expect((await resolve()).authenticated).toBe(true);
+  expect(f.refreshes()).toBe(1);
+});
+
+const twoAudiences = {
+  ...apiPolicy,
+  resources: [
+    { resource: "https://api.test", scopes: ["read"] },
+    { resource: "https://other.test", scopes: ["read"] },
+  ],
+};
+async function renewalFixture(beforeDelivery?: () => Promise<void>) {
+  const backing = memoryAuthority(100, () => 0);
+  let locks = 0;
+  let armed = false;
+  const store: typeof backing = {
+    ...backing,
+    async withLock(key, operation, options) {
+      // A renewal takes this lock to mark the refresh, to commit it and then to deliver it.
+      if (armed && key.startsWith("authority:") && ++locks === 3) {
+        armed = false;
+        await beforeDelivery?.();
+      }
+      return backing.withLock(key, operation, options);
+    },
+  };
+  const f = await fixture("query", {
+    provider: { capabilities: twoAudiences },
+    session: { store },
+  });
+  const first = await f.signIn({ resource: "https://api.test", scopes: ["read"] });
+  const login = await f.start(first.cookie, { resource: "https://other.test", scopes: ["read"] });
+  const consent = f.callback(login.location, login.cookie);
+  const response = await f.engine.finalize(
+    consent,
+    await f.engine.callback(consent, { provider: "oidc" }),
+  );
+  const cookie = cookies(response, login.cookie);
+  const other = createProviderSession({
+    ...f.options,
+    session: { ...f.options.session, store: backing },
+  });
+  cleanup.push(() => other.close());
+  f.advance(30_000);
+  const token = (resource: string, engine = f.engine) =>
+    engine.token(new Request(origin, { headers: { cookie } }), "oidc", {
+      resource,
+      scopes: ["read"],
+    });
+  return {
+    ...f,
+    cookie,
+    other,
+    token,
+    arm: () => {
+      armed = true;
+    },
+  };
+}
+
+it.each(["another audience renews", "a new login starts"])(
+  "delivers a renewed token when %s before delivery",
+  async (change) => {
+    const f: Awaited<ReturnType<typeof renewalFixture>> = await renewalFixture(async () => {
+      if (change === "a new login starts") await f.start(f.cookie, {}, f.other);
+      else await f.token("https://other.test", f.other);
+    });
+    f.arm();
+    await expect(f.token("https://api.test")).resolves.toBe("RENEWED_1");
+  },
+);
+
+it("renews different audiences from two engines at once", async () => {
+  const f = await renewalFixture();
+  const tokens = await Promise.all([
+    f.token("https://api.test"),
+    f.token("https://other.test", f.other),
+  ]);
+  expect(tokens.sort()).toEqual(["RENEWED_1", "RENEWED_2"]);
+  expect(f.refreshes()).toBe(2);
+});
+
+it("completes a renewal while a new login starts during the refresh request", async () => {
+  const f = await renewalFixture();
+  let release!: () => void;
+  f.delay(
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  const pending = f.token("https://api.test");
+  void pending.catch(() => undefined);
+  try {
+    await expect.poll(() => f.refreshes(), { timeout: 1000 }).toBe(1);
+    await f.start(f.cookie, {}, f.other);
+  } finally {
+    release();
+  }
+  expect(await pending).toBe("RENEWED_1");
+});

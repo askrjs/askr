@@ -16,6 +16,7 @@ import {
 } from "./provider-session-storage";
 import {
   confidentialAuthentication,
+  discoveryCache,
   exchangeProviderTokens,
   providerMetadata,
   providerTransport,
@@ -164,6 +165,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
   const maxAge = boundedInteger(options.session.maxAgeSeconds, 28_800, 1, 2_592_000);
   const leeway = boundedInteger(options.session.leewaySeconds, 30, 0, 300);
   const transactionTtl = boundedInteger(options.transactionTtlSeconds, 300, 1, 600);
+  const clockSkew = boundedInteger(options.clockSkewSeconds, 60, 0, 300);
   const maxEntries = boundedInteger(options.session.maxEntries, 10_000, 1, 1_000_000);
   if (
     (options.clock !== undefined && typeof options.clock !== "function") ||
@@ -199,6 +201,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
     throw configurationError();
   const logoutPaths = new Set(Array.from(postLogout, (path) => localPath(path, origin)));
   const lifetime = new AbortController();
+  const discovery = discoveryCache(now);
   const identityExpired = Symbol("identity-expired");
   const identities = new Map<string, { controller: AbortController; expiresAt: number }>();
   const transactions = new Map<string, AbortController>();
@@ -580,11 +583,16 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
           async () => {
             // A read can capture live state and resolve after retirement. Hold the
             // same lock as logout/replacement through the read and synchronous use.
-            // Cached grants can survive unrelated revision changes; reload their
-            // identity under the lock instead of rejecting an unchanged grant.
-            const checked = issuance
-              ? authority
-              : await requireIdentity(authority.value, signal, provider, resource, scopes);
+            // Grants can survive unrelated revision changes, such as another audience
+            // renewing; reload the identity under the lock instead of rejecting an
+            // unchanged grant.
+            const checked = await requireIdentity(
+              authority.value,
+              signal,
+              provider,
+              resource,
+              scopes,
+            );
             const current = await record(checked.value.id, signal);
             if (
               !current ||
@@ -599,7 +607,9 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
               throw interaction(provider, resource, scopes);
             requireLiveAccessToken(expiresAt);
             checkCancellation(signal);
-            if (issuance) stage(request, issuance);
+            // A cookie sealed for an older revision is stale; `finalize` would drop it.
+            if (issuance && checked.record.revision === authority.record.revision)
+              stage(request, issuance);
             return token;
           },
           { signal },
@@ -643,6 +653,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
               const transport = providerTransport(fetcher, signal, async () => {
                 await current();
               });
+              // Not cached: an outage must fail here, before the refresh is marked as started.
               const metadata = await waitFor(
                 providerMetadata(
                   provider,
@@ -654,6 +665,8 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                 ),
                 signal,
               );
+              // Fails before anything is sent, so it must not spend the refresh token.
+              const authentication = await confidentialAuthentication(provider, now(), signal);
               const attempt = randomString();
               await stored(
                 () =>
@@ -688,7 +701,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                     refresh_token: latest.value.refreshToken,
                   }),
                   provider.identityScopes,
-                  exchangeStart,
+                  authentication,
                   signal,
                 );
               } catch (error) {
@@ -740,6 +753,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                     now,
                     latest.value.principal!.subject!,
                     signal,
+                    clockSkew,
                   ),
                   signal,
                 );
@@ -947,7 +961,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
       };
       const transport = providerTransport(fetcher, signal, current);
       const metadata = await waitFor(
-        providerMetadata(provider, transport, current, signal),
+        providerMetadata(provider, transport, current, signal, discovery),
         signal,
       );
       await current();
@@ -1091,7 +1105,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
         const profileHint = providerPolicy(provider).profileHint?.(fields.get("user"));
         const transport = providerTransport(fetcher, signal, current);
         const metadata = await waitFor(
-          providerMetadata(provider, transport, current, signal),
+          providerMetadata(provider, transport, current, signal, discovery),
           signal,
         );
         await current();
@@ -1111,7 +1125,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
           metadata.token_endpoint,
           body,
           [...new Set([...provider.identityScopes, ...transaction.scopes])],
-          exchangeStart,
+          await confidentialAuthentication(provider, exchangeStart, signal),
           signal,
           transaction.resource,
         );
@@ -1126,6 +1140,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
             now,
             undefined,
             signal,
+            clockSkew,
           ),
           signal,
         );
@@ -1303,9 +1318,13 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                 };
                 const transport = providerTransport(fetcher, signal, current);
                 const metadata = await waitFor(
+                  // Not cached: an outage must fail here, before the refresh is marked as started.
                   providerMetadata(provider, transport, current, signal),
                   signal,
                 );
+                await current();
+                // Fails before anything is sent, so it must not spend the refresh token.
+                const authentication = await confidentialAuthentication(provider, now(), signal);
                 await current();
                 // Persist uncertainty before sending a single-use refresh grant. A failed/closed
                 // worker must never let another request retry that possibly consumed token.
@@ -1351,7 +1370,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                   metadata.token_endpoint,
                   body,
                   scopes,
-                  exchangeStart,
+                  authentication,
                   signal,
                   resource,
                 );
@@ -1367,6 +1386,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                       now,
                       latest.value.principal!.subject!,
                       signal,
+                      clockSkew,
                     ),
                     signal,
                   );
@@ -1538,7 +1558,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
           checkCancellation(signal);
         });
         const metadata = await waitFor(
-          providerMetadata(provider, transport, undefined, signal),
+          providerMetadata(provider, transport, undefined, signal, discovery),
           signal,
         );
         if (logoutOptions.revoke && retired) {

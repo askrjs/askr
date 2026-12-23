@@ -60,6 +60,8 @@ export function createJwtSigner(options: JwtSignerOptions): JwtSigner {
   const imported = crypto.subtle.importKey("jwk", options.privateKey, algorithm.import, false, [
     "sign",
   ]);
+  // `sign` reports an unusable key; until then the rejection must not count as unhandled.
+  imported.catch(() => {});
   return Object.freeze({
     async sign(input: JwtSignInput): Promise<string> {
       const protectedHeader = input.protectedHeader ?? {};

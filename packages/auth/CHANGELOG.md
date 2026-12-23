@@ -19,6 +19,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A failing client secret function, for example during a secret manager outage,
+  no longer forces users to sign in again. The refresh token is kept and the
+  next request retries.
+- The built-in session store no longer checks every stored record on each read
+  and write, so request time no longer grows with the number of sessions.
+- `createProviderSession` now reuses a provider's discovery document for an
+  hour instead of fetching it on every login, callback and logout. Token
+  refresh and account checks still fetch it, so a provider outage is found
+  before the refresh token is used. Signing keys are still fetched as before.
+  Restart to pick up a changed endpoint sooner.
+- SAML responses whose base64 is wrapped over several lines are no longer
+  rejected as malformed.
+- TOTP provisioning URIs now write spaces in the issuer as `%20`, so
+  authenticator apps no longer show "Acme+Co". Accounts enrolled with the old
+  URI keep producing the same codes.
+- Passing an unusable key, such as a public key, to `createJwtSigner` or
+  `createJwtIssuer` no longer crashes the process with an unhandled rejection.
+  Signing rejects with the error instead.
+- A JWKS endpoint that is failing is now asked at most once per
+  `jwksRefreshCooldownSeconds` (30 by default). Until then, a token that needs a
+  refresh is rejected with the last fetch error, including right after startup.
+- Sign-in no longer fails when the provider's clock is slightly ahead of yours.
+  ID tokens now allow 60 seconds of clock skew, and you can set
+  `clockSkewSeconds` on `createOidcClient`, `validateOidcIdToken` or
+  `createProviderSession`, from 0 to 300; 0 restores the previous strict check. Other JWT
+  validation is unchanged.
 - Sign-in and token refresh without a session store no longer fail with
   `session-oversize` when the provider's tokens are long. The session cookie no
   longer carries the session contents, only an encrypted reference to them, so

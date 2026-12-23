@@ -103,6 +103,8 @@ export interface ProviderSessionOptions {
   readonly transactionTtlSeconds?: number;
   readonly fetch?: typeof fetch;
   readonly clock?: () => number;
+  /** Accepted difference from the provider's clock for ID tokens, 0..300 seconds. Default 60. */
+  readonly clockSkewSeconds?: number;
 }
 export interface ProviderSession extends AuthResolver {
   resolve(request: Request, options?: { signal?: AbortSignal }): Promise<AuthContext>;

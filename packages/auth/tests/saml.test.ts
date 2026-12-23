@@ -191,6 +191,26 @@ describe("SAML service provider", () => {
     expect(() => setup(new Store(), options)).toThrow(TypeError);
   });
 
+  it.each(["\r\n", "\n"])("accepts a response line-wrapped with %j", async (newline) => {
+    const { service } = setup();
+    const { requestId } = await service.createAuthnRequest();
+    const encoded = response(signedAssertion(requestId), requestId);
+    const samlResponse = encoded.match(/.{1,76}/g)!.join(newline) + newline;
+    await expect(service.validateResponse({ samlResponse })).resolves.toHaveProperty(
+      "id",
+      "user@example.com",
+    );
+  });
+
+  it.each([" ", "\t", "\r", "%0A"])("rejects %j inside base64", async (separator) => {
+    const { service, store } = setup();
+    const { requestId } = await service.createAuthnRequest();
+    const encoded = response(signedAssertion(requestId), requestId);
+    const samlResponse = `${encoded.slice(0, 76)}${separator}${encoded.slice(76)}`;
+    await expect(service.validateResponse({ samlResponse })).rejects.toThrow("Malformed base64");
+    expect(store.consumed.size).toBe(0);
+  });
+
   it("expires signed assertions at NotOnOrAfter plus clock skew without consuming a request", async () => {
     let current = now;
     const { service, store } = setup(new Store(), { clock: () => current });

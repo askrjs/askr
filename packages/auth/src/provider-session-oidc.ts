@@ -12,6 +12,7 @@ import { checkCancellation, waitFor } from "./provider-session-storage";
 import type { ProviderDefinition } from "./provider-session-types";
 import type { Principal } from "./model";
 import type { JsonWebKeySet } from "./jwt-types";
+import type { OidcProviderMetadata } from "./oidc-types";
 import {
   cancelResponseBody,
   OidcResponseTooLargeError,
@@ -56,16 +57,34 @@ export function providerTransport(
     }
   };
 }
+const discoveryTtlMs = 3_600_000;
+/** Discovery documents that passed every check, so a flow does not have to fetch them again. */
+export function discoveryCache(now: () => number) {
+  const entries = new Map<string, { metadata: OidcProviderMetadata; fetchedAt: number }>();
+  return {
+    get(issuer: string): OidcProviderMetadata | undefined {
+      const entry = entries.get(issuer);
+      if (!entry) return undefined;
+      const age = now() - entry.fetchedAt;
+      return age >= 0 && age < discoveryTtlMs ? entry.metadata : undefined;
+    },
+    set(issuer: string, metadata: OidcProviderMetadata): void {
+      entries.set(issuer, { metadata, fetchedAt: now() });
+    },
+  };
+}
 export async function providerMetadata(
   provider: ProviderDefinition,
   request: typeof fetch,
   current: () => Promise<void> = async () => {},
   signal?: AbortSignal,
+  cache?: ReturnType<typeof discoveryCache>,
 ) {
   const policy = providerPolicy(provider);
+  const cached = cache?.get(provider.issuer);
   let metadata;
   try {
-    metadata = await discoverOidcProvider(request, provider.issuer, signal);
+    metadata = cached ?? (await discoverOidcProvider(request, provider.issuer, signal));
   } catch (error) {
     await current();
     if (
@@ -102,6 +121,8 @@ export async function providerMetadata(
     throw configurationError();
   for (const endpoint of [result.end_session_endpoint, result.revocation_endpoint])
     if (endpoint !== undefined) httpsEndpoint(String(endpoint));
+  // Only a fresh fetch restarts the lifetime.
+  if (!cached) cache?.set(provider.issuer, metadata);
   return result;
 }
 export async function confidentialAuthentication(
@@ -132,11 +153,11 @@ export async function exchangeProviderTokens(
   endpoint: string,
   body: URLSearchParams,
   scopes: readonly string[],
-  now: number,
+  // Obtained by the caller, which must not record a refresh attempt if this fails.
+  authentication: Awaited<ReturnType<typeof confidentialAuthentication>>,
   signal: AbortSignal,
   resource?: string,
 ): Promise<ValidatedProviderTokens> {
-  const authentication = await confidentialAuthentication(provider, now, signal);
   const response = await requestOidcToken(
     request,
     endpoint,
@@ -299,6 +320,7 @@ export async function validateProviderIdentity(
   clock: () => number,
   previousSubject?: string,
   signal?: AbortSignal,
+  clockSkewSeconds?: number,
 ): Promise<ValidatedProviderIdentity> {
   try {
     if (!idToken) throw new Error();
@@ -311,7 +333,7 @@ export async function validateProviderIdentity(
       audience: provider.clientId,
       nonce,
       clock: () => clock() / 1000,
-      clockSkewSeconds: 0,
+      clockSkewSeconds,
       jwks: async () => {
         const response = await request(jwksUri);
         if (!response.ok) {

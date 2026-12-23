@@ -204,6 +204,7 @@ describe("JWT clocks and key rotation", () => {
     current += 5;
     await expect(validator.validate(token({}, 1))).rejects.toBe(unavailable);
     await expect(validator.validate(token())).resolves.toHaveProperty("id", "user");
+    current += 5;
     await expect(validator.validate(token({}, 1))).resolves.toHaveProperty("id", "user");
     expect(calls).toBe(3);
   });
