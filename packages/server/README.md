@@ -443,8 +443,10 @@ api
   .ok(User);
 ```
 
-Path parameters, query parameters and headers arrive as text, so declared
-inputs convert them to the types their JSON Schema advertises:
+Path parameters, query parameters and headers arrive as text. The schema is
+offered that text first, so a parser that reads text itself receives it
+unchanged. Only the values it rejects are converted, to the types their JSON
+Schema advertises, and parsed again:
 
 | Declared type       | Accepted text                                                               |
 | ------------------- | --------------------------------------------------------------------------- |
@@ -455,12 +457,14 @@ inputs convert them to the types their JSON Schema advertises:
 | `string` or a union | unchanged whenever a string is allowed                                      |
 
 Numeric and boolean `enum` and `literal` values follow the same spellings, and
-`optional`, `nullable`, unions and named schema components are supported. A
-single query value becomes a one-item array. Anything else is passed through
-for the schema to reject with `422`, including `""`, surrounding spaces and a
-repeated scalar query parameter; no text converts to `null`. A strict
-`headers` object reads only the headers it declares. Request bodies are never
-converted, and neither are `ctx.bind()`, `ctx.params` or `ctx.query`.
+`optional`, `nullable`, unions, `additionalProperties` and named schema
+components are supported. A single query value becomes a one-item array.
+Anything else is left for the schema to reject with `422`, including `""`,
+surrounding spaces and a repeated scalar query parameter; no text converts to
+`null`. A strict `headers` object reads only the headers it declares. A request
+that needs conversion runs the schema more than once, so parsers and transforms
+must not have side effects. Request bodies are never converted, and neither are
+`ctx.bind()`, `ctx.params` or `ctx.query`.
 
 Malformed declared transport input returns `400`. A body marked
 `documentation.body.required: true` is also required at runtime.

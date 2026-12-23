@@ -10,7 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Accept declared integer, number, boolean and single-value array params, query
-  and headers. They previously answered 422 to every request.
+  and headers. They previously answered 422 to every request. Schemas that already
+  accepted the text receive it unchanged.
+- Answer 422 when a declared input fails without issues, instead of running the
+  handler without it.
 - Ignore undeclared headers for a strict `headers` input instead of rejecting every
   request that carries `Host`.
 

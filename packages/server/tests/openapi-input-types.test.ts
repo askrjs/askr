@@ -181,4 +181,101 @@ describe("declared transport input types", () => {
     );
     expect(response.status).toBe(422);
   });
+
+  describe("schemas that parse text themselves", () => {
+    const ok = <T>(data: T) => ({ success: true as const, data });
+    const fail = (message: string) => ({
+      success: false as const,
+      issues: [{ path: [], code: "custom", message }],
+    });
+    const silent = () => ({ success: false as const, issues: [] });
+    /** Declares a numeric type but parses the transport text, as was required before. */
+    const parsed = (minimum = 0) =>
+      schema.raw<string>({ type: "integer" }, (value) => {
+        if (typeof value !== "string") return silent();
+        return Number(value.trim()) >= minimum ? ok(`parsed ${value}`) : fail("Too small.");
+      });
+
+    it("should keep the value the schema already accepted", async () => {
+      const send = query({
+        n: parsed(),
+        plain: schema.integer(),
+        either: schema.anyOf(
+          schema.integer(),
+          schema.raw({}, (value) => ok(`text ${value}`)),
+        ),
+        list: schema.array(parsed()),
+      });
+      const response = await send("/items/1?n=5&plain=6&either=7&list=8&list=9");
+      expect(response.body.query).toEqual({
+        n: "parsed 5",
+        plain: 6,
+        either: "text 7",
+        list: ["parsed 8", "parsed 9"],
+      });
+    });
+
+    it("should wrap a single value before converting it for a parsing item schema", async () => {
+      const response = await query({ list: schema.array(parsed()) })("/items/1?list=8");
+      expect(response.body.query).toEqual({ list: ["parsed 8"] });
+    });
+
+    it("should keep transforms, defaults and headers of a schema that accepts the request", async () => {
+      const send = operation(() => ({
+        params: schema.object({ id: parsed() }),
+        headers: schema.raw<Record<string, unknown>>(
+          { type: "object", properties: { "x-n": { type: "integer" } } },
+          (value) => ok({ mode: "default", ...(value as object) }),
+        ) as unknown as ObjectSchema,
+      }));
+      const response = await send("/items/3", { "x-n": "4", "x-other": "kept" });
+      expect(response.body).toEqual({
+        params: { id: "parsed 3" },
+        headers: { mode: "default", "x-n": "4", "x-other": "kept" },
+      });
+    });
+
+    it("should report the converted value's errors when neither spelling is accepted", async () => {
+      const response = await query({ n: schema.integer({ minimum: 10 }) })("/items/1?n=5");
+      expect(response.status).toBe(422);
+      expect(response.body.issues).toEqual([
+        expect.objectContaining({ path: ["query", "n"], code: "too_small" }),
+      ]);
+    });
+
+    it("should answer 422, not 500, when a parser cannot take the converted value", async () => {
+      expect((await query({ n: parsed(10) })("/items/1?n=5")).status).toBe(422);
+      const throwing = schema.raw({ type: "integer" }, (value) => fail((value as string).trim()));
+      expect((await query({ n: throwing })("/items/1?n=5")).status).toBe(422);
+    });
+
+    it.each([
+      ["a property", () => query({ n: schema.raw({ type: "integer" }, silent) })],
+      ["an array item", () => query({ n: schema.array(schema.raw({ type: "integer" }, silent)) })],
+      [
+        "a whole source",
+        () =>
+          operation(() => ({
+            params: schema.object({ id: schema.string() }),
+            query: schema.raw(
+              { type: "object", properties: {} },
+              silent,
+            ) as unknown as ObjectSchema,
+          })),
+      ],
+    ])("should reject %s that fails without issues", async (_name, declare) => {
+      const response = await declare()("/items/1?n=5");
+      expect(response.status).toBe(422);
+      expect(response.body.issues.length).toBeGreaterThan(0);
+    });
+  });
+
+  it("should convert values covered by additionalProperties", async () => {
+    const send = operation(() => ({
+      params: schema.object({ id: schema.string() }),
+      query: schema.object({}, { additionalProperties: schema.integer() }),
+    }));
+    expect((await send("/items/1?n=5&m=6")).body.query).toEqual({ n: 5, m: 6 });
+    expect((await send("/items/1?n=x")).status).toBe(422);
+  });
 });

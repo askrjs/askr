@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- Reject an object property, array item, record value or `allOf` member whose schema fails
+  without issues. The parent previously succeeded and dropped or kept the value.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

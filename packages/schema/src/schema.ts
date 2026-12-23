@@ -158,6 +158,11 @@ function bad<T>(issues: readonly Issue[]): SafeParseResult<T> {
   return Object.freeze({ success: false, issues: Object.freeze([...issues]) });
 }
 
+/** A child that fails without saying why must still fail its parent. */
+function childIssues(issues: readonly Issue[]): readonly Issue[] {
+  return issues.length ? issues : [issue([], "invalid_value", "Invalid value.")];
+}
+
 function ok<T>(data: T): SafeParseResult<T> {
   return Object.freeze({ success: true, data });
 }
@@ -543,7 +548,7 @@ function object<T extends Record<string, Schema>>(
           if (result.data !== undefined) defineOutput(key, result.data);
         } else {
           issues.push(
-            ...result.issues.map((entry) =>
+            ...childIssues(result.issues).map((entry) =>
               issue([...path, key, ...entry.path], entry.code, entry.message),
             ),
           );
@@ -557,7 +562,7 @@ function object<T extends Record<string, Schema>>(
           if (result.success) defineOutput(key, result.data);
           else
             issues.push(
-              ...result.issues.map((entry) =>
+              ...childIssues(result.issues).map((entry) =>
                 issue([...path, key, ...entry.path], entry.code, entry.message),
               ),
             );
@@ -616,7 +621,7 @@ function array<T>(items: Schema<T>, options: ArrayOptions = {}): Schema<T[]> {
       if (result.success) output.push(result.data);
       else
         issues.push(
-          ...result.issues.map((item) =>
+          ...childIssues(result.issues).map((item) =>
             issue([...path, index, ...item.path], item.code, item.message),
           ),
         );
@@ -693,7 +698,7 @@ export const schema = Object.freeze({
             });
           } else
             issues.push(
-              ...result.issues.map((item) =>
+              ...childIssues(result.issues).map((item) =>
                 issue([...path, key, ...item.path], item.code, item.message),
               ),
             );
@@ -808,7 +813,7 @@ export const schema = Object.freeze({
       for (const value of children) {
         const result = value.safeParse(input);
         if (!result.success) {
-          for (const entry of result.issues) {
+          for (const entry of childIssues(result.issues)) {
             if (entry.code !== "unrecognized_key" || entry.path.length !== 1) {
               issues.push(entry);
               continue;
