@@ -17,14 +17,6 @@
 
 ### Fixed
 
-- Return to the rendered page when a policy or loader throws synchronously during back or forward, as it already did for a rejected promise. The URL moved while the old page stayed on screen.
-- Ignore `updateRouteQuery()` while a back or forward navigation is still resolving. It canceled that navigation but kept its URL, so the address bar named one page and another stayed on screen.
-- Apply `updateRouteQuery()` from a `ref`, `task()` or `watch()` of a page that is being pushed to that page's URL. It wrote the query to the URL of the page being left, and that URL stayed.
-- Ignore `updateRouteQuery()` from the page a navigation is leaving: its cleanups, its refs, and a blur handler that runs because the focused element is removed. It canceled the navigation, or changed the URL while the next page was on screen.
-- Return to the rendered page when a navigation that replaced a pending back or forward navigation fails, redirects to itself or is refused by a blocker at a redirect. The URL kept naming the page that never rendered.
-- Apply revalidated route data when `updateRouteQuery()` or a fragment navigation happens while the loader is running, or another navigation is still resolving. The page kept the cached data.
-- Report a query fetch or mutation action that rejects with an `AbortError` of its own, such as from a timeout, as an error. A query stayed `loading` for good with no `error`, a refresh became stale with `staleReason: 'aborted'`, and a mutation went back to `idle`. Only a cancellation by Askr is silent now; handle `error` for the others.
-- Build a link on a `/*` route from its own capture without producing `//docs/intro`, which left the site. A `to()` destination for a `*` segment now keeps a `/` in its value inside that segment, and static generation fills in a `*` given in `params`.
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.
 - Keep in-app navigation working after `hydrateSPA` rejects because the client's markup differs from the server's. The app stayed mounted, but links and `navigate()` did not work.
 - End an island that a `ref` or focus handler of its own first render replaces with `createIsland`. Its signals were not aborted and its refs not detached until the root was cleaned up.
@@ -68,6 +60,14 @@
   - `handleAuthFailure()` on the login page no longer adds the login page to its own `next`, and does nothing further for an anonymous visitor.
   - A `resolveRouteRequest()` call in SPA mode that ends in session recovery now redirects to the login page below the `basePath`, with a `next` that does not include it.
 - Show the login page inside an app mounted at a `basePath` when session recovery sends the user there, instead of loading `/login` without the base path as a new document. Its `next` query no longer includes the base path, so pass it to `navigate()` as it is. It is always a path on this origin, and a `loginPath` that already includes the base path keeps working.
+- Return to the rendered page when a policy or loader throws synchronously during back or forward, as it already did for a rejected promise. The URL moved while the old page stayed on screen.
+- Ignore `updateRouteQuery()` while a back or forward navigation is still resolving. It canceled that navigation but kept its URL, so the address bar named one page and another stayed on screen.
+- Apply `updateRouteQuery()` from a `ref`, `task()` or `watch()` of a page that is being pushed to that page's URL. It wrote the query to the URL of the page being left, and that URL stayed.
+- Ignore `updateRouteQuery()` from the page a navigation is leaving: its cleanups, its refs, and a blur handler that runs because the focused element is removed. It canceled the navigation, or changed the URL while the next page was on screen.
+- Return to the rendered page when a navigation that replaced a pending back or forward navigation fails, redirects to itself or is refused by a blocker at a redirect. The URL kept naming the page that never rendered.
+- Apply revalidated route data when `updateRouteQuery()` or a fragment navigation happens while the loader is running, or another navigation is still resolving. The page kept the cached data.
+- Report a query fetch or mutation action that rejects with an `AbortError` of its own, such as from a timeout, as an error. A query stayed `loading` for good with no `error`, a refresh became stale with `staleReason: 'aborted'`, and a mutation went back to `idle`. Only a cancellation by Askr is silent now; handle `error` for the others.
+- Build a link on a `/*` route from its own capture without producing `//docs/intro`, which left the site. A `to()` destination for a `*` segment now keeps a `/` in its value inside that segment, and static generation fills in a `*` given in `params`.
 
 ## 0.7.0 - 2026-12-12
 
