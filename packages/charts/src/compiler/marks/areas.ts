@@ -84,11 +84,13 @@ export function compileAreas<Row>(
           y: new Float64Array(data.length),
           base: new Float64Array(data.length),
           series: [data[0]!.series],
+          thinned: [] as { markId: string; start: number; end: number }[],
         }
       : null;
     if (brush) brushRows.push(Object.freeze(brush));
     for (const mappedData of runs) {
       mappedData.sort((left, right) => left.point.x - right.point.x);
+      const start = brush?.keys.length ?? 0;
       if (brush) {
         for (const { point, baseline } of mappedData) {
           if (!visibleKeys.has(point.key)) continue;
@@ -124,6 +126,8 @@ export function compileAreas<Row>(
         curve,
       });
       marks.push(sceneMark);
+      if (brush && brush.keys.length - start > sceneMark.sourceKeys.length)
+        brush.thinned.push({ markId: sceneMark.id, start, end: brush.keys.length });
       for (let index = 0; index < sampledData.length; index += 1) {
         const entry = sampledData[index]!;
         const point = entry.point;

@@ -109,6 +109,7 @@ export function serializePlotSvg<Row>(
     theme?: PlotTheme;
     hiddenSeries?: ReadonlySet<string>;
     selectedKeys?: ReadonlySet<PlotKey>;
+    selectedMarks?: ReadonlySet<string>;
     overlays?: PlotInteractionOverlayState;
     resolveColor?: SvgColorResolver;
   } = {},
@@ -150,9 +151,10 @@ export function serializePlotSvg<Row>(
         theme,
         paint,
         Boolean(
-          options.selectedKeys &&
-          (options.selectedKeys.has(mark.key) ||
-            (mark.sourceKeys ?? []).some((key) => options.selectedKeys?.has(key))),
+          options.selectedMarks?.has(mark.id) ||
+          (options.selectedKeys &&
+            (options.selectedKeys.has(mark.key) ||
+              (mark.sourceKeys ?? []).some((key) => options.selectedKeys?.has(key)))),
         ),
       ),
     );

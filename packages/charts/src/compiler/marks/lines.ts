@@ -81,6 +81,27 @@ export function compileLines<Row>(
         })
         .filter((segment) => segment.length > 0),
     );
+    const points = Object.freeze(segments.flat());
+    if (points.length === 0) continue;
+    const observations = points.filter((point) => dataByKey.has(point.key));
+    const first = observations.length ? dataByKey.get(observations[0]!.key) : undefined;
+    const base = markBase(mark, first ?? data[0]!, "line", marks.length, scales);
+    const sceneMark = Object.freeze({
+      ...base,
+      ...(!first && { row: null, sourceIndex: -1, channels: Object.freeze({}), title: "" }),
+      kind: "line" as const,
+      sourceKeys: pointSourceKeys(observations),
+      fill: "none",
+      segments,
+      points,
+      curve,
+      strokeWidth: Math.max(0.5, finiteOr(mark.props.strokeWidth, 2)),
+      dash:
+        mark.props.dash === undefined && groups.size > 1
+          ? SERIES_LINE_DASHES[seriesIndex % SERIES_LINE_DASHES.length]!
+          : resolveDash(mark.props.dash, "Line"),
+    });
+    marks.push(sceneMark);
     // Thinned rows have no hit region, so the brush needs their positions.
     if (brushable) {
       const x = new Float64Array(data.length);
@@ -103,30 +124,12 @@ export function compileLines<Row>(
           x,
           y,
           series: [data[0]!.series],
+          ...(keys.length > sceneMark.sourceKeys.length && {
+            thinned: [{ markId: sceneMark.id, start: 0, end: keys.length }],
+          }),
         }),
       );
     }
-    const points = Object.freeze(segments.flat());
-    if (points.length === 0) continue;
-    const observations = points.filter((point) => dataByKey.has(point.key));
-    const first = observations.length ? dataByKey.get(observations[0]!.key) : undefined;
-    const base = markBase(mark, first ?? data[0]!, "line", marks.length, scales);
-    const sceneMark = Object.freeze({
-      ...base,
-      ...(!first && { row: null, sourceIndex: -1, channels: Object.freeze({}), title: "" }),
-      kind: "line" as const,
-      sourceKeys: pointSourceKeys(observations),
-      fill: "none",
-      segments,
-      points,
-      curve,
-      strokeWidth: Math.max(0.5, finiteOr(mark.props.strokeWidth, 2)),
-      dash:
-        mark.props.dash === undefined && groups.size > 1
-          ? SERIES_LINE_DASHES[seriesIndex % SERIES_LINE_DASHES.length]!
-          : resolveDash(mark.props.dash, "Line"),
-    });
-    marks.push(sceneMark);
     for (const segment of segments) {
       for (let pointIndex = 0; pointIndex < segment.length; pointIndex += 1) {
         const point = segment[pointIndex]!;

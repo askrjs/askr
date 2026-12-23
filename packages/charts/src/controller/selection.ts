@@ -5,7 +5,7 @@ import type {
   PlotRowKey,
   PlotSelection,
 } from "../model";
-import type { HitRegion } from "../scene-model";
+import type { HitRegion, PlotScene, SceneBrushRows } from "../scene-model";
 import { pointInPlot } from "../compiler/shared";
 import { paintBase, paintOverlay } from "../controller";
 import { hideTooltip, updateTooltip } from "./tooltip";
@@ -78,6 +78,46 @@ export function selectionKeys<Row>(state: ControllerState<Row>): ReadonlySet<Plo
   return state.config.props.selection
     ? new Set(state.config.props.selection.keys)
     : state.internalSelection;
+}
+
+const thinnedSelections = new WeakMap<
+  readonly SceneBrushRows[],
+  { selection: object; marks: ReadonlySet<string> }
+>();
+
+/**
+ * The thinned lines and areas of a scene that have a selected row. The rows are
+ * only searched again when the scene or the selection changes, not on each frame.
+ */
+export function selectedThinnedMarks<Row>(
+  state: ControllerState<Row>,
+  scene: PlotScene<Row>,
+): ReadonlySet<string> | undefined {
+  const layers = scene.brushRows;
+  if (!layers) return undefined;
+  const selection = state.config.props.selection?.keys ?? state.internalSelection;
+  const cached = thinnedSelections.get(layers);
+  if (cached?.selection === selection) return cached.marks;
+  const selected = selectionKeys(state);
+  const marks = new Set<string>();
+  if (selected.size > 0) {
+    for (const layer of layers) {
+      for (const { markId, start, end } of layer.thinned ?? []) {
+        for (let index = start; index < end; index += 1) {
+          const key = layer.keys[index]!;
+          if (
+            selected.has(key) ||
+            recordSourceKeys(scene, key).some((source) => selected.has(source))
+          ) {
+            marks.add(markId);
+            break;
+          }
+        }
+      }
+    }
+  }
+  thinnedSelections.set(layers, { selection, marks });
+  return marks;
 }
 
 export function retainSelection<Row>(state: ControllerState<Row>): void {

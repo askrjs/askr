@@ -186,6 +186,11 @@ export interface SceneBrushRows {
   /** Index into `series` for each row. Without it every row is in the first series. */
   readonly seriesIndex?: Uint32Array;
   readonly series: readonly (string | null)[];
+  /**
+   * The lines and areas drawn without some of these rows, each with the range of
+   * `keys` it stands for, so that selecting a left out row still highlights it.
+   */
+  readonly thinned?: readonly Readonly<{ markId: string; start: number; end: number }>[];
 }
 
 export interface SceneTick {
