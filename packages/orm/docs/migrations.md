@@ -46,10 +46,14 @@ changes unless the definition carries supported explicit intent. Use
 
 Any number of runners may apply at once. One holds the migration lock and reads
 the ledger while it holds it; the others wait, then find nothing left to do. A
-recorded migration is never run or overwritten again. What happens when a runner
-is killed depends on the migration: a transactional one is rolled back and the
-next runner applies it, and a non-transactional one is left `applying` until you
-`resolve` it.
+recorded migration is then never run or overwritten again, provided that every
+runner takes the lock: PostgreSQL runners connect without a transaction or
+statement pooler, and every SQLite runner is newer than 0.7.0, uses a local file
+system, opens the database under one name rather than through hard links, can
+write the lock file, and nobody removes that file while a runner works. What
+happens when a runner is killed depends on the migration: a transactional one is
+rolled back and the next runner applies it, and a non-transactional one is left
+`applying` until you `resolve` it.
 
 A waiting runner calls `onEvent` with `lock-waiting` at once and every five
 seconds after, with the `holder` where the database can tell, and the CLI prints
@@ -69,15 +73,18 @@ connect directly or through a session pooler. A transaction or statement pooler
 can send the unlock to another session, which leaves the lock held until the
 first one is closed, so they are not supported for migrations.
 
-**SQLite.** The lock is an exclusive lock on `<database>.migration-lock`, a file
-created beside the database and left there; keep it out of version control and
-do not delete it while a runner is working. The operating system releases it when
-its process ends. It relies on file locking, so it does not protect a database on
-a network file system, and two hard links to one database have two locks. Each
-transactional migration takes SQLite's write lock as it begins, and a migration
-waits up to five seconds for an application write to finish. A runner from
-0.7.0 or earlier does not take the lock, so do not run one alongside a newer one.
-An `:memory:` database needs no lock.
+**SQLite.** The lock is an exclusive lock on `<database>.migration-lock`, an
+empty file created beside the database and left there. It may be ignored in git,
+for example with `*.migration-lock`; do not delete it while a runner is working.
+The operating system releases the lock when its process ends. The lock relies on
+file locking, so it does not protect a database on a network file system, and two
+hard links to one database have two locks. A lock file that cannot be written,
+such as one left by another user, is refused, because SQLite would lock nothing.
+`apply()` with nothing pending reads the ledger and takes no lock, so it works in
+a read-only directory. Each transactional migration takes SQLite's write lock as
+it begins, and a migration waits up to five seconds for an application write to
+finish. A runner from 0.7.0 or earlier does not take the lock, so do not run one
+alongside a newer one. A database in memory needs no lock and has no file.
 
 ## SQLite
 
@@ -91,8 +98,11 @@ such as `uuid` and `text`, make no difference. Triggers are left to migrations.
 
 A definition cannot declare `COLLATE` on a column or unique constraint, `STRICT`,
 `WITHOUT ROWID`, `AUTOINCREMENT`, a `DESC` primary key or unique constraint,
-foreign key actions, deferred foreign keys, conflict clauses or virtual
-generated columns. These are not differences. Each command that compares the
+foreign key actions, deferred foreign keys, composite foreign keys, a second
+foreign key on one column, conflict clauses, virtual generated columns, virtual
+tables, a view's column list, or a type name no column builder writes, such as
+`VARCHAR(10)`, which is compared by its SQLite affinity. These are not
+differences. Each command that compares the
 schema warns about them once, naming the table: a table rebuild has to repeat
 them. With `--json` the warnings are in each result, and `runDatabaseCli` passes
 them to `onWarning`. A collation or direction in an index is part of the index

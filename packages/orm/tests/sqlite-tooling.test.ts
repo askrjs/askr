@@ -148,12 +148,6 @@ export default defineDatabase({ driver, tables: { teams, users }, views: [view("
     ["an index's name", "rest", "by_age", "other_name"],
     ["a view", "rest", "SELECT email FROM users", "SELECT id FROM users"],
     ["a view column name", "rest", "SELECT email FROM users", 'SELECT email AS "Email" FROM users'],
-    [
-      "an extra virtual table",
-      "rest",
-      "FROM users;",
-      "FROM users; CREATE VIRTUAL TABLE s USING fts5(a);",
-    ],
     ["an extra table", "rest", "FROM users;", "FROM users; CREATE TABLE extra (id integer);"],
   ])("detects a change in %s", async (_name, part, before, after) => {
     const target = await project(BASE);
@@ -269,6 +263,120 @@ export default defineDatabase({ driver, tables: { items } });
     expect(result.code, result.output).toBe(0);
     expect(result.output).toMatch(warning);
     expect(await target.files()).toHaveLength(1);
+  });
+
+  // A history that uses what a definition has no way to say, with the closest definition.
+  it.each([
+    [
+      "a composite foreign key",
+      `CREATE TABLE p (a integer NOT NULL, b integer NOT NULL, PRIMARY KEY (a, b)); CREATE TABLE c (x integer, y integer, FOREIGN KEY (x, y) REFERENCES p (a, b) ON DELETE CASCADE);`,
+      `const p = table("p", { a: integer().primaryKey(), b: integer().primaryKey() });
+const c = table("c", { x: integer(), y: integer() });`,
+      "p, c",
+      /table c has COMPOSITE FOREIGN KEY on column x, y:.*p \(a, b\)/,
+    ],
+    [
+      "a second foreign key on a column",
+      `CREATE TABLE p (id integer NOT NULL PRIMARY KEY); CREATE TABLE q (id integer NOT NULL PRIMARY KEY); CREATE TABLE c (x integer REFERENCES p (id) REFERENCES q (id));`,
+      `const p = table("p", { id: integer().primaryKey() });
+const q = table("q", { id: integer().primaryKey() });
+const c = table("c", { x: integer().references(() => p.id) });`,
+      "p, q, c",
+      /table c has SECOND FOREIGN KEY on column x:.*q \(id\)/,
+    ],
+    [
+      "a second foreign key declared the other way round",
+      `CREATE TABLE p (id integer NOT NULL PRIMARY KEY); CREATE TABLE q (id integer NOT NULL PRIMARY KEY); CREATE TABLE c (x integer REFERENCES p (id) REFERENCES q (id));`,
+      `const p = table("p", { id: integer().primaryKey() });
+const q = table("q", { id: integer().primaryKey() });
+const c = table("c", { x: integer().references(() => q.id) });`,
+      "p, q, c",
+      /table c has SECOND FOREIGN KEY on column x:.*p \(id\)/,
+    ],
+    [
+      "a virtual table",
+      `CREATE TABLE p (id integer NOT NULL PRIMARY KEY); CREATE VIRTUAL TABLE search USING fts5(body);`,
+      `const p = table("p", { id: integer().primaryKey() });`,
+      "p",
+      /table search has VIRTUAL TABLE:/,
+    ],
+    [
+      "type names no column builder writes",
+      `CREATE TABLE p (id INT NOT NULL PRIMARY KEY, a VARCHAR(10), b DATETIME, c FLOAT, d, e DECIMAL(10, 2), f CLOB);`,
+      `const p = table("p", { id: integer().primaryKey(), a: text(), b: numeric(), c: real(), d: bytes(), e: numeric(), f: text() });`,
+      "p",
+      /table p has TYPE VARCHAR\(10\) on column a:/,
+    ],
+  ])("warns about %s", async (_name, history, declarations, tables, warning) => {
+    const target = await project(
+      `${declarations}\nexport default defineDatabase({ driver, tables: { ${tables} } });`,
+    );
+    await target.write(history);
+    const result = await target.run("generate");
+    expect(result, result.output).toMatchObject({ code: 0 });
+    expect(result.output).toMatch(warning);
+    expect(result.output).toMatch(/default: unchanged/);
+  });
+
+  it("warns about a view's column list, and still compares its query", async () => {
+    const declare = (query: string) => `
+const p = table("p", { id: integer().primaryKey() });
+export default defineDatabase({ driver, tables: { p }, views: [view("v", ${JSON.stringify(query)})] });`;
+    const target = await project(declare("SELECT id FROM p"));
+    await target.write(
+      "CREATE TABLE p (id integer NOT NULL PRIMARY KEY); CREATE VIEW v (key) AS SELECT id FROM p;",
+    );
+    const result = await target.run("generate");
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toMatch(/view v has COLUMN LIST:/);
+    await target.define(declare("SELECT id + 1 FROM p"));
+    expect((await target.run("generate")).code).toBe(1);
+  });
+
+  it("prints a warning once however many clauses earn it", async () => {
+    const target = await project(`
+const p = table("p", { id: integer().primaryKey(), a: integer(), b: integer() }, { constraints: [unique(["a", "b"]), unique(["b", "a"])] });
+export default defineDatabase({ driver, tables: { p } });`);
+    await target.write(
+      "CREATE TABLE p (id integer NOT NULL PRIMARY KEY, a integer, b integer, UNIQUE (a, b) ON CONFLICT IGNORE, UNIQUE (b, a) ON CONFLICT IGNORE);",
+    );
+    const result = await target.run("generate");
+    expect(result.code, result.output).toBe(0);
+    expect(result.output.split("ON CONFLICT IGNORE:"), result.output).toHaveLength(2);
+  });
+
+  // Every clause of SQLite's table, index and view grammar that the cases above do not cover.
+  it("has no difference left for any other clause SQLite accepts", async () => {
+    const target = await project(`
+const p = table("Parent", { id: integer().primaryKey(), code: text().notNull().unique() });
+const c = table("c", {
+  b: integer().primaryKey(), a: integer().primaryKey(),
+  plain: text(), named: integer().name("Mixed Case").default("+1"), signed: integer().default("-1"),
+  hex: integer().default("0x10"), flag: integer().default("TRUE"), moment: text().default("CURRENT_TIMESTAMP"),
+  quoted: text().default('"abc"'), blob: bytes().default("x'00'"), expression: integer().default("abs(-2) + 1"),
+  parent: integer().references(() => p.id), code: text().references(() => p.code),
+  self: integer(), doubled: integer().generatedAlwaysAs("plain || 'x'"),
+}, { constraints: [check("signed < 0"), check("signed < 0"), check("plain IS NOT 'a' COLLATE NOCASE", "named_check"), unique(["plain", "self"]), index(["CASE WHEN plain THEN 1 ELSE 2 END"]), index(["plain COLLATE NOCASE DESC", "lower(plain)"], { where: "plain IS NOT NULL AND self > 0" })] });
+export default defineDatabase({ driver, tables: { p, c }, views: [view("v", "WITH q AS (SELECT 1 AS n) SELECT n FROM q UNION SELECT id FROM Parent ORDER BY 1 LIMIT 5")] });`);
+    await target.write(`
+CREATE TABLE IF NOT EXISTS "Parent" (id integer CONSTRAINT pk PRIMARY KEY ASC NOT NULL, code text NOT NULL CONSTRAINT one UNIQUE);
+CREATE TABLE c (
+  b integer NOT NULL, a integer NOT NULL, plain text NULL, "Mixed Case" integer DEFAULT +1,
+  signed integer DEFAULT -1 CONSTRAINT low CHECK (signed < 0), hex integer DEFAULT 0x10, flag integer DEFAULT TRUE,
+  moment text DEFAULT CURRENT_TIMESTAMP, quoted text DEFAULT "abc", blob blob DEFAULT X'00',
+  expression integer DEFAULT (abs(-2) + 1), parent integer REFERENCES Parent MATCH FULL NOT DEFERRABLE,
+  code text, self integer, doubled integer GENERATED ALWAYS AS (plain || 'x') STORED,
+  PRIMARY KEY (b, a), CHECK (signed < 0), CONSTRAINT named_check CHECK (plain IS NOT 'a' COLLATE NOCASE),
+  UNIQUE (plain, self), FOREIGN KEY (code) REFERENCES Parent (code) ON DELETE NO ACTION DEFERRABLE INITIALLY IMMEDIATE
+);
+CREATE INDEX IF NOT EXISTS one_i ON c (CASE WHEN plain THEN 1 ELSE 2 END);
+CREATE INDEX two_i ON c (plain COLLATE NOCASE DESC, lower(plain) ASC) WHERE plain IS NOT NULL AND self > 0;
+CREATE VIEW IF NOT EXISTS v AS WITH q AS (SELECT 1 AS n) SELECT n FROM q UNION SELECT id FROM Parent ORDER BY 1 LIMIT 5;
+CREATE TRIGGER g AFTER INSERT ON c BEGIN SELECT 1; END;
+ANALYZE;
+`);
+    const result = await target.run("generate");
+    expect(result, result.output).toMatchObject({ code: 0, output: "default: unchanged" });
   });
 
   it.each([
@@ -414,4 +522,28 @@ BEGIN SELECT RAISE(ABORT, 'age must not be negative'); END;`;
     expect(await target.run("generate")).toMatchObject({ code: 0, output: "default: unchanged" });
     expect(await target.files()).toEqual([]);
   });
+});
+
+describe("SQLite migration apply from the command line", () => {
+  it.runIf(process.getuid?.() !== 0 && process.platform !== "win32")(
+    "succeeds in a read-only directory when nothing is pending",
+    async () => {
+      const target = await sqliteProject();
+      try {
+        await target.define(`export default defineDatabase({ driver, tables: {} });`);
+        await target.write("CREATE TABLE p (id integer NOT NULL PRIMARY KEY);");
+        const first = await target.apply();
+        expect(first.code, first.output).toBe(0);
+        await fs.chmod(target.root, 0o555);
+        const again = await target.apply();
+        expect(again.code, again.output).toBe(0);
+        expect(again.output).toMatch(/0 pending/);
+        const huge = await target.run("migration", "apply", `--lock-timeout-ms=${"9".repeat(400)}`);
+        expect(huge.output).toMatch(/--lock-timeout-ms requires/);
+      } finally {
+        await fs.chmod(target.root, 0o755);
+        await fs.rm(target.root, { recursive: true, force: true });
+      }
+    },
+  );
 });

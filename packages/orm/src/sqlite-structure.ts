@@ -126,6 +126,32 @@ export function sqliteType(dataType: string): string {
   return type === "double precision" ? "real" : type;
 }
 
+/** The type names some column builder writes to SQLite. */
+const DECLARABLE_TYPE = /^(?:text|integer|real|blob|numeric(?:\(\d+(?:,\d+)?\))?)$/;
+
+/** A type no definition can name compares as what SQLite makes of it, its affinity. */
+function columnType(row: ColumnRow, notes: TableNote[]): string {
+  const type = sqliteType(row.type);
+  if (DECLARABLE_TYPE.test(type)) return type;
+  const affinity = type.includes("int")
+    ? "integer"
+    : /char|clob|text/.test(type)
+      ? "text"
+      : type === "" || type.includes("blob")
+        ? "blob"
+        : /real|floa|doub/.test(type)
+          ? "real"
+          : "numeric";
+  notes.push(
+    note(
+      row.type === "" ? "NO TYPE" : `TYPE ${row.type}`,
+      `SQLite gives the column ${affinity.toUpperCase()} affinity`,
+      row.name,
+    ),
+  );
+  return affinity;
+}
+
 interface TableClauses {
   readonly checks: { readonly name?: string; readonly expression: string }[];
   /** Constraint names of `UNIQUE` clauses, by their lower-cased column names. */
@@ -363,8 +389,8 @@ function readTable(
     grouped.set(row.id, [...(grouped.get(row.id) ?? []), row]);
   }
   const references = new Map<string, NonNullable<SnapshotColumn["reference"]>>();
-  /** Composite keys and second keys on a column, which compare as undeclared. */
-  const foreignKeys: string[] = [];
+  /** Further keys on a column that has one. A definition can declare any one of them. */
+  const otherReferences: NonNullable<SnapshotTable["otherReferences"]>[number][] = [];
   for (const parts of grouped.values()) {
     const [first] = parts as [ForeignKeyRow];
     const target = tableNames.get(first.table.toLowerCase()) ?? first.table;
@@ -384,10 +410,19 @@ function readTable(
       if (action !== "NO ACTION")
         notes.push(note(`ON ${event} ${action}`, `${effect} applies ${action} here`, source));
     }
-    if (parts.length === 1 && !references.has(first.from)) {
-      references.set(first.from, { schema: "public", table: target, column: referenced[0]! });
+    const reference = { schema: "public", table: target, column: referenced[0]! };
+    if (parts.length > 1) {
+      notes.push(
+        note(
+          "COMPOSITE FOREIGN KEY",
+          `the columns together reference ${target} (${referenced.join(", ")})`,
+          source,
+        ),
+      );
+    } else if (references.has(first.from)) {
+      otherReferences.push({ column: first.from, reference });
     } else {
-      foreignKeys.push(`(${source}) references ${target} (${referenced.join(", ")})`);
+      references.set(first.from, reference);
     }
   }
 
@@ -403,7 +438,7 @@ function readTable(
     return {
       property: row.name,
       name: row.name,
-      dataType: sqliteType(row.type),
+      dataType: columnType(row, notes),
       // SQLite lets a primary key hold NULL unless told otherwise; the ORM never writes one.
       nullable: !row.notnull && !row.pk,
       primaryKey: Boolean(row.pk),
@@ -424,13 +459,23 @@ function readTable(
       JSON.stringify(left).localeCompare(JSON.stringify(right)),
     ),
     ...(primary.length > 1 ? { primaryKeyColumns: primary.map((row) => row.name) } : {}),
-    ...(foreignKeys.length === 0 ? {} : { foreignKeys: foreignKeys.sort() }),
+    ...(otherReferences.length === 0 ? {} : { otherReferences }),
     ...(notes.length === 0 ? {} : { notes }),
   };
 }
 
-/** The part of a `CREATE VIEW` statement after its name, without the `AS` of a plain view. */
-function viewQuery(sql: string): string {
+function queryText(tokens: Token[]): string {
+  while (tokens.at(-1)?.text === ";") tokens.pop();
+  return canonical(tokens, "view");
+}
+
+/** A view's query as {@link readSqliteSchema} writes it. */
+export function canonicalQuery(sql: string): string {
+  return queryText(tokenize(sql));
+}
+
+/** The query of a `CREATE VIEW` statement, and the column list before it if it has one. */
+function viewQuery(sql: string): { readonly query: string; readonly columnList?: string } {
   const tokens = tokenize(sql);
   let index = tokens.findIndex((token) => isWord(token, "view")) + 2;
   let columns: Token[] = [];
@@ -440,10 +485,19 @@ function viewQuery(sql: string): string {
     columns = tokens.slice(index, end + 1);
     index = end;
   }
-  const query = tokens.slice(index + 1);
-  while (query.at(-1)?.text === ";") query.pop();
-  const body = canonical(query, "view");
-  return columns.length === 0 ? body : `${canonical(columns, "view")} as ${body}`;
+  const query = queryText(tokens.slice(index + 1));
+  return columns.length === 0 ? { query } : { query, columnList: canonical(columns, "view") };
+}
+
+function virtualTable(name: string): SnapshotTable {
+  return {
+    schema: "public",
+    name,
+    columns: [],
+    constraints: [],
+    virtual: true,
+    notes: [note("VIRTUAL TABLE", "it and its shadow tables are not compared")],
+  };
 }
 
 export function readSqliteSchema(database: DatabaseSync): SchemaSnapshot {
@@ -452,21 +506,35 @@ export function readSqliteSchema(database: DatabaseSync): SchemaSnapshot {
       "SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
     )
     .all() as unknown as SchemaObject[];
-  const tables = objects.filter((entry) => entry.type === "table");
+  // A virtual table keeps its data in shadow tables, which are its own business.
+  const kinds = new Map(
+    (database.prepare("PRAGMA main.table_list").all() as { name: string; type: string }[]).map(
+      (entry) => [entry.name, entry.type],
+    ),
+  );
+  const tables = objects.filter(
+    (entry) => entry.type === "table" && kinds.get(entry.name) !== "shadow",
+  );
   const tableNames = new Map(tables.map((entry) => [entry.name.toLowerCase(), entry.name]));
   const order = (left: { name: string }, right: { name: string }) =>
     left.name.localeCompare(right.name);
   return {
     version: 1,
     enums: [],
-    tables: tables.map((entry) => readTable(database, entry, objects, tableNames)).sort(order),
+    tables: tables
+      .map((entry) =>
+        kinds.get(entry.name) === "virtual"
+          ? virtualTable(entry.name)
+          : readTable(database, entry, objects, tableNames),
+      )
+      .sort(order),
     views: objects
       .filter((entry) => entry.type === "view")
       .map((entry) => ({
         kind: "view" as const,
         schema: "public",
         name: entry.name,
-        query: viewQuery(entry.sql!),
+        ...viewQuery(entry.sql!),
       }))
       .sort(order),
   };

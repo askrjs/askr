@@ -10,7 +10,7 @@ import { describeHolder } from "./migration-lock";
 import type { BundledMigration, MigrationManifest, MigrationPlan } from "./migrations";
 import { quoteIdentifier } from "./naming";
 import { sqlStructure } from "./placeholders";
-import { sqliteType } from "./sqlite-structure";
+import { canonicalQuery, sqliteType } from "./sqlite-structure";
 import type {
   AnyTable,
   ColumnAst,
@@ -57,14 +57,21 @@ export interface SnapshotTable {
   readonly columns: readonly SnapshotColumn[];
   readonly constraints: readonly TableConstraint[];
   readonly primaryKeyColumns?: readonly string[];
-  /** SQLite introspection: foreign keys a column reference cannot hold. */
-  readonly foreignKeys?: readonly string[];
+  /** SQLite introspection: further foreign keys on a column that has one. */
+  readonly otherReferences?: readonly {
+    readonly column: string;
+    readonly reference: NonNullable<SnapshotColumn["reference"]>;
+  }[];
+  /** SQLite introspection: a virtual table, which a definition cannot declare. */
+  readonly virtual?: boolean;
   /** SQLite introspection: clauses a definition cannot declare. They are not compared. */
   readonly notes?: readonly TableNote[];
 }
 
 /** A clause of a table that a definition cannot declare, and what it does. */
 export interface TableNote {
+  /** Set when the clause belongs to a view and not a table. */
+  readonly kind?: "view";
   readonly column?: string;
   readonly feature: string;
   readonly meaning: string;
@@ -967,11 +974,75 @@ async function desiredPhysicalSnapshot(
   return result!;
 }
 
-/** Rename/conversion instructions are intent, never physical schema facts. */
-function comparisonSnapshot(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnapshot {
+/**
+ * Reads a SQLite history the way its definition can say it. Where the history has more than the
+ * definition could hold, the part it declares is compared and the rest becomes a note.
+ */
+function settle(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnapshot {
+  const find = (table: SnapshotTable) =>
+    declared.tables.find(
+      (entry) =>
+        entry.schema === table.schema &&
+        (entry.name === table.name || entry.renamedFrom === table.name),
+    );
   return {
     ...snapshot,
-    tables: snapshot.tables.map(({ notes: _notes, ...table }) => {
+    tables: snapshot.tables
+      .filter((table) => !table.virtual || find(table))
+      .map((table) => {
+        const { otherReferences, ...rest } = table;
+        if (!otherReferences) return rest;
+        const notes = [...(table.notes ?? [])];
+        const columns = table.columns.map((column) => {
+          const others = otherReferences.filter((other) => other.column === column.name);
+          if (others.length === 0) return column;
+          const wanted = canonicalJson(
+            find(table)?.columns.find((entry) => entry.name === column.name)?.reference,
+          );
+          const all = [column.reference!, ...others.map((other) => other.reference)];
+          const chosen = all.find((entry) => canonicalJson(entry) === wanted) ?? all[0]!;
+          for (const entry of all.filter((candidate) => candidate !== chosen)) {
+            notes.push({
+              column: column.name,
+              feature: "SECOND FOREIGN KEY",
+              meaning: `it also references ${entry.table} (${entry.column})`,
+            });
+          }
+          return { ...column, reference: chosen };
+        });
+        return { ...rest, columns, notes };
+      }),
+    views: snapshot.views.map((view) => {
+      const { columnList, ...rest } = view as HistoryView;
+      if (columnList === undefined) return view;
+      const entry = declared.views.find((candidate) => candidate.name === view.name);
+      const same =
+        entry && canonicalQuery((entry as { readonly query: string }).query) === rest.query;
+      // The list stays part of the query unless the definition declares the rest of it as is.
+      return same
+        ? { ...rest, note: `it names its columns ${columnList}` }
+        : { ...rest, query: `${columnList} as ${rest.query}` };
+    }),
+  };
+}
+
+/** A view of a SQLite history, with what a definition has no way to say about it. */
+type HistoryView = SchemaSnapshot["views"][number] & {
+  readonly query: string;
+  readonly columnList?: string;
+  readonly note?: string;
+};
+
+/** Rename/conversion instructions are intent, never physical schema facts. */
+function comparisonSnapshot(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnapshot {
+  const settled = settle(snapshot, declared);
+  return {
+    ...settled,
+    views: settled.views.map((view) => {
+      const { note: _note, ...rest } = view as HistoryView;
+      return rest;
+    }),
+    tables: settled.tables.map(({ notes: _notes, ...table }) => {
       const definition = declared.tables.find(
         (entry) =>
           entry.schema === table.schema &&
@@ -1098,17 +1169,30 @@ function warnUndeclared(
   database: LoadedDatabase,
   history: SchemaSnapshot,
   physical: SchemaSnapshot,
+  declared: SchemaSnapshot,
   warn: Warn,
 ): void {
   const key = (table: string, note: TableNote) => canonicalJson([table, note.column, note.feature]);
-  const declared = new Set(
+  const shared = new Set(
     physical.tables.flatMap((table) => (table.notes ?? []).map((note) => key(table.name, note))),
   );
-  for (const table of history.tables) {
+  // Virtual tables are dropped from the comparison, so they are read from the history itself.
+  const virtual = history.tables.filter((table) => table.virtual);
+  for (const table of [...virtual, ...settle(history, declared).tables]) {
     for (const note of table.notes ?? []) {
-      if (!declared.has(key(table.name, note)))
+      if (!shared.has(key(table.name, note)))
         warn({ database: database.name, table: table.name, ...note });
     }
+  }
+  for (const view of settle(history, declared).views as readonly HistoryView[]) {
+    if (view.note === undefined) continue;
+    warn({
+      database: database.name,
+      table: view.name,
+      kind: "view",
+      feature: "COLUMN LIST",
+      meaning: view.note,
+    });
   }
 }
 
@@ -1119,7 +1203,7 @@ async function validateOne(database: LoadedDatabase, warn: Warn): Promise<void> 
   try {
     const actual = activeSnapshot(replayed.current);
     const physical = await desiredPhysicalSnapshot(database, replayed, declared);
-    warnUndeclared(database, actual, physical, warn);
+    warnUndeclared(database, actual, physical, declared, warn);
     if (physicalIdentity(actual, declared) !== physicalIdentity(physical, declared)) {
       throw mismatch(
         database,
@@ -1158,7 +1242,7 @@ async function generateOne(database: LoadedDatabase, warn: Warn): Promise<string
   let created: string | null = null;
   try {
     const physical = await desiredPhysicalSnapshot(database, replayed, declared);
-    warnUndeclared(database, replayed.current, physical, warn);
+    warnUndeclared(database, replayed.current, physical, declared, warn);
     const delta = diffSnapshots(
       comparisonSnapshot(replayed.current, declared),
       comparisonSnapshot(physical, declared),
@@ -1214,7 +1298,7 @@ async function refreshGenerated(database: LoadedDatabase, warn: Warn): Promise<v
   const replayed = await replay(database);
   try {
     const physical = await desiredPhysicalSnapshot(database, replayed, declared);
-    warnUndeclared(database, replayed.current, physical, warn);
+    warnUndeclared(database, replayed.current, physical, declared, warn);
     if (physicalIdentity(replayed.current, declared) !== physicalIdentity(physical, declared)) {
       throw mismatch(
         database,
@@ -1292,7 +1376,7 @@ function parseArgs(args: readonly string[], defaultCwd: string): ParsedArgs {
     else if (value === "--help" || value === "-h") help = true;
     else if (value === "--lock-timeout-ms" || value.startsWith("--lock-timeout-ms=")) {
       const next = value.includes("=") ? value.slice(value.indexOf("=") + 1) : args[++index];
-      if (!next || !/^\d+$/.test(next))
+      if (!next || !/^\d+$/.test(next) || !Number.isFinite(Number(next)))
         throw new Error("--lock-timeout-ms requires a number of milliseconds.");
       lockTimeoutMs = Number(next);
     } else if (value === "--cwd") {
@@ -1418,13 +1502,18 @@ export async function runDatabaseCli(
     const selected = selectDatabases(loaded, parsed.database, parsed.all, migrationCommand);
     const results: unknown[] = [];
     const warnings: SchemaWarning[] = [];
+    const warned = new Set<string>();
     const warn: Warn = (warning) => {
+      // Two clauses of one table can earn the same words.
+      const text = canonicalJson(warning)!;
+      if (warned.has(text)) return;
+      warned.add(text);
       warnings.push(warning);
       options.onWarning?.(warning);
       if (parsed.json) return;
       const column = warning.column === undefined ? "" : ` on column ${warning.column}`;
       io.error(
-        `${warning.database}: warning: table ${warning.table} has ${warning.feature}${column}: ${warning.meaning}. A definition cannot declare it, so a table rebuild has to repeat it.`,
+        `${warning.database}: warning: ${warning.kind ?? "table"} ${warning.table} has ${warning.feature}${column}: ${warning.meaning}. A definition cannot declare it, so ${warning.kind === "view" ? "recreating the view" : "a table rebuild"} has to repeat it.`,
       );
     };
     for (const database of selected) {
@@ -1465,8 +1554,13 @@ export async function runDatabaseCli(
           const wait = lockWait(database, io, parsed.lockTimeoutMs);
           let plan: MigrationPlan;
           try {
+            // As in apply(), a SQLite database with nothing to do is not locked.
+            const settled =
+              action === "migration apply" && adapter.dialect === "sqlite"
+                ? await client.plan().catch(() => undefined)
+                : undefined;
             plan =
-              action === "migration apply" && adapter.migrationLock
+              action === "migration apply" && adapter.migrationLock && settled?.pending.length !== 0
                 ? await adapter.migrationLock(
                     (session) => {
                       wait.done();
