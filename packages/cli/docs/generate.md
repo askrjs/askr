@@ -31,9 +31,40 @@ rejected.
 
 Supported schemas include references, constants, enums, objects, arrays,
 `oneOf`, `anyOf`, `allOf`, nullable 3.0 schemas, and 3.1 type arrays such as
-`type: [string, 'null']`. Path-level parameters are inherited and operation-level
+`type: [string, 'null']`. Keywords such as `minLength`, `items` or `properties`
+beside an array of one type and `null` apply to values that are not `null`. Beside
+several other types, each such keyword has to fit all of them, so
+`[string, integer, 'null']` with `minLength` is rejected. `enum` and `const` also
+apply to `null`: it is accepted only when they list it. Path-level parameters are inherited and operation-level
 parameters override matching `(name, in)` pairs. Path template declarations are
 validated before code is written.
+
+A schema that holds only annotations, such as `{}`, is typed as `unknown` and
+accepts every value. A schema without `type` is otherwise accepted when it has
+`$ref`, `oneOf`, `anyOf`, `allOf`, `enum` or `const`, is read as an array when it
+has `items`, and as an object when it has `properties` or
+`additionalProperties`. Other schemas without `type`, such as
+`{ minLength: 1 }`, are rejected, as are empty `oneOf`, `anyOf` and `allOf`
+lists.
+
+`unevaluatedProperties: false` is supported beside `allOf` on a schema with
+`type: object`, which is what `askr openapi` writes for `schema.allOf` of objects
+that reject unknown keys. The members are objects and further `allOf` schemas,
+inline or referenced; `oneOf`, `anyOf`, `enum` and nullable members are
+rejected. A key is accepted when one member declares it, or has
+`additionalProperties` that accepts it. As with `schema.allOf` on the server, a
+member with `additionalProperties: false`, such as a referenced component, does
+not reject the keys of the other members. This is looser than JSON Schema, under
+which such a member would reject them.
+
+## Client method names
+
+The client method of an operation is its `operationId` when that is a JavaScript
+identifier of ASCII letters, digits, `_` and `$`. Otherwise every character that
+a JavaScript name cannot hold is removed and the letter after it is upper-cased:
+`users.list` becomes `usersList`, and `get-user` becomes `getUser`. A name that
+would start with a digit gets `_` in front. Generation stops, naming both ids,
+when two of them give the same name, and when one gives no name.
 
 When a schema has both declared properties and an `additionalProperties` schema,
 TypeScript needs one index signature that fits all of them. The generated type

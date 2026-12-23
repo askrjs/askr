@@ -42,6 +42,12 @@ const isObject = (value: unknown): value is Json => !!value && typeof value === 
 const isChecked = (schema: Json) =>
   CHECKED_STRING_FORMATS.has(schema.format) && [schema.type].flat().includes("string");
 
+/** Whether nothing but annotations says what a schema holds. */
+const isUntyped = (schema: Json) =>
+  ["type", "properties", "items", "additionalProperties", "const", "enum"].every(
+    (key) => schema[key] === undefined,
+  );
+
 // A document may come from anywhere, so nothing in it can drive the terminal or
 // reorder a line: control, direction and other invisible characters are escaped.
 const unprintable = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu;
@@ -350,6 +356,8 @@ export function generationWarnings(document: Json): string[] {
           `format ${quoted(format)} beside ${beside}`,
           `${at}/format`,
         );
+      else if (CHECKED_STRING_FORMATS.has(format) && isUntyped(schema))
+        note(`untyped ${format}`, `format ${quoted(format)} without a type`, `${at}/format`);
       else if (!CHECKED_STRING_FORMATS.has(format) && !UNCHECKED_KNOWN_FORMATS.has(format))
         note(`format ${format}`, `Unknown format ${quoted(format)}`, `${at}/format`);
     }
