@@ -705,3 +705,151 @@ describe('several writers failing in one host render', () => {
     }
   );
 });
+
+describe('portals after a failure', () => {
+  beforeEach(() => {
+    _resetDefaultPortal();
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+    vi.stubGlobal('reportError', (error: unknown) => {
+      log.push(`reported: ${message(error)}`);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('should report a later failure after a fallback threw', async () => {
+    log = [];
+    const Target = definePortal<JSXElement>();
+    let fail!: (value: boolean) => void;
+    let add!: (value: boolean) => void;
+    function Broken(): never {
+      throw new Error('fallback');
+    }
+    function First() {
+      const failing = state(false);
+      fail = failing.set;
+      return <Failing when={() => failing()} name="a" />;
+    }
+    function Second() {
+      const added = state(false);
+      add = added.set;
+      return added() ? (
+        <Target.render>
+          <Failing when={() => true} name="c" />
+        </Target.render>
+      ) : null;
+    }
+    const app = await mount(() => (
+      <>
+        <ErrorBoundary fallback={<Broken />}>
+          <Target.render>
+            <First />
+          </Target.render>
+          <Second />
+        </ErrorBoundary>
+        <Target />
+      </>
+    ));
+    fail(true);
+    await settle();
+    expect(take()).toEqual(['thrown: fallback']);
+    add(true);
+    await settle();
+    expect(take()).toEqual(['thrown: boom c']);
+    await app.dispose();
+  });
+
+  it.each([
+    [
+      'mount effect',
+      (_: () => boolean) => (
+        <Task
+          run={() => {
+            throw new Error('boom');
+          }}
+        />
+      ),
+      false,
+    ],
+    [
+      'bound prop',
+      (fails: () => boolean) => (
+        <i
+          title={() => {
+            if (fails()) throw new Error('boom');
+            return 'ok';
+          }}
+        />
+      ),
+      true,
+    ],
+  ])(
+    'should render later writes after a failed %s',
+    async (_, broken, later) => {
+      log = [];
+      const Target = definePortal<JSXElement>();
+      let write!: (value: string) => void;
+      let fail!: () => void;
+      function App() {
+        const value = state('broken');
+        // `later` is fixed for the test, so the hook order is too.
+        const failing = later ? state(false) : null;
+        write = value.set;
+        fail = () => failing!.set(true);
+        return (
+          <>
+            <Target.render>
+              {value() === 'broken' ? broken(failing!) : <b>{value()}</b>}
+            </Target.render>
+            <Target />
+          </>
+        );
+      }
+      const app = await mount(() => <App />);
+      if (later) fail();
+      await settle();
+      take();
+      write('next');
+      await settle();
+      expect(app.text()).toBe('next');
+      expect(take()).toEqual([]);
+      await app.dispose();
+    }
+  );
+
+  it('should give a host boundary only what fails as the host renders', async () => {
+    log = [];
+    const Target = definePortal<JSXElement>();
+    let set!: (value: number) => void;
+    function Subject(props: { first: number }) {
+      const value = state(props.first);
+      set = value.set;
+      return <Failing when={() => value() === 1} name={String(value())} />;
+    }
+    for (const first of [1, 0]) {
+      const app = await mount(() => (
+        <>
+          <Target.render>
+            <Subject first={first} />
+          </Target.render>
+          <ErrorBoundary fallback={<em>host</em>}>
+            <Target />
+          </ErrorBoundary>
+        </>
+      ));
+      if (first === 1) {
+        expect(app.text()).toBe('host');
+        expect(take()).toEqual([]);
+      } else {
+        set(1);
+        await settle();
+        expect(app.text()).toBe('0');
+        expect(take()).toEqual(['thrown: boom 1']);
+      }
+      await app.dispose();
+    }
+  });
+});

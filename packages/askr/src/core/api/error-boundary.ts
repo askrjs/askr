@@ -193,11 +193,9 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
   });
 
   boundarySlots.set(instance, slot);
-  if (slot.pending) {
-    const previous = boundaryState(slot);
-    recordUndo(() => restoreBoundaryState(slot, previous));
-    slot.pending = false;
-  }
+  // Not undone when the render is discarded: a fallback that throws has had its
+  // turn, and later failures belong further out.
+  slot.pending = false;
 
   if (!slot.caught) {
     if (recoveryHolds.has(instance)) {
