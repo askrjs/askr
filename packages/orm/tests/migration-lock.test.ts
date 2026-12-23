@@ -283,6 +283,14 @@ const insertion = manifest(["SELECT pg_sleep(0.3); INSERT INTO items (value) VAL
     await expect(settlesWithin(waiting)).resolves.toEqual({ applied: ["00"] });
   });
 
+  it("rejects a limit that is not a number of milliseconds", async () => {
+    for (const lockTimeoutMs of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+      await expect(
+        settlesWithin((await runner(insertion)).apply({ lockTimeoutMs })),
+      ).rejects.toThrow(/lockTimeoutMs/);
+    }
+  });
+
   it("gives up after the limit it was given", async () => {
     const release = await hold();
     try {

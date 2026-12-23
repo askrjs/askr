@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setMaxListeners } from "node:events";
 import { DatabaseSync } from "node:sqlite";
-import { realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type {
   DatabaseAdapter,
@@ -16,6 +16,7 @@ import type { SqlQuery } from "./sql";
 import { rewritePlaceholders, sqliteSql } from "./placeholders";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
 import { readSqliteSchema } from "./sqlite-structure";
+import { assertLockTimeout, UNQUEUED_READ } from "./migration-options";
 import { waitForMigrationLock } from "./migration-lock";
 
 /** Options accepted by {@link sqlite}. */
@@ -43,10 +44,21 @@ const MIGRATION_BUSY_TIMEOUT_MS = 5000;
  * releases it when its process ends.
  */
 async function lockMigrations(
-  filename: string,
+  database: string,
   options: MigrationLockOptions,
 ): Promise<() => void> {
-  const lock = new DatabaseSync(`${realpathSync(filename)}.migration-lock`);
+  const file = `${database}.migration-lock`;
+  // SQLite opens a file it cannot write as read-only, and then BEGIN EXCLUSIVE locks nothing.
+  // Asked before opening: closing any other handle on the file would drop this process's lock.
+  if (existsSync(file)) {
+    if (!writable(file))
+      throw new Error(
+        `Cannot lock SQLite migrations: ${file} is not writable, so it would not keep other runners out. Make it writable by this user, or remove it while no runner is working.`,
+      );
+  } else if (!writable(path.dirname(file))) {
+    throw unwritableDirectory(path.dirname(file));
+  }
+  const lock = new DatabaseSync(file);
   try {
     await waitForMigrationLock(() => {
       try {
@@ -64,6 +76,22 @@ async function lockMigrations(
     throw error;
   }
   return () => lock.close();
+}
+
+function writable(file: string): boolean {
+  try {
+    accessSync(file, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function unwritableDirectory(directory: string, cause?: unknown): Error {
+  return new Error(
+    `Cannot apply SQLite migrations: the directory ${directory} is not writable, and SQLite creates its lock and journal files there.`,
+    { cause },
+  );
 }
 
 const sharedQueues = new Map<string, { queue: SerialQueue; users: number }>();
@@ -92,6 +120,8 @@ class SqliteAdapter implements DatabaseAdapter {
   constructor(
     private readonly database: DatabaseSync,
     identity: string,
+    /** The file SQLite opened, or an empty string for a database in memory. */
+    private readonly file: string,
     queue = new SerialQueue(),
     private readonly releaseQueue = () => undefined,
   ) {
@@ -345,15 +375,23 @@ class SqliteAdapter implements DatabaseAdapter {
     );
   }
 
+  /** Reads what is committed. Nothing while this connection has a transaction of its own. */
+  [UNQUEUED_READ](query: SqlQuery): unknown[] | undefined {
+    if (this.closed || this.database.isTransaction) return undefined;
+    const compiled = sqliteQuery(query);
+    return this.database.prepare(compiled.text).all(...bindings(compiled));
+  }
+
   async migrationLock<T>(
     callback: (adapter: DatabaseAdapter) => Promise<T>,
     options: MigrationLockOptions = {},
   ): Promise<T> {
     this.assertOpen();
+    assertLockTimeout(options.lockTimeoutMs);
     // The lock is this adapter's already, or no other connection can see the database.
     if (this.migrating && this.currentOwner()) return this.session(callback);
-    const unlock =
-      this.identity === ":memory:" ? undefined : await lockMigrations(this.identity, options);
+    const file = this.file === "" ? "" : realpathSync(this.file);
+    const unlock = file === "" ? undefined : await lockMigrations(file, options);
     try {
       return await this.session(async () => {
         const [previous] = this.perform<{ timeout: number }>({
@@ -372,6 +410,12 @@ class SqliteAdapter implements DatabaseAdapter {
           }
         }
       });
+    } catch (error) {
+      // SQLITE_READONLY or SQLITE_CANTOPEN, which do not say what could not be written.
+      const code = ((error as { errcode?: number }).errcode ?? 0) & 0xff;
+      if (file !== "" && (code === 8 || code === 14) && !writable(path.dirname(file)))
+        throw unwritableDirectory(path.dirname(file), error);
+      throw error;
     } finally {
       unlock?.();
     }
@@ -465,8 +509,10 @@ export function sqlite(options: SqliteOptions = {}): DatabaseDriver {
         "SQLite requires DATABASE_PATH or the filename option: the application database file.",
       );
     const identity = filename === ":memory:" ? filename : path.resolve(filename);
-    // A later change of the working directory must not select another file.
-    chosen = { filename: identity, identity };
+    // Node gets what was written, because SQLite reads `:memory:` and `file:` URIs itself. A
+    // plain relative path is made absolute, so a later change of directory selects no other file.
+    const verbatim = filename === ":memory:" || filename.startsWith("file:");
+    chosen = { filename: verbatim ? filename : identity, identity };
     return chosen;
   };
   return {
@@ -478,12 +524,13 @@ export function sqlite(options: SqliteOptions = {}): DatabaseDriver {
     async open() {
       const { filename, identity } = target();
       const database = new DatabaseSync(filename);
-      if (identity === ":memory:") return new SqliteAdapter(database, identity);
+      const file = String(database.prepare("PRAGMA database_list").get()?.["file"] ?? "");
+      if (identity === ":memory:") return new SqliteAdapter(database, identity, file);
       const shared = sharedQueues.get(identity) ?? { queue: new SerialQueue(), users: 0 };
       shared.users += 1;
       sharedQueues.set(identity, shared);
       let released = false;
-      return new SqliteAdapter(database, identity, shared.queue, () => {
+      return new SqliteAdapter(database, identity, file, shared.queue, () => {
         if (released) return;
         released = true;
         shared.users -= 1;

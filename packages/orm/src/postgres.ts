@@ -14,6 +14,7 @@ import type { SqlQuery } from "./sql";
 import type { BufferedStream } from "./buffered-stream";
 import { CheckedOutClient, watchClients } from "./postgres-client";
 import { createPostgresTooling } from "./postgres-tooling";
+import { assertLockTimeout } from "./migration-options";
 import { waitForMigrationLock } from "./migration-lock";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
@@ -312,6 +313,7 @@ class PgAdapter implements DatabaseAdapter {
     callback: (adapter: DatabaseAdapter) => Promise<T>,
     options: MigrationLockOptions = {},
   ): Promise<T> {
+    assertLockTimeout(options.lockTimeoutMs);
     return this.session(async (session) => {
       await session.acquireMigrationLock(options);
       try {

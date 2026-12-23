@@ -1,3 +1,5 @@
+import type { SqlQuery } from "./sql";
+import { assertLockTimeout, UNQUEUED_READ, type UnqueuedReader } from "./migration-options";
 import type { DatabaseAdapter, MigrationLockHolder, QueryOptions } from "./adapter";
 import { normalizeDatabaseError } from "./errors";
 
@@ -239,6 +241,26 @@ async function executeScript(
   else await adapter.execute({ text: sql, values: [] }, options);
 }
 
+/** Whether a SQLite ledger already records every migration. Other databases always lock. */
+async function isSettled(adapter: DatabaseAdapter, manifest: MigrationManifest): Promise<boolean> {
+  const reader = adapter as DatabaseAdapter & UnqueuedReader;
+  if (adapter.dialect !== "sqlite" || !reader[UNQUEUED_READ]) return false;
+  try {
+    const ledger: Pick<DatabaseAdapter, "execute"> = {
+      async execute<Row>(query: SqlQuery) {
+        const rows = reader[UNQUEUED_READ]!(query) as Row[] | undefined;
+        if (!rows) throw new Error("The ledger cannot be read without waiting.");
+        return { rows, rowCount: rows.length };
+      },
+    };
+    const applied = await readLedger(ledger as DatabaseAdapter, {});
+    return buildPlan(manifest, applied).pending.length === 0;
+  } catch {
+    // No ledger yet, or a migration that is still running: decide under the lock.
+    return false;
+  }
+}
+
 export function createMigrationsApi(
   adapter: DatabaseAdapter,
   manifest: MigrationManifest,
@@ -256,6 +278,12 @@ export function createMigrationsApi(
     async apply(options = {}) {
       if (!adapter.migrationLock) {
         throw new Error("Migration apply requires dialect migration locking support.");
+      }
+      assertLockTimeout(options.lockTimeoutMs);
+      // With nothing to do there is nothing to lock, so a read-only directory is no obstacle.
+      if (await isSettled(adapter, manifest)) {
+        options.onEvent?.({ type: "complete" });
+        return { applied: [] };
       }
       try {
         return await adapter.migrationLock(
