@@ -38,6 +38,8 @@ export class MutationCell<TInput, TResult> {
     outcome: 'pending' | 'failed';
     ready: boolean;
   }> = [];
+  /** Collects rollback failures while rollbacks are running. */
+  private rollbackErrors: unknown[] | null = null;
   private generation = 0;
 
   private state: MutationRecord<TResult> = {
@@ -101,9 +103,14 @@ export class MutationCell<TInput, TResult> {
     const optimistic = this.optimistic;
     const affects = this.affects;
     const afterSuccess = this.afterSuccess;
+    // A rollback that starts this write leaves older failed writes waiting.
+    // Undo them before this one changes anything.
+    for (const error of this.drainFailedOptimisticTransactions()) {
+      reportUncaughtErrorLater(error);
+    }
+
     this.generation += 1;
     const generation = this.generation;
-
     const controller = new AbortController();
     this.controller = controller;
     this.activeControllers.add(controller);
@@ -225,6 +232,12 @@ export class MutationCell<TInput, TResult> {
       this.setState({ status: 'success', error: null, result });
     }
 
+    // Older writes that failed while this one was pending roll back now. Their
+    // rollback failures do not turn this successful write into a failed one.
+    for (const error of this.drainFailedOptimisticTransactions()) {
+      reportUncaughtErrorLater(error);
+    }
+
     assertDataRuntimeActive(this.runtimeState);
 
     // Every successful write may have committed remotely, including an older
@@ -274,17 +287,19 @@ export class MutationCell<TInput, TResult> {
     }
   }
 
-  /** A successful write supersedes earlier optimistic snapshots. */
+  /** A successful write keeps its change and drops only its own rollback. */
   private commitOptimistic(controller: AbortController): void {
     const index = this.optimisticTransactions.findIndex(
       (candidate) => candidate.controller === controller
     );
-    if (index !== -1) this.optimisticTransactions.splice(0, index + 1);
+    if (index !== -1) this.optimisticTransactions.splice(index, 1);
   }
 
   /** Unwind failed optimistic writes in reverse order once newer work settles. */
   private drainFailedOptimisticTransactions(): unknown[] {
-    const errors: unknown[] = [];
+    // A drain started by a rollback leaves its failures to the outer one.
+    const outer = this.rollbackErrors;
+    const errors = (this.rollbackErrors = outer ?? []);
     while (true) {
       const last =
         this.optimisticTransactions[this.optimisticTransactions.length - 1];
@@ -296,7 +311,8 @@ export class MutationCell<TInput, TResult> {
         errors.push(error);
       }
     }
-    return errors;
+    this.rollbackErrors = outer;
+    return outer ? [] : errors;
   }
 
   /** @internal Retirement differs from ordinary abort: late writes are inert. */
