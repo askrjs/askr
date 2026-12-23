@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Pressing an open `Menubar` trigger closes its menu instead of closing and
   reopening it. A click or tap that follows pointing at a trigger or submenu
-  trigger, which opens its menu, leaves that menu open.
+  trigger, which opens its menu, leaves that menu open. A press that closes a
+  menu or submenu leaves focus on its trigger.
 - Arrow keys, Home, End and typeahead follow the order on the page in menus,
   dropdowns, selects, menubars, accordions, radio groups and toggle groups when
   items are wrapped in other elements, added, removed or reordered. Wrapping an

@@ -24,7 +24,11 @@ import { resolvePartId } from '../_internal/id';
 import { createPointerOpenClaim } from '../_internal/trigger-press';
 import { pathIsOpen } from '../_internal/hierarchical-menu';
 import { resolveMenuItemText } from '../_internal/menu';
-import { getPersistentPortal, registerOverlayNode } from '../_internal/overlay';
+import {
+  getOverlayNodes,
+  getPersistentPortal,
+  registerOverlayNode,
+} from '../_internal/overlay';
 import { runCancelablePress } from '../_internal/press';
 import {
   claimVirtualCompositePlacement,
@@ -185,8 +189,11 @@ export function MenubarTrigger(
     onPress: (event) => {
       runCancelablePress(event, onPress, () => {
         root.setCurrentTriggerIndex(menuIndex);
-        const keepOpen = pointerOpen.consume(event);
-        root.setOpenPath(isOpen() && !keepOpen ? [] : menu.path);
+        const keepOpen = pointerOpen.consume(event, root.getOpenPath());
+        const closes = isOpen() && !keepOpen;
+        root.setOpenPath(closes ? [] : menu.path);
+        // Focus can be inside the menu that is going away.
+        if (closes) getOverlayNodes(menu.overlayIdentity).trigger?.focus();
       });
     },
     isNativeButton: false,
@@ -291,10 +298,11 @@ export function MenubarTrigger(
     onBlur: focusRepairProps.onBlur,
     onPointerEnter: () => {
       const switches = !disabled && root.getOpenPath().length > 0;
-      pointerOpen.record(switches && !isOpen());
+      const path = [...menu.path];
+      pointerOpen.record(switches && !isOpen() ? path : null);
       if (switches) {
         root.setCurrentTriggerIndex(menuIndex);
-        root.setOpenPath(menu.path);
+        root.setOpenPath(path);
       }
     },
   });

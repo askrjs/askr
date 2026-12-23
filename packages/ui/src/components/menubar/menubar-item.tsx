@@ -24,7 +24,7 @@ import { resolvePartId } from '../_internal/id';
 import { createPointerOpenClaim } from '../_internal/trigger-press';
 import { pathIsOpen } from '../_internal/hierarchical-menu';
 import { resolveMenuItemText } from '../_internal/menu';
-import { registerOverlayNode } from '../_internal/overlay';
+import { getOverlayNodes, registerOverlayNode } from '../_internal/overlay';
 import { runCancelablePress } from '../_internal/press';
 import {
   getCompositeCollection,
@@ -337,8 +337,10 @@ export function MenubarSubTrigger(
     onPress: (event) => {
       runCancelablePress(event, onPress, () => {
         content.setCurrentIndex(surfaceIndex);
-        const keepOpen = pointerOpen.consume(event);
-        root.setOpenPath(isOpen() && !keepOpen ? content.path : sub.path);
+        const keepOpen = pointerOpen.consume(event, root.getOpenPath());
+        const closes = isOpen() && !keepOpen;
+        root.setOpenPath(closes ? content.path : sub.path);
+        if (closes) getOverlayNodes(sub.overlayIdentity).trigger?.focus();
       });
     },
     isNativeButton: false,
@@ -445,10 +447,11 @@ export function MenubarSubTrigger(
       }
     },
     onPointerEnter: () => {
-      pointerOpen.record(!disabled && !isOpen());
+      const path = [...sub.path];
+      pointerOpen.record(!disabled && !isOpen() ? path : null);
       if (!disabled) {
         content.setCurrentIndex(surfaceIndex);
-        root.setOpenPath(sub.path);
+        root.setOpenPath(path);
       }
     },
   });

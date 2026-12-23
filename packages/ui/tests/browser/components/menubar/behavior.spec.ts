@@ -631,6 +631,59 @@ test.describe('Menubar - Trigger presses', () => {
     await expect(edit).toHaveAttribute('aria-expanded', 'false');
   });
 
+  for (const press of ['click', 'tap'] as const) {
+    test.describe(`focus after closing by ${press}`, () => {
+      test.use({ hasTouch: press === 'tap' });
+
+      test('should return to the trigger after switching menus', async ({
+        render,
+        page,
+      }) => {
+        await render('triggerPresses');
+        const file = button(page, 'File');
+        const edit = button(page, 'Edit');
+
+        await file[press]();
+        if (press === 'click') await edit.hover();
+        else await edit.tap();
+        await expect(
+          page.getByRole('menuitem', { name: 'Undo' })
+        ).toBeFocused();
+        await edit[press]();
+        if (press === 'click') {
+          await expect(edit).toHaveAttribute('aria-expanded', 'true');
+          await edit.click();
+        }
+        await expect(edit).toHaveAttribute('aria-expanded', 'false');
+        await expect(edit).toBeFocused();
+      });
+    });
+  }
+
+  for (const target of ['menu', 'submenu'] as const) {
+    test(`should toggle a ${target} reopened by keyboard under a resting pointer`, async ({
+      render,
+      page,
+    }) => {
+      await render('triggerPresses');
+      await button(page, 'File').click();
+      const trigger = button(page, target === 'menu' ? 'Edit' : 'Share');
+
+      await trigger.hover();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await trigger.focus();
+      await page.keyboard.press(target === 'menu' ? 'ArrowDown' : 'ArrowRight');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      // Press where the pointer already rests, so it never enters again.
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect(trigger).toBeFocused();
+    });
+  }
+
   test('should close a menu and its submenu from the menu trigger', async ({
     render,
     page,
