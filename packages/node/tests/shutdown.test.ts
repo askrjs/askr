@@ -63,7 +63,7 @@ function deferred<T = void>() {
 }
 
 describe.each(hosts)("%s shutdown", (_name, start) => {
-  it("should end an open event stream and abort its signal after the grace period", async () => {
+  it("should end an open event stream and abort its signal as soon as shutdown starts", async () => {
     let signal!: AbortSignal;
     const app = createServerApp({
       router: createRouter().get("/", async (context) => {
@@ -73,7 +73,7 @@ describe.each(hosts)("%s shutdown", (_name, start) => {
         return stream.response;
       }),
     });
-    const running = await start(app, { shutdownTimeout: 50 });
+    const running = await start(app, { shutdownTimeout: 60_000 });
     const response = await open(running.port);
     const body = text(response);
 
@@ -116,7 +116,7 @@ describe.each(hosts)("%s shutdown", (_name, start) => {
       allowedOrigins: ["http://client.test"],
       allowedHosts,
     });
-    const running = await start(createServerApp(router), { shutdownTimeout: 50 });
+    const running = await start(createServerApp(router), { shutdownTimeout: 60_000 });
     const url = `http://127.0.0.1:${running.port}/mcp`;
     allowedHosts.push(`127.0.0.1:${running.port}`);
     const headers = { origin: "http://client.test", accept: "application/json, text/event-stream" };
@@ -145,6 +145,106 @@ describe.each(hosts)("%s shutdown", (_name, start) => {
     await running.close();
 
     await expect(body).resolves.toContain(": connected");
+  });
+
+  it("should end an event stream that the application returns while draining", async () => {
+    const started = deferred();
+    const released = deferred();
+    let signal!: AbortSignal;
+    const running = await start(
+      {
+        async fetch(request) {
+          signal = request.signal;
+          started.resolve();
+          await released.promise;
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(": late\n\n"));
+                request.signal.addEventListener("abort", () => controller.close(), { once: true });
+              },
+            }),
+            { headers: { "content-type": "Text/Event-Stream; charset=utf-8" } },
+          );
+        },
+      },
+      { shutdownTimeout: 60_000 },
+    );
+    const response = open(running.port);
+    await started.promise;
+    const closing = running.close();
+    expect(signal.aborted).toBe(false);
+    released.resolve();
+    await expect(text(await response)).resolves.toBe(": late\n\n");
+    await closing;
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("should destroy only the event streams that ignore the abort signal", async () => {
+    const started = deferred();
+    const released = deferred();
+    let ordinary!: AbortSignal;
+    const running = await start(
+      {
+        async fetch(request) {
+          if (new URL(request.url).pathname === "/events")
+            return new Response(
+              new ReadableStream({
+                start: (controller) => controller.enqueue(new TextEncoder().encode(": open\n\n")),
+              }),
+              { headers: { "content-type": "text/event-stream" } },
+            );
+          ordinary = request.signal;
+          started.resolve();
+          await released.promise;
+          return new Response("done");
+        },
+      },
+      { shutdownTimeout: 60_000 },
+    );
+    const events = await open(running.port, "/events");
+    const dropped = new Promise((resolve) => events.once("close", resolve));
+    events.on("error", () => undefined).resume();
+    const slow = open(running.port, "/slow");
+    await started.promise;
+    const closing = running.close();
+    await dropped;
+    expect(events.complete).toBe(false);
+    expect(ordinary.aborted).toBe(false);
+    released.resolve();
+    await expect(text(await slow)).resolves.toBe("done");
+    await closing;
+  });
+
+  it("should abort an ordinary request after 5 seconds by default", async () => {
+    const started = deferred();
+    let signal!: AbortSignal;
+    const running = await start(
+      {
+        async fetch(request) {
+          signal = request.signal;
+          started.resolve();
+          await once(request.signal, "abort");
+          return new Response("aborted");
+        },
+      },
+      {},
+    );
+    const response = open(running.port);
+    await started.promise;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let closing: Promise<void>;
+    try {
+      closing = running.close();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect(text(await response)).resolves.toBe("aborted");
+    await closing;
   });
 
   it("should let an in-flight request finish and then close its connection", async () => {

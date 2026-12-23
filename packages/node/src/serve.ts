@@ -58,9 +58,9 @@ function isWithinRoot(root: string, candidate: string): boolean {
  * asset serving, WebSocket support, and graceful shutdown on OS signals or an
  * abort signal.
  *
- * Closing stops new connections and gives in-flight requests `options.shutdownTimeout`
- * milliseconds to finish. Then their signals abort, and connections still open one second
- * later are destroyed. The application's `close()` runs after that.
+ * Closing stops new connections, aborts event streams and gives other in-flight requests
+ * `options.shutdownTimeout` milliseconds to finish. Then their signals abort, and connections
+ * still open one second later are destroyed. The application's `close()` runs after that.
  *
  * Requests for paths with a file extension are first checked against
  * `options.assets.root` (path-traversal safe, following symlinks) and served

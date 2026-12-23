@@ -72,13 +72,18 @@ Pass an `AbortSignal` to integrate shutdown with your process lifecycle.
 
 `server.close()`, `serve().close()`, an aborted `signal` and the OS signals handled by `serve`
 all shut down the same way. The server stops accepting connections, closes idle ones, and closes
-each remaining connection after its response. In-flight requests have `shutdownTimeout`
-milliseconds (default 10 000) to finish. Then their `request.signal` aborts, which ends event
-streams created with `context.sse()` and the MCP notification stream, and connections still open
-one second later are destroyed. So `close()` settles within `shutdownTimeout` plus one second,
-or `websocket.closeTimeout` if that is longer, plus the time your application's own `close()`
-takes. An open event stream delays shutdown by the full `shutdownTimeout`; lower it if your
-process manager kills sooner. A second delivery of the same OS signal exits immediately.
+each remaining connection after its response.
+
+An event stream never ends by itself, so its `request.signal` aborts as soon as shutdown starts.
+This applies to every response sent as `text/event-stream`, including `context.sse()`, the MCP
+notification stream and a `POST` that streams its answer. Other in-flight requests have
+`shutdownTimeout` milliseconds (default 5 000) to finish before their signals abort. Either way,
+a connection still open one second after the abort is destroyed.
+
+So `close()` settles within `shutdownTimeout` plus one second (six seconds by default), or
+`websocket.closeTimeout` if that is longer, plus the time your application's own `close()` takes.
+With only event streams open it does not wait for `shutdownTimeout`. A second delivery of the
+same OS signal exits immediately.
 
 Enable the built-in `ws` transport with `websocket: true`. It defaults to a
 1 MiB maximum message payload with compression disabled; pass

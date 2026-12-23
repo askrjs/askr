@@ -42,9 +42,9 @@ export interface ListenOptions extends NodeHandlerOptions {
   /** Node HTTP server `keepAliveTimeout`, in milliseconds. */
   keepAliveTimeout?: number;
   /**
-   * Milliseconds a closing server waits for in-flight requests, including event streams, before
-   * aborting their signals. Connections still open one second later are destroyed. Defaults to
-   * 10 000.
+   * Milliseconds a closing server waits for in-flight requests before aborting their signals.
+   * Connections still open one second later are destroyed. Event streams are aborted as soon as
+   * shutdown starts. Defaults to 5 000.
    */
   shutdownTimeout?: number;
   /** Enables WebSocket support, optionally with detailed options. */

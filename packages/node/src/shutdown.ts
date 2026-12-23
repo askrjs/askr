@@ -2,9 +2,17 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { ListenOptions } from "./contracts.js";
 
 /** How long a closing server waits for in-flight requests before it aborts them. */
-const defaultShutdownTimeout = 10_000;
+const defaultShutdownTimeout = 5_000;
 /** How long aborted requests have to end their responses before connections are destroyed. */
 const abortFlushTimeout = 1_000;
+
+/** The requests an application is still answering, as the request handler reports them. */
+export interface ActiveRequests {
+  add(controller: AbortController, response: ServerResponse): void;
+  /** Called with the application's response before it is written. */
+  respond(controller: AbortController, result: Response): void;
+  delete(controller: AbortController): void;
+}
 
 function shutdownTimeout(options: ListenOptions): number {
   const value = options.shutdownTimeout ?? defaultShutdownTimeout;
@@ -14,20 +22,27 @@ function shutdownTimeout(options: ListenOptions): number {
   return value;
 }
 
+function isEventStream(result: Response): boolean {
+  const type = result.headers.get("content-type")?.split(";", 1)[0]!.trim().toLowerCase();
+  return type === "text/event-stream";
+}
+
 /**
- * Makes `server.close()` terminate. In-flight requests get `shutdownTimeout` to finish; then
- * their signals abort, and whatever is still connected shortly afterwards is destroyed.
+ * Makes `server.close()` terminate. Event streams never end by themselves, so their signals
+ * abort at once. Other in-flight requests get `shutdownTimeout` to finish before theirs do.
+ * Whatever is still connected shortly after its signal aborted is destroyed.
  * Upgraded connections are no longer the HTTP server's and are closed by `webSockets`.
  *
- * @returns The set in which the request handler registers the controllers of active requests.
+ * @returns The registry in which the request handler reports active requests.
  */
 export function installGracefulClose(
   server: Server,
   options: ListenOptions,
   webSockets: { close(): Promise<void> } | undefined,
-): Set<AbortController> {
+): ActiveRequests {
   const timeout = shutdownTimeout(options);
-  const requests = new Set<AbortController>();
+  const requests = new Map<AbortController, ServerResponse>();
+  const streams = new Set<AbortController>();
   const responses = new Map<ServerResponse, IncomingMessage["socket"]>();
   let draining = false;
 
@@ -45,6 +60,14 @@ export function installGracefulClose(
     response.once("close", () => responses.delete(response));
   });
 
+  const endStream = (controller: AbortController) => {
+    const response = requests.get(controller);
+    controller.abort();
+    if (!response) return;
+    const flush = setTimeout(() => response.destroy(), abortFlushTimeout).unref();
+    response.once("close", () => clearTimeout(flush));
+  };
+
   const drain = () => {
     if (draining) return;
     draining = true;
@@ -52,8 +75,9 @@ export function installGracefulClose(
     const last = new Map([...responses].map(([response, socket]) => [socket, response]));
     for (const response of last.values())
       if (!response.headersSent) response.shouldKeepAlive = false;
+    for (const controller of streams) endStream(controller);
     let timer = setTimeout(() => {
-      for (const controller of requests) controller.abort();
+      for (const controller of requests.keys()) controller.abort();
       timer = setTimeout(() => server.closeAllConnections(), abortFlushTimeout).unref();
     }, timeout).unref();
     server.once("close", () => {
@@ -81,5 +105,16 @@ export function installGracefulClose(
     return server;
   }) as Server["close"];
 
-  return requests;
+  return {
+    add: (controller, response) => void requests.set(controller, response),
+    respond(controller, result) {
+      if (!isEventStream(result)) return;
+      streams.add(controller);
+      if (draining) endStream(controller);
+    },
+    delete(controller) {
+      requests.delete(controller);
+      streams.delete(controller);
+    },
+  };
 }
