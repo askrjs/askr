@@ -107,7 +107,7 @@ export class ComponentInstance extends Owner {
   /** Server render context passed to the component as `context.ssr`. */
   serverContext: unknown = undefined;
   /** Error boundary handler, when this instance is a boundary. */
-  boundary: ((error: unknown) => boolean) | null = null;
+  boundary: ((error: unknown, relayed?: boolean) => boolean) | null = null;
   contextRevision = 0;
   seenAncestorContextRevision = 0;
   /** Highest `contextRevision` among component ancestors, cached per epoch. */

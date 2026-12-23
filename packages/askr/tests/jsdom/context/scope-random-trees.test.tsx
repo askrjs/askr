@@ -320,21 +320,6 @@ function walk(node: Node, out: Node[] = []): Node[] {
   return out;
 }
 
-/**
- * Providers whose render can be discarded. A failed update inside a portal
- * that is itself inside a portal loses the inner content, with or without
- * scopes, so those are left out.
- */
-function discardable(node: Node, portals = 0, out: Node[] = []): Node[] {
-  if (node.kind === 'reader') return out;
-  if (node.kind === 'provider' && portals < 2) out.push(node);
-  const kids =
-    node.kind === 'for' ? node.all.map((row) => row.node) : node.kids;
-  const depth = node.kind === 'portal' ? portals + 1 : portals;
-  for (const kid of kids) discardable(kid, depth, out);
-  return out;
-}
-
 async function fresh(root: ProviderNode): Promise<string> {
   const mounted = await mountTree(root);
   try {
@@ -407,7 +392,7 @@ async function run(seed: number): Promise<void> {
   const nodes = walk(root);
   const providers = nodes.filter((node) => node.kind === 'provider');
   const inner = providers.slice(1);
-  const breakable = discardable(root).slice(1);
+  const breakable = inner;
   const structures = nodes.filter(
     (node) => node.kind === 'show' || node.kind === 'for'
   );
