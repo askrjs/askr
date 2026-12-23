@@ -75,7 +75,7 @@ function retype(
   declaration: unknown,
   components: Components,
   commaSeparated: boolean,
-  rejectedItems: ReadonlySet<unknown>,
+  convertible: (index: number) => boolean,
 ): unknown {
   const nodes = alternatives(declaration, components);
   const arrays = nodes.filter((node) => allows(node, "array"));
@@ -90,11 +90,50 @@ function retype(
   if (!Array.isArray(value) || !arrays.length) return value;
   const items = arrays.flatMap((node) => alternatives(node.items, components));
   const next = value.map((entry, index) =>
-    typeof entry === "string" && (!rejectedItems.size || rejectedItems.has(index))
-      ? scalar(entry, items)
-      : entry,
+    typeof entry === "string" && convertible(index) ? scalar(entry, items) : entry,
   );
   return next.some((entry, index) => entry !== value[index]) ? next : value;
+}
+
+/** Retries of one source, enough to list, convert and then finish a parser's arrays. */
+const maxRetries = 5;
+
+/** What earlier retries of one source already pointed at. */
+interface History {
+  readonly names: Set<string>;
+  /** The highest item index converted in each array. */
+  readonly items: Map<string, number>;
+}
+
+/** The rejected names, each with its rejected item indices. */
+function rejections(issues: readonly Issue[]): Map<string, Set<number>> {
+  const output = new Map<string, Set<number>>();
+  for (const { path } of issues) {
+    if (!path.length) continue;
+    const name = String(path[0]);
+    let items = output.get(name);
+    if (!items) output.set(name, (items = new Set()));
+    if (typeof path[1] === "number") items.add(path[1]);
+  }
+  return output;
+}
+
+/**
+ * The items to convert. A parser that reveals another bad item after a retry reports them one
+ * at a time, so the rest are converted together, sparing items it has already moved past.
+ */
+function itemsToConvert(
+  value: readonly unknown[],
+  rejected: ReadonlySet<number>,
+  converted: number | undefined,
+): (index: number) => boolean {
+  if (!rejected.size) return () => true;
+  let first = Number.POSITIVE_INFINITY;
+  for (const index of rejected)
+    if (typeof value[index] === "string") first = Math.min(first, index);
+  if (converted === undefined || first === Number.POSITIVE_INFINITY)
+    return (index) => rejected.has(index);
+  return first > converted ? (index) => index >= first : () => true;
 }
 
 /** Re-types the values the issues point at, or every value when they point at none. */
@@ -104,11 +143,17 @@ function retypeRejected(
   declaration: JsonSchema,
   components: Components,
   commaSeparated: boolean,
+  history: History,
 ): Record<string, unknown> | undefined {
-  const named = issues.filter((entry) => entry.path.length);
-  const names = named.length
-    ? new Set(named.map((entry) => String(entry.path[0])))
-    : new Set(Object.keys(values));
+  const rejected = rejections(issues);
+  // A parser that only now rejects a value it was given before has more to say than it
+  // reports, so everything left is converted at once.
+  const piecemeal =
+    history.names.size > 0 &&
+    [...rejected.keys()].some(
+      (name) => !history.names.has(name) && typeof values[name] === "string",
+    );
+  const names = rejected.size && !piecemeal ? rejected.keys() : Object.keys(values);
   const properties = isNode(declaration.properties) ? declaration.properties : {};
   let next: Record<string, unknown> | undefined;
   for (const name of names) {
@@ -116,14 +161,24 @@ function retypeRejected(
     const property = Object.hasOwn(properties, name)
       ? properties[name]
       : declaration.additionalProperties;
-    const rejectedItems = new Set(
-      named.flatMap((entry) =>
-        String(entry.path[0]) === name && entry.path.length > 1 ? [entry.path[1]] : [],
-      ),
-    );
-    const value = retype(values[name], property, components, commaSeparated, rejectedItems);
-    if (value !== values[name]) (next ??= { ...values })[name] = value;
+    if (!isNode(property)) continue;
+    const current = values[name];
+    const convertible = Array.isArray(current)
+      ? itemsToConvert(current, rejected.get(name) ?? new Set(), history.items.get(name))
+      : () => true;
+    const value = retype(current, property, components, commaSeparated, convertible);
+    if (value === current) continue;
+    (next ??= { ...values })[name] = value;
+    if (Array.isArray(current) && Array.isArray(value))
+      history.items.set(
+        name,
+        value.reduce(
+          (highest: number, entry, index) => (entry === current[index] ? highest : index),
+          history.items.get(name) ?? 0,
+        ),
+      );
   }
+  for (const name of rejected.keys()) history.names.add(name);
   return next;
 }
 
@@ -156,13 +211,15 @@ export function parseSource(
     values = declared();
     result = attempt(schema, values) ?? result;
   }
-  while (!result.success) {
+  const history: History = { names: new Set(), items: new Map() };
+  for (let retry = 0; retry < maxRetries && !result.success; retry += 1) {
     const next = retypeRejected(
       values,
       result.issues,
       schema.jsonSchema,
       components,
       source !== "query",
+      history,
     );
     if (!next) break;
     const retried = attempt(schema, next);

@@ -278,4 +278,107 @@ describe("declared transport input types", () => {
     expect((await send("/items/1?n=5&m=6")).body.query).toEqual({ n: 5, m: 6 });
     expect((await send("/items/1?n=x")).status).toBe(422);
   });
+
+  describe("cost of rejecting a request", () => {
+    it.each(["query", "headers"] as const)(
+      "should read each issue a bounded number of times for %s",
+      async (source) => {
+        const count = 3_000;
+        let reads = 0;
+        /** Rejects every key, and counts how often the issues are read. */
+        const rejectAll = schema.raw({ type: "object", properties: {} }, (value) => ({
+          success: false,
+          issues: Object.keys(value as object).map((key) => ({
+            get path() {
+              reads += 1;
+              return [key];
+            },
+            code: "unrecognized_key",
+            message: "Unknown key.",
+          })),
+        })) as unknown as ObjectSchema;
+        const send = operation(() => ({
+          params: schema.object({ id: schema.string() }),
+          [source]: rejectAll,
+        }));
+        const names = Array.from({ length: count }, (_, index) => `k${index}`);
+        const response =
+          source === "query"
+            ? await send(`/items/1?${names.join("&")}`)
+            : await send("/items/1", Object.fromEntries(names.map((name) => [name, "1"])));
+        expect(response.status).toBe(422);
+        expect(reads).toBeLessThan(count * 10);
+      },
+    );
+
+    /** A parser that stops at the first item that is not a number. */
+    const firstBad = (calls: { count: number }, textAt: readonly number[] = []) =>
+      schema.raw<unknown[]>({ type: "array", items: { type: "integer" } }, (value) => {
+        calls.count += 1;
+        if (!Array.isArray(value))
+          return { success: false, issues: [{ path: [], code: "type", message: "Array." }] };
+        const index = value.findIndex(
+          (item, at) => typeof item !== (textAt.includes(at) ? "string" : "number"),
+        );
+        return index < 0
+          ? { success: true, data: value }
+          : { success: false, issues: [{ path: [index], code: "type", message: "Item." }] };
+      });
+
+    it("should not run a first-error array parser once per item", async () => {
+      const calls = { count: 0 };
+      const send = query({ n: firstBad(calls) });
+      const sent = Array.from({ length: 3_000 }, (_, index) => `n=${index}`).join("&");
+      const response = await send(`/items/1?${sent}`);
+      expect(response.body.query.n).toHaveLength(3_000);
+      expect(response.body.query.n[2_999]).toBe(2_999);
+      expect(calls.count).toBeLessThanOrEqual(4);
+    });
+
+    it("should keep text that a first-error array parser has already passed", async () => {
+      const response = await query({ n: firstBad({ count: 0 }, [1]) })("/items/1?n=5&n=6&n=7&n=8");
+      expect(response.body.query).toEqual({ n: [5, "6", 7, 8] });
+    });
+
+    it("should not run a first-error object parser once per property", async () => {
+      let calls = 0;
+      const names = Array.from({ length: 20 }, (_, index) => `p${index}`);
+      const parser = schema.raw(
+        {
+          type: "object",
+          properties: Object.fromEntries(names.map((name) => [name, { type: "integer" }])),
+        },
+        (value) => {
+          calls += 1;
+          const bad = names.find(
+            (name) => typeof (value as Record<string, unknown>)[name] !== "number",
+          );
+          return bad === undefined
+            ? { success: true, data: value }
+            : { success: false, issues: [{ path: [bad], code: "type", message: "Number." }] };
+        },
+      ) as unknown as ObjectSchema;
+      const send = operation(() => ({
+        params: schema.object({ id: schema.string() }),
+        query: parser,
+      }));
+      const response = await send(`/items/1?${names.map((name) => `${name}=1`).join("&")}`);
+      expect(response.status).toBe(200);
+      expect(calls).toBeLessThanOrEqual(4);
+    });
+
+    it("should give up on a parser that keeps finding something new", async () => {
+      let calls = 0;
+      const parser = schema.raw({ type: "object", properties: {} }, () => ({
+        success: false,
+        issues: [{ path: ["a", (calls += 1)], code: "never", message: "Never." }],
+      })) as unknown as ObjectSchema;
+      const send = operation(() => ({
+        params: schema.object({ id: schema.string() }),
+        query: parser,
+      }));
+      expect((await send("/items/1?a=1&a=2")).status).toBe(422);
+      expect(calls).toBeLessThanOrEqual(6);
+    });
+  });
 });
