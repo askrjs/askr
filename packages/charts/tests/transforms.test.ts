@@ -13,6 +13,32 @@ import {
 } from "../src/transforms";
 
 describe("bins and aggregates", () => {
+  it.each([
+    [{ interval: 0.1, domain: [0, 1] as const }, 10],
+    [{ thresholds: 10, domain: [0, 1] as const }, 10],
+    [{ interval: 0.1, domain: [-1, 0] as const }, 10],
+    [{ interval: 0.3, domain: [0, 1] as const }, 4],
+  ])("should not add a sliver bin from accumulated float error for %o", (options, count) => {
+    const [minimum, maximum] = options.domain;
+
+    const bins = createBins([minimum, maximum], options);
+
+    expect(bins).toHaveLength(count);
+    const last = bins[bins.length - 1]!;
+    expect(bins[0]!.x0).toBe(minimum);
+    expect(last.x1).toBe(maximum);
+    expect(last.indices).toEqual([1]);
+    for (const bin of bins) expect(bin.x1 - bin.x0).toBeGreaterThan(0.05);
+  });
+
+  it("should keep every interval bin over timestamps", () => {
+    const start = Date.UTC(2026, 0, 1);
+
+    const bins = createBins([start, start + 10], { interval: 1 });
+
+    expect(bins.map((bin) => bin.x0 - start)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
   it("should preserve signed observations and omit missing values given explicit bins when grouping", () => {
     const values = [-5, null, -1, Number.NaN, 0, 2, 5, undefined];
 

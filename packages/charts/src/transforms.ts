@@ -257,7 +257,12 @@ export function createBins(
     min = first;
     max = last;
     thresholds = [];
-    for (let value = first + step; value < last && thresholds.length < 10_000; value += step) {
+    // Multiply rather than accumulate, and ignore a threshold that only float
+    // error separates from the upper bound. It would add a sliver of a bin.
+    const tolerance = Math.max(step * 1e-9, Math.abs(last) * Number.EPSILON * 4);
+    for (let index = 1; thresholds.length < 10_000; index += 1) {
+      const value = first + index * step;
+      if (!(value < last - tolerance)) break;
       thresholds.push(value);
     }
   }

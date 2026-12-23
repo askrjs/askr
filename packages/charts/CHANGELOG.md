@@ -17,6 +17,7 @@
 - Keep pointer, keyboard and crosshair inspection synchronized, support named tooltip fields and preserve axes and backgrounds in PNG exports.
 - Rework the interactive catalog around 14 responsive checkout examples.
 - Enforce the tier 3 and tier 4 benchmark limits again. Vitest 5 skipped the reporter that checks them, so a breach still passed.
+- Fix `createBins` adding an extra, almost empty bin that held the maximum, for example eleven bins for an interval of `0.1` over `[0, 1]`.
 
 ## 0.7.0 - 2026-12-12
 
