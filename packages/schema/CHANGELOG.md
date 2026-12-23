@@ -14,6 +14,9 @@
 - A `schema.raw()` parser now receives parse options as a second argument, from
   `anyOf`, `oneOf` or a caller's `maxIssues`. A parser function with its own
   optional second parameter must be wrapped: `(value) => parser(value)`.
+- Reject an object property, array item, record value or `allOf` member whose schema fails
+  without issues. The parent previously succeeded and dropped or kept the value.
+  Make a custom parser that means to accept a value return success.
 
 ### Added
 
@@ -25,8 +28,6 @@
 
 ### Fixed
 
-- Reject an object property, array item, record value or `allOf` member whose schema fails
-  without issues. The parent previously succeeded and dropped or kept the value.
 - Report every issue for large nested arrays and objects instead of throwing a
   `RangeError`.
 

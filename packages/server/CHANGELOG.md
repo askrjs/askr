@@ -42,9 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   older versions behave as before. Path segments longer than 256 characters are
   shortened in issues sent to clients, and a long action field no longer hides
   the errors of later fields.
-- Match MCP resource templates in time linear in the URI length. Templates with
-  several variables in one path segment no longer slow down sharply on long URIs;
-  what matches, and the variables a handler receives, are unchanged.
+- Match MCP resource templates faster. What matches, and the variables a handler
+  receives, are unchanged.
 
 ## 0.7.0 - 2026-12-12
 
