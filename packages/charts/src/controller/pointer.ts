@@ -9,6 +9,7 @@ import {
   setSelection,
   toggleFocusedSelection,
   inspectHits,
+  recordSourceKeys,
 } from "./selection";
 import type { ControllerState, DragState } from "./state";
 import {
@@ -183,10 +184,7 @@ export function onPointerUp<Row>(state: ControllerState<Row>, event: PointerEven
       state.hitIndex
         .queryRect(bounds.x0, bounds.y0, bounds.x1, bounds.y1)
         .filter((hit) => !hit.series || !state.hiddenSeries.has(hit.series))
-        .flatMap((hit) => {
-          const record = state.scene.transformedRows.find((candidate) => candidate.key === hit.key);
-          return record?.sourceKeys ?? [hit.key];
-        }),
+        .flatMap((hit) => recordSourceKeys(state.scene, hit.key)),
     );
     setSelection(state, keys);
   }
