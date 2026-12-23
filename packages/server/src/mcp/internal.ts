@@ -73,48 +73,81 @@ export async function visible(
 }
 
 /**
+ * The latest start, at or before `bound`, of `literal` in `value`, or -1. This
+ * is Knuth-Morris-Pratt run backwards, so repetitive input cannot make it read
+ * a character more than a fixed number of times.
+ */
+function lastStart(value: string, literal: string, bound: number): number {
+  const length = literal.length;
+  if (bound < 0 || length === 0) return bound;
+  // The literal reversed, as numbers, with the usual table of partial matches.
+  const pattern = new Uint16Array(length);
+  for (let index = 0; index < length; index += 1)
+    pattern[index] = literal.charCodeAt(length - 1 - index);
+  const fallback = new Int32Array(length);
+  for (let index = 1, matched = 0; index < length; index += 1) {
+    while (matched > 0 && pattern[index] !== pattern[matched]) matched = fallback[matched - 1]!;
+    if (pattern[index] === pattern[matched]) matched += 1;
+    fallback[index] = matched;
+  }
+  for (let position = bound + length - 1, matched = 0; position >= 0; position -= 1) {
+    const next = value.charCodeAt(position);
+    while (matched > 0 && next !== pattern[matched]) matched = fallback[matched - 1]!;
+    if (next === pattern[matched]) matched += 1;
+    if (matched === length) return position;
+  }
+  return -1;
+}
+
+/** The positions of `/` in `value`, or `undefined` when there are not exactly `count`. */
+function slashes(value: string, count: number): number[] | undefined {
+  const positions: number[] = [];
+  for (let at = value.indexOf("/"); at >= 0; at = value.indexOf("/", at + 1)) {
+    if (positions.length === count) return undefined;
+    positions.push(at);
+  }
+  return positions.length === count ? positions : undefined;
+}
+
+/**
  * Split `value` around a template's literal parts, giving every variable a
  * non-empty run without `/`. Earlier variables take as much as they can, as a
- * greedy pattern would, but the work stays linear in the length of `value`
- * instead of growing with each way of splitting it.
+ * greedy pattern would. The work is linear in the length of `value`.
+ *
+ * No variable holds a `/`, so the slashes of `value` are those of the literals,
+ * in order: that fixes where each literal with a slash goes. Every other literal
+ * then goes as late as the one after it allows.
  */
 function matchVariables(literals: readonly string[], value: string): string[] | undefined {
   const count = literals.length - 1;
   const first = literals[0]!;
   if (count === 0) return value === first ? [] : undefined;
   const last = literals[count]!;
-  const shortest = literals.reduce((total, literal) => total + literal.length, count);
-  if (value.length < shortest || !value.startsWith(first) || !value.endsWith(last))
-    return undefined;
+  if (!value.startsWith(first) || !value.endsWith(last)) return undefined;
 
-  // starts[i][p]: literal i can begin at p and the rest of the template fits.
-  const starts: Uint8Array[] = [];
-  starts[count] = new Uint8Array(value.length + 1);
-  starts[count]![value.length - last.length] = 1;
-  for (let index = count - 1; index > 0; index -= 1) {
+  const perLiteral = literals.map((literal) => literal.split("/").length - 1);
+  const total = perLiteral.reduce((sum, found) => sum + found, 0);
+  const positions = slashes(value, total);
+  if (!positions) return undefined;
+
+  const captures = Array.from<string>({ length: count });
+  let following = value.length - last.length;
+  let earlier = total - perLiteral[count]!;
+  for (let index = count - 1; index >= 0; index -= 1) {
     const literal = literals[index]!;
-    const following = starts[index + 1]!;
-    const feasible = new Uint8Array(value.length + 1);
-    let next = Infinity;
-    let slash = value.length;
-    for (let start = value.length - literal.length; start >= 0; start -= 1) {
-      const from = start + literal.length;
-      if (following[from + 1]) next = from + 1;
-      if (value[from] === "/") slash = from;
-      if (next <= slash && value.startsWith(literal, start)) feasible[start] = 1;
+    earlier -= perLiteral[index]!;
+    const bound = following - literal.length - 1;
+    let start: number;
+    if (index === 0) start = bound < 0 ? -1 : 0;
+    else if (perLiteral[index] === 0) start = lastStart(value, literal, bound);
+    else {
+      start = positions[earlier]! - literal.indexOf("/");
+      if (start > bound || !value.startsWith(literal, start)) return undefined;
     }
-    starts[index] = feasible;
-  }
-
-  const captures: string[] = [];
-  let from = first.length;
-  for (let index = 1; index <= count; index += 1) {
-    const slash = value.indexOf("/", from);
-    let end = slash < 0 ? value.length : slash;
-    while (end > from && !starts[index]![end]) end -= 1;
-    if (end === from) return undefined;
-    captures.push(value.slice(from, end));
-    from = end + literals[index]!.length;
+    // Every variable needs a character, and the first literal comes before them.
+    if (start < (index === 0 ? 0 : first.length + 1)) return undefined;
+    captures[index] = value.slice(start + literal.length, following);
+    following = start;
   }
   return captures;
 }
