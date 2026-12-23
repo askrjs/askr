@@ -822,3 +822,49 @@ test.each([
   });
   expect(actual).toEqual([]);
 });
+
+test("render scope stops at a layout component", async () => {
+  const actual = await findings("render-scope-required", {
+    "src/page.ts": `
+      import { state } from "@askrjs/askr";
+      import { layout } from "@askrjs/askr/foundations/structures";
+      export const load = () =>
+        fetch("/a").then(() => layout(({ children }: any) => [state(0), children]));
+    `,
+  });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  ["lazy", 'lazy(() => { readScope(S); return import("./b"); })'],
+  ["group", "group({}, () => { readScope(S); })"],
+  ["createRouteRegistry", "createRouteRegistry(() => { readScope(S); })"],
+])("render scope reports the callback of %s inside a handler", async (_name, call) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": `
+      import { readScope } from "@askrjs/askr";
+      import { createRouteRegistry, group, lazy } from "@askrjs/askr/router";
+      declare const S: any;
+      export const Page = () => <button onClick={() => ${call}} />;
+    `,
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test("render scope stops at pages and routes registered inside a group", async () => {
+  const actual = await findings("render-scope-required", {
+    "src/routes.ts": `
+      import { state } from "@askrjs/askr";
+      import { group, page, route } from "@askrjs/askr/router";
+      const view = () => state(0);
+      export const load = () =>
+        fetch("/a").then(() =>
+          group({}, () => {
+            page("/", () => state(0));
+            route("/a", view);
+          }),
+        );
+    `,
+  });
+  expect(actual).toEqual([]);
+});
