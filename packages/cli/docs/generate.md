@@ -83,7 +83,8 @@ such a signature as the union of the `additionalProperties` type and the
 property types. Where the problem is only there with
 `exactOptionalPropertyTypes`, the type without it stays the same. A long object
 type that would be written twice is declared once, under a name that starts with
-`Shared$`.
+`Shared$`. With `exactOptionalPropertyTypes`, a recursive type may still reject a
+valid value.
 
 Types are named after component schemas in PascalCase. Operation types are named
 after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
