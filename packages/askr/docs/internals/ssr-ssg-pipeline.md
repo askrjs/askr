@@ -86,8 +86,12 @@ The private output modules sit below traversal:
 
 - `output-buffer.ts` records ordered text, portal, reference-attribute, and
   attribute-root operations. Failed boundary buffers are discarded. Successful
-  buffers publish to the chosen sink; streaming writes the prefix immediately
-  and buffers once a portal or deferred attribute root requires finalization.
+  buffers publish to the chosen sink, which passes the prefix through and
+  buffers once a portal or deferred attribute root requires finalization. A
+  route render collects these writes and sends them to the caller's sink only
+  when no portal content failure is left to repeat the render for.
+- `server-boundaries.ts` records which boundary takes a portal content failure
+  and repeats the render with that boundary failing.
 - `output-portals.ts` checkpoints portal writers for boundary rollback and
   resolves host tokens in writer order. The renderer supplies the callback that
   renders each writer with its owner and host namespace. Newly discovered nested

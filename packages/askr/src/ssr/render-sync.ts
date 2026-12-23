@@ -82,6 +82,12 @@ import { StringSink } from './sink';
 import { BufferedSink, PortalSink, type SinkTarget } from './output-buffer';
 import { ReferenceAttributes } from './output-reference';
 import { capturePortalWrites, resolvePortals } from './output-portals';
+import {
+  dropCollectedData,
+  renderPasses,
+  type KeyChain,
+  type ServerBoundaries,
+} from './server-boundaries';
 import type { VNode } from './types';
 
 // Private sibling-package bridge for ancestor attributes derived from rendered
@@ -97,7 +103,11 @@ interface ServerRender {
   ctx: RenderContext;
   owner: Owner;
   namespace: SSRNamespace;
-  portalNamespaces: Map<string, SSRNamespace>;
+  /** Where each portal host is: its namespace and the component showing it. */
+  portalHosts: Map<string, { namespace: SSRNamespace; owner: Owner }>;
+  boundaries: ServerBoundaries;
+  /** The keys given since the nearest owner, innermost first. */
+  keys: KeyChain | null;
   selectSelections: SelectSelection[];
   attributeRoots: WeakSet<Owner>;
   referenceAttributes: ReferenceAttributes;
@@ -205,8 +215,13 @@ function renderComponent(
     sink = attributeRoot;
   }
   let owner = render.owner;
+  const { keys } = render;
+  render.keys = null;
   for (;;) {
     const instance = new ComponentInstance(owner, fn, props);
+    if (keys && owner === render.owner) {
+      render.boundaries.keyed(instance, keys);
+    }
     instance.server = true;
     instance.serverContext = render.ctx;
     if (attributeRoot) render.attributeRoots.add(instance);
@@ -245,26 +260,50 @@ function renderComponent(
     // An error boundary: render the protected subtree into a buffer and drop
     // it (and any portal content it wrote) if it throws.
     const buffer = new BufferedSink(state().referenceAttributes);
-    const restorePortals = capturePortalWrites(render.ctx);
-    try {
-      withOwner(instance, () => renderValue(componentOutput(output), buffer));
-    } catch (caught) {
-      const error = clarifyRenderOverflow(caught);
-      restorePortals();
-      const cleanupErrors = disposeFailedSubtree(instance);
-      try {
-        if (!instance.boundary(error)) throw error;
-        const fallback = runComponent(instance);
-        withOwner(instance, () => renderValue(componentOutput(fallback), sink));
-      } finally {
-        reportBoundaryCleanupErrors(cleanupErrors);
-      }
-      attributeRoot?.publishTo(destination);
-      return;
-    }
-    buffer.publishTo(sink);
+    const recovered = renderProtected(
+      instance,
+      () =>
+        withOwner(instance, () => renderValue(componentOutput(output), buffer)),
+      (fallback) =>
+        withOwner(instance, () => renderValue(componentOutput(fallback), sink))
+    );
+    if (!recovered) buffer.publishTo(sink);
     attributeRoot?.publishTo(destination);
     return;
+  }
+}
+
+/**
+ * Render a boundary's protected subtree, or its fallback when that throws.
+ * Returns whether the fallback was rendered.
+ */
+function renderProtected(
+  instance: ComponentInstance,
+  subtree: () => void,
+  renderFallback: (output: unknown) => void
+): boolean {
+  const { ctx, boundaries } = state();
+  const restorePortals = capturePortalWrites(ctx);
+  // Numbers and a reference: a boundary that succeeds allocates nothing here.
+  const styles = ctx.ssrStyles.size;
+  const deferred = ctx.deferredBoundaries.length;
+  const { hydrationData } = ctx;
+  try {
+    subtree();
+    boundaries.throwRecorded(instance);
+    return false;
+  } catch (caught) {
+    const error = clarifyRenderOverflow(caught);
+    restorePortals();
+    dropCollectedData(ctx, styles, deferred, hydrationData);
+    const cleanupErrors = disposeFailedSubtree(instance);
+    try {
+      if (!boundaries.accept(instance, error)) throw error;
+      renderFallback(runComponent(instance));
+    } finally {
+      reportBoundaryCleanupErrors(cleanupErrors);
+    }
+    return true;
   }
 }
 
@@ -330,7 +369,8 @@ export function renderValue(value: unknown, sink: SinkTarget): void {
   }
   if (isVNodeOf(value, SSR_PORTAL_HOST)) {
     const token = String(value.props?.token ?? '');
-    state().portalNamespaces.set(token, state().namespace);
+    const { portalHosts, namespace, owner } = state();
+    portalHosts.set(token, { namespace, owner });
     if (sink.writePortalHost) sink.writePortalHost(token);
     else sink.write(token);
     return;
@@ -375,6 +415,17 @@ function renderDeferredBoundary(
 }
 
 function renderChild(child: ChildDescriptor, sink: SinkTarget): void {
+  const render = state();
+  const outer = render.keys;
+  if (child.key !== undefined) render.keys = { key: child.key, outer };
+  try {
+    renderDescriptor(child, sink);
+  } finally {
+    render.keys = outer;
+  }
+}
+
+function renderDescriptor(child: ChildDescriptor, sink: SinkTarget): void {
   switch (child.kind) {
     case TEXT: {
       const rawParent = state().rawParent;
@@ -395,8 +446,12 @@ function renderChild(child: ChildDescriptor, sink: SinkTarget): void {
       return;
     case FRAGMENT: {
       const owner = child.owner as Owner | undefined;
-      if (owner) withOwner(owner, () => renderValue(child.children, sink));
-      else renderValue(child.children, sink);
+      if (owner) {
+        const render = state();
+        if (render.keys) render.boundaries.keyed(owner, render.keys);
+        render.keys = null;
+        withOwner(owner, () => renderValue(child.children, sink));
+      } else renderValue(child.children, sink);
       return;
     }
     case FUNCTION:
@@ -832,22 +887,14 @@ function flattenText(value: unknown, element: RawTextElement): string[] {
             break;
           }
           const start = out.length;
-          const restorePortals = capturePortalWrites(render.ctx);
-          try {
-            withOwner(instance, () => visit(componentOutput(output)));
-          } catch (caught) {
-            const error = clarifyRenderOverflow(caught);
-            out.length = start;
-            restorePortals();
-            const cleanupErrors = disposeFailedSubtree(instance);
-            try {
-              if (!instance.boundary(error)) throw error;
-              const fallback = runComponent(instance);
+          renderProtected(
+            instance,
+            () => withOwner(instance, () => visit(componentOutput(output))),
+            (fallback) => {
+              out.length = start;
               withOwner(instance, () => visit(componentOutput(fallback)));
-            } finally {
-              reportBoundaryCleanupErrors(cleanupErrors);
             }
-          }
+          );
           break;
         }
         case ELEMENT:
@@ -913,29 +960,49 @@ function renderToString(value: unknown, namespace: SSRNamespace): string {
 /** Portal traversal stays with the renderer; output modules own finalization. */
 function finalizeOutput(html: string, ctx: RenderContext): string {
   const render = state();
-  return render.referenceAttributes.resolve(
-    resolvePortals(html, ctx, (write, host) =>
-      withOwner((write.owner as Owner | null) ?? render.owner, () =>
-        renderToString(
-          write.value,
-          render.portalNamespaces.get(host.token) ?? 'html'
-        )
-      )
-    )
-  );
+  const resolved = resolvePortals(html, ctx, (write, token) => {
+    const host = render.portalHosts.get(token);
+    const owner = (write.owner as Owner | null) ?? render.owner;
+    const content = render.boundaries.contentOwner(
+      owner,
+      host?.owner ?? render.owner
+    );
+    try {
+      return withOwner(content, () =>
+        renderToString(write.value, host?.namespace ?? 'html')
+      );
+    } catch (caught) {
+      // As in the browser: the writer's boundaries, then the host's.
+      const error = clarifyRenderOverflow(caught);
+      if (!render.boundaries.capture(error, owner, host?.owner ?? null)) {
+        throw error;
+      }
+      return '';
+    }
+  });
+  // Output that is to be rendered again is never written.
+  return render.boundaries.retry
+    ? ''
+    : render.referenceAttributes.resolve(resolved);
 }
 
 // ---------------------------------------------------------------------------
 // Entry points
 
-function withServerRender<T>(ctx: RenderContext, fn: () => T): T {
+function withServerRender<T>(
+  ctx: RenderContext,
+  boundaries: ServerBoundaries,
+  fn: () => T
+): T {
   const previous = current;
   const owner = new Owner(null);
   current = {
     ctx,
     owner,
     namespace: 'html',
-    portalNamespaces: new Map(),
+    portalHosts: new Map(),
+    boundaries,
+    keys: null,
     selectSelections: [],
     attributeRoots: new WeakSet(),
     openTags: isDevelopmentEnvironment() ? [] : null,
@@ -1043,35 +1110,42 @@ export function renderToStringSync(
 
   ctx.boundaryToken = options?.boundaryToken;
 
+  const site = options?.site;
+  const matched = site?.selection?.matched;
+
   return withRenderContext(ctx, () => {
     startRenderPhase(ctx.renderData);
     try {
-      return withServerRender(ctx, () => {
-        const sink = new StringSink();
-        const site = options?.site;
-        if (site) {
-          state().namespace = site.namespace;
-          if (site.selection) state().selectSelections.push(site.selection);
-        }
-        renderValue(
-          rootElement(
-            component as ComponentFunction,
-            (props ?? {}) as Props,
-            nonce
-          ),
-          sink
-        );
-        sink.end();
-        const html = finalizeOutput(sink.toString(), ctx);
-        options?.onContext?.(ctx);
-        return (
-          html +
-          serializeHydrationRenderData(
-            ctx.hydrationData ?? undefined,
-            ctx.dataRuntime as import('../data/types').DataRuntime | undefined
-          )
-        );
-      });
+      const html = renderPasses(ctx, (boundaries) =>
+        withServerRender(ctx, boundaries, () => {
+          const sink = new StringSink();
+          if (site) {
+            state().namespace = site.namespace;
+            if (site.selection) {
+              site.selection.matched = matched!;
+              state().selectSelections.push(site.selection);
+            }
+          }
+          renderValue(
+            rootElement(
+              component as ComponentFunction,
+              (props ?? {}) as Props,
+              nonce
+            ),
+            sink
+          );
+          sink.end();
+          return finalizeOutput(sink.toString(), ctx);
+        })
+      );
+      options?.onContext?.(ctx);
+      return (
+        html +
+        serializeHydrationRenderData(
+          ctx.hydrationData ?? undefined,
+          ctx.dataRuntime as import('../data/types').DataRuntime | undefined
+        )
+      );
     } finally {
       stopRenderPhase();
     }
@@ -1084,23 +1158,30 @@ export function renderSSRRouteAppToSink(input: RouteAppRenderInput): void {
   withRenderContext(ctx, () => {
     startRenderPhase(ctx.renderData);
     try {
-      withServerRender(ctx, () => {
-        const appSink = new PortalSink(
-          sink,
-          state().referenceAttributes,
-          (html) => finalizeOutput(html, ctx)
-        );
-        renderValue(
-          rootElement(
-            ((routeParams: Props) =>
-              route.handler(routeParams as never)) as ComponentFunction,
-            params as Props,
-            ctx.cspNonce
-          ),
-          appSink
-        );
-        appSink.flush();
-      });
+      // Nothing is sent before a pass is final, since what a later one changes
+      // can be anywhere in the page. The writes are then sent as they were made.
+      const chunks = renderPasses(ctx, (boundaries) =>
+        withServerRender(ctx, boundaries, () => {
+          const written: string[] = [];
+          const appSink = new PortalSink(
+            { write: (html) => written.push(html) },
+            state().referenceAttributes,
+            (html) => finalizeOutput(html, ctx)
+          );
+          renderValue(
+            rootElement(
+              ((routeParams: Props) =>
+                route.handler(routeParams as never)) as ComponentFunction,
+              params as Props,
+              ctx.cspNonce
+            ),
+            appSink
+          );
+          appSink.flush();
+          return written;
+        })
+      );
+      for (const chunk of chunks) sink.write(chunk);
       if (ctx.deferredBoundaries.length === 0) {
         sink.write(
           serializeHydrationRenderData(

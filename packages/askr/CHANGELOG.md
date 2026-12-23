@@ -14,6 +14,9 @@
 
 ### Fixed
 
+- Give a failure in portal content to the `ErrorBoundary` around its writer on the server, with streaming, in static generation and during hydration, as in the browser. Such a failure previously failed the server render, even with a boundary. The server renders the page a second time to place the fallback, so components run again on a page that fails this way; `onError` is still called once, and styles, resource snapshots and pending parts of the failed content are left out.
+  - `renderToStream()` now calls `onChunk` only once the synchronous render has finished, not during it, so the first chunk follows the whole render. A render that throws writes nothing.
+  - Hydrating a server fallback may recreate the nodes that follow it instead of adopting them, so text typed or focus placed there before hydration is lost.
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.
 - Keep in-app navigation working after `hydrateSPA` rejects because the client's markup differs from the server's. The app stayed mounted, but links and `navigate()` did not work.
 - End an island that a `ref` or focus handler of its own first render replaces with `createIsland`. Its signals were not aborted and its refs not detached until the root was cleaned up.

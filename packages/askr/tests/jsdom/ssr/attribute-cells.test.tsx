@@ -373,7 +373,7 @@ describe('SSR private reference attribute cells', () => {
         onComplete: () => {},
       })
     ).toThrow(failure);
-    expect(chunks.join('')).toBe('<main><p>Before</p>');
+    expect(chunks).toEqual([]);
   });
 
   it('should finalize stream reference cells after portaled targets without emitting private tokens', () => {
