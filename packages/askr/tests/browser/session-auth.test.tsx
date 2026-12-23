@@ -7,6 +7,7 @@ import {
   createRouteRegistry,
   createSessionAuth,
   currentAuth,
+  navigate,
   route,
 } from '@askrjs/askr/router';
 import { flush } from '@askrjs/askr/testing';
@@ -118,6 +119,89 @@ test('should treat a delayed native cross-tab logout as a hint and revalidate th
     expect(transport).toHaveBeenCalledTimes(2);
   } finally {
     channel.close();
+    cleanupApp(root);
+    root.remove();
+    history.replaceState({}, '', before);
+  }
+});
+
+test('should count recoveries again after a real click and a real Back', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const before = location.href;
+  history.replaceState({}, '', '/session-home');
+  // Every recovery falls inside one window.
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+  const auth = createSessionAuth({
+    fetch: async () => Response.json(user('native')),
+  });
+  const registry = createRouteRegistry(
+    () => {
+      route('/session-home', () => (
+        <button onClick={() => navigate('/session-orders')}>Orders</button>
+      ));
+      route('/session-orders', () => <main>orders</main>, {
+        loader: async () => {
+          throw {
+            result: {
+              ok: false,
+              kind: 'http',
+              status: 401,
+              error: {
+                code: 'interaction-required',
+                reason: 'login',
+                provider: 'auth0',
+                scopes: ['openid'],
+              },
+            },
+          };
+        },
+        error: () => <main>stopped</main>,
+      });
+      route('/login', () => <main>login</main>);
+    },
+    { auth }
+  );
+  const shows = (text: string) =>
+    vi.waitFor(() => {
+      flush();
+      expect(root.textContent).toBe(text);
+    });
+  const home = async () => {
+    navigate('/session-home');
+    await shows('Orders');
+  };
+  const useUpWindow = async (recoveries: number) => {
+    for (let index = 0; index < recoveries; index++) {
+      await home();
+      navigate('/session-orders');
+      await shows('login');
+    }
+    await home();
+    navigate('/session-orders');
+    await shows('stopped');
+  };
+  try {
+    await createSPA({ root, registry });
+
+    await useUpWindow(9);
+    await home();
+    await userEvent.click(root.querySelector('button')!);
+    await shows('login');
+
+    await useUpWindow(8);
+    await home();
+    history.back();
+    await vi.waitFor(() => {
+      flush();
+      expect(location.pathname).not.toBe('/session-home');
+    });
+    await settle();
+    await home();
+    navigate('/session-orders');
+    await shows('login');
+  } finally {
+    clock.mockRestore();
     cleanupApp(root);
     root.remove();
     history.replaceState({}, '', before);

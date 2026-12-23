@@ -753,34 +753,133 @@ it('should reject start-up when the login page redirects to a new path each time
   expect(load.mock.calls.length).toBeLessThanOrEqual(10);
 });
 
-it.each([
-  ['clicking each time', 0, true],
-  ['a few seconds apart', 5_000, false],
-] as const)(
-  'should keep recovering for a visitor who tries again and again, %s',
-  async (_name, pause, clicks) => {
-    let now = 1_000_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => now);
+/** One visit to a failing page from home, ending on the login page. */
+async function visitAndLeave(): Promise<void> {
+  navigate('/orders');
+  await atLoginPage();
+  navigate('/home');
+  await vi.waitFor(() => {
+    flushScheduler();
+    expect(path()).toBe('/home');
+  });
+}
+
+it('should keep recovering for a visitor who tries again a few seconds apart', async () => {
+  let now = 1_000_000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const load = endless();
+  await atHome(() => {
+    route('/orders', Orders, { loader: load });
+    route('/login', Login);
+  });
+
+  for (let attempt = 1; attempt <= 15; attempt++) {
+    now += 5_000;
+    await visitAndLeave();
+    expect(load).toHaveBeenCalledTimes(attempt);
+  }
+});
+
+it('should free the window after 30 seconds even when the system clock is set back', async () => {
+  let elapsed = 1_000;
+  let system = 10_000_000;
+  vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+  vi.spyOn(Date, 'now').mockImplementation(() => system);
+  const load = endless();
+  await atHome(() => {
+    route('/orders', Orders, { loader: load });
+    route('/login', Login);
+  });
+  for (let attempt = 1; attempt <= 9; attempt++) await visitAndLeave();
+
+  system -= 3_600_000;
+  elapsed += 31_000;
+
+  await visitAndLeave();
+});
+
+it.each(['click', 'keydown', 'popstate'] as const)(
+  'should not take a %s made by a script for the visitor',
+  async (type) => {
     const load = endless();
     await atHome(() => {
-      route('/orders', Orders, { loader: load });
-      route('/login', Login);
+      route('/orders', Orders, {
+        loader: load,
+        error: () => <main>orders failed</main>,
+      });
+      route('/login', () => {
+        setTimeout(() => {
+          if (type === 'click') view.container.click();
+          else if (type === 'keydown')
+            view.container.dispatchEvent(
+              new KeyboardEvent('keydown', { bubbles: true })
+            );
+          else window.dispatchEvent(new PopStateEvent('popstate'));
+          navigate('/orders');
+        }, 0);
+        return <main>login</main>;
+      });
     });
 
-    for (let attempt = 1; attempt <= 15; attempt++) {
-      now += pause;
-      if (clicks) view.container.click();
-      navigate('/orders');
-      await atLoginPage();
-      expect(load).toHaveBeenCalledTimes(attempt);
-      navigate('/home');
-      await vi.waitFor(() => {
+    navigate('/orders');
+    await vi.waitFor(
+      () => {
         flushScheduler();
-        expect(path()).toBe('/home');
-      });
-    }
+        expect(load.mock.calls.length).toBeGreaterThanOrEqual(9);
+      },
+      { timeout: 5_000 }
+    );
+    await settle();
+
+    expect(load.mock.calls.length).toBeLessThanOrEqual(10);
   }
 );
+
+it('should report a stopped recovery once, however often it is polled', async () => {
+  let now = 1_000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const reported = vi.fn();
+  vi.stubGlobal('reportError', reported);
+  const auth = sessionAuth();
+  await atHome(() => {
+    route('/p/{id}', () => <main>page</main>);
+    route('/login', Login);
+  }, auth);
+  let page = 0;
+  const open = async () => {
+    const target = `/p/${++page}`;
+    navigate(target);
+    await vi.waitFor(() => {
+      flushScheduler();
+      expect(view.container.textContent).toBe('page');
+      expect(path()).toBe(target);
+    });
+    await settle();
+    return target;
+  };
+  const stopAndPoll = async () => {
+    for (let report = 0; report < 9; report++) {
+      const target = await open();
+      auth.handleAuthFailure(problem());
+      await atLoginPage(target);
+    }
+    await open();
+    for (let poll = 0; poll < 5; poll++) {
+      expect(auth.handleAuthFailure(problem())).toBe(true);
+      await settle();
+    }
+  };
+
+  await stopAndPoll();
+  expect(reported).toHaveBeenCalledTimes(1);
+  expect(String(reported.mock.calls[0]![0])).toMatch(
+    /Session recovery stopped/
+  );
+
+  now += 31_000;
+  await stopAndPoll();
+  expect(reported).toHaveBeenCalledTimes(2);
+});
 
 it('should end on the login page when the visitor asks again while it loads', async () => {
   const load = endless();

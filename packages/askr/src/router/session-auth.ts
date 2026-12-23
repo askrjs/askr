@@ -261,6 +261,12 @@ export function createSessionAuth(
   let recoveries: number[] = [];
   /** The last counted page, until a route resolves. */
   let countedPage: string | undefined;
+  /** Whether `handleAuthFailure()` has reported the current stop. */
+  let stopReported = false;
+  const resetRecoveries = () => {
+    recoveries = [];
+    stopReported = false;
+  };
   let transitions = 0;
   let announced = false;
 
@@ -336,7 +342,7 @@ export function createSessionAuth(
     const next = JSON.stringify(project(value));
     if (confirmedIdentity !== undefined && confirmedIdentity !== next) {
       revokeHydratedCsrfToken();
-      recoveries = [];
+      resetRecoveries();
     }
     confirmedIdentity = next;
     const previous = identity.peek();
@@ -366,8 +372,9 @@ export function createSessionAuth(
     lastRecovery = undefined;
     circles = new WeakMap();
   };
-  const visitorActed = () => {
-    recoveries = [];
+  // A script can dispatch these events too, so only the browser's own count.
+  const visitorActed = (event: Event) => {
+    if (event.isTrusted) resetRecoveries();
   };
   /**
    * Count one recovery, or say why it must not happen. Reports of one page
@@ -375,7 +382,8 @@ export function createSessionAuth(
    */
   const countRecovery = (returnTo: string): Error | undefined => {
     if (returnTo === countedPage) return undefined;
-    const now = Date.now();
+    // Monotonic: setting the system clock must not hold the window open.
+    const now = performance.now();
     recoveries = recoveries.filter((at) => now - at < RECOVERY_WINDOW_MS);
     if (recoveries.length >= RECOVERY_LIMIT)
       return new Error(
@@ -383,6 +391,7 @@ export function createSessionAuth(
       );
     recoveries.push(now);
     countedPage = returnTo;
+    stopReported = false;
     return undefined;
   };
   /** A page without the base path, always a path on this origin. */
@@ -625,7 +634,8 @@ export function createSessionAuth(
     } catch (stopped) {
       // The caller asked for recovery, so it gets no exception: the page
       // stays, and the error says why.
-      reportUncaughtErrorLater(stopped);
+      if (!stopReported) reportUncaughtErrorLater(stopped);
+      stopReported = true;
       return true;
     }
     if (!target) return false;
@@ -728,7 +738,7 @@ export function createSessionAuth(
         throw new Error('[Askr] Session logout requires a browser.');
       // Invalidate before the network await; older GET completions cannot win.
       forgetRecovery();
-      recoveries = [];
+      resetRecoveries();
       invalidate(anonymous);
       const ownGeneration = generation;
       // The server session is still alive when the request fails: drop the

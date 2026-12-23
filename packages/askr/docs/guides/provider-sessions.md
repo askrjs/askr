@@ -134,17 +134,19 @@ Recovery stops instead of looping in these cases:
 - The login page's own loader needs sign-in.
 - The login page redirects, and the failing page is reached again.
 - Nine recoveries happen within 30 seconds while the identity stays the same and
-  the visitor does nothing: no click, key press, or Back or Forward. This covers
-  other loops, such as a login page that calls `navigate()` back. A sign-in or
-  `logout()` starts the count again.
+  the visitor does nothing. This covers other loops, such as a login page that
+  calls `navigate()` back. A click, a key press, Back or Forward starts the count
+  again, when it comes from the browser: events that a script dispatches, such as
+  `element.click()`, do not count. So does a sign-in or `logout()`.
 
 A stopped recovery is an error that starts with
 `[Askr] Session recovery stopped`. For a route loader, the route's `error`
 component shows it; without one, `createSPA()` rejects, and a mounted
 application is left with a blank page and an error in the console. Give the login
 route, and routes whose loaders need sign-in, an `error` component.
-`handleAuthFailure()` does not throw: it reports the error as uncaught, returns
-`true` and leaves the page.
+`handleAuthFailure()` does not throw: it returns `true`, leaves the page and
+reports the error as uncaught once, not on each later call, until recovery works
+or the count starts again.
 
 Only route loaders and `handleAuthFailure()` start recovery. An error thrown by
 route metadata, or by a loader during server rendering, stays an error.
