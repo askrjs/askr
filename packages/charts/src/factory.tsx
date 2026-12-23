@@ -1,4 +1,5 @@
 import { state } from "@askrjs/askr";
+import { task } from "@askrjs/askr/resources";
 import type { JSXElement } from "@askrjs/askr/jsx-runtime";
 import { compilePlotScene } from "./compiler";
 import { dataColumns, type DataColumn } from "./data-columns";
@@ -19,6 +20,9 @@ interface RootHolder<Row> {
   controller: PlotController<Row> | null;
   runtimeSnapshot: PlotRuntimeSnapshot<Row> | null;
   updateQueued: boolean;
+  /** Starting a controller writes to the frame, so the first one waits for the commit to end. */
+  committed: boolean;
+  pendingFrame: HTMLElement | null;
   ref: (element: Element | null) => void;
 }
 
@@ -98,6 +102,11 @@ function renderRoot<Row>(
   });
   holder.config = Object.freeze({ sourceRows, descriptors, props, initialScene: semanticScene });
   queueControllerUpdate(holder);
+  // Runs after the first commit, once hydration has compared the markup with the server's.
+  task(() => {
+    holder.committed = true;
+    startController(holder);
+  });
 
   const slug = resolveRootSlug(tableOpen, props.id, props.label, context?.ssr);
   const titleId = `${slug}-title`;
@@ -480,10 +489,13 @@ function createRootHolder<Row>(): RootHolder<Row> {
     controller: null,
     runtimeSnapshot: null,
     updateQueued: false,
+    committed: false,
+    pendingFrame: null,
     ref: (_element: Element | null) => undefined,
   } as RootHolder<Row>;
   holder.ref = (element) => {
     if (element === null) {
+      holder.pendingFrame = null;
       holder.runtimeSnapshot = holder.controller?.runtimeSnapshot ?? holder.runtimeSnapshot;
       holder.controller?.destroy();
       holder.controller = null;
@@ -492,21 +504,29 @@ function createRootHolder<Row>(): RootHolder<Row> {
     if (!(element instanceof HTMLElement) || !holder.config) return;
     if (holder.controller) holder.controller.update(holder.config);
     else {
-      const runtimeSnapshot = holder.runtimeSnapshot;
-      holder.runtimeSnapshot = null;
-      holder.controller = createPlotController(
-        element,
-        runtimeSnapshot
-          ? Object.freeze({
-              ...holder.config,
-              transitionFromScene: runtimeSnapshot.scene,
-              runtimeSnapshot,
-            })
-          : holder.config,
-      );
+      holder.pendingFrame = element;
+      if (holder.committed) startController(holder);
     }
   };
   return holder;
+}
+
+function startController<Row>(holder: RootHolder<Row>): void {
+  const element = holder.pendingFrame;
+  if (!element || !holder.config) return;
+  holder.pendingFrame = null;
+  const runtimeSnapshot = holder.runtimeSnapshot;
+  holder.runtimeSnapshot = null;
+  holder.controller = createPlotController(
+    element,
+    runtimeSnapshot
+      ? Object.freeze({
+          ...holder.config,
+          transitionFromScene: runtimeSnapshot.scene,
+          runtimeSnapshot,
+        })
+      : holder.config,
+  );
 }
 
 function queueControllerUpdate<Row>(holder: RootHolder<Row>): void {
