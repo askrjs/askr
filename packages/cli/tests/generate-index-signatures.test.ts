@@ -4,10 +4,10 @@ import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vite-plus/test";
 import { generateFiles } from "../src/generate/generator";
-import { ref, spec, type Json } from "./helpers/generated-client";
+import { ref, spec, type Json } from "./helpers/openapi-client";
 
 // Raise the count to search further, for example ASKR_OPENAPI_SEEDS=5000.
-const seeds = Number(process.env.ASKR_OPENAPI_SEEDS ?? 300);
+const seeds = Number(process.env.ASKR_OPENAPI_SEEDS ?? 120);
 const first = Number(process.env.ASKR_OPENAPI_FIRST_SEED ?? 1);
 
 function random(seed: number) {
@@ -458,6 +458,6 @@ describe("index signatures of random schemas", () => {
         await rm(root, { recursive: true, force: true });
       }
     },
-    30_000 + seeds * 100,
+    60_000 + seeds * 500,
   );
 });

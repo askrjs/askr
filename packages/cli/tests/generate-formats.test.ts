@@ -441,6 +441,20 @@ describe("operations that only redirect", () => {
     await expectClientToTypecheck(files);
   }, 120_000);
 
+  it("should type-check a client whose operations all only redirect", async () => {
+    const files = await generateFrom(
+      spec(
+        {},
+        {
+          "/login": { get: redirect("startLogin", "302"), post: redirect("signIn") },
+          "/logout": { post: { ...redirect("signOut"), "x-adapter-group": "auth" } },
+        },
+      ),
+    );
+
+    await expectClientToTypecheck(files);
+  }, 120_000);
+
   it("should still require a 2xx response from any other operation", async () => {
     await expect(
       generateFrom(spec({}, { "/session": { post: redirect("signIn", "401") } })),

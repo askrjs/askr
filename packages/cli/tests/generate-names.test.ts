@@ -2,14 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { generateFiles } from "../src/generate/generator";
 import {
   expectClientsToTypecheck,
-  generateFrom,
+  generateFromDocuments,
   jsonContent,
   ref,
   responseChecker,
   returns,
   spec,
   type Json,
-} from "./helpers/generated-client";
+} from "./helpers/openapi-client";
 
 const object = (properties: Json, extra: Json = {}) => ({ type: "object", properties, ...extra });
 const string = { type: "string" };
@@ -420,7 +420,7 @@ describe("external references", () => {
         "/a": returns("a", from("models.json", "User")),
         "/b": returns("b", ref("User")),
       };
-      const files = await generateFrom({
+      const files = await generateFromDocuments({
         "openapi.json": {
           openapi: "3.1.0",
           ...(order === "components first" ? { components, paths } : { paths, components }),
@@ -443,7 +443,7 @@ describe("external references", () => {
   );
 
   it("does not replace an external schema with a different root schema", async () => {
-    const files = await generateFrom({
+    const files = await generateFromDocuments({
       "openapi.json": spec(
         {
           User: object({ root: string }, { required: ["root"] }),
@@ -465,7 +465,7 @@ describe("external references", () => {
 
   it("compares what schemas refer to before treating them as the same", async () => {
     const holder = object({ address: ref("Address") }, { required: ["address"] });
-    const files = await generateFrom({
+    const files = await generateFromDocuments({
       "openapi.json": spec(
         { User: holder, Address: integer, W: object({ user: from("models.json", "User") }) },
         { "/w": returns("w", ref("W")) },
@@ -479,7 +479,7 @@ describe("external references", () => {
   }, 30_000);
 
   it("uses the root schema for an identical external copy", async () => {
-    const files = await generateFrom({
+    const files = await generateFromDocuments({
       "openapi.json": spec({
         User: user,
         W: object({ user: from("models.json", "User") }),
@@ -499,7 +499,7 @@ describe("external references", () => {
         ["/item", returns("item", from("models.json", "Item"))],
       ];
       if (first === "the schema itself") paths.reverse();
-      const files = await generateFrom({
+      const files = await generateFromDocuments({
         "openapi.json": spec({ Item: object({ a: text }) }, Object.fromEntries(paths)),
         "models.json": external({ Item: object({ a: ref("Address") }), Address: text }),
       });
@@ -511,7 +511,7 @@ describe("external references", () => {
     ["enum", { type: "string", enum: ["a", "b"] }, { type: "string", enum: ["b", "a"] }],
     ["anyOf", { anyOf: [string, integer] }, { anyOf: [integer, string] }],
   ])("treats a reordered %s as the same schema", async (_label, one, other) => {
-    const files = await generateFrom({
+    const files = await generateFromDocuments({
       "openapi.json": spec({ C: one, W: object({ c: from("models.json", "C") }) }),
       "models.json": external({ C: other }),
     });
@@ -519,7 +519,7 @@ describe("external references", () => {
   });
 
   it("keeps same-named schemas of different files, chains, cycles and repeated paths apart", async () => {
-    const files = await generateFrom({
+    const files = await generateFromDocuments({
       "openapi.json": spec(
         {
           W: object({
@@ -563,7 +563,7 @@ describe("external references", () => {
   }, 30_000);
 
   it("keeps an external schema that only a root schema refers to", async () => {
-    const files = await generateFrom({
+    const files = await generateFromDocuments({
       "openapi.json": {
         openapi: "3.1.0",
         components: { schemas: { W: object({ u: from("models.json", "Other") }) } },
@@ -575,7 +575,7 @@ describe("external references", () => {
   }, 30_000);
 
   it("follows a reference from an external file back into the root document", async () => {
-    const files = await generateFrom({
+    const files = await generateFromDocuments({
       "openapi.json": spec(
         { Id: string, W: object({ item: from("models.json", "Item") }) },
         { "/w": returns("w", ref("W")) },

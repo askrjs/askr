@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   expectClientsToTypecheck,
-  generateFrom,
+  generateFromDocuments,
   jsonContent,
   responseChecker,
   returns,
   type Files,
   type Json,
-} from "./helpers/generated-client";
+} from "./helpers/openapi-client";
 
 // Raise the count to search further, for example ASKR_OPENAPI_SEEDS=500.
 const seeds = Number(process.env.ASKR_OPENAPI_SEEDS ?? 16);
@@ -301,8 +301,8 @@ async function checkSeeds(from: number, count: number) {
   for (let seed = from; seed < from + count; seed++) {
     const rng = random(seed);
     const { documents, components } = createCase(rng);
-    const generated = await generateFrom(documents);
-    expect(await generateFrom(documents), `seed ${seed}`).toEqual(generated);
+    const generated = await generateFromDocuments(documents);
+    expect(await generateFromDocuments(documents), `seed ${seed}`).toEqual(generated);
     const check = await responseChecker(generated);
     const assignments: string[] = [];
     for (const [index, component] of components.entries()) {

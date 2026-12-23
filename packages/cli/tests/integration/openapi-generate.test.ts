@@ -188,9 +188,7 @@ const Every = api.schema(
       nothing: s.null(),
       array: s.array(s.string(), { minItems: 1, maxItems: 2, uniqueItems: true }),
       closed: s.object({ a: s.optional(s.string()) }, { minProperties: 0, maxProperties: 1 }),
-      // #895: an index signature of another type than a declared property does not
-      // type-check yet. When it is fixed, restore additionalProperties: s.integer().
-      values: s.object({ a: s.string() }, { additionalProperties: s.string() }),
+      values: s.object({ a: s.string() }, { additionalProperties: s.integer() }),
       record: s.record(s.boolean()),
       enumeration: s.enum(["a", 1, true]),
       literal: s.literal("a"),
