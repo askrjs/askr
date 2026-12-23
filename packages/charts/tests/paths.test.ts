@@ -49,6 +49,30 @@ describe("mark paths", () => {
     expect(sharp).not.toContain("Q");
   });
 
+  it.each([
+    ["pie", 0, 0, Math.PI * 2],
+    ["donut", 20, 0, Math.PI * 2],
+    ["counterclockwise donut", 20, 1, 1 - Math.PI * 2],
+    ["nearly full pie", 0, 0, Math.PI * 2 - 1e-5],
+  ])("should not collapse the arc commands of a %s", (_, innerRadius, startAngle, endAngle) => {
+    const path = arcPath({ cx: 300, cy: 160, innerRadius, outerRadius: 133, startAngle, endAngle });
+
+    // An SVG arc command whose endpoints coincide draws nothing.
+    let current = "";
+    const arcs: number[] = [];
+    for (const [, command, values] of path.matchAll(/([MLA])([^MLAZ]+)/g)) {
+      const end = values!.trim().split(" ").pop()!;
+      if (command === "A") {
+        const [fromX, fromY] = current.split(",").map(Number);
+        const [toX, toY] = end.split(",").map(Number);
+        arcs.push(Math.hypot(toX! - fromX!, toY! - fromY!));
+      }
+      current = end;
+    }
+    expect(arcs).toHaveLength(innerRadius > 0 ? 4 : 2);
+    for (const chord of arcs) expect(chord).toBeGreaterThan(innerRadius > 0 ? 30 : 200);
+  });
+
   it("should clamp oversized corners given a narrow pie sector", () => {
     const path = arcPath({
       cx: 0,

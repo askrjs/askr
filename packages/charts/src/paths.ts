@@ -186,27 +186,36 @@ function sharpArcPath(options: {
 }): string {
   const { cx, cy, innerRadius, outerRadius, startAngle, endAngle } = options;
   const span = endAngle - startAngle;
-  const large = Math.abs(span) > Math.PI ? 1 : 0;
+  // An arc command is dropped when its rounded endpoints coincide, and is
+  // unstable when they nearly do. Draw an almost full turn as two halves.
+  const halves = Math.abs(span) > Math.PI * 2 - 0.01 ? 2 : 1;
+  const large = Math.abs(span / halves) > Math.PI ? 1 : 0;
   const sweep = span >= 0 ? 1 : 0;
+  const arcs = (radius: number, from: number, to: number, direction: number) => {
+    let commands = "";
+    for (let half = 1; half <= halves; half += 1) {
+      const end = polar(cx, cy, radius, from + ((to - from) * half) / halves);
+      commands += `A${formatNumber(radius)},${formatNumber(radius)} 0 ${large} ${direction} ${formatNumber(end.x)},${formatNumber(end.y)}`;
+    }
+    return commands;
+  };
   const outerStart = polar(cx, cy, outerRadius, startAngle);
-  const outerEnd = polar(cx, cy, outerRadius, endAngle);
 
   if (innerRadius === 0) {
     return [
       `M${formatNumber(cx)},${formatNumber(cy)}`,
       `L${formatNumber(outerStart.x)},${formatNumber(outerStart.y)}`,
-      `A${formatNumber(outerRadius)},${formatNumber(outerRadius)} 0 ${large} ${sweep} ${formatNumber(outerEnd.x)},${formatNumber(outerEnd.y)}`,
+      arcs(outerRadius, startAngle, endAngle, sweep),
       "Z",
     ].join("");
   }
 
   const innerEnd = polar(cx, cy, innerRadius, endAngle);
-  const innerStart = polar(cx, cy, innerRadius, startAngle);
   return [
     `M${formatNumber(outerStart.x)},${formatNumber(outerStart.y)}`,
-    `A${formatNumber(outerRadius)},${formatNumber(outerRadius)} 0 ${large} ${sweep} ${formatNumber(outerEnd.x)},${formatNumber(outerEnd.y)}`,
+    arcs(outerRadius, startAngle, endAngle, sweep),
     `L${formatNumber(innerEnd.x)},${formatNumber(innerEnd.y)}`,
-    `A${formatNumber(innerRadius)},${formatNumber(innerRadius)} 0 ${large} ${sweep ? 0 : 1} ${formatNumber(innerStart.x)},${formatNumber(innerStart.y)}`,
+    arcs(innerRadius, endAngle, startAngle, sweep ? 0 : 1),
     "Z",
   ].join("");
 }
