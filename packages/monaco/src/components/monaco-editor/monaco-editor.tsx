@@ -43,6 +43,8 @@ type MonacoController = {
   loadGeneration: number;
   loadingPromise: Promise<void> | null;
   loadingLoader: MonacoLoader;
+  /** `beforeMount` calls that no editor has been created after yet. */
+  beforeMounts: WeakMap<MonacoNamespace, Promise<void>>;
   fallbackLoader: NonNullable<MonacoLoader>;
   monacoSource: 'provided' | 'loaded' | null;
   lastHostRef: Ref<HTMLDivElement>;
@@ -87,6 +89,7 @@ function createController(
     loadGeneration: 0,
     loadingPromise: null,
     loadingLoader: undefined,
+    beforeMounts: new WeakMap(),
     fallbackLoader,
     monacoSource: null,
     lastHostRef: undefined,
@@ -266,15 +269,23 @@ function notifyError(handler: MonacoErrorHandler, error: unknown) {
   });
 }
 
-async function runBeforeMount(
-  beforeMount: MonacoBeforeMount,
+/** Renders that happen while `beforeMount` is pending wait for the same call. */
+function runBeforeMount(
+  controller: MonacoController,
   monaco: MonacoNamespace
-) {
-  if (!beforeMount) {
-    return;
-  }
+): Promise<void> | undefined {
+  const beforeMount: MonacoBeforeMount = controller.currentProps.beforeMount;
+  if (!beforeMount) return;
 
-  await beforeMount(monaco);
+  let pending = controller.beforeMounts.get(monaco);
+  if (!pending) {
+    pending = (async () => {
+      await beforeMount(monaco);
+    })();
+    controller.beforeMounts.set(monaco, pending);
+    pending.catch(() => controller.beforeMounts.delete(monaco));
+  }
+  return pending;
 }
 
 function runMountHandler(
@@ -380,11 +391,14 @@ async function ensureEditor(
 
   disposeEditor(controller, false, true);
 
-  await runBeforeMount(controller.currentProps.beforeMount, monaco);
+  await runBeforeMount(controller, monaco);
 
   if (!isApplyCurrent(controller, monaco, generation)) {
     return;
   }
+
+  // The next editor gets its own `beforeMount` call.
+  controller.beforeMounts.delete(monaco);
 
   const { model, created } = resolveModel(controller, monaco);
 
