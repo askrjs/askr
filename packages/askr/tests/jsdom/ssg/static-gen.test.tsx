@@ -119,6 +119,23 @@ function readManifest(tempDir: string) {
   }>(path.join(tempDir, '.askr', 'ssg-manifest.json'));
 }
 
+/** Mark hand-written files as the output of an earlier generation. */
+function markAsGenerated(outputDir: string): void {
+  fs.mkdirSync(path.join(outputDir, '.askr'), { recursive: true });
+  fs.mkdirSync(path.join(outputDir, 'previous'), { recursive: true });
+  fs.writeFileSync(path.join(outputDir, 'previous', 'index.html'), 'previous');
+  const page = {
+    routeId: '/previous',
+    path: '/previous',
+    filePath: 'previous/index.html',
+    htmlHash: '00000000',
+  };
+  fs.writeFileSync(
+    path.join(outputDir, '.askr', 'ssg-manifest.json'),
+    JSON.stringify({ schemaVersion: 1, seed: 12345, routes: [page] })
+  );
+}
+
 // Test components
 const Home = (): JSXElement => <div>Home</div>;
 
@@ -725,66 +742,72 @@ describe('Static Site Generation', () => {
     });
 
     it('should publish static assets in the same full-build replacement', async () => {
+      const outputDir = path.join(tempDir, 'site');
       const sourceDir = path.join(tempDir, 'client-assets');
       fs.mkdirSync(sourceDir, { recursive: true });
       fs.writeFileSync(path.join(sourceDir, 'app.js'), 'console.log("app");');
 
       const result = await createStaticGen({
         routes: [{ path: '/', component: Home }],
-        outputDir: tempDir,
+        outputDir,
         assets: [{ from: sourceDir, to: 'assets' }],
       }).generate();
 
       expect(result.failed).toBe(0);
       expect(
-        fs.readFileSync(path.join(tempDir, 'assets', 'app.js'), 'utf8')
+        fs.readFileSync(path.join(outputDir, 'assets', 'app.js'), 'utf8')
       ).toBe('console.log("app");');
-      expect(fs.existsSync(path.join(tempDir, 'index.html'))).toBe(true);
+      expect(fs.existsSync(path.join(outputDir, 'index.html'))).toBe(true);
     });
 
     it('should reject a static asset that would overwrite generated route HTML', async () => {
+      const outputDir = path.join(tempDir, 'site');
       const sourcePath = path.join(tempDir, 'asset-index.html');
       fs.writeFileSync(sourcePath, '<main>asset</main>');
 
       await expect(
         createStaticGen({
           routes: [{ path: '/', component: Home }],
-          outputDir: tempDir,
+          outputDir,
           assets: [{ from: sourcePath, to: 'index.html' }],
         }).generate()
       ).rejects.toThrow(/asset destination collision.*index\.html/i);
-      expect(fs.existsSync(path.join(tempDir, 'metadata.json'))).toBe(false);
+      expect(fs.existsSync(path.join(outputDir, 'metadata.json'))).toBe(false);
     });
 
     it('should allow static asset directories that contain generated route outputs', async () => {
+      const outputDir = path.join(tempDir, 'site');
       const sourceDir = path.join(tempDir, 'client-assets');
       fs.mkdirSync(sourceDir, { recursive: true });
       fs.writeFileSync(path.join(sourceDir, 'app.js'), 'console.log("app");');
 
       await createStaticGen({
         routes: [{ path: '/assets/page', component: Home }],
-        outputDir: tempDir,
+        outputDir,
         assets: [{ from: sourceDir, to: 'assets' }],
       }).generate();
 
-      expect(fs.existsSync(path.join(tempDir, 'assets', 'app.js'))).toBe(true);
+      expect(fs.existsSync(path.join(outputDir, 'assets', 'app.js'))).toBe(
+        true
+      );
       expect(
         fs.readFileSync(
-          path.join(tempDir, 'assets', 'page', 'index.html'),
+          path.join(outputDir, 'assets', 'page', 'index.html'),
           'utf8'
         )
       ).toContain('Home');
     });
 
     it('should reject asset destinations outside outputDir', async () => {
+      const outputDir = path.join(tempDir, 'site');
       const sourcePath = path.join(tempDir, 'app.js');
-      const escapedPath = path.resolve(tempDir, '..', 'escaped-app.js');
+      const escapedPath = path.resolve(outputDir, '..', 'escaped-app.js');
       fs.writeFileSync(sourcePath, 'console.log("app");');
 
       await expect(
         createStaticGen({
           routes: [{ path: '/', component: Home }],
-          outputDir: tempDir,
+          outputDir,
           assets: [{ from: sourcePath, to: '../escaped-app.js' }],
         }).generate()
       ).rejects.toThrow('must stay inside outputDir');
@@ -1232,6 +1255,7 @@ describe('Static Site Generation', () => {
     });
 
     it('should leave full-build output untouched when a route fails', async () => {
+      markAsGenerated(tempDir);
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const existingHtml = path.join(tempDir, 'index.html');
       fs.writeFileSync(existingHtml, '<main>previous site</main>');
@@ -1327,6 +1351,7 @@ describe('Static Site Generation', () => {
     });
 
     it('should replace, rather than merge with, a previous site after a successful full build', async () => {
+      markAsGenerated(tempDir);
       fs.writeFileSync(path.join(tempDir, 'obsolete.html'), 'obsolete');
       const ssg = createStaticGen({
         routes: [{ path: '/', component: Home }],

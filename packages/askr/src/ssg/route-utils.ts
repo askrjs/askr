@@ -1,6 +1,7 @@
 import type { RouteConfig } from './types';
 import { encodePathSegment } from '../router/match';
 import { foldPortablePathCase } from './unicode-case-fold';
+import { PathIndex } from './path-index';
 
 export interface ResolvedRouteDescriptor {
   route: RouteConfig;
@@ -21,46 +22,39 @@ function describeRoute(descriptor: ResolvedRouteDescriptor): string {
   return `"${descriptor.route.path}" (resolved as "${descriptor.path}")`;
 }
 
-function outputPathsOverlap(left: string, right: string): boolean {
-  const leftKey = getPortableOutputPathKey(left);
-  const rightKey = getPortableOutputPathKey(right);
-  return (
-    leftKey === rightKey ||
-    leftKey.startsWith(`${rightKey}/`) ||
-    rightKey.startsWith(`${leftKey}/`)
-  );
-}
-
 /** Reject routes that could overwrite one another on any supported filesystem. */
 export function validateOutputPathCollisions(
   descriptors: readonly ResolvedRouteDescriptor[]
 ): void {
   const seen = new Map<string, ResolvedRouteDescriptor>();
-  const reservedFiles = ['metadata.json', '.askr/ssg-manifest.json'];
+  const routes = new PathIndex<ResolvedRouteDescriptor>();
+  const reservedFiles = new PathIndex<string>();
+  for (const reservedFile of ['metadata.json', '.askr/ssg-manifest.json']) {
+    reservedFiles.add(getPortableOutputPathKey(reservedFile), reservedFile);
+  }
+
+  const collision = (
+    left: ResolvedRouteDescriptor,
+    right: ResolvedRouteDescriptor
+  ) =>
+    new Error(
+      `SSG output path collision: routes ${describeRoute(left)} and ${describeRoute(right)} map to overlapping paths after case-insensitive normalization`
+    );
 
   for (const descriptor of descriptors) {
     const key = getPortableOutputPathKey(descriptor.filePath);
     const existing = seen.get(key);
-    if (existing) {
+    if (existing) throw collision(existing, descriptor);
+    const reservedFile = reservedFiles.findOverlap(key);
+    if (reservedFile) {
       throw new Error(
-        `SSG output path collision: routes ${describeRoute(existing)} and ${describeRoute(descriptor)} map to overlapping paths after case-insensitive normalization`
+        `SSG output path collision: route ${describeRoute(descriptor)} overlaps generated file "${reservedFile}"`
       );
     }
-    for (const reservedFile of reservedFiles) {
-      if (outputPathsOverlap(descriptor.filePath, reservedFile)) {
-        throw new Error(
-          `SSG output path collision: route ${describeRoute(descriptor)} overlaps generated file "${reservedFile}"`
-        );
-      }
-    }
-    for (const prior of seen.values()) {
-      if (outputPathsOverlap(prior.filePath, descriptor.filePath)) {
-        throw new Error(
-          `SSG output path collision: routes ${describeRoute(prior)} and ${describeRoute(descriptor)} map to overlapping paths after case-insensitive normalization`
-        );
-      }
-    }
+    const prior = routes.findOverlap(key);
+    if (prior) throw collision(prior, descriptor);
     seen.set(key, descriptor);
+    routes.add(key, descriptor);
   }
 }
 

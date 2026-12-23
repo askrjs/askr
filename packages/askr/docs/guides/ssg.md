@@ -84,6 +84,21 @@ const result = await ssg.generate();
 console.log(result.successful, result.totalRoutes);
 ```
 
+## Output directory
+
+A full build replaces `outputDir`. `generate()` rejects, without changing
+anything, unless that directory is missing, empty (`.gitkeep`, `.keep` and
+`.DS_Store` are ignored) or holds an earlier static generation. Point it at a
+directory used for nothing else, and build client assets elsewhere and copy them
+with `assets`. An existing directory keeps its group and permissions; a new one
+follows the umask.
+
+An earlier generation is recognized by `metadata.json` or
+`.askr/ssg-manifest.json` when more than half of the pages listed there still
+exist. `generate()` checks again just before it replaces the directory. A folder
+holding only repository or hosting files such as `.git`, `CNAME` or `.nojekyll`
+is refused too: build elsewhere and copy the result there.
+
 ## Document boundary
 
 Use the optional `document` callback when routes should stay app-only and SSG
