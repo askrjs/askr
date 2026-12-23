@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.
+- Stop losing keys and submissions while `hydrateSPA` is loading. Tab, arrow keys, Home, End, Page Up, Page Down, Escape and input method keys were canceled; they now act natively, and Tab is no longer replayed to handlers. Enter and Space now activate the button, link, checkbox or form once handlers are ready, unless a handler cancels them, and a queued form submission now submits the form.
+- Finish a streamed response when the content of one `Resolve` throws after the shell was sent. The stream previously errored, so later boundaries and the hydration data never arrived. The boundary now shows its `rejected` state, with the reason redacted unless the error has `expose: true`, and the error is logged.
+- Hydrate long lists of elements in time proportional to their length. Each item copied the list of remaining server nodes, which took seconds for tens of thousands of rows.
+- Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
+- Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
+- Insert components that start rendering after being empty without scanning every empty sibling that follows. Filling a long list of such components, as when a filter is cleared, took time growing with the square of its length.
+- Release what `scheduleTimeout`, `scheduleIdle` and `scheduleRetry` captured once the work has run or been cancelled. A component that rescheduled itself kept every past callback until it unmounted.
+
 ## 0.8.0 - 2026-12-23
 
 ### Breaking changes
@@ -19,14 +30,6 @@
 
 ### Fixed
 
-- Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.
-- Stop losing keys and submissions while `hydrateSPA` is loading. Tab, arrow keys, Home, End, Page Up, Page Down, Escape and input method keys were canceled; they now act natively, and Tab is no longer replayed to handlers. Enter and Space now activate the button, link, checkbox or form once handlers are ready, unless a handler cancels them, and a queued form submission now submits the form.
-- Finish a streamed response when the content of one `Resolve` throws after the shell was sent. The stream previously errored, so later boundaries and the hydration data never arrived. The boundary now shows its `rejected` state, with the reason redacted unless the error has `expose: true`, and the error is logged.
-- Hydrate long lists of elements in time proportional to their length. Each item copied the list of remaining server nodes, which took seconds for tens of thousands of rows.
-- Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
-- Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
-- Insert components that start rendering after being empty without scanning every empty sibling that follows. Filling a long list of such components, as when a filter is cleared, took time growing with the square of its length.
-- Release what `scheduleTimeout`, `scheduleIdle` and `scheduleRetry` captured once the work has run or been cancelled. A component that rescheduled itself kept every past callback until it unmounted.
 - Give a failure in portal content to the `ErrorBoundary` around its writer on the server, with streaming, in static generation and during hydration, as in the browser. Such a failure previously failed the server render, even with a boundary. The server renders the page a second time to place the fallback, so components run again on a page that fails this way; `onError` is still called once, and styles, resource snapshots and pending parts of the failed content are left out.
   - `renderToStream()` now calls `onChunk` only once the synchronous render has finished, not during it, so the first chunk follows the whole render. A render that throws writes nothing.
   - Hydrating a server fallback may recreate the nodes that follow it instead of adopting them, so text typed or focus placed there before hydration is lost.
