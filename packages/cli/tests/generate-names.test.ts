@@ -84,6 +84,25 @@ describe("additionalProperties beside declared properties", () => {
     expect(await valid("nested", { child: { id: 1 }, other: { a: "1" } })).toBe(false);
   }, 30_000);
 });
+describe("a root component that refers to an external schema by another name", () => {
+  it("is never turned into a reference to itself", async () => {
+    const external = "./a.json#/components/schemas/User";
+    const files = await generateFromDocuments({
+      "openapi.json": spec(
+        { User: { type: "string" }, User2: { $ref: external } },
+        { "/a": returns("read", { $ref: external }) },
+      ),
+      "a.json": { components: { schemas: { User: { type: "integer" } } } },
+    });
+    await expectClientsToTypecheck([
+      {
+        files,
+        consumer: 'import type { User2 } from "./schemas";\nexport const id: User2 = 1;\n',
+      },
+    ]);
+  }, 30_000);
+});
+
 describe("index signatures TypeScript accepts as written", () => {
   const base = object({ x: string }, { required: ["x"] });
   const derived = object({ x: string, y: string }, { required: ["x"] });

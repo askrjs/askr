@@ -291,10 +291,50 @@ function mutate(rng: Random, value: unknown): unknown {
   return copy;
 }
 
+/**
+ * Whether a component uses one that has both kinds of property and leads back to
+ * itself. TypeScript cannot always resolve such a type: the client may then not
+ * type-check, or reject a valid value.
+ */
+function unresolvable(all: Component[], component: Component): boolean {
+  const reached = (from: Component, seen = new Set<Component>()): Set<Component> => {
+    for (const [, reference] of JSON.stringify(from.schema).matchAll(/"\$ref":"([^"]+)"/g)) {
+      const to = targetOf(all, from.file, reference!);
+      if (!seen.has(to)) reached(to, seen.add(to));
+    }
+    return seen;
+  };
+  const mixed = (schema: unknown): boolean =>
+    !!schema &&
+    typeof schema === "object" &&
+    (("additionalProperties" in schema &&
+      Object.keys((schema as Json).properties ?? {}).length > 0) ||
+      Object.values(schema).some(mixed));
+  return [component, ...reached(component)].some(
+    (used) => mixed(used.schema) && reached(used).has(used),
+  );
+}
+
 /** The type `operations.ts` gives the response of an operation. */
 const responseType = (generated: Files, operation: number) =>
   `C${operation}Response200` +
   (generated["operations.ts"].includes(`type C${operation}Response200_2 =`) ? "_2" : "");
+
+/** The client with each index signature typed as `additionalProperties` alone. */
+const indexOnly = (generated: Files) =>
+  Object.fromEntries(
+    Object.entries(generated).map(([name, content]) => [
+      name,
+      content.replace(/(type With\$Properties<P, T> =)[^;]*;/, "$1 T;"),
+    ]),
+  ) as Files;
+
+/** Whether a client type-checks. TypeScript can also fail while reporting why not. */
+const typechecks = (generated: Files) =>
+  expectClientsToTypecheck([{ files: generated }]).then(
+    () => true,
+    () => false,
+  );
 
 async function checkSeeds(from: number, count: number) {
   const clients: { files: Files; consumer: string }[] = [];
@@ -328,9 +368,13 @@ async function checkSeeds(from: number, count: number) {
         }
       }
     }
+    // Left out of the type check, not of the checks above: a recursive document
+    // that does not type-check with the `additionalProperties` types alone either.
+    const recursive = components.some((component) => unresolvable(components, component));
+    if (recursive && !(await typechecks(indexOnly(generated)))) continue;
     clients.push({
       files: generated,
-      consumer: `import type * as T from "./operations";\ntype Writable<V> = { -readonly [K in keyof V]: Writable<V[K]> };\n${assignments.join("\n")}\nexport type Used = typeof T;\n`,
+      consumer: `import type * as T from "./operations";\ntype Writable<V> = { -readonly [K in keyof V]: Writable<V[K]> };\n${assignments.join("\n")}\nexport type Used = [typeof T, Writable<null>];\n`,
     });
   }
   await expectClientsToTypecheck(clients);

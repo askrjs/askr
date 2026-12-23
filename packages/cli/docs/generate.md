@@ -44,7 +44,7 @@ The validator still checks each declared property with its own schema and every
 other property with `additionalProperties`.
 
 Some recursive schemas with `additionalProperties` still do not type-check, as
-before. A long object type that would be written twice is declared once, under a
+before, or type-check but reject a valid value. A long object type that would be written twice is declared once, under a
 name that starts with `Shared$`.
 
 Types are named after component schemas in PascalCase. Operation types are named

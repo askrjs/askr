@@ -88,7 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A schema with declared properties and an `additionalProperties` schema of a
   different type now type-checks. Where a property does not fit, the index
   signature also lists the property types. Some recursive schemas of this kind
-  still do not type-check, as before.
+  still do not type-check, as before, or reject a valid value.
   `additionalProperties: {}` means the same as `true`.
 - The `oneOf`, `anyOf` and other unions inside an `allOf` are parenthesized, so
   the type requires every member of the `allOf`.

@@ -92,10 +92,24 @@ export function addExternalSchemas(
       return root !== undefined && same(external, root);
     }),
   );
-  /** The root component of this name, if it is a different schema. */
+  /** Whether a root component is only a way of referring to this schema. */
+  const refersTo = (root: string, external: ExternalSchema) => {
+    const seen = new Set<Json>();
+    for (
+      let schema = schemas[root];
+      isAlias(schema) && !seen.has(schema);
+      schema = follow(schema)
+    ) {
+      if (target(schema) === external) return true;
+      seen.add(schema);
+    }
+    return false;
+  };
+  /** The root component of this name, if it cannot stand for this schema. */
   const conflicts = (name: string, external: ExternalSchema) => {
     const root = roots.get(name);
     if (root === undefined) return false;
+    if (refersTo(root, external)) return true;
     return name === external.base ? !identical.has(external) : !same(external, root);
   };
 
