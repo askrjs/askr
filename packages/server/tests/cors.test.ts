@@ -50,6 +50,10 @@ describe("CORS middleware", () => {
     ["null", {}],
     ["https://evil.test", { "sec-fetch-site": "same-site" }],
     ["https://evil.test", { "sec-fetch-site": "cross-site" }],
+    // The browser's own statement wins over the request URL.
+    ["http://example.test", { "sec-fetch-site": "cross-site" }],
+    ["http://example.test", { "sec-fetch-site": "same-site" }],
+    ["http://example.test", { "sec-fetch-site": "none" }],
   ])("should still reject a write from %s", async (origin, headers) => {
     let ran = false;
     const app = createServerApp({

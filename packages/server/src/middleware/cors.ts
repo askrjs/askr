@@ -47,11 +47,16 @@ function varyOn(response: Response, ...values: string[]): Response {
 }
 
 /**
- * `Sec-Fetch-Site` covers a proxy that ends TLS or rewrites the host, where the
- * request URL is not the URL the browser used. Page scripts cannot set it.
+ * The browser's `Sec-Fetch-Site` decides when it is sent: page scripts cannot set
+ * it, and it holds behind a proxy that ends TLS or rewrites the host. Only a
+ * request without it is judged by the request URL.
+ *
+ * A host name rebound to this server is same-origin to the browser too, so it
+ * passes here. Only a check of the `Host` header tells it apart.
  */
 function sameOrigin(ctx: ServerContext, origin: string): boolean {
-  return origin === ctx.url.origin || ctx.headers.get("sec-fetch-site") === "same-origin";
+  const site = ctx.headers.get("sec-fetch-site");
+  return site === null ? origin === ctx.url.origin : site === "same-origin";
 }
 
 function rejected(ctx: ServerContext, message: string, ...vary: string[]): Response {
@@ -63,7 +68,8 @@ function rejected(ctx: ServerContext, message: string, ...vary: string[]): Respo
  * requests with `204` and the appropriate `Access-Control-*` headers, and adds
  * `Access-Control-Allow-Origin`/`Vary: Origin` (plus exposed headers) to actual responses.
  * A same-origin request whose origin is not configured passes without CORS headers; any other
- * unlisted origin gets `403`.
+ * unlisted origin gets `403`. This middleware does not defend against DNS rebinding: check the
+ * `Host` header for that.
  * Genuine preflight is quota-neutral in {@link rateLimit} regardless of middleware order.
  *
  * @param options - Allowed origin(s)/methods/headers, credential support, and preflight max-age.

@@ -13,9 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `cors` lets the application's own same-origin requests through when their
   origin is not configured, instead of answering 403. A request is same-origin
-  when `Origin` matches the request URL or the browser sends
-  `Sec-Fetch-Site: same-origin`. Do not use `cors` to block your own pages from
-  a route; use `csrf` or authorization.
+  when the browser sends `Sec-Fetch-Site: same-origin`, or, without that header,
+  when `Origin` matches the request URL. Do not use `cors` to block your own
+  pages from a route; use `csrf` or authorization.
+- Because of this, `cors` with an allowlist no longer happens to stop writes
+  from a DNS-rebound host, which the browser treats as same-origin. To stop
+  them, accept only your own `Host` values: set `allowedHosts` in
+  `@askrjs/node`, or check the `Host` header in a middleware.
 - `cors` adds `Vary: Origin` to responses for requests without `Origin`, so a
   shared cache does not serve them to cross-origin callers.
 
