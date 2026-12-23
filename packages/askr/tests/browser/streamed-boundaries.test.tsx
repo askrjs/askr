@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { FORGED, HOSTILE, VALUES, type Name } from './fixtures/streaming/app';
 import type { StreamedPageWindow } from './fixtures/streaming/client';
+import { SHAPES, SLOTS } from './fixtures/streaming/shapes';
 
 const ALL = Object.keys(VALUES) as Name[];
 /** Boundaries that only exist once their parent has been patched. */
@@ -25,17 +26,22 @@ async function until(condition: () => unknown, what: string): Promise<void> {
 async function open({
   sandbox,
   prefix = '',
-}: { sandbox?: string; prefix?: string } = {}) {
+  query = '',
+}: { sandbox?: string; prefix?: string; query?: string } = {}) {
   const session = prefix + crypto.randomUUID();
   const frame = document.createElement('iframe');
   if (sandbox) frame.setAttribute('sandbox', sandbox);
-  frame.src = `/__stream/page/${session}`;
+  frame.src = `/__stream/page/${session}${query}`;
   frames.push(frame);
   document.body.append(frame);
   const page = () => frame.contentDocument!;
   const view = () => frame.contentWindow as unknown as StreamedPageWindow;
   // The last element of the shell: the stream stays open behind it.
-  const last = prefix.startsWith('table-') ? '#root #word' : '#empty';
+  const last = prefix.startsWith('table-')
+    ? '#root #word'
+    : /(shapes|focus)-/.test(prefix)
+      ? '#root main > :last-child'
+      : '#empty';
   await until(() => page()?.querySelector(last), 'the shell');
   return {
     page,
@@ -43,7 +49,7 @@ async function open({
     async ready() {
       await until(() => view().askr, 'the client module');
     },
-    async settle(...names: Name[]) {
+    async settle(...names: (Name | number)[]) {
       await fetch(`/__stream/settle/${session}?names=${names.join(',')}`);
     },
     async finished() {
@@ -319,5 +325,173 @@ describe('streamed boundaries', { timeout: 120_000 }, () => {
         expect(other('table > tr')).toHaveLength(0);
       }
     });
+  });
+});
+
+/** Every boundary of a shapes page, in an order the seed decides. */
+function shuffled(seed: number): number[] {
+  const order = Array.from({ length: SLOTS }, (_, index) => index);
+  let state = seed;
+  for (let index = order.length - 1; index > 0; index--) {
+    state = (state * 48_271) % 2_147_483_647;
+    const other = state % (index + 1);
+    [order[index], order[other]] = [order[other]!, order[index]!];
+  }
+  return order;
+}
+
+/** Each shape's markup, without the comments only the transport needs. */
+function shapes(doc: Document): Record<string, string> {
+  return Object.fromEntries(
+    Object.keys(SHAPES).map((name) => {
+      const copy = doc.getElementById(name)!.cloneNode(true) as Element;
+      const walker = copy.ownerDocument.createTreeWalker(
+        copy,
+        NodeFilter.SHOW_COMMENT
+      );
+      const comments: Comment[] = [];
+      while (walker.nextNode()) comments.push(walker.currentNode as Comment);
+      for (const comment of comments) comment.remove();
+      return [name, copy.innerHTML];
+    })
+  );
+}
+
+/** The cells, columns and templates of each shape, which hydration keeps. */
+function contents(html: Record<string, string>): Record<string, string[]> {
+  return Object.fromEntries(
+    Object.entries(html).map(([name, markup]) => [
+      name,
+      markup.match(/<(td|th)>[^<]*|<(col|template) [^>]*>/g) ?? [],
+    ])
+  );
+}
+
+async function settledShapes() {
+  const html = await (await fetch('/__stream/settled/shapes')).text();
+  return shapes(new DOMParser().parseFromString(html, 'text/html'));
+}
+
+describe('streamed tables', { timeout: 120_000 }, () => {
+  const seeds = [1 + Math.floor(Math.random() * 1e6), 7];
+
+  async function stream(prefix: string, seed: number) {
+    const page = await open({ prefix, query: `?seed=${seed}` });
+    for (const index of shuffled(seed)) await page.settle(index);
+    await page.finished();
+    await page.ready();
+    return page;
+  }
+
+  it.each(seeds)('should equal the settled page, seed %i', async (seed) => {
+    const page = await stream('shapes-', seed);
+    const settled = await settledShapes();
+
+    expect(shapes(page.page())).toEqual(settled);
+    await page.view().askr.hydrateShapes(shuffled(seed));
+    expect(contents(shapes(page.page()))).toEqual(contents(settled));
+  });
+
+  it('should equal the settled page when patch scripts are blocked', async () => {
+    const page = await stream('blocked-shapes-', seeds[0]!);
+
+    await page.view().askr.hydrateShapes(shuffled(seeds[0]!));
+
+    expect(contents(shapes(page.page()))).toEqual(
+      contents(await settledShapes())
+    );
+  });
+
+  it.each(seeds)(
+    'should hydrate with verification while arriving, seed %i',
+    async (seed) => {
+      const page = await open({ prefix: 'shapes-', query: `?seed=${seed}` });
+      await page.ready();
+      const order = shuffled(seed);
+      const early = order.slice(0, SLOTS >> 1);
+      for (const index of early) await page.settle(index);
+      await until(() => {
+        const open = markers(page.page().querySelector('#root')!);
+        return early.every(
+          (index) => !open.some((data) => data.endsWith(`:${index}`))
+        );
+      }, 'the early patches');
+
+      const resolve = await page.view().askr.hydrateShapes(early);
+      for (const index of order.slice(early.length)) await page.settle(index);
+      await page.finished();
+      resolve();
+
+      const settled = contents(await settledShapes());
+      await until(
+        () =>
+          JSON.stringify(contents(shapes(page.page()))) ===
+          JSON.stringify(settled),
+        'the client render'
+      );
+    }
+  );
+
+  type Field = HTMLInputElement;
+
+  async function focusPage() {
+    const page = await open({ prefix: 'focus-' });
+    const $ = (id: string) => page.page().getElementById(id)!;
+    return { page, $ };
+  }
+
+  function typeIn(field: Field) {
+    field.focus();
+    field.value = 'typed';
+    field.setSelectionRange(1, 3);
+  }
+
+  function expectField(page: Page, field: Field) {
+    expect(page.page().activeElement).toBe(field);
+    expect(field.value).toBe('typed');
+    expect([field.selectionStart, field.selectionEnd]).toEqual([1, 3]);
+  }
+
+  it('should keep the focus in a row written after a boundary', async () => {
+    const { page, $ } = await focusPage();
+    const field = $('static') as Field;
+    typeIn(field);
+
+    await page.settle(0, 1, 2, 3);
+    await page.finished();
+
+    expect(field.closest('tbody')!.children).toHaveLength(2);
+    expectField(page, field);
+  });
+
+  it('should keep the focus in a row a patch has added', async () => {
+    const { page, $ } = await focusPage();
+    await page.settle(1);
+    await until(() => $('streamed'), 'the field');
+    const field = $('streamed') as Field;
+    typeIn(field);
+
+    await page.settle(0, 2, 3);
+    await page.finished();
+
+    expect(field.closest('tbody')).not.toBeNull();
+    expectField(page, field);
+  });
+
+  it('should keep the selection in editable content that moves', async () => {
+    const { page, $ } = await focusPage();
+    const editable = $('editable');
+    const view = () => page.view() as unknown as Window;
+    await until(() => $('editable').textContent, 'the editable text');
+    editable.focus();
+    view()
+      .getSelection()!
+      .setBaseAndExtent(editable.firstChild!, 2, editable.firstChild!, 6);
+
+    await page.settle(0, 1, 2, 3);
+    await page.finished();
+
+    expect(page.page().activeElement).toBe(editable);
+    expect(view().getSelection()!.toString()).toBe('itab');
   });
 });

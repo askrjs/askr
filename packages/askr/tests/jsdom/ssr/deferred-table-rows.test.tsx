@@ -100,6 +100,55 @@ const SHAPES: Record<string, (slot: Slot) => unknown> = {
       <thead>{row('head')}</thead>
     </table>
   ),
+  'a thead after a row': (slot) => (
+    <table>
+      {row('static')}
+      {slot(() => (
+        <thead>{row('head')}</thead>
+      ))}
+    </table>
+  ),
+  'a tfoot between rows': (slot) => (
+    <table>
+      {row('before')}
+      {slot(
+        () => (
+          <tfoot>{row('foot')}</tfoot>
+        ),
+        row('wait')
+      )}
+      {row('after')}
+    </table>
+  ),
+  'a col alone': (slot) => (
+    <table>
+      {slot(() => (
+        <col class="a" />
+      ))}
+    </table>
+  ),
+  'a col before a col': (slot) => (
+    <table>
+      {slot(() => (
+        <col class="a" />
+      ))}
+      <col class="b" />
+    </table>
+  ),
+  'rows after a col': (slot) => (
+    <table>
+      <col />
+      {slot(() => row('a'))}
+      {row('after')}
+    </table>
+  ),
+  'a template between boundaries': (slot) => (
+    <table>
+      {slot(() => row('a'))}
+      <template />
+      {slot(() => row('b'))}
+    </table>
+  ),
   'empty rows in place of a pending row': (slot) => (
     <table>{slot(() => [], row('wait'))}</table>
   ),

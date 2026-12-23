@@ -517,6 +517,21 @@ until the last patch of the response, or until the client hydrates, so styles
 such as `tbody tr` apply to them late. Write the `tbody` yourself to have them
 apply from the start.
 
+Moving such rows blurs a focused field in them, so the response puts its focus
+and selection back; `blur` and `focus` listeners run. Hydration replaces rows
+written directly in a `<table>`, on a settled page too, and the replaced field
+loses focus and typed text. A `tbody` you write avoids both.
+
+In a `<table>`, give one kind of child from each value: rows, sections
+(`thead`, `tbody`, `tfoot`) or columns (`col`, `colgroup`). The content is
+parsed in a `<template>`, which drops a section that follows a row, or a row
+that follows a column.
+
+A patch costs about the same however many came before it. Firefox can still
+take much longer than Chromium to load a very large streamed page. It takes
+about as long when the patch scripts do nothing, so the time goes into reading
+the response; send fewer, larger boundaries if it matters.
+
 The first chunk of a streamed response holds each pending `Resolve` as its
 `pending` content between two comments. When a value settles, the response sends
 its content in a `<template>` with a small script that moves it into that place,

@@ -11,6 +11,7 @@ import {
   routeData,
   type Deferred,
 } from '../../../../src/router';
+import { FocusPage, ShapesPage } from './shapes';
 
 export const HOSTILE =
   '</template></script><!--/askr:d:0--><img src=x onerror="window.pwned=1">';
@@ -44,7 +45,11 @@ export const VALUES = {
 
 export type Values = typeof VALUES;
 export type Name = keyof Values;
-export type Data = { [K in Name]: Deferred<Values[K]> } & { only?: Name };
+export type Data = { [K in Name]: Deferred<Values[K]> } & {
+  only?: Name;
+  /** The values of a `shapes-` or `focus-` page. */
+  slots?: Deferred<string>[];
+};
 
 export interface Probe {
   clicks: string[];
@@ -300,6 +305,12 @@ export function createRegistry(
       PATH,
       (params) => {
         const data = overrides ?? routeData<Data>();
+        if (params.session!.includes('shapes-')) {
+          return <ShapesPage values={data.slots!} />;
+        }
+        if (params.session!.includes('focus-')) {
+          return <FocusPage values={data.slots!} />;
+        }
         // A `table-` session renders the table page.
         return params.session!.startsWith('table-') ? (
           <TablePage data={data} />
