@@ -1,3 +1,4 @@
+import { clientParseOptions } from "../client-issues";
 import type { ActionDescriptor } from "@askrjs/askr/actions";
 import type { ServerContext } from "../contracts";
 import { createCsrfToken } from "../middleware/csrf";
@@ -196,7 +197,10 @@ export function defineServerActions<Dependencies>(
       const run = async (): Promise<ActionExecution> => {
         const csrfResponse = await csrfFailure(context, csrf, normalizedSubmission.csrf);
         if (csrfResponse) return { kind: "response", response: csrfResponse };
-        const input = entry.descriptor.input.safeParse(normalizedSubmission.values);
+        const input = entry.descriptor.input.safeParse(
+          normalizedSubmission.values,
+          clientParseOptions,
+        );
         if (!input.success) {
           const invalid = invalidAction(normalizedSubmission, input.issues);
           if (!enhanced) return invalid;

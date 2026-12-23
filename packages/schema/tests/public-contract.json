@@ -1,6 +1,14 @@
 {
   "rootValues": ["schema"],
-  "rootTypes": ["InferSchema", "Issue", "JsonSchema", "ObjectSchema", "OptionalSchema", "Schema"],
+  "rootTypes": [
+    "InferSchema",
+    "Issue",
+    "JsonSchema",
+    "ObjectSchema",
+    "OptionalSchema",
+    "ParseOptions",
+    "Schema"
+  ],
   "removed": [
     "ArrayOptions",
     "CommonOptions",

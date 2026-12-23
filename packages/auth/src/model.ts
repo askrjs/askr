@@ -35,7 +35,7 @@ export interface AuthContext<P extends Principal = Principal, S extends AuthSess
   session: S | null;
   /** Resolved tenant identifier, or null when unavailable. */
   tenant: string | null;
-  /** Optional scopes carried by the credential. */
+  /** Optional scopes carried by the credential, such as a JWT `scope` claim. */
   scopes?: readonly string[];
 }
 

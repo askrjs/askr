@@ -262,6 +262,8 @@ count towards the 32-parameter and size limits.
 
 Callbacks cannot take arbitrary redirect destinations, and extension parameters
 have no effect.
+A `returnTo` whose normalized pathname starts with `//` is not local and is
+rejected.
 The validated local `returnTo` may retain its query and fragment for the final
 application redirect; neither becomes part of the provider `redirect_uri`.
 

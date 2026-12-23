@@ -200,7 +200,12 @@ export function createApi<Dependencies = undefined>(
       schemas.set(name, value.jsonSchema);
       return {
         jsonSchema: { $ref: `#/components/schemas/${name}` },
-        safeParse: (input: unknown) => value.safeParse(input),
+        // Keeps what `@askrjs/schema` records on its parsers, for `allOf`.
+        safeParse: Object.assign(
+          (input: unknown, options?: Parameters<typeof value.safeParse>[1]) =>
+            value.safeParse(input, options),
+          value.safeParse,
+        ),
         ...("kind" in value ? { kind: value.kind } : {}),
       } as unknown as Value;
     },

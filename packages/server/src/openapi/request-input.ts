@@ -1,4 +1,5 @@
 import type { Issue } from "@askrjs/schema";
+import { clientParseOptions, limitClientIssues } from "../client-issues";
 import type { ServerContext } from "../contracts";
 import { hasBufferedRequestBody, readRequestFormData, readRequestText } from "../body-limit";
 import { contentType } from "../http/media-types";
@@ -117,7 +118,7 @@ export async function readOperationInput<Input extends ApiInput>(
     if (!value) continue;
     const received = sources[source] as Record<string, unknown>;
     let result;
-    if (source === "body") result = value.safeParse(sources.body);
+    if (source === "body") result = value.safeParse(sources.body, clientParseOptions);
     else if (source === "headers") {
       const declared = () => declaredHeaders(context.headers, value.jsonSchema);
       result = parseSource(value, received, components, "header", declared);
@@ -130,17 +131,12 @@ export async function readOperationInput<Input extends ApiInput>(
       const reasons: readonly Issue[] = result.issues.length
         ? result.issues
         : [{ path: [], code: "invalid_value", message: "Invalid value." }];
-      issues.push(
-        ...reasons.map((entry) =>
-          Object.freeze({
-            ...entry,
-            path: Object.freeze([source, ...entry.path]),
-          }),
-        ),
-      );
+      for (const entry of limitClientIssues(reasons)) {
+        issues.push(Object.freeze({ ...entry, path: Object.freeze([source, ...entry.path]) }));
+      }
     }
   }
   return issues.length
-    ? { success: false, status: 422, issues: Object.freeze(issues) }
+    ? { success: false, status: 422, issues: Object.freeze(limitClientIssues(issues)) }
     : { success: true, data: data as InferApiInput<Input> };
 }

@@ -291,7 +291,10 @@ router.post("/login", async (ctx) => {
 
 `registerAuthRoutes()` can add conventional JSON registration and session
 routes to a `createApi()` definition. Credentials are read only from the
-declared JSON body, never merged from the query string. Successful mutations
+declared JSON body, never merged from the query string. The email is trimmed and
+lowercased, and addresses that are malformed or longer than 254 characters are
+rejected. Schema issues sent to clients, including those from request input, MCP
+and page actions, are limited to 100. Successful mutations
 return `{ authenticated, principal, session, tenant }`; an optional `revoke`
 callback invalidates server-side state before the DELETE route clears its
 cookie.
@@ -513,6 +516,7 @@ action and target path, in case the target is a typo:
 
 Production neither logs nor checks for these. A redirect that matches no route,
 fallback included, still fails with `500 Action returned an invalid route redirect.`
+So does a target whose normalized pathname starts with `//`.
 
 `ActionForm` is the native, server-driven primitive. `action().submit()` is the
 explicit client-driven primitive; forms are never intercepted automatically.

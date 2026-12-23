@@ -1,5 +1,6 @@
 import type { ActionDescriptor } from "@askrjs/askr/actions";
 import type { Issue } from "@askrjs/schema";
+import { limitClientIssues } from "../client-issues";
 import type { ServerContext } from "../contracts";
 import { csrfValidationFailure } from "../middleware/csrf";
 import type {
@@ -68,12 +69,13 @@ export function invalidAction(
   submission: Submission,
   issues: readonly Issue[],
 ): Extract<ActionExecution, { kind: "invalid" }> {
+  const sent = limitClientIssues(issues);
   return Object.freeze({
     kind: "invalid" as const,
     action: submission.id,
     values: Object.freeze({ ...submission.values }),
-    issues,
-    fieldErrors: errorsByField(issues),
+    issues: sent,
+    fieldErrors: errorsByField(sent),
   });
 }
 
@@ -103,9 +105,13 @@ export function negotiateActionOutcome(
     : enhanced
       ? undefined
       : new URL(`${context.url.pathname}${context.url.search}`, context.url);
+  // The response sends the location as a path, and a path that starts with `//`
+  // names another host.
   if (
     location &&
-    (location.origin !== context.url.origin || !options.allowsRedirect(location, descriptor.id))
+    (location.origin !== context.url.origin ||
+      location.pathname.startsWith("//") ||
+      !options.allowsRedirect(location, descriptor.id))
   ) {
     return {
       kind: "response",

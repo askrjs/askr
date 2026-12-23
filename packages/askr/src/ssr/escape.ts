@@ -8,7 +8,7 @@ import {
   normalizeStylePropertyName,
   styleValueText,
 } from '../common/prop-classification';
-import { sanitizeCssValue } from '../common/css';
+import { cssPropertyName, sanitizeCssValue } from '../common/css';
 
 // HTML5 void elements that don't have closing tags
 export const VOID_ELEMENTS = new Set([
@@ -246,9 +246,11 @@ export function styleObjToCss(value: unknown): string | null {
     if (v === null || v === undefined || v === false) continue;
 
     const prop = toKebabCached(k);
+    const name = cssPropertyName(prop);
+    if (!name) continue;
     const safeValue = sanitizeCssValue(styleValueText(prop, v));
     if (safeValue) {
-      result += `${prop}:${safeValue};`;
+      result += `${name}:${safeValue};`;
     }
   }
 

@@ -1,5 +1,5 @@
 /** Style values rewrite only the properties owned by the preceding value. */
-import { sanitizeCssValue } from '../../common/css';
+import { cssPropertyName, sanitizeCssValue } from '../../common/css';
 import {
   normalizeStylePropertyName,
   styleValueText,
@@ -46,6 +46,8 @@ function normalizeStyleEntries(value: unknown): StyleEntries | null {
     }
 
     const propertyName = normalizeStylePropertyName(key);
+    // The server writes no declaration for a rejected name, so neither here.
+    if (!cssPropertyName(propertyName)) continue;
     const safeValue = sanitizeCssValue(
       styleValueText(propertyName, entryValue)
     );

@@ -1,3 +1,4 @@
+import { clientParseOptions, limitClientIssues } from "../client-issues";
 import type { ServerContext } from "../contracts";
 import { contentType } from "../http/media-types";
 import type { ResponseDefinition } from "./types";
@@ -30,11 +31,14 @@ export async function validateOperationResponse(
   } catch {
     return context.problem(500, "Operation response body could not be validated as JSON.");
   }
-  const result = definition.schema.safeParse(body);
+  const result = definition.schema.safeParse(body, clientParseOptions);
   if (result.success) return response;
   return context.problem(500, "Operation response did not match its declared schema.", {
     extensions: {
-      issues: result.issues.map((issue) => ({ ...issue, path: ["response", ...issue.path] })),
+      issues: limitClientIssues(result.issues).map((issue) => ({
+        ...issue,
+        path: ["response", ...issue.path],
+      })),
     },
   });
 }

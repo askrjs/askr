@@ -100,6 +100,100 @@ describe('style object value sanitizer', () => {
     expect(html).not.toContain('width:');
   });
 
+  const separators = [
+    'red;position:fixed',
+    'red\\\\;x;position:fixed',
+    '"a";position:fixed',
+    'calc(1px);position:fixed',
+    'red /* ; */;position:fixed',
+    'red)/*;position:fixed',
+    // Unfinished constructs would swallow the declarations that follow.
+    '"unfinished',
+    "'unfinished",
+    'calc(1px',
+    '[unfinished',
+    'red /* unfinished',
+    'trailing\\',
+    '"line\nbreak"',
+    'red)',
+    ']',
+  ];
+
+  it.each(separators)(
+    'should omit a value that is not one CSS value: %j',
+    (value) => {
+      const style = { color: value, '--note': value, opacity: 0.5 };
+      expect(renderToStringSync(() => <div style={style}>x</div>)).toBe(
+        '<div style="opacity:0.5;">x</div>'
+      );
+
+      const mounted = createTestContainer();
+      cleanup = mounted.cleanup;
+      createIsland({
+        root: mounted.container,
+        component: () => <div style={style}>x</div>,
+      });
+      flushScheduler();
+      const rendered = mounted.container.querySelector('div')!.style;
+      expect(Array.from(rendered)).toEqual(['opacity']);
+    }
+  );
+
+  it('should keep quoted, bracketed, commented and escaped semicolons', () => {
+    const values = {
+      content: '"a;b \\" ;" \';\'',
+      '--data': '"data:image/png;base64,AAAA"',
+      '--list': '[a;b] fn(c;d)',
+      '--comment': 'a /* ; " ( */ b',
+      '--escaped': 'a\\;b',
+      fontFamily: '"Semi;Colon", serif',
+    };
+    const html = renderToStringSync(() => <div style={values}>x</div>);
+    const parsed = document.createElement('template');
+    parsed.innerHTML = html;
+    const style = (parsed.content.firstChild as HTMLElement).getAttribute(
+      'style'
+    );
+    expect(style).toBe(
+      Object.entries(values)
+        .map(
+          ([name, value]) =>
+            `${name === 'fontFamily' ? 'font-family' : name}:${value};`
+        )
+        .join('')
+    );
+  });
+
+  it('should not let a property name add declarations', () => {
+    const style = {
+      'color:red;position': 'fixed',
+      'color;position': 'fixed',
+      'a"b': 'c',
+      '--': 'x',
+      opacity: 0.5,
+    };
+    expect(renderToStringSync(() => <div style={style}>x</div>)).toBe(
+      '<div style="opacity:0.5;">x</div>'
+    );
+  });
+
+  it('should write custom property names that need escaping as one name', () => {
+    const style = { '--spacing-0.5': '2px', '--a;position:fixed': 'y' };
+    expect(renderToStringSync(() => <div style={style}>x</div>)).toBe(
+      '<div style="--spacing-0\\.5:2px;--a\\;position\\:fixed:y;">x</div>'
+    );
+    const mounted = createTestContainer();
+    cleanup = mounted.cleanup;
+    createIsland({
+      root: mounted.container,
+      component: () => <div style={style}>x</div>,
+    });
+    flushScheduler();
+    const rendered = mounted.container.querySelector('div')!.style;
+    expect(rendered.getPropertyValue('--spacing-0.5')).toBe('2px');
+    expect(rendered.getPropertyValue('position')).toBe('');
+  });
+
   it('should ignore inherited style declarations in SSR like the DOM renderer', () => {
     const style = Object.assign(Object.create({ color: 'red' }), {
       opacity: 0.5,

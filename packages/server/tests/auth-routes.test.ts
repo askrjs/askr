@@ -44,6 +44,59 @@ function login(body?: unknown, accept = "application/json"): Request {
 }
 
 describe("authentication routes", () => {
+  it.each([
+    ["a string", "x".repeat(1_000_000)],
+    ["an array", Array.from({ length: 300_000 }, () => 0)],
+    ["null", null],
+    ["a number", 1],
+  ])("should answer %s credential body with one issue", async (_name, body) => {
+    const { app, authenticate } = authApplication();
+    const response = await app.fetch(login(body));
+
+    expect(response.status).toBe(422);
+    expect(((await response.json()) as { issues: unknown[] }).issues).toEqual([
+      { path: ["body"], message: "Expected a credential object.", code: "invalid_type" },
+    ]);
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it("should report a limited number of unexpected credential fields", async () => {
+    const { app } = authApplication();
+    const body = Object.fromEntries(Array.from({ length: 90_000 }, (_, index) => [`k${index}`, 0]));
+    const response = await app.fetch(
+      login({ ...body, email: "user@example.test", password: "secret" }),
+    );
+    const text = await response.text();
+
+    expect(response.status).toBe(422);
+    expect((JSON.parse(text) as { issues: unknown[] }).issues).toHaveLength(10);
+    expect(text.length).toBeLessThan(5_000);
+  });
+
+  it("should reject addresses longer than 254 characters", async () => {
+    const { api, app, authenticate } = authApplication();
+    const address = (length: number) => `${"a".repeat(length - 13)}@example.test`;
+
+    expect((await app.fetch(login({ email: address(254), password: "secret" }))).status).toBe(200);
+    authenticate.mockClear();
+    expect((await app.fetch(login({ email: address(255), password: "secret" }))).status).toBe(422);
+    expect(authenticate).not.toHaveBeenCalled();
+    expect(api.toOpenApiDocument().paths["/auth/v1/session"].post?.requestBody).toMatchObject({
+      content: {
+        "application/json": { schema: { properties: { email: { maxLength: 254 } } } },
+      },
+    });
+  });
+
+  it("should validate a large credential value", async () => {
+    const { app } = authApplication();
+    const request = login({ email: `a@${".".repeat(200_000)} x`, password: "secret" });
+    const started = performance.now();
+
+    expect((await app.fetch(request)).status).toBe(422);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  }, 120_000);
+
   it("should read credentials only from the declared JSON body", async () => {
     const { app, authenticate } = authApplication();
     const response = await app.fetch(

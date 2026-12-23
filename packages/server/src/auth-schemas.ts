@@ -1,21 +1,31 @@
 import type { Schema } from "./openapi/types";
 
+const maxEmailLength = 254;
+const maxUnexpectedFields = 10;
+
 export const credentialsSchema: Schema = {
   jsonSchema: {
     type: "object",
     required: ["email", "password"],
     properties: {
-      email: { type: "string", format: "email" },
+      email: { type: "string", format: "email", maxLength: maxEmailLength },
       password: { type: "string", minLength: 4, maxLength: 128 },
     },
     additionalProperties: false,
   },
   safeParse(value) {
-    const body = value as Record<string, unknown> | null;
-    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-    const password = typeof body?.password === "string" ? body.password : "";
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return {
+        success: false,
+        issues: [{ path: [], message: "Expected a credential object.", code: "invalid_type" }],
+      };
+    }
+    const body = value as Record<string, unknown>;
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body.password === "string" ? body.password : "";
     const issues: Array<{ path: string[]; message: string; code: string }> = [];
-    for (const name of Object.keys(body ?? {})) {
+    for (const name of Object.keys(body)) {
+      if (issues.length === maxUnexpectedFields) break;
       if (name !== "email" && name !== "password") {
         issues.push({
           path: [name],
@@ -24,7 +34,13 @@ export const credentialsSchema: Schema = {
         });
       }
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // Length is in code points, as JSON Schema counts. A code point is at most two
+    // UTF-16 units, so the first test rejects long values without counting them.
+    if (
+      email.length > 2 * maxEmailLength ||
+      [...email].length > maxEmailLength ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
       issues.push({ path: ["email"], message: "Email is invalid.", code: "invalid_email" });
     }
     if (password.length < 4 || password.length > 128) {
@@ -58,7 +74,7 @@ export function successfulAuthSchema(principal: Schema): Schema {
       },
       additionalProperties: false,
     },
-    safeParse(value) {
+    safeParse(value, options) {
       if (!value || typeof value !== "object" || Array.isArray(value)) {
         return {
           success: false,
@@ -68,7 +84,7 @@ export function successfulAuthSchema(principal: Schema): Schema {
         };
       }
       const record = value as Record<string, unknown>;
-      const parsed = principal.safeParse(record.principal);
+      const parsed = principal.safeParse(record.principal, options);
       if (!parsed.success) {
         return {
           success: false,

@@ -381,6 +381,7 @@ paths:
               properties:
                 email:
                   format: email
+                  maxLength: 254
                   type: string
                 name:
                   minLength: 2
@@ -607,6 +608,7 @@ components:
       properties:
         email:
           format: email
+          maxLength: 254
           type: string
         id:
           type: string

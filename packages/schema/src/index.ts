@@ -5,5 +5,6 @@ export type {
   JsonSchema,
   ObjectSchema,
   OptionalSchema,
+  ParseOptions,
   Schema,
 } from "./schema";

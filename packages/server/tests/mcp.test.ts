@@ -182,6 +182,44 @@ describe("MCP server", () => {
     expect(result.error).toMatchObject({ code: -32602, message: "Resource not found" });
   });
 
+  it("should match multi-variable resource templates without backtracking", async () => {
+    const server = createMcpServer({ name: "test", version: "1" }).resourceTemplate(
+      "repo://{owner}-{name}-{ref}",
+      {},
+      (_context, uri, variables) => ({ uri: uri.href, text: JSON.stringify(variables) }),
+    );
+    const read = (uri: string) =>
+      server.handle(request(1, "resources/read", { uri }), environment) as Promise<any>;
+
+    const matched = await read("repo://a-b-c-d%20e");
+    expect(JSON.parse(matched.result.contents[0].text)).toEqual({
+      owner: "a-b",
+      name: "c",
+      ref: "d e",
+    });
+    await expect(read(`repo://${"-".repeat(4_000)}/`)).resolves.toMatchObject({
+      error: { message: "Resource not found" },
+    });
+  }, 5_000);
+
+  it("should match long template literals in time linear in the URI", async () => {
+    const literal = "a".repeat(2_000);
+    const server = createMcpServer({ name: "test", version: "1" }).resourceTemplate(
+      `x://{head}${literal}b{tail}`,
+      {},
+      (_context, uri) => ({ uri: uri.href, text: "found" }),
+    );
+    const read = (uri: string) =>
+      server.handle(request(1, "resources/read", { uri }), environment) as Promise<any>;
+
+    await expect(read(`x://1${literal}b2`)).resolves.toHaveProperty("result");
+    const started = performance.now();
+    await expect(read(`x://${"a".repeat(1_000_000)}`)).resolves.toMatchObject({
+      error: { message: "Resource not found" },
+    });
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it("should authorize resource templates before running completion handlers", async () => {
     let completionCalls = 0;
     const server = createMcpServer({ name: "test", version: "1" }).resourceTemplate(

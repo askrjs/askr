@@ -586,6 +586,49 @@ describe("JWT resource server", () => {
     });
   });
 
+  describe.each(["bearer", "cookie"] as const)("%s credential scopes", (transport) => {
+    const validator = createJwtValidator({ issuer: validPayload.iss, jwks, clock: () => now });
+    const stored = { scope: "read write admin" };
+    async function resolve(claims: Record<string, unknown>, principals?: { scope?: string }) {
+      const auth = createAuth({
+        ...(transport === "bearer"
+          ? { jwt: validator }
+          : { jwtCookie: { name: "auth", validator } }),
+        ...(principals
+          ? { principals: { get: async (subject) => ({ id: subject, ...principals }) } }
+          : {}),
+      });
+      const value = token({ ...validPayload, scope: undefined, ...claims });
+      const headers: Record<string, string> =
+        transport === "bearer" ? { authorization: `Bearer ${value}` } : { cookie: `auth=${value}` };
+      return auth.resolve(new Request("https://api.example.test/users", { headers }));
+    }
+    const forbidden = { allowed: false, reason: "forbidden" };
+
+    it("takes scopes from the token, not the stored principal", async () => {
+      const context = await resolve({ scope: "read" }, stored);
+      expect(context.scopes).toEqual(["read"]);
+      await expect(Promise.resolve(requireScope("write")(context))).resolves.toEqual(forbidden);
+    });
+
+    it("keeps token scopes when the stored principal has none", async () => {
+      await expect(resolve({ scope: "read" }, {})).resolves.toMatchObject({ scopes: ["read"] });
+    });
+
+    it("reports token scopes without a principal store", async () => {
+      await expect(resolve({ scope: "read write" })).resolves.toMatchObject({
+        scopes: ["read", "write"],
+      });
+    });
+
+    it("reports no scopes when the token has no scope claim", async () => {
+      const context = await resolve({}, stored);
+      expect(context.authenticated).toBe(true);
+      expect(context.scopes).toBeUndefined();
+      await expect(Promise.resolve(requireScope("read")(context))).resolves.toEqual(forbidden);
+    });
+  });
+
   it("should resolve invalid bearer and cookie JWTs consistently as anonymous", async () => {
     const validator = createJwtValidator({ issuer: validPayload.iss, jwks, clock: () => now });
     const auth = createAuth({ jwt: validator, jwtCookie: { name: "auth", validator } });

@@ -5,6 +5,7 @@ import type {
   McpRequestEnvironment,
   McpToolResult,
 } from "./types";
+import { clientParseOptions, limitClientIssues } from "../client-issues";
 import {
   errorCode,
   failure,
@@ -42,9 +43,11 @@ async function dispatchTool<Dependencies>(
   const value = typeof params.name === "string" ? tools.get(params.name) : undefined;
   if (!value || !(await visible(value, environment.auth)))
     return failure(id, errorCode.params, "Tool not found");
-  const parsed = value.input.safeParse(params.arguments ?? {});
+  const parsed = value.input.safeParse(params.arguments ?? {}, clientParseOptions);
   if (!parsed.success)
-    return failure(id, errorCode.params, "Invalid tool arguments", { issues: parsed.issues });
+    return failure(id, errorCode.params, "Invalid tool arguments", {
+      issues: limitClientIssues(parsed.issues),
+    });
   try {
     const handler = value.handler as (
       context: McpContext<Dependencies>,
@@ -52,10 +55,10 @@ async function dispatchTool<Dependencies>(
     ) => McpToolResult | Promise<McpToolResult>;
     const result = await handler(context, parsed.data);
     if (value.output && result.structuredContent !== undefined) {
-      const output = value.output.safeParse(result.structuredContent);
+      const output = value.output.safeParse(result.structuredContent, clientParseOptions);
       if (!output.success)
         return failure(id, errorCode.internal, "Tool returned invalid structured content", {
-          issues: output.issues,
+          issues: limitClientIssues(output.issues),
         });
     }
     return success(id, {
@@ -172,14 +175,16 @@ async function dispatchPrompts<Dependencies>(
   const value = typeof params.name === "string" ? prompts.get(params.name) : undefined;
   if (!value || !(await visible(value, environment.auth)))
     return failure(id, errorCode.params, "Prompt not found");
-  const parsed = value.arguments.safeParse(params.arguments ?? {});
+  const parsed = value.arguments.safeParse(params.arguments ?? {}, clientParseOptions);
   const handler = value.handler as (
     context: McpContext<Dependencies>,
     input: unknown,
   ) => unknown | Promise<unknown>;
   return parsed.success
     ? success(id, await handler(context, parsed.data))
-    : failure(id, errorCode.params, "Invalid prompt arguments", { issues: parsed.issues });
+    : failure(id, errorCode.params, "Invalid prompt arguments", {
+        issues: limitClientIssues(parsed.issues),
+      });
 }
 
 export async function dispatchMethod<Dependencies>(
