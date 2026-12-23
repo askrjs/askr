@@ -5,16 +5,6 @@ export {
   type ReadableSource,
 } from '../core/api/hooks';
 
-export function isAbortError(error: unknown, signal: AbortSignal): boolean {
-  return (
-    signal.aborted ||
-    (error instanceof Error && error.name === 'AbortError') ||
-    (typeof DOMException !== 'undefined' &&
-      error instanceof DOMException &&
-      error.name === 'AbortError')
-  );
-}
-
 /** Whether an async result still belongs to the latest generation. */
 export function isCurrentAsyncGeneration(
   currentGeneration: number,

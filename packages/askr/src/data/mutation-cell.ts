@@ -15,7 +15,6 @@ import {
 import { reportUncaughtErrorLater } from '../common/report-error';
 import {
   createReadableSource,
-  isAbortError,
   isCurrentAsyncOperation,
   normalizeAsyncDataError,
   notifySource,
@@ -206,7 +205,7 @@ export class MutationCell<TInput, TResult> {
         throw error;
       }
 
-      if (isAbortError(error, controller.signal)) {
+      if (controller.signal.aborted) {
         this.setState({ status: 'idle', error: null });
         throw error;
       }

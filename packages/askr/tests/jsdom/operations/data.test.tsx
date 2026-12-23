@@ -2561,7 +2561,7 @@ describe('data layer', () => {
     }
   });
 
-  it('should expose an aborted stale reason when a cached refresh rejects with AbortError', async () => {
+  it('should report a cached refresh that rejects with its own AbortError', async () => {
     let resolveInitial!: (value: { id: string; version: number }) => void;
     let rejectRefresh!: (error: DOMException) => void;
     let queryCalls = 0;
@@ -2622,14 +2622,14 @@ describe('data layer', () => {
       rejectRefresh(abortError);
       await settle();
 
-      expect(container.textContent).toBe('stale|s|n|ok|1');
+      expect(container.textContent).toBe('stale|s|n|err|1');
       expect(queryRef.consistency).toBe('stale');
       expect(queryRef.loading).toBe(false);
       expect(queryRef.refreshing).toBe(false);
       expect(queryRef.stale).toBe(true);
-      expect(queryRef.staleReason).toBe('aborted');
+      expect(queryRef.staleReason).toBe('error');
       expect(queryRef.data).toEqual({ id: '123', version: 1 });
-      expect(queryRef.error).toBeNull();
+      expect(String(queryRef.error)).toContain('aborted');
     } finally {
       cleanup();
     }
