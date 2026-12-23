@@ -108,6 +108,34 @@ animated, unsupported, and already-small declarations pass through unchanged.
 Only files explicitly declared with `image(new URL(..., import.meta.url))` are
 processed; `public/` and undeclared files are never rewritten.
 
+A module that declares images needs a `from "@askrjs/vite/image"` clause.
+
+In `.js`, `.jsx`, `.ts` and `.tsx` modules, every call of the `image` imported
+from the package, directly, by an alias or through a namespace, is a
+declaration. Its first argument is `new URL("./file", import.meta.url)` with a
+literal path, and the optional second is an object literal of literal values,
+which may end in `as const` or `satisfies ImageOptions`. A call with options the
+build cannot read or a missing file is an error that names the file, line and
+column. A computed path is such an error only in client builds, not in SSR
+builds or in dev and tests. A client build also warns when the first argument is
+not a `new URL(...)`.
+
+Any other `image(...)` or `x.image(...)`, such as one imported through a barrel
+file, is processed only when written as
+`image(new URL("./file", import.meta.url), { ... })`, without comments or extra
+trailing commas. A name declared in the same file is left alone. If such a call
+cannot be built, a bare `image` imported from another module fails the build;
+anything else only warns.
+
+Other formats, such as `.vue`, `.svelte` or `.mdx`, and modules that do not
+parse, are searched as text: only `image(...)` and `x.image(...)` are found,
+with trailing commas for the package's own import. A quote or apostrophe earlier
+in the file, for example in a template, can hide a declaration, and the call
+then fails in the browser. The build does not fail. In other formats it warns,
+but only when it finds no declaration at all in the file; a script file that
+cannot be parsed never gets that warning. Move such declarations to a `.js` or
+`.ts` module.
+
 The client build writes checked metadata below
 `node_modules/.cache/@askrjs/vite/images`. Run it before direct Node SSR/SSG
 imports so the server uses exactly the URLs and dimensions emitted by Vite.

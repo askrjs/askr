@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The plugin no longer adds its own import of those names to every file; the automatic JSX runtime
   imports what the markup needs. A file that used one of the three names without importing it must
   now import it from `@askrjs/askr/jsx-runtime`, or it fails with a `ReferenceError` at runtime.
+- An `image()` declaration that a formatter wrapped with a trailing comma is now processed. It was
+  skipped or rejected, depending on where the comma was.
+- In `.js`, `.jsx`, `.ts` and `.tsx` modules, calls of the `image` imported from
+  `@askrjs/vite/image` are found by parsing the module, so an apostrophe in JSX text, a quote in a
+  regular expression, a nested template or a comment no longer hides them. Aliased imports and
+  template literal paths are processed too.
+- Behaviour change: such a call with a computed path is now an error in client builds, naming the
+  file, line and column, even if the code never runs. SSR builds and dev are unaffected. A client
+  build warns when the first argument is not a `new URL(...)`.
+- Calls of other functions named `image`, such as one imported through a barrel file, are processed
+  as before, except that text in strings and comments and names declared in the same file are now
+  left alone. A call that cannot be built still fails for a bare `image` imported from another
+  module; a member such as `doc.image` now warns instead.
+- Other formats are searched as before. In `.vue` or `.mdx` files an earlier apostrophe can still
+  hide a declaration. That is not an error: the build warns when it finds none at all in the file.
+  Script files that cannot be parsed never get this warning.
 - The `askrServer()` dev server accepts page requests for the same hosts as Vite. Setting
   `server.host` no longer rejects `localhost` or the LAN address, leading-dot `allowedHosts` entries
   and `allowedHosts: true` work, and other hosts get Vite's 403. As in Vite, there is no host check
