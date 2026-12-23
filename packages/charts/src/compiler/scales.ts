@@ -90,6 +90,8 @@ export function resolveScales(
       values: [],
       band: false,
       includeZero: false,
+      impliedZeros: 0,
+      zeroBaseline: false,
     };
     if ((use.channel === "x") !== horizontal) continue;
     const props = explicit.get(name) ?? {};
@@ -130,15 +132,28 @@ export function resolveScales(
         domain = [Math.min(0, minimum), Math.max(0, maximum)];
       }
     }
+    let values: readonly unknown[] = use.values;
+    // Where a flush baseline sits. Zero, unless a log scale supplies its own.
+    let baseline = 0;
+    if (type === "log" && use.includeZero) {
+      let implied = use.impliedZeros;
+      values = values.filter((value) => !(value === 0 && implied-- > 0));
+      const floor = !domain && use.zeroBaseline ? logFloor(values, props.base) : undefined;
+      if (floor) {
+        baseline = floor[0];
+        domain = [...floor];
+        values = [...values, baseline];
+      }
+    }
     const size = horizontal ? plotArea.width : plotArea.height;
     const inset =
       type === "band" || addressedView || props.domain
         ? 0
         : Math.min(size / 5, insets.get(name) ?? 0);
     // Keep a zero baseline flush when no mark is centered on zero.
-    const flushZero = use.includeZero && domain && !use.values.includes(0);
-    const startInset = flushZero && domain?.[props.reverse ? 1 : 0] === 0 ? 0 : inset;
-    const endInset = flushZero && domain?.[props.reverse ? 0 : 1] === 0 ? 0 : inset;
+    const flushZero = use.includeZero && domain && (baseline !== 0 || !use.values.includes(0));
+    const startInset = flushZero && domain?.[props.reverse ? 1 : 0] === baseline ? 0 : inset;
+    const endInset = flushZero && domain?.[props.reverse ? 0 : 1] === baseline ? 0 : inset;
     const range = props.range
       ? [...props.range]
       : use.channel === "x"
@@ -153,9 +168,9 @@ export function resolveScales(
       name,
       channel: use.channel,
       type,
-      domain: domain as readonly ScaleInput[] | undefined,
+      domain: (baseline === 0 ? domain : undefined) as readonly ScaleInput[] | undefined,
       range,
-      values: use.values,
+      values,
       ...(addressedView ? { nice: false } : {}),
       padding: props.padding ?? (type === "band" ? 0.12 : 0),
       paddingInner: props.paddingInner ?? (type === "band" ? 0.12 : undefined),
@@ -163,6 +178,21 @@ export function resolveScales(
     });
   }
   return result;
+}
+
+/** The power of the base below the smallest positive value, so its bar keeps some length. */
+function logFloor(values: readonly unknown[], base = 10): readonly [number, number] | undefined {
+  let minimum = Infinity;
+  let maximum = 0;
+  for (const value of values) {
+    if (!isFiniteNumber(value) || value <= 0) continue;
+    minimum = Math.min(minimum, value);
+    maximum = Math.max(maximum, value);
+  }
+  if (!maximum) return undefined;
+  const radix = base > 1 ? base : 10;
+  const floor = radix ** (Math.ceil(Math.log(minimum) / Math.log(radix) - 1e-9) - 1);
+  return floor > 0 ? [floor, maximum] : undefined;
 }
 
 function validateExplicitScaleProps(props: Readonly<Record<string, unknown>>, name: string): void {

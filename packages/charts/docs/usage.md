@@ -444,7 +444,7 @@ PNG and SVG require mounted dimensions. SVG export accepts any paint the canvas 
 </RequestPlot.Root>
 ```
 
-Negative finite values are preserved. Missing and non-finite values are not converted to zero. Log scales omit zero and negative inputs and report the omission; choose `symlog` when those values are meaningful.
+Negative finite values are preserved. Missing and non-finite values are not converted to zero. Log scales omit zero and negative inputs and report the omission; choose `symlog` when those values are meaningful. Bars and areas on a log scale rest on the domain minimum, which without an explicit domain is the power of the base below the smallest positive value.
 
 ## SSR and accessibility
 

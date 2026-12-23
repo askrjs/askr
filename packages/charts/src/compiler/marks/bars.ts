@@ -8,7 +8,9 @@ import {
   intersectsPlot,
   mapped,
   markBase,
+  omittedFromLogStack,
   rectHit,
+  scaleBaseline,
   type PreparedMark,
 } from "../shared";
 
@@ -62,8 +64,11 @@ export function compileBars<Row>(
   for (const datum of mark.data) {
     const start = mapped(category, datum.bin0 ?? datum.x, true);
     const end = datum.bin1 == null ? null : mapped(category, datum.bin1, true);
-    const value0 = mapped(value, boundMeterValue(datum.stack0 ?? 0, mark.props));
-    const value1 = mapped(value, boundMeterValue(datum.stack1 ?? datum.y, mark.props));
+    if (omittedFromLogStack(value, datum)) continue;
+    const to = boundMeterValue(datum.stack1 ?? datum.y, mark.props);
+    const from = scaleBaseline(value, boundMeterValue(datum.stack0 ?? 0, mark.props), to);
+    const value0 = mapped(value, from);
+    const value1 = mapped(value, to);
     if (start == null || (datum.bin1 != null && end == null) || value0 == null || value1 == null)
       continue;
     const midpoint = end == null ? start : (start + end) / 2;

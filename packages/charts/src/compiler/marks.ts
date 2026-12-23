@@ -709,6 +709,8 @@ export function collectScaleUses<Row>(
       values: [],
       band: false,
       includeZero: false,
+      impliedZeros: 0,
+      zeroBaseline: false,
     };
     uses.set(name, created);
     return created;
@@ -729,6 +731,8 @@ export function collectScaleUses<Row>(
       if (isFiniteNumber(mark.props.min)) xUse.values.push(mark.props.min);
       if (isFiniteNumber(mark.props.max)) xUse.values.push(mark.props.max);
       for (const datum of mark.data) {
+        noteBaseline(xUse, boundMeterValue(datum.stack0 ?? 0, mark.props));
+        if ((datum.stack0 ?? 0) === 0) xUse.impliedZeros += 1;
         addPosition(
           xUse,
           boundMeterValue(datum.stack0 ?? 0, mark.props),
@@ -755,6 +759,16 @@ export function collectScaleUses<Row>(
           if (mark.kind === "Cell" && validScaleValue(datum.y)) yUse.values.push(datum.y);
           continue;
         }
+        if (mark.kind === "Bar") {
+          noteBaseline(yUse, boundMeterValue(datum.stack0 ?? 0, mark.props));
+        } else if (mark.kind === "Area" && (datum.stack0 != null || datum.y2 == null)) {
+          noteBaseline(
+            yUse,
+            datum.stack0 ?? (isFiniteNumber(mark.props.baseline) ? mark.props.baseline : 0),
+          );
+        }
+        if ((mark.kind === "Bar" || mark.kind === "Area") && datum.stack0 === 0)
+          yUse.impliedZeros += 1;
         addPosition(xUse, datum.bin0 ?? datum.x, datum.bin1 ?? datum.x2);
         addPosition(
           yUse,
@@ -783,6 +797,10 @@ export function collectScaleUses<Row>(
   return uses;
 }
 
+function noteBaseline(use: ScaleUse, baseline: unknown): void {
+  if (typeof baseline === "number" && baseline <= 0) use.zeroBaseline = true;
+}
+
 export function collectInvalidLogSourceKeys<Row>(
   preparedMarks: readonly PreparedMark<Row>[],
   scales: Readonly<Record<string, ResolvedScale>>,
@@ -809,15 +827,18 @@ export function collectInvalidLogSourceKeys<Row>(
     const horizontal = mark.kind === "Bar" && mark.props.orientation === "horizontal";
     for (const datum of mark.data) {
       if (datum.defined === false) continue;
+      // Only data decides what is omitted: a log scale places the zero baseline itself.
+      const sized = mark.kind === "Bar" || mark.kind === "Area";
+      const stacked = datum.stack1 != null;
+      const value =
+        mark.kind === "Bar" && !stacked ? boundMeterValue(datum.y, mark.props) : datum.y;
+      const values = sized && stacked ? [value] : [value, datum.y2];
       const invalidX = horizontal
-        ? invalidFor(xName, [
-            boundMeterValue(datum.stack0 ?? 0, mark.props),
-            boundMeterValue(datum.stack1 ?? datum.y, mark.props),
-          ])
+        ? invalidFor(xName, values)
         : invalidFor(xName, [datum.bin0 ?? datum.x, datum.bin1 ?? datum.x2]);
       const invalidY = horizontal
         ? invalidFor(yName, [datum.bin0 ?? datum.x, datum.bin1])
-        : invalidFor(yName, [datum.stack0 ?? datum.y, datum.stack1 ?? datum.y2]);
+        : invalidFor(yName, values);
       if (invalidX || invalidY) omit(datum);
     }
   }

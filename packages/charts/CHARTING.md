@@ -298,6 +298,7 @@ CSV export neutralizes string cells that spreadsheet applications could interpre
 - A false `Line.defined` accessor result is a real path break, including when it guards a missing channel value.
 - Aggregates and moving windows skip missing numeric values rather than adding zero.
 - A log scale omits zero and negative inputs because they are outside its domain. Use `symlog` when signed or zero-adjacent values are meaningful.
+- Bars and areas on a log scale rest on the domain minimum instead of zero. Without an explicit domain, the minimum is the power of the base below the smallest positive value. A bar or area with an explicit non-positive `y2` is omitted.
 - Development diagnostics and accessible summaries expose omitted counts.
 
 ## SSR and accessibility
