@@ -302,7 +302,13 @@ export function commitNavigationRoots(
       );
     }
 
-    flushSync();
+    // The pages changed, so work that fails here is reported like a failing
+    // ref and the navigation still completes.
+    try {
+      flushSync();
+    } catch (error) {
+      reportUncaughtErrorLater(error);
+    }
     if (isStaleRouteRequest(requestId)) return;
     try {
       updateHistory();

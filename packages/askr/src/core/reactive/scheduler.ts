@@ -10,7 +10,8 @@
  * - `post`: work that follows a commit (`task()`, `watch()`, resource starts).
  *
  * Plain callbacks queued with `queueTask()` run in the `post` lane.
- * A flush never re-enters itself. Failures are collected; the flush finishes
+ * A flush never re-enters itself, and `batch()` does not start one inside a
+ * render or a commit (see `holdFlushes`). Failures are collected; the flush finishes
  * and then throws them (one error as-is, several as an AggregateError).
  */
 
@@ -179,6 +180,7 @@ const lanes = {
 const queued = new Set<Job>();
 let flushing = false;
 let batchDepth = 0;
+let holdDepth = 0;
 let kickScheduled = false;
 let droppingQueued = false;
 let flushVersion = 0;
@@ -279,7 +281,7 @@ export function batch<T>(fn: () => T): T {
   batchDepth--;
   let flushError: unknown;
   let flushFailed = false;
-  if (batchDepth === 0 && !flushing && queued.size > 0) {
+  if (batchDepth === 0 && holdDepth === 0 && !flushing && queued.size > 0) {
     try {
       flushSync();
     } catch (error) {
@@ -303,6 +305,23 @@ function takeNext(): Job | null {
   return (
     lanes.render.shift() ?? lanes.effect.shift() ?? lanes.post.shift() ?? null
   );
+}
+
+/**
+ * Run render or commit work during which `batch()` does not flush. A ref, or a
+ * handler run synchronously by a DOM write (`focus`, `blur`, `click()`), can
+ * write state there, and rendering it at once would change a tree that is half
+ * committed. The work stays queued for the caller's own flush, the enclosing
+ * flush or batch, or a microtask.
+ */
+export function holdFlushes<T>(work: () => T): T {
+  holdDepth++;
+  try {
+    return work();
+  } finally {
+    // A batch that ended inside the work queued without asking for a flush.
+    if (--holdDepth === 0 && queued.size > 0) kick();
+  }
 }
 
 /** Drain every queued job now. Nested calls during a flush are no-ops. */

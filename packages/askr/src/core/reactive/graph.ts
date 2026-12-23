@@ -349,6 +349,13 @@ export class Computation<T = unknown> extends Owner implements Source {
     this._sources = next.size ? next : null;
   }
 
+  /** Schedule a stale computation whose queued run was skipped. */
+  reschedule(): void {
+    if (this.disposed || this._state === CLEAN) return;
+    this._dropped = false;
+    this._wake();
+  }
+
   /**
    * The scheduler dropped this computation's pending run (loop guard or
    * clear). It stays stale, and the next change schedules it again.
