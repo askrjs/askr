@@ -89,6 +89,21 @@ describe("SQLite transaction options", () => {
     await expect(query("SELECT 1 AS one")).resolves.toEqual([{ one: 1 }]);
   });
 
+  it.each([false, true])(
+    "does not reuse the connection of a timed-out query (with a signal: %s)",
+    async (withSignal) => {
+      await expect(
+        adapter.execute(
+          { text: "SELECT pg_sleep(3)", values: [] },
+          { timeoutMs: 200, ...(withSignal ? { signal: new AbortController().signal } : {}) },
+        ),
+      ).rejects.toThrow(/timeout/);
+      const started = Date.now();
+      await query("SELECT 1");
+      expect(Date.now() - started).toBeLessThan(1500);
+    },
+  );
+
   it("categorizes cancellation and timeouts", async () => {
     const db = createDatabaseClient(
       { items },

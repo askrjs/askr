@@ -147,10 +147,15 @@ class PgAdapter implements DatabaseAdapter {
     if (!signal) return this.request(this.executor.query(config));
     // Cancelling takes knowing which connection runs the statement.
     const client = await this.connect(signal);
+    let abandoned: unknown;
     try {
       return await client.query(config, signal);
+    } catch (error) {
+      // `pg` gives up on a `query_timeout` while the server still runs the statement.
+      if ((error as Error).message === "Query read timeout") abandoned = error;
+      throw error;
     } finally {
-      client.release();
+      client.release(abandoned);
     }
   }
 
