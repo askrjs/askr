@@ -1,4 +1,7 @@
 import type { RouteAuthOptions } from '../common/router';
+import { addRouteBasePath } from '../router/base-path';
+import { readHistoryIndex } from '../router/history-index';
+import { getActiveRouteBasePath } from '../router/store';
 import { reportUncaughtErrorLater } from '../common/report-error';
 import { createDataRuntime, disposeDataRuntime } from '../data/data-runtime';
 import type { DataRuntime } from '../data/types';
@@ -225,7 +228,23 @@ export function beginSessionAuthBoot(
       });
     },
     stale: () => controller.signal.aborted,
-    restart: () => controller.signal.aborted && !state?.isDocumentRecovery(),
+    restart() {
+      if (!controller.signal.aborted) return false;
+      const recovery = state?.recovery();
+      // The browser is loading the provider's document.
+      if (recovery?.document) return false;
+      // A recovery retired this boot: start the next one at the page it chose,
+      // in place of the entry, as for any redirect of the first page.
+      if (recovery) {
+        const href = addRouteBasePath(recovery.href, getActiveRouteBasePath());
+        window.history.replaceState(
+          { path: href, askrIndex: readHistoryIndex(window.history.state) },
+          '',
+          href
+        );
+      }
+      return true;
+    },
     // A boot lease transfers ownership; it must not erase a newer logout or
     // cross-tab invalidation while the replacement boot is starting.
     detach: () => detach?.(true),

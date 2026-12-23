@@ -81,6 +81,30 @@ function isAbortLikeError(error: unknown): boolean {
   return isAbortError(error);
 }
 
+/** Tell session recovery where a resolution of `owner` ended up. */
+function settleSessionRecovery(
+  result: RouteRequestResult | PromiseLike<RouteRequestResult>,
+  auth: RouteAuthOptions | undefined,
+  owner: object,
+  target: string,
+  basePath: string
+): void {
+  const state = getSessionAuthState(auth);
+  if (!state) return;
+  if (isPromiseLike(result)) {
+    void Promise.resolve(result).then(
+      (next) => settleSessionRecovery(next, auth, owner, target, basePath),
+      () => undefined
+    );
+  } else if (result) {
+    state.settled(
+      owner,
+      result.kind === 'redirect' ? target : undefined,
+      basePath
+    );
+  }
+}
+
 function rememberResolvedAuth(
   result: RouteRequestResult | PromiseLike<RouteRequestResult>,
   auth: AuthContext
@@ -867,6 +891,14 @@ function resolveRouteRequestInternal(
       );
       const marked = markDenial(result);
       if (mode === 'spa') rememberResolvedAuth(marked, authContext);
+      if (mode === 'spa' && !options.prefetch)
+        settleSessionRecovery(
+          marked,
+          authOptions,
+          options.registry.manifest,
+          logicalTarget,
+          basePath
+        );
       if (!basePath) return marked;
       return isPromiseLike(marked)
         ? Promise.resolve(marked).then(exposeRedirect)
@@ -944,10 +976,17 @@ function resolveRouteRequestInternal(
       if (serverErrors) return showError(error);
       if (mode !== 'spa' || signal.aborted || options.prefetch) throw error;
       const state = getSessionAuthState(authOptions);
-      const recovery = state?.recover(
-        error instanceof RouteDataLoadError ? error.cause : error,
-        targetHref()
-      );
+      let recovery;
+      try {
+        recovery = state?.recover(
+          error instanceof RouteDataLoadError ? error.cause : error,
+          targetHref(),
+          basePath,
+          options.registry.manifest
+        );
+      } catch (stopped) {
+        return showError(stopped);
+      }
       if (!recovery) return showError(error);
       if (recovery.document) {
         if (!state!.hasMountedRoots())
@@ -957,11 +996,12 @@ function resolveRouteRequestInternal(
           );
         return null;
       }
-      return markRouterRedirect({
-        kind: 'redirect',
+      const redirect = markRouterRedirect({
+        kind: 'redirect' as const,
         to: recovery.href,
         replace: true,
       });
+      return basePath ? exposeRedirect(redirect) : redirect;
     };
     // A server render shows a declared error component for a failing route.
     const serverErrors =

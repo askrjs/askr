@@ -17,8 +17,17 @@ export interface SessionAuthState {
     mounted?: boolean
   ): (preserveIdentity?: boolean) => void;
   hasMountedRoots(): boolean;
-  isDocumentRecovery(): boolean;
-  recover(failure: unknown, returnTo: string): SessionRecovery | undefined;
+  /** The recovery chosen since the identity last changed. */
+  recovery(): SessionRecovery | undefined;
+  /** A route of `owner` resolved: to a page, or to a redirect from `from`. */
+  settled(owner: object, from?: string, basePath?: string): void;
+  /** Throws when another recovery would only repeat an earlier one. */
+  recover(
+    failure: unknown,
+    returnTo: string,
+    basePath?: string,
+    owner?: object
+  ): SessionRecovery | undefined;
 }
 
 const states = new WeakMap<RouteAuthOptions, SessionAuthState>();

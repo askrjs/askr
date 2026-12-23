@@ -5,10 +5,10 @@ import { beforeEach } from 'vite-plus/test';
 // Browser test files share a runner page. WebKit limits that page to 100
 // pushState/replaceState calls in 10 seconds, including calls from other test
 // frames. Keep a single write ledger on the runner page and leave room for the
-// next test's navigations. This only schedules tests; it never changes an app's
-// history call or catches its error.
+// next test's navigations: one test can make 55. This only schedules tests; it
+// never changes an app's history call or catches its error.
 const WINDOW_MS = 10_000;
-const START_BUDGET = 60;
+const START_BUDGET = 45;
 type HistoryPage = Window & { __ASKR_TEST_HISTORY_WRITES?: number[] };
 const page = (window.top ?? window) as HistoryPage;
 
