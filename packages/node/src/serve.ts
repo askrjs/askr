@@ -1,7 +1,7 @@
 import { addAbortListener } from "node:events";
 import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingHttpHeaders } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
 import type { ServerApp } from "@askrjs/server";
@@ -54,6 +54,29 @@ function isWithinRoot(root: string, candidate: string): boolean {
 }
 
 /**
+ * Validators for a static file. The change time counts because builds that normalize timestamps
+ * give every revision of a file the same modification time, often with the same size.
+ */
+function validators(size: number, mtimeMs: number, ctimeMs: number) {
+  const tag = [size, mtimeMs, ctimeMs].map((part) => Math.trunc(part).toString(16)).join("-");
+  // HTTP dates have whole seconds and may not lie in the future.
+  const seconds = Math.floor(Math.min(Date.now(), Math.max(mtimeMs, ctimeMs)) / 1_000);
+  const modified = seconds * 1_000;
+  return { etag: `W/"${tag}"`, modified };
+}
+
+/** Whether the request's conditions show that the client already holds this file. */
+function isNotModified(headers: IncomingHttpHeaders, etag: string, modified: number): boolean {
+  const tags = headers["if-none-match"];
+  // A date is only consulted when no entity tag was sent. Tags compare weakly.
+  if (tags === undefined) return modified <= Date.parse(headers["if-modified-since"] ?? "");
+  return tags.split(",").some((value) => {
+    const candidate = value.trim();
+    return candidate === "*" || candidate.replace(/^W\//, "") === etag.slice(2);
+  });
+}
+
+/**
  * Serves an `@askrjs/server` application over Node HTTP, with optional static
  * asset serving, WebSocket support, and graceful shutdown on OS signals or an
  * abort signal.
@@ -64,7 +87,8 @@ function isWithinRoot(root: string, candidate: string): boolean {
  *
  * Requests for paths with a file extension are first checked against
  * `options.assets.root` (path-traversal safe, following symlinks) and served
- * directly with appropriate `content-type`/`cache-control` headers before
+ * directly with appropriate `content-type`/`cache-control` headers and `ETag`/`Last-Modified`
+ * validators (a matching conditional request is answered 304) before
  * falling back to the application handler. HTML responses from the
  * application get a `no-cache` header when they don't already set
  * `cache-control`.
@@ -168,14 +192,28 @@ export async function serve(
         return;
       }
       if (response.destroyed || response.writableEnded) return;
-      response.writeHead(200, {
-        "content-type": mimeTypes[extension] ?? "application/octet-stream",
-        "content-length": Number(file.size),
+      const { etag, modified } = validators(
+        Number(file.size),
+        Number(file.mtimeMs),
+        Number(file.ctimeMs),
+      );
+      const headers = {
+        etag,
+        "last-modified": new Date(modified).toUTCString(),
         "cache-control":
           pathname.startsWith("/assets/") && /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(pathname)
             ? "public, max-age=31536000, immutable"
             : "no-cache",
         "x-content-type-options": "nosniff",
+      };
+      if (isNotModified(request.headers, etag, modified)) {
+        response.writeHead(304, headers).end();
+        return;
+      }
+      response.writeHead(200, {
+        ...headers,
+        "content-type": mimeTypes[extension] ?? "application/octet-stream",
+        "content-length": Number(file.size),
       });
       if (method === "HEAD") response.end();
       else {

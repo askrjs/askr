@@ -146,6 +146,8 @@ served, and resolved files must remain inside the configured root. Use `assets.e
 bypass static interception for dotted application routes; the predicate receives the decoded URL
 pathname. Fingerprinted files under
 `/assets/` receive immutable caching; other files receive `no-cache`.
+Files carry a weak `ETag` and `Last-Modified`, so a request with a matching `If-None-Match` or
+`If-Modified-Since` is answered 304. Range requests receive the whole file.
 Both `listen` and `serve` bind to `127.0.0.1` by default. A non-loopback
 `host` also requires `allowPublicBind: true` so public exposure is explicit. Public listeners should
 declare every external host name through `allowedHosts`; the bind host and `localhost` remain allowed
