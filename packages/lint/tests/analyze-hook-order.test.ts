@@ -10,7 +10,7 @@ const prelude = `
   import { createMutation, createQuery } from "@askrjs/askr/data";
   import { on, resource, stream, task, timer } from "@askrjs/askr/resources";
   import { onRouteChange } from "@askrjs/askr/router";
-  declare const x: any, y: any, items: any[], work: () => void;
+  declare const x: any, y: any, items: any[], work: () => void, load: () => any;
   declare function fail(): never;
   declare function rethrow(error: unknown): never;
 `;
@@ -181,6 +181,49 @@ const cases: Record<string, string> = {
   "destructured hook first in a try block": `
     try {
       const [value] = state(0);
+    } catch {}`,
+  "a throw in the hook's own arguments": `
+    try {
+      const [d] = state(JSON.parse(x)); // bad
+    } catch {}`,
+  "a call in the hook's arguments": `
+    try {
+      state(load()); // bad
+    } catch {}`,
+  "a property read in the hook's arguments": `
+    try {
+      state(x.a.b); // bad
+    } catch {}`,
+  "a throw in the arguments of a nested hook": `
+    try {
+      foo(state(load()), 1); // bad
+    } catch {}`,
+  "a spread in the hook's arguments": `
+    try {
+      state(...x); // bad
+    } catch {}`,
+  "iterating before the hook": `
+    try {
+      for (const item of x) {}
+      state(0); // bad
+    } catch {}`,
+  "destructuring assignment before the hook": `
+    try {
+      let a; ({ a } = x);
+      state(a); // bad
+    } catch {}`,
+  "an in test before the hook": `
+    try {
+      const has = y in x;
+      state(has); // bad
+    } catch {}`,
+  "a function argument is not run first": `
+    try {
+      derive(() => x.a.b);
+    } catch {}`,
+  "literal arguments": `
+    try {
+      state({ a: [1, x], b: () => load() });
     } catch {}`,
   "catch that rethrows": `
     try {

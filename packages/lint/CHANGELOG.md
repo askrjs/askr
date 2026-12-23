@@ -6,16 +6,21 @@
 
 - `askr/route-path-syntax` no longer asks for a leading slash on a relative
   route whose parent scope is unknown. Its fix turned working child routes into
-  routes that throw at startup.
+  routes that throw at startup. A relative `route()` inside a callback at the
+  root, such as `["b"].forEach(() => route("b", View))`, is no longer reported.
 - Route path fixes are offered only when the result is valid and certain:
   `:name` inside a segment (such as `/tag:news`) and helpers used in unknown or
   mixed scopes are reported without a fix.
 - The `askr/framework-config` fix no longer replaces a `jsxImportSource` the
   project already set to something else.
 - `askr/stable-render-call` now reports calls that an earlier `return`, labelled
-  `break`, or caught `throw` can skip. Existing code may get new errors.
-- `askr/stable-render-call` no longer reports a call in `try` or `finally` that
-  every completed render reaches.
+  `break`, or caught `throw` can skip. Existing code may get new errors,
+  including in custom hooks, callbacks, async functions and generators that make
+  such a call after an early return.
+- `askr/stable-render-call` no longer reports a call in `finally` that no earlier
+  exit can skip, or one in `try` when nothing before it or in its arguments
+  calls, constructs, awaits, reads a property, destructures, iterates, spreads
+  or tests with `in` or `instanceof`.
 
 ### Changed
 

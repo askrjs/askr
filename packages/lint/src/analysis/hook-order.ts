@@ -13,6 +13,15 @@ interface ExitMarkers {
 
 const MARKER_CACHE = new WeakMap<ts.Node, ExitMarkers>();
 
+/**
+ * For one statement list, the exits of its first `n` statements, at index `n`.
+ * No statement before the one holding a call depends on which call it is, so
+ * every hook in a function shares these.
+ */
+type Prefixes = { readonly exits: Exits; readonly live: boolean }[];
+
+const PREFIX_CACHE = new WeakMap<ts.TypeChecker, WeakMap<ts.NodeArray<ts.Statement>, Prefixes>>();
+
 function exitMarkers(body: ts.Block): ExitMarkers {
   const cached = MARKER_CACHE.get(body);
   if (cached) return cached;
@@ -47,6 +56,13 @@ function mayThrow(node: ts.Node | undefined, before = Number.POSITIVE_INFINITY):
       ts.isPropertyAccessExpression(node) ||
       ts.isElementAccessExpression(node) ||
       ts.isAwaitExpression(node) ||
+      ts.isSpreadElement(node) ||
+      (ts.isBinaryExpression(node) &&
+        (node.operatorToken.kind === ts.SyntaxKind.InKeyword ||
+          node.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword ||
+          (node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+            (ts.isObjectLiteralExpression(node.left) ||
+              ts.isArrayLiteralExpression(node.left))))) ||
       // Destructuring happens once the whole declaration has been evaluated.
       (ts.isVariableDeclaration(node) && !ts.isIdentifier(node.name)) ||
       ts.isTaggedTemplateExpression(node))
@@ -90,16 +106,42 @@ export function exitCanSkip(
   let reached = false;
   const holdsCall = (node: ts.Node | undefined): boolean =>
     Boolean(node && node.pos <= start && call.end <= node.end);
-  /** A statement part that evaluates the call: nothing leaves it without running it. */
+  /**
+   * A statement part that evaluates the call. It can only be left without
+   * running the hook by a throw, before the call or in its arguments.
+   */
   const evaluated = (part: ts.Node): Exits => {
     reached = true;
-    return new Set(mayThrow(part, start) ? ["throw"] : []);
+    const throws = mayThrow(part, start) || call.arguments.some((argument) => mayThrow(argument));
+    return new Set(throws ? ["throw"] : []);
   };
 
-  const sequence = (statements: readonly ts.Statement[], labels: readonly string[] = []): Exits => {
-    const exits: Exits = new Set();
-    for (const statement of statements) {
-      const next = run(statement, labels);
+  let cache = PREFIX_CACHE.get(checker);
+  if (!cache) PREFIX_CACHE.set(checker, (cache = new WeakMap()));
+  const prefix = (statements: ts.NodeArray<ts.Statement>, length: number): Prefixes[number] => {
+    let prefixes = cache.get(statements);
+    if (!prefixes) cache.set(statements, (prefixes = [{ exits: new Set(), live: true }]));
+    while (prefixes.length <= length) {
+      const last = prefixes[prefixes.length - 1];
+      if (!last.live) {
+        prefixes.push(last);
+        continue;
+      }
+      const next = run(statements[prefixes.length - 1]);
+      const live = next.delete("normal");
+      prefixes.push({ exits: next.size ? new Set([...last.exits, ...next]) : last.exits, live });
+    }
+    return prefixes[length];
+  };
+
+  const sequence = (statements: ts.NodeArray<ts.Statement>): Exits => {
+    const holder = statements.findIndex(holdsCall);
+    const before = prefix(statements, holder < 0 ? statements.length : holder);
+    const exits: Exits = new Set(before.exits);
+    if (!before.live) return exits;
+    if (holder < 0) return exits.add("normal");
+    for (let index = holder; index < statements.length; index += 1) {
+      const next = run(statements[index]);
       const continues = next.delete("normal");
       for (const exit of next) exits.add(exit);
       if (!continues) return exits;
@@ -132,7 +174,10 @@ export function exitCanSkip(
     // Only do...while must complete an iteration before it can finish.
     if (!ts.isDoStatement(statement)) finishes = true;
     if (broke.includes(true) || (finishes && !endless)) exits.add("normal");
-    if (header.some((part) => mayThrow(part))) exits.add("throw");
+    // for...of throws on a value that is not iterable.
+    if (ts.isForOfStatement(statement) || header.some((part) => mayThrow(part))) {
+      exits.add("throw");
+    }
     return exits;
   };
 
