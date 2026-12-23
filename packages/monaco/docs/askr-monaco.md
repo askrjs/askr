@@ -29,11 +29,19 @@ as `@monaco-editor/react` does:
 - Returning to an earlier path shows its model again with its text, including
   unsaved edits, its undo history, cursor, selection and scroll position.
   `defaultValue` is not applied again.
-- `value` belongs to the `path` it is rendered with. It replaces the text of
-  that model, which clears its undo history if the text differs. Change both in
-  the same render. While the new file's text is loading, pass
-  `value={undefined}`; passing the previous file's text writes it into the new
-  file.
+- A path opened for the first time starts with the `value`, or else the
+  `defaultValue`, of that render.
+- After that, `value` is written only when the value itself changes, as
+  `@monaco-editor/react` does. Changing `path` alone writes nothing, and neither
+  does a re-render with the same `value`, so neither replaces unsaved text.
+  A changed `value` is written to the model of the current `path` as an edit that
+  can be undone, including in a read-only editor.
+- While a new file's text is loading, the previous file's text may still be
+  passed, for example by `resource`. A new path opened that way shows it until
+  its own `value` arrives, and undo never leads back to it.
+- A changed `value` replaces unsaved text (undo brings it back). To keep edits
+  when a parent reloads a file, store them for each path and pass them as
+  `value`.
 - Switching models does not raise Monaco content-change events. A `value` that
   changes the model already shown does.
 
@@ -43,7 +51,8 @@ changes. `onUnmount` runs first, so read unsaved text there with
 
 Only one editor shows a wrapper-owned path at a time. Once it has switched away,
 another editor in the same Monaco namespace may show that path: they share the
-model and its unsaved text, and it is disposed when both have unmounted. A path
+model and its unsaved text, which its own first `value` does not replace, and
+it is disposed when both have unmounted. A path
 whose model the application created, or that another editor is showing, is
 reported to `onError` and leaves the editor without a model; pass such a model
 through `model` instead.

@@ -595,6 +595,77 @@ function createHarness() {
     },
 
     /* ---------------------------------------------------------------- */
+    /* Real Monaco - controlled value across paths                      */
+    /* ---------------------------------------------------------------- */
+
+    async controlledPaths(readOnly: boolean) {
+      let mountedEditor!: MonacoEditorInstance;
+      let show!: (path: string, value: string) => Promise<void>;
+      function Harness() {
+        const file = state({ path: 'file:///value/a.txt', value: 'AAA' });
+        show = async (path, value) => {
+          file.set({ path: `file:///value/${path}.txt`, value });
+          await settle();
+        };
+        return (
+          <MonacoEditor
+            aria-label="Controlled files"
+            monaco={monaco}
+            options={{ ...editorOptions, readOnly }}
+            path={file().path}
+            value={file().value}
+            onMount={(editor) => {
+              mountedEditor = editor;
+            }}
+          />
+        );
+      }
+      container = mount(<Harness />);
+      await settle();
+      const insert = (text: string) => {
+        const model = mountedEditor.getModel()!;
+        model.pushStackElement();
+        model.pushEditOperations(
+          [],
+          [{ range: new monaco.Range(1, 1, 1, 1), text }],
+          () => null
+        );
+      };
+      const undoAll = async () => {
+        const model = mountedEditor.getModel()!;
+        const texts: string[] = [];
+        while (model.canUndo()) {
+          await model.undo();
+          texts.push(model.getValue());
+        }
+        return texts;
+      };
+      const read = () => mountedEditor.getValue();
+
+      // B opens with A's stale value, then receives its own.
+      await show('b', 'AAA');
+      await show('b', 'BBB');
+      const opened = { value: read(), undone: await undoAll() };
+
+      await show('c', 'BBB');
+      insert('early ');
+      await show('c', 'CCC');
+      const typedFirst = { value: read(), undone: await undoAll() };
+
+      await show('b', 'BBB');
+      insert('unsaved ');
+      await show('a', 'AAA');
+      await show('b', 'AAA');
+      const returned = read();
+      await show('b', 'BBB');
+      const reloaded = { value: read(), undone: await undoAll() };
+
+      unmount(container);
+      container = undefined;
+      return { opened, typedFirst, returned, reloaded };
+    },
+
+    /* ---------------------------------------------------------------- */
     /* Shared probes                                                    */
     /* ---------------------------------------------------------------- */
 

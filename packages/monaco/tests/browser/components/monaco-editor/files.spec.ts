@@ -16,3 +16,24 @@ test('switching paths keeps each file, its history and its view', async ({
   expect(result.undone).toBe(result.expectedUndone);
   expect(result.disposed).toEqual([true, true]);
 });
+
+for (const readOnly of [false, true]) {
+  test(`a controlled value across paths keeps unsaved text (readOnly: ${readOnly})`, async ({
+    page,
+  }) => {
+    await openHarness(page);
+    const result = await page.evaluate(
+      (option) => window.askrMonaco.controlledPaths(option),
+      readOnly
+    );
+
+    expect(result.opened).toEqual({ value: 'BBB', undone: [] });
+    expect(result.typedFirst).toEqual({
+      value: 'CCC',
+      undone: ['early BBB'],
+    });
+    expect(result.returned).toBe('unsaved BBB');
+    expect(result.reloaded.value).toBe('BBB');
+    expect(result.reloaded.undone[0]).toBe('unsaved BBB');
+  });
+}

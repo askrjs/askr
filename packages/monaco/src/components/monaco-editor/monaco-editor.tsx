@@ -18,11 +18,13 @@ import type {
 import { updateImperativeHost } from './imperative-host';
 import {
   createOwnedModels,
+  markPlaceholder,
   releaseAll,
   releaseShown,
   saveShownViewState,
   showOwnedModel,
   shownViewState,
+  writeValue,
   type OwnedModels,
 } from './owned-models';
 
@@ -31,6 +33,8 @@ type MonacoController = {
   editor: MonacoEditorInstance | null;
   monaco: MonacoNamespace | null;
   models: OwnedModels;
+  /** The `value` last given to a kept model; `null` before the first one. */
+  lastValue: { value: MonacoEditorProps['value'] } | null;
   currentProps: MonacoEditorProps;
   ref: (node: HTMLDivElement | null) => void;
   scheduled: boolean;
@@ -60,6 +64,7 @@ function createController(
     editor: null,
     monaco: null,
     models: createOwnedModels(),
+    lastValue: null,
     currentProps: initialProps,
     ref: (node) => {
       const attached = updateImperativeHost(controller, node, () => {
@@ -182,7 +187,17 @@ function resolveModel(
   );
   const owned = controller.models.shown!;
 
+  // `value` is written only when it changes. A path change alone must not
+  // replace text, as the value may still be the one of the file just left.
+  const previous = controller.lastValue;
+  controller.lastValue = { value };
+  const changed = previous !== null && previous.value !== value;
+
   if (created) {
+    const carried = previous !== null && !changed && typeof value === 'string';
+    if (carried || (value ?? defaultValue) === undefined) {
+      markPlaceholder(owned);
+    }
     return { model: owned, created };
   }
 
@@ -192,12 +207,12 @@ function resolveModel(
 
   // A model that is not attached yet takes its value before it is, so editor
   // change listeners never report one file's text for another.
-  if (value !== undefined && owned.getValue() !== value) {
+  if (changed && typeof value === 'string') {
     const viewState =
       controller.editor?.getModel() === owned
         ? controller.editor.saveViewState()
         : null;
-    owned.setValue(value);
+    writeValue(owned, value);
     if (viewState) {
       controller.editor?.restoreViewState(viewState);
     }
@@ -301,6 +316,7 @@ function disposeEditor(
   syncEditorRef(controller);
   if (!preserveOwnedModels) {
     releaseAll(controller.models);
+    controller.lastValue = null;
   }
   controller.lastOverrideServices = undefined;
   controller.lastOverflowWidgetsDomNode = undefined;

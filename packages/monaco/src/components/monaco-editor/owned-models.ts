@@ -19,6 +19,41 @@ export type OwnedModels = {
  */
 const holders = new WeakMap<Monaco.editor.ITextModel, Set<OwnedModels>>();
 
+/**
+ * Models holding nothing that belongs to their path, only a placeholder, with
+ * the version they were created at.
+ */
+const placeholders = new WeakMap<Monaco.editor.ITextModel, number>();
+
+/** Note that a new model has yet to receive the text of its own path. */
+export function markPlaceholder(model: Monaco.editor.ITextModel) {
+  placeholders.set(model, model.getAlternativeVersionId());
+}
+
+/**
+ * Write a changed `value` as an edit that can be undone. Undo never leads back
+ * to a placeholder: its history goes, but not what was typed over it.
+ */
+export function writeValue(model: Monaco.editor.ITextModel, value: string) {
+  const version = placeholders.get(model);
+  placeholders.delete(model);
+  if (model.getValue() === value) return;
+  if (version !== undefined) {
+    if (model.getAlternativeVersionId() === version) {
+      model.setValue(value);
+      return;
+    }
+    model.setValue(model.getValue());
+  }
+  model.pushStackElement();
+  model.pushEditOperations(
+    [],
+    [{ range: model.getFullModelRange(), text: value }],
+    () => null
+  );
+  model.pushStackElement();
+}
+
 export function createOwnedModels(): OwnedModels {
   return { kept: new Map(), shown: null };
 }

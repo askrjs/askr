@@ -52,7 +52,8 @@ const model = monaco.editor.createModel(
   history, and completion state survive model-content callbacks. Actual component
   unmount remains the single disposal boundary.
 - Without a `model` prop, the editor keeps a model for each `path` it has shown,
-  so returning to one restores its text, undo history and view. See
+  so returning to one restores its text, undo history and view. `value` is
+  written only when it changes, as an edit that can be undone. See
   [switching files](./docs/askr-monaco.md#switching-files-with-path).
 - Wrapper-owned `path` values shown at the same time must be unique.
   Externally-owned models are exempt from this wrapper check; pass an existing

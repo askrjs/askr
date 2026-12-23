@@ -10,6 +10,9 @@
   when the editor unmounts, not when `path` changes. Another editor may show a
   path this one has left, and shares its model. If `path` names a model that
   cannot be used, the editor shows no model instead of the previous file.
+- `value` is written only when it changes, as an edit that can be undone. A path
+  change alone no longer replaces a file's text. A re-render with an unchanged
+  `value` no longer reverts what was typed.
 
 ## 0.7.0 - 2026-12-12
 
