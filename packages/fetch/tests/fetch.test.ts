@@ -1030,7 +1030,8 @@ describe("fetch contracts", () => {
 
 describe("apiKeyAuth in the query of a request with a body", () => {
   it("should keep the body in a browser that does not expose Request.body", async () => {
-    // Firefox has no `Request.body`, so copying a request as an init object drops the body there.
+    // An engine that does not expose `Request.body` drops the body when a request is copied
+    // as an init object.
     const body = vi.spyOn(Request.prototype, "body", "get").mockReturnValue(undefined as never);
     try {
       let sent!: Request;
@@ -1057,5 +1058,26 @@ describe("apiKeyAuth in the query of a request with a body", () => {
     } finally {
       body.mockRestore();
     }
+  });
+});
+
+describe("apiKeyAuth in the query of a request without a body", () => {
+  it.each(["GET", "HEAD"])("should send a %s whose body codec yields null", async (method) => {
+    let sent!: Request;
+    const result = await createFetch({
+      middleware: [apiKeyAuth({ key: "api_key", value: "secret", in: "query" })],
+      fetch: async (request) => {
+        sent = request;
+        return new Response(null, { status: 204 });
+      },
+    })({
+      url: "https://example.test/items",
+      method,
+      body: null,
+      bodyCodec: blob(),
+      response: empty(),
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(sent.url).toBe("https://example.test/items?api_key=secret");
   });
 });

@@ -30,7 +30,10 @@ const replaceUrl = async (context: RequestContext, url: URL): Promise<Request> =
   return new Request(url, {
     method: request.method,
     headers: request.headers,
-    body: await request.arrayBuffer(),
+    body:
+      request.method === "GET" || request.method === "HEAD"
+        ? undefined
+        : await request.arrayBuffer(),
     cache: request.cache,
     credentials: request.credentials,
     integrity: request.integrity,
