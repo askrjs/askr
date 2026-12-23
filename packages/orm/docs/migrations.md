@@ -12,7 +12,8 @@ headers are:
 
 The first migration uses parent `none`. Files sort by ULID and form one linear
 chain. The generated manifest embeds the complete SQL, id, parent,
-transactional flag, risk marker, and SHA-256 checksum.
+transactional flag, risk marker, and SHA-256 checksum. The checksum ignores line
+endings (CRLF and LF).
 
 The target ledger is `_askr_migrations`. Planning rejects:
 

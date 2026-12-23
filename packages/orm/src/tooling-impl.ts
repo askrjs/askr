@@ -616,7 +616,8 @@ function parseMigration(content: string, file: string): BundledMigration {
   return {
     id,
     parent: parentValue === "none" ? null : parentValue,
-    checksum: sha256(content),
+    // Line endings depend on the checkout, so they are not part of the checksum.
+    checksum: sha256(content.replaceAll("\r\n", "\n")),
     sql: content,
     transactional: transactionalValue === "true",
     ...(risk === undefined ? {} : { risk }),
