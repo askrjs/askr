@@ -1,5 +1,11 @@
 import type { DatabaseAdapter, QueryOptions } from "./adapter";
-import { BIGINT_FIELDS, decodeValue, isBigInt, type DecodedQueryOptions } from "./column-values";
+import {
+  BIGINT_FIELDS,
+  decodeValue,
+  isBigInt,
+  undeclaredValue,
+  type DecodedQueryOptions,
+} from "./column-values";
 import { normalizeDatabaseError } from "./errors";
 import { quoteIdentifier } from "./naming";
 import { rewritePlaceholders } from "./placeholders";
@@ -188,7 +194,7 @@ function mapRow<Row>(
     Object.fromEntries(
       fields.map(({ alias, column }) => {
         const value = row[alias];
-        return [alias, column ? decodeValue(column, value, sqlite) : value];
+        return [alias, column ? decodeValue(column, value, sqlite) : undeclaredValue(value)];
       }),
     ),
   ) as Row;

@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { DatabaseAdapter } from "../src/adapter";
 import { createDatabaseClient } from "../src/client";
-import { bigInt, boolean, date, numeric, table, timestamp } from "../src/schema";
-import { eq } from "../src/sql";
+import { bigInt, boolean, date, integer, numeric, table, timestamp } from "../src/schema";
+import { eq, sql } from "../src/sql";
 import { postgres, timestampTz } from "../src/postgres";
 import { sqlite } from "../src/sqlite";
 import { postgresUrl, scratchDatabases } from "./fixtures/postgres-scratch.fixture";
@@ -102,6 +102,56 @@ describe.each(dialects)("declared column types on %s", (dialect) => {
     expect(new Date(entry!.at!).toISOString()).toBe("2026-03-01T12:00:00.000Z");
     const raw = await adapter.execute({ text: "SELECT at FROM zoned", values: [] });
     expect(raw.rows).toEqual([{ at: new Date("2026-03-01T12:00:00Z") }]);
+    await adapter.close!();
+  });
+});
+
+(postgresUrl ? describe : describe.skip)("PostgreSQL dates without a declared column", () => {
+  it("reads them as pg does, wherever they come from", async () => {
+    const adapter = await postgres({ url: databases.url }).open();
+    const run = (text: string) => adapter.execute({ text, values: [] });
+    await run("DROP TABLE IF EXISTS events");
+    await run("CREATE TABLE events (id integer primary key, day date, at timestamptz)");
+    const events = table("events", { id: integer().primaryKey(), day: date(), at: timestampTz() });
+    const db = createDatabaseClient({ events }, adapter);
+    const day = "2026-03-01";
+    await db.events.insert({ id: 1, day, at: "2026-03-01 12:00:00+00" });
+    const instant = new Date("2026-03-01T12:00:00Z");
+    const midnight = new Date(2026, 2, 1);
+    const query = db.events.select((refs) => ({
+      id: refs.events.id,
+      latest: sql`max("events"."day")`,
+      at: sql`max("events"."at")`,
+      days: sql`array_agg("events"."day")`,
+      json: sql`json_build_object('day', max("events"."day"))`,
+    }));
+    const grouped = query.groupBy((refs) => refs.events.id);
+    const expected = {
+      id: 1,
+      latest: midnight,
+      at: instant,
+      days: [midnight],
+      json: { day },
+    };
+    await expect(grouped.execute()).resolves.toStrictEqual([expected]);
+    await expect(grouped.prepare("latest_days").execute()).resolves.toStrictEqual([expected]);
+    const streamed: unknown[] = [];
+    for await (const entry of grouped.stream()) streamed.push(entry);
+    expect(streamed).toStrictEqual([expected]);
+    const joined = await db.events
+      .join(db.events, { as: "other" })
+      .on((refs) => eq(refs.events.id, refs.other.id))
+      .select((refs) => ({ day: refs.other.day, raw: sql`"other"."day"` }))
+      .execute();
+    expect(joined).toStrictEqual([{ day, raw: midnight }]);
+    const fromCte = await db.events
+      .with(
+        "recent",
+        db.events.select((refs) => ({ day: refs.events.day })),
+      )
+      .select(() => ({ day: sql`(SELECT "day" FROM "recent")` }))
+      .execute();
+    expect(fromCte).toStrictEqual([{ day: midnight }]);
     await adapter.close!();
   });
 });

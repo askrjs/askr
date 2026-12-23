@@ -25,6 +25,11 @@ export class DateTimeValue {
   ) {}
 }
 
+/** The value of a result field that no column declares. */
+export function undeclaredValue(value: unknown): unknown {
+  return value instanceof DateTimeValue ? value.parsed : value;
+}
+
 const DATE_TIME = /^(?:date|timestamp with(?:out)? time zone)$/;
 
 function isJson(column: AnyColumn): boolean {
