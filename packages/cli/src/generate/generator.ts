@@ -8,7 +8,7 @@ import {
   swapStagedDirectoryLocked,
   withDirectoryTargetLock,
 } from "../directory-swap";
-import { assignable, type SchemaTypes } from "./assignable";
+import { indexSchema, typeChecker } from "./assignable";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   CHECKED_STRING_FORMATS,
@@ -37,8 +37,6 @@ const fail = (message: string, at: string, operationId?: string): never => {
   throw new GenerationError(`${operationId ? `${operationId}: ` : ""}${message} at ${at}`);
 };
 type SchemaReferenceCollector = {
-  /** Leaves index signatures unwidened, to compare the types of two schemas. */
-  comparing?: boolean;
   requestNames?: ReadonlyMap<string, string>;
   add(name: string): void;
 };
@@ -55,6 +53,30 @@ const freeName = (name: string, taken: { has(name: string): boolean }) => {
   for (let suffix = 2; taken.has(free); suffix++) free = `${name}_${suffix}`;
   return free;
 };
+// One checker for each direction of a document, so no comparison is made twice.
+const checkers = new WeakMap<Json, Partial<Record<Direction, ReturnType<typeof typeChecker>>>>();
+function assignableTypes(schemas: Json, direction: Direction) {
+  let checker = checkers.get(schemas);
+  if (!checker) checkers.set(schemas, (checker = {}));
+  return (checker[direction] ??= typeChecker({
+    resolve: (ref) => schemas[pointerPart(ref.split("/").at(-1)!)] ?? {},
+    omits: (property) => omitted(property, direction),
+  }));
+}
+const omitted = (property: Json, direction: Direction) =>
+  direction === "request" ? property.readOnly : property.writeOnly;
+/** Whether a schema's type is a union, which `&` would otherwise split. */
+function rendersUnion(schema: Json): boolean {
+  if (schema.nullable === true) return true;
+  if (schema.$ref) return false;
+  if (Array.isArray(schema.type)) return new Set(schema.type).size > 1;
+  if (schema.const !== undefined) return false;
+  if (schema.enum) return schema.enum.length > 1;
+  const choices = schema.oneOf ?? schema.anyOf;
+  if (choices) return choices.length > 1 || (choices.length === 1 && rendersUnion(choices[0]));
+  return schema.allOf?.length === 1 && rendersUnion(schema.allOf[0]);
+}
+
 function schemaType(
   schemas: Json,
   schema: Json,
@@ -102,9 +124,10 @@ function schemaType(
       .join(" | ");
   if (schema.allOf)
     return schema.allOf
-      .map((item: Json, i: number) =>
-        schemaType(schemas, item, `${at}/allOf/${i}`, direction, references),
-      )
+      .map((item: Json, i: number) => {
+        const type = schemaType(schemas, item, `${at}/allOf/${i}`, direction, references);
+        return schema.allOf.length > 1 && rendersUnion(item) ? `(${type})` : type;
+      })
       .join(" & ");
   let type = "never";
   if (schema.type === "string") type = "string";
@@ -119,16 +142,15 @@ function schemaType(
     schema.additionalProperties !== undefined
   ) {
     const required = new Set(schema.required ?? []);
-    const omits = (value: Json) => (direction === "request" ? value.readOnly : value.writeOnly);
     const declared = Object.entries<Json>(schema.properties ?? {}).filter(
-      ([, value]) => !omits(value),
+      ([, value]) => !omitted(value, direction),
     );
     const properties = declared.map(
       ([key, value]) =>
         `  ${JSON.stringify(key)}${required.has(key) ? "" : "?"}: ${schemaType(schemas, value, `${at}/properties/${key}`, direction, references)};`,
     );
-    const additional = schema.additionalProperties;
-    if (additional && typeof additional === "object") {
+    const additional = indexSchema(schema);
+    if (additional) {
       const index = schemaType(
         schemas,
         additional,
@@ -137,20 +159,12 @@ function schemaType(
         references,
       );
       // TypeScript requires every declared property to fit the index signature.
-      // Comparing with widened types would not end for recursive schemas.
-      const quiet = { requestNames: references?.requestNames, comparing: true, add() {} };
-      const types: SchemaTypes = {
-        render: (value) => schemaType(schemas, value, at, direction, quiet),
-        resolve: (ref) => schemas[pointerPart(ref.split("/").at(-1)!)] ?? {},
-        omits,
-      };
+      const fits = assignableTypes(schemas, direction);
       const union = new Set([index]);
-      if (!references?.comparing) {
-        for (const [, value] of declared)
-          if (!assignable(value, additional, types))
-            union.add(schemaType(schemas, value, at, direction, references));
-        if (declared.some(([key]) => !required.has(key))) union.add("undefined");
-      }
+      for (const [, value] of declared)
+        if (!fits(value, additional))
+          union.add(schemaType(schemas, value, at, direction, references));
+      if (declared.some(([key]) => !required.has(key))) union.add("undefined");
       properties.push(`  [key: string]: ${[...union].join(" | ")};`);
     }
     type = `{\n${properties.join("\n")}\n}`;
@@ -363,7 +377,8 @@ function validatorExpression(
         `[${JSON.stringify(name)}]: ${required.has(name) ? parsed : `s.optional(${parsed})`}`,
       ];
     });
-    const additional = value.additionalProperties ?? true;
+    // `{}` accepts anything, as `true` does.
+    const additional = indexSchema(value) ?? value.additionalProperties !== false;
     return `s.object({ ${fields.join(", ")} }, { ...${JSON.stringify(args)}, additionalProperties: ${typeof additional === "boolean" ? additional : render(additional, at + "/additionalProperties")} })`;
   }
   return `s.${type}(${JSON.stringify(args)})`;
@@ -946,7 +961,8 @@ export function generateFiles(
   if (!/^3\.(0|1)\.\d+$/.test(version))
     fail(`Unsupported OpenAPI version ${version || "missing"}`, "#/openapi");
   if (document.webhooks) fail("Webhooks are unsupported", "#/webhooks");
-  const schemas = document.components?.schemas ?? {};
+  // A copy for each run, so that what is learnt about the schemas is not reused.
+  const schemas = { ...document.components?.schemas };
   const names = new Map<string, string>();
   for (const name of Object.keys(schemas).sort()) {
     const safe = pascal(name);

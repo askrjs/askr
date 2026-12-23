@@ -90,7 +90,15 @@ function schema(
   const targets = all.filter(
     (target, at) => (!direct || at > index) && reachable(own.file, target),
   );
-  const choice = rng.below(depth > 1 ? 2 : 7);
+  const choice = rng.below(depth > 1 ? 2 : 8);
+  if (choice === 7) {
+    const part = (key: string) => ({
+      type: "object",
+      properties: { [key]: schema(rng, all, index, depth + 1, false) },
+      required: [key],
+    });
+    return { allOf: [{ anyOf: [part("a"), part("b")] }, part("c")] };
+  }
   if (choice === 1 && targets.length) return { $ref: refTo(own.file, rng.pick(targets)) };
   if (choice === 2) return { type: "array", items: schema(rng, all, index, depth + 1, false) };
   if (choice === 3)
@@ -207,6 +215,7 @@ function accepts(all: Component[], file: string, value: unknown, rule: Json): bo
   }
   if (rule.oneOf) return rule.oneOf.filter((child: Json) => check(value, child)).length === 1;
   if (rule.anyOf) return rule.anyOf.some((child: Json) => check(value, child));
+  if (rule.allOf) return rule.allOf.every((child: Json) => check(value, child));
   if (Array.isArray(rule.type))
     return rule.type.some((type: string) => check(value, { ...rule, type }));
   if (rule.enum) return rule.enum.includes(value);
@@ -232,6 +241,10 @@ function sample(rng: Random, all: Component[], file: string, rule: Json, depth: 
   if (rule.$ref) {
     const target = targetOf(all, file, rule.$ref);
     return sample(rng, all, target.file, target.schema, depth + 1);
+  }
+  if (rule.allOf) {
+    const parts = rule.allOf.map((part: Json) => sample(rng, all, file, part, depth + 1));
+    return parts.includes(undefined) ? undefined : Object.assign({}, ...parts);
   }
   const union = rule.oneOf ?? rule.anyOf;
   if (union) return sample(rng, all, file, rng.pick<Json>(union), depth + 1);
@@ -303,17 +316,21 @@ async function checkSeeds(from: number, count: number) {
             await check(`c${index}`, candidate),
             `seed ${seed}, ${component.file} ${component.name}: ${JSON.stringify(candidate)}`,
           ).toBe(expected);
-          // Every valid document must fit the type.
-          if (expected && candidate === value)
+          // Every valid document must fit the type. Its own type is taken first,
+          // because TypeScript also rejects unlisted keys in an object literal.
+          if (expected && candidate === value) {
+            const at = assignments.length / 2;
             assignments.push(
-              `export const v${assignments.length}: T.${responseType(generated, index)} = ${JSON.stringify(candidate)};`,
+              `const d${at} = [${JSON.stringify(candidate)}] as const;`,
+              `export const v${at}: T.${responseType(generated, index)} = null! as Writable<typeof d${at}>[0];`,
             );
+          }
         }
       }
     }
     clients.push({
       files: generated,
-      consumer: `import type * as T from "./operations";\n${assignments.join("\n")}\nexport type Used = typeof T;\n`,
+      consumer: `import type * as T from "./operations";\ntype Writable<V> = { -readonly [K in keyof V]: Writable<V[K]> };\n${assignments.join("\n")}\nexport type Used = typeof T;\n`,
     });
   }
   await expectClientsToTypecheck(clients);
