@@ -506,3 +506,36 @@ test.each([
   });
   expect(actual).toEqual([]);
 });
+
+test.each([
+  ["anchor href", 'export const a = <a href="#add">Add</a>;'],
+  ["conditional href", 'export const a = (on: boolean) => <a href={on ? "#add" : "#feed"} />;'],
+  ["link destination", 'export const a = <Link to="#feed">Feed</Link>;'],
+  ["SVG reference", 'export const a = <svg><use xlinkHref="#bad" /></svg>;'],
+  ["href property", 'export const items = [{ href: "#add" }, { to: "#feed" }];'],
+  ["hash comparison", 'export const a = () => location.hash === "#add";'],
+  ["hash assignment", 'export const a = () => { location.hash = "#add"; };'],
+  ["switch on the hash", 'export const a = () => { switch (location.hash) { case "#add": } };'],
+  ["selector", 'export const a = () => document.querySelector("#add");'],
+  ["navigation", 'export const a = () => navigate("#feed");'],
+  ["history entry", 'export const a = () => history.replaceState(null, "", "#feed");'],
+  ["named link constant", 'export const addHref = "#add";'],
+])("theme tokens accept a URL fragment used as %s", async (_name, source) => {
+  const actual = await findings("no-hardcoded-theme-token", { "src/page.tsx": source });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  ["paint attribute", 'export const a = <path fill="#add" />;'],
+  ["style value", 'export const a = <div style={{ color: "#fff" }} />;'],
+  ["gradient end", 'export const gradient = { from: "#fff", to: "#000" };'],
+  ["gradient props", 'export const a = <Gradient from="#fff" to="#000" />;'],
+  ["animation target", 'export const a = <animate to="#000" />;'],
+  [
+    "condition beside a link",
+    'export const a = (c: string) => <a href={c === "#fff" ? "/a" : "/b"} />;',
+  ],
+])("theme tokens still report a color in a %s", async (_name, source) => {
+  const actual = await findings("no-hardcoded-theme-token", { "src/page.tsx": source });
+  expect(actual.length).toBeGreaterThan(0);
+});

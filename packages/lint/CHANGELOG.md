@@ -28,6 +28,9 @@
   callbacks on `fetch()`, async functions, `new Promise()`, `import()` and
   values annotated `Promise`, not only on `Promise.resolve()`. Existing code may
   get new errors; read the value during render and use it in the callback.
+- `askr/no-hardcoded-theme-token` no longer reports a URL fragment or ID
+  selector that reads as a hex color, such as `href="#add"`,
+  `location.hash === "#feed"` or `querySelector("#bad")`.
 
 ### Changed
 

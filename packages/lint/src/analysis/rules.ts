@@ -5302,6 +5302,113 @@ function isStyleOverrideName(node: ts.Node): boolean {
   );
 }
 
+const FRAGMENT_ATTRIBUTES = new Set([
+  "action",
+  "formAction",
+  "href",
+  "src",
+  "xlink:href",
+  "xlinkHref",
+]);
+const FRAGMENT_PROPERTIES = new Set(["hash", "href", "url", "xlink:href", "xlinkHref"]);
+const FRAGMENT_BINDING =
+  /^(?:anchor|fragment|hash|href)$|(?:Anchor|Fragment|Hash|Href|_HASH|_HREF)$/;
+const SELECTOR_METHODS = new Set(["closest", "matches", "querySelector", "querySelectorAll"]);
+
+function memberName(node: ts.Node): string | null {
+  if (ts.isIdentifier(node)) return node.text;
+  return ts.isPropertyAccessExpression(node) ? node.name.text : null;
+}
+
+function namesFragment(node: ts.Node): boolean {
+  const name = memberName(node);
+  return name !== null && FRAGMENT_BINDING.test(name);
+}
+
+function isFragmentArgument(call: ts.CallExpression | ts.NewExpression, value: ts.Node): boolean {
+  const args: readonly ts.Expression[] = call.arguments ?? [];
+  const index = args.indexOf(value as ts.Expression);
+  const name = memberName(call.expression);
+  if (ts.isNewExpression(call)) return index === 0 && name === "URL";
+  const owner = ts.isPropertyAccessExpression(call.expression)
+    ? call.expression.expression
+    : undefined;
+  if (name === "navigate" || name === "redirect") return index === 0;
+  if (name === "pushState" || name === "replaceState") return index === 2;
+  if (name === "setAttribute") {
+    return index === 1 && FRAGMENT_ATTRIBUTES.has(literalString(args[0]!) ?? "");
+  }
+  if (index !== 0 || !owner) return false;
+  if (SELECTOR_METHODS.has(name ?? "")) return true;
+  if (name === "assign" || name === "replace") return memberName(owner) === "location";
+  return (name === "startsWith" || name === "endsWith") && namesFragment(owner);
+}
+
+// "#add" and "#feed" are also hex colors. Where a string is used tells them apart.
+function isUrlFragmentUse(node: ts.Node): boolean {
+  let value = node;
+  let parent = node.parent;
+  while (
+    ts.isParenthesizedExpression(parent) ||
+    ts.isAsExpression(parent) ||
+    ts.isSatisfiesExpression(parent) ||
+    ts.isNonNullExpression(parent) ||
+    (ts.isConditionalExpression(parent) && parent.condition !== value) ||
+    (ts.isBinaryExpression(parent) &&
+      (parent.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+        parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+        parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken))
+  ) {
+    value = parent;
+    parent = parent.parent;
+  }
+  if (ts.isJsxExpression(parent)) {
+    value = parent;
+    parent = parent.parent;
+  }
+  if (ts.isJsxAttribute(parent)) {
+    const name = parent.name.getText();
+    if (FRAGMENT_ATTRIBUTES.has(name)) return true;
+    // `to` is also a gradient or animation end; only links make it a destination.
+    return name === "to" && /(?:^a|Link)$/.test(parent.parent.parent.tagName.getText());
+  }
+  if (ts.isPropertyAssignment(parent) && parent.initializer === value) {
+    if (!ts.isIdentifier(parent.name) && !ts.isStringLiteral(parent.name)) return false;
+    const { text } = parent.name;
+    if (FRAGMENT_PROPERTIES.has(text)) return true;
+    return (
+      text === "to" &&
+      !parent.parent.properties.some((property) => property.name?.getText() === "from")
+    );
+  }
+  if (
+    (ts.isVariableDeclaration(parent) ||
+      ts.isParameter(parent) ||
+      ts.isBindingElement(parent) ||
+      ts.isPropertyDeclaration(parent)) &&
+    parent.initializer === value
+  )
+    return namesFragment(parent.name);
+  if (ts.isBinaryExpression(parent)) {
+    const operator = parent.operatorToken.kind;
+    if (operator === ts.SyntaxKind.EqualsToken) {
+      return parent.right === value && namesFragment(parent.left);
+    }
+    if (
+      operator === ts.SyntaxKind.EqualsEqualsToken ||
+      operator === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+      operator === ts.SyntaxKind.ExclamationEqualsToken ||
+      operator === ts.SyntaxKind.ExclamationEqualsEqualsToken
+    )
+      return namesFragment(parent.left === value ? parent.right : parent.left);
+    return false;
+  }
+  if (ts.isCaseClause(parent)) return namesFragment(parent.parent.parent.expression);
+  return (
+    (ts.isCallExpression(parent) || ts.isNewExpression(parent)) && isFragmentArgument(parent, value)
+  );
+}
+
 const hardcodedThemeTokenRule: AnalyzeRule = {
   id: "askr/no-hardcoded-theme-token",
   category: "correctness",
@@ -5333,7 +5440,11 @@ const hardcodedThemeTokenRule: AnalyzeRule = {
               "Move the token mapping to theme CSS and select it through a semantic class or data-* attribute.",
             ),
           );
-        } else if (checkColors && color.test(text.trim())) {
+        } else if (
+          checkColors &&
+          color.test(text.trim()) &&
+          !(text.startsWith("#") && isUrlFragmentUse(node))
+        ) {
           diagnostics.push(
             diagnostic(
               context,
