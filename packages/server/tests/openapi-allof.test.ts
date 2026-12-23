@@ -67,6 +67,32 @@ describe("allOf with a closed component as a member", () => {
     expect(result.components.Pair.unevaluatedProperties).toBe(false);
   });
 
+  it("writes an optional component member open", () => {
+    const result = published((api) =>
+      schema.allOf(schema.optional(api.schema("User", user())), role()),
+    );
+
+    expect(result.schema).toEqual({
+      type: "object",
+      allOf: [openObject("id", "integer"), openObject("role", "string")],
+      unevaluatedProperties: false,
+    });
+  });
+
+  it("keeps readOnly and writeOnly on the members it writes open", () => {
+    const result = published((api) => {
+      const secret = schema.object({
+        id: schema.string({ readOnly: true }),
+        password: schema.string({ writeOnly: true }),
+      });
+      return schema.allOf(api.schema("Secret", secret), role());
+    });
+
+    const written = result.schema.allOf.find((item: Json) => item.properties.id);
+    expect(written.properties.id.readOnly).toBe(true);
+    expect(written.properties.password.writeOnly).toBe(true);
+  });
+
   it("accepts a component that refers to itself through an allOf", () => {
     const result = published((api) => {
       const next = schema.raw({ $ref: "#/components/schemas/Node" }, (input) => ({

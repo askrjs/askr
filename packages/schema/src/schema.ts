@@ -39,8 +39,8 @@ export interface Schema<T = unknown> {
    * The schema that this one is a reference to, when `jsonSchema` is only a
    * `$ref`. `createApi().schema()` of `@askrjs/server` sets it. `schema.allOf`
    * reads it to write a member that is closed on its own open, so that the
-   * whole can be closed instead. Builders such as `optional` and `nullable` do
-   * not copy it.
+   * whole can be closed instead. `optional` keeps it, because its JSON Schema
+   * stays the reference. `nullable` and other builders do not.
    */
   readonly target?: Schema;
 }
@@ -951,6 +951,8 @@ export const schema = Object.freeze({
       __optional: true as const,
       safeParse: (input: unknown, options?: ParseOptions) =>
         input === undefined ? ok(undefined) : child.safeParse(input, options),
+      // Its JSON Schema is the child's, so a reference stays one.
+      ...(child.target ? { target: child.target } : {}),
     });
     optionalSchemas.add(result);
     return result;

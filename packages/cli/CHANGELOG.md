@@ -25,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rejects a key that no member declares.
 - `askr generate` accepts, in an `allOf` with `unevaluatedProperties: false`, a
   `oneOf` or `anyOf` of objects and `null` whose objects set
-  `additionalProperties`.
+  `additionalProperties`. Such an `allOf` still rejects `null` when every member
+  would accept it.
 - `askr generate` accepts `{}` and types it as `unknown`.
 - `askr generate` accepts an `operationId` such as `users.list` and names the
   client method `usersList`. Two ids that would get the same name are an error.

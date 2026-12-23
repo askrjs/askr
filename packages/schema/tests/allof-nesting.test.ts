@@ -30,10 +30,16 @@ describe("allOf members that name their target", () => {
     expect(value.jsonSchema.unevaluatedProperties).toBe(false);
   });
 
-  it("stay a reference when they are wrapped or name no closed schema", () => {
+  it("are written open when they are optional", () => {
+    const value = schema.allOf(schema.optional(schema.optional(reference("A", a()))));
+
+    expect(value.jsonSchema.allOf).toEqual(open);
+    expect(value.jsonSchema.unevaluatedProperties).toBe(false);
+  });
+
+  it("stay a reference when they are nullable or name no closed schema", () => {
     const named = reference("A", a());
 
-    expect(schema.optional(named).target).toBeUndefined();
     expect(schema.nullable(named).target).toBeUndefined();
     expect(
       schema.allOf(reference("R", schema.record(schema.string()))).jsonSchema,

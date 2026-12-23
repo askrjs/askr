@@ -165,6 +165,26 @@ const given = (schema: Json | undefined, at: string): Json =>
  * writes it for `schema.allOf` of objects that reject unknown keys.
  */
 const closesMembers = (schema: Json) => !!schema.allOf && schema.unevaluatedProperties === false;
+/** Whether `null` is accepted, as far as the members of an `allOf` can be. */
+function acceptsNull(schemas: Json, schema: Json): boolean {
+  if (schema.nullable === true) return true;
+  if (schema.$ref) {
+    const name = pointerPart(String(schema.$ref).split("/").at(-1)!);
+    return Object.hasOwn(schemas, name) && acceptsNull(schemas, schemas[name]);
+  }
+  const branches = schema.oneOf ?? schema.anyOf;
+  if (branches) return branches.some((branch: Json) => acceptsNull(schemas, branch));
+  // An `allOf` that closes its members is an object.
+  if (schema.allOf)
+    return !closesMembers(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
+  return schema.type === "null" || (Array.isArray(schema.type) && schema.type.includes("null"));
+}
+/**
+ * Whether an `allOf` that closes its members needs telling that it is an object,
+ * because every one of them would let `null` through.
+ */
+const losesType = (schemas: Json, schema: Json) =>
+  closesMembers(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
 /**
  * The types of a type array that an `enum` or `const` beside it leaves possible,
  * so that `null` is not one unless they list it.
@@ -251,7 +271,8 @@ function schemaType(
     });
     // Members that declare nothing still only let an object through.
     if (closesMembers(schema) && types.every((type) => type === "unknown")) return "{\n\n}";
-    return types.join(" & ");
+    const joined = types.join(" & ");
+    return losesType(schemas, schema) ? `(${joined}) & object` : joined;
   }
   let type = "never";
   if (schema.type === "string") type = "string";
@@ -432,11 +453,11 @@ function validatorExpression(
   at: string,
   direction: Direction,
   reference: (ref: string, at: string, direction: Direction, member: boolean) => string,
-  fitsMember: (schema: Json) => boolean,
+  members: ReturnType<typeof memberCheck>,
   member = false,
 ): string {
   const render = (child: Json, path: string, inMember = false) =>
-    validatorExpression(child, path, direction, reference, fitsMember, inMember);
+    validatorExpression(child, path, direction, reference, members, inMember);
   if (value.format !== undefined && typeof value.format !== "string")
     fail("Expected a string", at + "/format");
   const check = (...keys: string[]) => {
@@ -453,7 +474,7 @@ function validatorExpression(
   if (
     member &&
     (value.nullable === true ||
-      (branches && !branches.every(fitsMember)) ||
+      (branches && !branches.every(members.fits)) ||
       "const" in value ||
       value.enum ||
       (value.type !== undefined && value.type !== "object") ||
@@ -477,7 +498,13 @@ function validatorExpression(
         fail("unevaluatedProperties: false needs type object beside allOf", at + "/type");
     } else check(key, "nullable");
     const inMember = closes || (key === "allOf" && member);
-    return `s.${key}(${value[key].map((child: Json, i: number) => render(child, at + "/" + key + "/" + i, inMember)).join(", ")})`;
+    const rendered = value[key].map((child: Json, i: number) =>
+      render(child, at + "/" + key + "/" + i, inMember),
+    );
+    // Rejects what is not an object, and accepts no key on another member's behalf.
+    if (closes && members.losesType(value))
+      rendered.push("s.object({}, { additionalProperties: false })");
+    return `s.${key}(${rendered.join(", ")})`;
   }
   if ("const" in value || value.enum) {
     check("type", "enum", "const", "nullable");
@@ -1116,7 +1143,7 @@ function memberCheck(schemas: Json) {
       known.set(name, (result = Object.hasOwn(schemas, name) && fits(schemas[name])));
     return result;
   };
-  return { fits, component };
+  return { fits, component, losesType: (schema: Json) => losesType(schemas, schema) };
 }
 
 /** The name of an operation's method on the client. */
@@ -1292,7 +1319,7 @@ export function generateFiles(
           }
           return `s.raw<${name}>({}, value => validate${validator}.safeParse(value))`;
         };
-        return validatorExpression(value, at, direction, reference, memberFit.fits, member);
+        return validatorExpression(value, at, direction, reference, memberFit, member);
       };
       if (operation.callbacks) fail("Callbacks are unsupported", `${at}/callbacks`, id);
       const parametersByIdentity = new Map<string, Json>();
