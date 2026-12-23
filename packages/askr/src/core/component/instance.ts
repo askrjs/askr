@@ -14,7 +14,7 @@ import type {
 } from '../../common/component';
 import type { Props } from '../../common/props';
 import { Owner, getOwner, runWithOwner, type Cleanup } from '../reactive/owner';
-import { Computation, Signal, notifySource } from '../reactive/graph';
+import { Computation, Signal, writeHeld } from '../reactive/graph';
 import { schedule, type Job } from '../reactive/scheduler';
 import { withRendering } from './render-state';
 import { isTimingRenders, reportRenderTime } from './diagnostics';
@@ -213,19 +213,31 @@ export class ComponentInstance extends Owner {
   }
 
   /**
-   * `provide()` for a lexical scope. Readers subscribe to the cell holding
-   * the value they read, so a change also reaches those the provider's render
-   * does not revisit (below an element whose props are unchanged). Each value
-   * gets a new cell: the previous one's readers are told only once the change
-   * commits, and those rerendered by the same pass have left it by then.
+   * `provide()` for a lexical scope. The provider keeps one cell for its
+   * whole life and readers subscribe to it, so a change also reaches those
+   * its render does not revisit (below an element whose props are unchanged).
+   * Readers the same pass renders see the new value at once; the others are
+   * scheduled only when this render commits, and never if it is discarded.
    */
   provideScope(key: unknown, value: unknown): void {
-    const previous = this.context?.get(key);
-    if (previous instanceof ScopeCell) {
-      if (Object.is(previous.peek(), value)) return;
-      this.onCommitSync(() => notifySource(previous));
+    const cell = this.context?.get(key);
+    if (!(cell instanceof ScopeCell)) {
+      this.provide(key, new ScopeCell(value));
+      return;
     }
-    this.provide(key, new ScopeCell(value));
+    const previous = cell.peek();
+    if (Object.is(previous, value)) return;
+    const write = writeHeld(cell, value);
+    if (write) this.onCommitSync(write.publish);
+    const previousRevision = this.contextRevision;
+    this.contextRevision = ++nextContextRevision;
+    contextEpoch++;
+    recordUndo(() => {
+      this.contextRevision = previousRevision;
+      contextEpoch++;
+      if (write) write.revert();
+      else cell._value = previous;
+    });
   }
 
   /** Replace props for the render that follows; undone if it is discarded. */

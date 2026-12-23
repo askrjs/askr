@@ -77,6 +77,9 @@ export function getTrackingComputation(): Computation | null {
   return tracking;
 }
 
+/** Computations a held write has marked stale and not yet scheduled. */
+let held: Computation[] | null = null;
+
 /** Derived computations (derive, selector) currently running, nested. */
 let derivedRunDepth = 0;
 
@@ -376,7 +379,7 @@ export class Computation<T = unknown> extends Owner implements Source {
       this._invalidatedWhileRunning = true;
       if (state > this._state) this._state = state;
       this._dropped = false;
-      this._schedule?.(this as Computation);
+      this._wake();
       return firstInvalidation;
     }
     const dropped = this._dropped;
@@ -385,8 +388,14 @@ export class Computation<T = unknown> extends Owner implements Source {
     if (state > this._state) this._state = state;
     if (!wasClean && !dropped) return false;
     this._dropped = false;
-    if (this._schedule) this._schedule(this as Computation);
+    this._wake();
     return true;
+  }
+
+  private _wake(): void {
+    if (!this._schedule) return;
+    if (held) held.push(this as Computation);
+    else this._schedule(this as Computation);
   }
 
   protected override onDispose(): void {
@@ -493,4 +502,83 @@ function walkStaleSources(
       else node._state = CLEAN;
     }
   }
+}
+
+/** A write whose effect on other computations waits for a commit. */
+export interface HeldWrite {
+  /** Schedule what the write left stale. */
+  publish(): void;
+  /** Undo the write and the staleness it caused. */
+  revert(): void;
+}
+
+/**
+ * Write a value a render pass may still abandon. Everything downstream is
+ * marked stale at once, so work the pass does itself reads the new value, but
+ * nothing is scheduled until `publish()`. Returns null when nothing observes
+ * `signal`; restore the value yourself then.
+ */
+export function writeHeld<T>(signal: Signal<T>, value: T): HeldWrite | null {
+  if (!signal._observers?.size) {
+    signal._value = value;
+    return null;
+  }
+  const previous = signal._value;
+  const downstream = new Set<Computation>(signal._observers);
+  // A set's iterator also visits what is added while it runs.
+  for (const computation of downstream) {
+    for (const observer of computation._observers ?? EMPTY_OBSERVERS) {
+      downstream.add(observer);
+    }
+  }
+  const restores = Array.from(downstream, snapshot);
+  const woken: Computation[] = [];
+  const outer = held;
+  held = woken;
+  try {
+    signal.write(value);
+  } finally {
+    held = outer;
+  }
+  return {
+    publish() {
+      for (const computation of woken) {
+        if (computation.stale && !computation.disposed) {
+          computation._schedule!(computation);
+        }
+      }
+    },
+    revert() {
+      signal._value = previous;
+      for (const restore of restores) restore();
+    },
+  };
+}
+
+const EMPTY_OBSERVERS: ReadonlySet<Computation> = new Set();
+
+/** How to put `computation` back as it is now. */
+function snapshot(computation: Computation): () => void {
+  const state = computation._state;
+  const dropped = computation._dropped;
+  if (!computation._derived) {
+    return () => {
+      computation._state = state;
+      computation._dropped = dropped;
+    };
+  }
+  // A derived value may be recomputed before the write is undone.
+  const { _value, _error, _hasError, _hasValue } = computation;
+  const sources = new Set(computation._sources ?? []);
+  return () => {
+    if (computation.disposed) return;
+    if (computation._schedule) {
+      computation.invalidate();
+      return;
+    }
+    computation.restoreSources(sources);
+    Object.assign(computation, { _value, _error, _hasError, _hasValue });
+    computation._state = state;
+    computation._dropped = dropped;
+  };
 }

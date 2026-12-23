@@ -31,6 +31,7 @@ import { isSnapshotSource } from './snapshot';
 import { isProductionEnvironment } from '../../common/env';
 import { logger } from '../../common/logger';
 import { recordUndo } from '../component/journal';
+import { runWithOwner } from '../reactive/owner';
 
 export interface State<T> {
   (): T;
@@ -286,7 +287,9 @@ function createDerived(
           throw new Error(`[Askr] ${label} exceeded ${MAX_DERIVED_RUNS} runs`);
         }
       }
-      return current();
+      // Scopes are read from where the value was derived, also when a
+      // binding or a later flush is what recomputes it.
+      return runWithOwner(owner, current);
     },
     null,
     equals ?? Object.is
@@ -456,7 +459,7 @@ function createSelector<T>(
   const watcher = new Computation<void>(
     owner,
     () => {
-      const next = source();
+      const next = runWithOwner(owner, source);
       if (hasValue && !Object.is(value, next)) {
         const previous = value;
         notifyChange(previous, next);

@@ -155,7 +155,9 @@ function startWatch<TValue>(
     () => {
       let value: TValue;
       try {
-        const values = slot.sources.map((source) => source());
+        const values = withOwner(instance, () =>
+          slot.sources.map((source) => source())
+        );
         value = (slot.tuple ? values : values[0]) as TValue;
       } catch (error) {
         reportLifecycleError(instance, error);
