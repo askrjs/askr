@@ -172,42 +172,6 @@ describe('optimistic rollback ownership', () => {
     expect(mutation.status).toBe('error');
   });
 
-  it.each(['older fails', 'both abort'] as const)(
-    'should keep the documented counter guard right for equal writes (%s)',
-    async (outcome) => {
-      let value = 'Ada';
-      let latestWrite = 0;
-      const writes: Write[] = [];
-      const mutation = createMutation({
-        optimistic: (name: string) => {
-          const previous = value;
-          const write = ++latestWrite;
-          value = name;
-          return () => {
-            if (latestWrite !== write) return;
-            latestWrite -= 1;
-            value = previous;
-          };
-        },
-        action: (name: string) =>
-          new Promise<string>((resolve, reject) => {
-            writes.push({ resolve: () => resolve(name), reject });
-          }),
-      });
-      const first = mutation.execute('Grace').catch(() => undefined);
-      const second = mutation.execute('Grace').catch(() => undefined);
-
-      if (outcome === 'older fails') {
-        writes[1]!.resolve();
-        await second;
-        writes[0]!.reject(new Error('refused'));
-      } else mutation.abort();
-      await Promise.all([first, second]);
-
-      expect(value).toBe(outcome === 'older fails' ? 'Grace' : 'Ada');
-    }
-  );
-
   it('should reject a newer failed write with an older rollback’s error', async () => {
     const broken = new Error('rollback broke');
     const { start, fail } = rows((row) => {

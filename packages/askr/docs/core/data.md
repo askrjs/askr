@@ -741,28 +741,36 @@ callback aborts or resets the mutation, Askr rolls back its change and does not
 start the action. Cancellation before a result is published rejects the pending
 execution even if the action has already returned; a successful write still
 triggers its configured query invalidation. For example,
-inside a component with a `state()` value:
+with the value and its write count together in one `state()`, so that both last
+across renders:
 
-```ts
+```tsx
 import { state } from '@askrjs/askr';
 import { createMutation } from '@askrjs/askr/data';
 
-const displayedName = state('Ada');
-let latestWrite = 0;
-const saveName = createMutation({
-  action: (name: string, { signal }) => userService.saveName(name, { signal }),
-  optimistic: (name) => {
-    const previous = displayedName();
-    const write = ++latestWrite;
-    displayedName.set(name);
-    return () => {
-      // A newer write owns the value, even one that wrote the same name.
-      if (latestWrite !== write) return;
-      latestWrite -= 1;
-      displayedName.set(previous);
-    };
-  },
-});
+function NameEditor() {
+  const displayedName = state({ text: 'Ada', write: 0 });
+  const saveName = createMutation({
+    action: (name: string, { signal }) =>
+      userService.saveName(name, { signal }),
+    optimistic: (name) => {
+      const previous = displayedName();
+      const write = previous.write + 1;
+      displayedName.set({ text: name, write });
+      return () => {
+        // A newer write owns the value, even one that wrote the same name.
+        if (displayedName().write !== write) return;
+        displayedName.set(previous);
+      };
+    },
+  });
+
+  return (
+    <button onClick={() => saveName.execute('Grace')}>
+      {displayedName().text}
+    </button>
+  );
+}
 ```
 
 When writes overlap, each execution owns its rollback: another write's success
