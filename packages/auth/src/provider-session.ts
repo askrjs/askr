@@ -182,7 +182,6 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
   };
   now();
   const sealer = sessionSealer(origin, options.session.secrets);
-  const storeMode = options.session.store !== undefined;
   const store = options.session.store ?? memoryAuthority(maxEntries, now);
   if (
     !store ||
@@ -364,7 +363,6 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
         epoch: authority.epoch,
         revision,
         generation: authority.generation,
-        ...(storeMode ? {} : { payload: authority }),
       }),
       signal,
     );
