@@ -223,21 +223,55 @@ describe.each(['VirtualList', 'VirtualTable'] as const)(
       expect(offsets).toEqual([40]);
     });
 
-    it('should run an asChild host onScroll, then the component one, once', async () => {
-      const calls: string[] = [];
+    // With `asChild` the component listens on the viewport node itself.
+    it('should call onScroll when an asChild component passes on only ref', async () => {
+      const receivers: unknown[] = [];
+      const Host = (props: Record<string, unknown>) => (
+        <section ref={props.ref as never}>{props.children as never}</section>
+      );
       container = mount(
         view(
-          { asChild: true, onScroll: () => calls.push('component') },
-          <section onScroll={() => calls.push('child')} />
+          {
+            asChild: true,
+            onScroll: function (this: unknown) {
+              receivers.push(this);
+            },
+          },
+          <Host />
         ) as never
       );
       await settle();
-      await scroll(viewports()[0]!, 40);
+      const viewport = container.querySelector('section')!;
+      await scroll(viewport, 40);
 
-      expect(calls).toEqual(['child', 'component']);
+      expect(receivers).toHaveLength(1);
+      expect(receivers[0]).toBeTypeOf('object');
+      expect(receivers[0]).not.toBe(viewport);
     });
 
-    it('should keep both timers of an asChild host and the component', async () => {
+    it('should run an asChild child onScroll, then the component one, with their own receivers', async () => {
+      const calls: [string, unknown][] = [];
+      const record = (name: string) =>
+        function (this: unknown) {
+          calls.push([name, this]);
+        };
+      container = mount(
+        view(
+          { asChild: true, onScroll: record('component') },
+          <section onScroll={record('child')} />
+        ) as never
+      );
+      await settle();
+      const viewport = viewports()[0]!;
+      await scroll(viewport, 40);
+
+      expect(calls.map(([name]) => name)).toEqual(['child', 'component']);
+      expect(calls[0]![1]).toBe(viewport);
+      expect(calls[1]![1]).toBeTypeOf('object');
+      expect(calls[1]![1]).not.toBe(viewport);
+    });
+
+    it('should keep the timer of an asChild child, not of the component', async () => {
       const calls: string[] = [];
       let tick!: State<number>;
       const Host = () => {
@@ -260,7 +294,8 @@ describe.each(['VirtualList', 'VirtualTable'] as const)(
       }
       await vi.advanceTimersByTimeAsync(200);
 
-      expect(calls).toEqual(['child', 'component']);
+      expect(calls.filter((name) => name === 'child')).toHaveLength(1);
+      expect(calls.filter((name) => name === 'component')).toHaveLength(3);
     });
 
     it('should keep the timer when a keyed For moves it', async () => {

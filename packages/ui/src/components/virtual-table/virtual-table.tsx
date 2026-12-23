@@ -16,7 +16,6 @@ import {
   type VirtualScrollAlignment,
 } from '../_internal/virtualization';
 import { isJsxElement } from '../_internal/jsx';
-import { withHostScroll } from '../_internal/host-scroll';
 import {
   readVirtualCompositeIdentity,
   readVirtualCompositeOwner,
@@ -147,6 +146,9 @@ type VirtualTableEntry<Row> = {
   rootRef: (node: HTMLElement | null) => void;
   tableRef: (node: HTMLTableElement | null) => void;
   handleScroll: () => void;
+  /** With `asChild`, the component's listener calls `onScroll` itself. */
+  asChild: boolean;
+  onScroll: ((event: Event) => void) | undefined;
   handleResize: () => void;
   handleKeyDown: (event: KeyboardEvent) => void;
   schedulePendingScrollTop: () => void;
@@ -249,8 +251,8 @@ function getVirtualTableEntry<Row>(
   const handleScroll = (event?: Event) => {
     const node = entry.wrapperNode;
 
-    // The listener captures, so it also sees nested elements scroll.
-    if (!node || (event && event.target !== node)) {
+    // A capturing listener also sees nested elements scroll.
+    if (!node || (!entry.asChild && event && event.target !== node)) {
       return;
     }
 
@@ -274,6 +276,10 @@ function getVirtualTableEntry<Row>(
 
     if (scrollTopState() !== nextScrollTop) {
       scrollTopState.set(nextScrollTop);
+    }
+
+    if (event && entry.asChild) {
+      entry.onScroll?.(event);
     }
   };
 
@@ -401,6 +407,7 @@ function getVirtualTableEntry<Row>(
   };
 
   let attachmentGeneration = 0;
+  let capture = true;
   const rootRef = (node: HTMLElement | null) => {
     if (entry.wrapperNode === node) {
       return;
@@ -432,7 +439,7 @@ function getVirtualTableEntry<Row>(
     }
 
     if (entry.wrapperNode) {
-      entry.wrapperNode.removeEventListener('scroll', handleScroll, true);
+      entry.wrapperNode.removeEventListener('scroll', handleScroll, capture);
     }
 
     entry.wrapperNode = node;
@@ -454,10 +461,9 @@ function getVirtualTableEntry<Row>(
       scrollTopState.set(node.scrollTop);
 
       // Capture runs this before the application's `onScroll` on the viewport.
-      node.addEventListener('scroll', handleScroll, {
-        capture: true,
-        passive: true,
-      });
+      // With `asChild`, the child's own `onScroll` runs first instead.
+      capture = !entry.asChild;
+      node.addEventListener('scroll', handleScroll, { capture, passive: true });
 
       if (typeof ResizeObserver !== 'undefined') {
         entry.resizeObserver = new ResizeObserver(() => {
@@ -1079,6 +1085,8 @@ export function VirtualTable<Row>(
   entry.layoutNonce = layoutNonce;
   entry.headerHeight = headerHeight;
   entry.overscan = overscan;
+  entry.asChild = asChild;
+  entry.onScroll = onScroll;
   entry.columns = columns;
   entry.viewportHeightHint = viewportHeightHint;
   entry.selectedKeyState = selectedKeyState;
@@ -1220,6 +1228,8 @@ export function VirtualTable<Row>(
     layoutNonce: entry.layoutNonce,
     headerHeight: entry.headerHeight,
     overscan: entry.overscan,
+    asChild: entry.asChild,
+    onScroll: entry.onScroll,
     columns: entry.columns,
     viewportHeightHint: entry.viewportHeightHint,
     selectedKeyState: entry.selectedKeyState,
@@ -1315,7 +1325,7 @@ export function VirtualTable<Row>(
     }
 
     return cloneJsxElement(
-      withHostScroll(children, onScroll),
+      children,
       {
         ...(rootProps as Record<string, unknown>),
         'data-virtual-scroll-top': String(currentScrollTop),

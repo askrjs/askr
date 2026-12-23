@@ -71,13 +71,14 @@ way:
 - `onClick` and `onPress` of `NavLink`, `Tab`, `Pill`, and `CommandPaletteLink`
   from `@askrjs/themes`.
 - `onInput` of `DebouncedInput`, and `onScroll` of `VirtualList` and
-  `VirtualTable`, from `@askrjs/ui`.
+  `VirtualTable` without `asChild`, from `@askrjs/ui`.
 
 These do not take over, so a wrapper created on every render restarts its window
 on every render:
 
 - A wrapper called inside your own closure, such as
   `onInput={(event) => { save(event); ... }}`.
+- `onScroll` of `VirtualList` and `VirtualTable` with `asChild`.
 - A prop that is `undefined` on some render: the listener is removed, so the
   next wrapper starts fresh.
 - Component props that are not DOM event props: `onPress` of `Button`,

@@ -24,13 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   function, which it must pass to its element.
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler
   created during a render when it is passed as `onInput` to `DebouncedInput` or
-  `onScroll` to `VirtualList` or `VirtualTable`. It previously restarted on every
+  `onScroll` to `VirtualList` or `VirtualTable` without `asChild`. It previously restarted on every
   rerender. This needs the matching `@askrjs/askr` release.
-- `onScroll` of `VirtualList` and `VirtualTable` is now an ordinary event
-  handler of the viewport element: its state writes apply together after it
-  returns, `this` is the element, and an error it throws is reported like any
-  handler error. With `asChild`, the child's own `onScroll` runs after the
-  component has read the new offset.
+- Without `asChild`, `onScroll` of `VirtualList` and `VirtualTable` is now an
+  ordinary event handler of the viewport element: its state writes apply together
+  after it returns, `this` is the element, and an error it throws is reported
+  like any handler error. It now runs after the rows were updated, so it sees the
+  new rows in the DOM.
 - Pressing an open `Menubar` trigger closes its menu instead of closing and
   reopening it. A click or tap that follows pointing at a trigger or submenu
   trigger, which opens its menu, leaves that menu open. A press that closes a

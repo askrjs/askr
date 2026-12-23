@@ -26,7 +26,6 @@ import {
   type VirtualRange,
 } from '../_internal/virtualization';
 import { isJsxElement } from '../_internal/jsx';
-import { withHostScroll } from '../_internal/host-scroll';
 import {
   dynamicAttributeSelector,
   removeDynamicStyleRuleWhenUnused,
@@ -130,6 +129,9 @@ type VirtualListEntry<Item> = {
   windowResizeHandler: (() => void) | null;
   rootRef: (node: HTMLElement | null) => void;
   handleScroll: ((event?: Event, programmatic?: boolean) => void) | undefined;
+  /** With `asChild`, the component's listener calls `onScroll` itself. */
+  asChild: boolean;
+  onScroll: ((event: Event) => void) | undefined;
   handleResize: (() => void) | undefined;
   schedulePendingScrollTop: () => void;
   api: VirtualListApi<Item>;
@@ -333,8 +335,8 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
   const handleScroll = (event?: Event, programmatic = false) => {
     const node = entry.node;
 
-    // The listener captures, so it also sees nested elements scroll.
-    if (!node || (event && event.target !== node)) {
+    // A capturing listener also sees nested elements scroll.
+    if (!node || (!entry.asChild && event && event.target !== node)) {
       return;
     }
 
@@ -377,6 +379,10 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
 
     updateVisibleRange(nextScrollTop, viewportHeight);
     bumpRenderVersion();
+
+    if (event && entry.asChild) {
+      entry.onScroll?.(event);
+    }
   };
 
   const handleResize = () => {
@@ -449,6 +455,7 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
   };
 
   let attachmentGeneration = 0;
+  let capture = true;
   const rootRef = (node: HTMLElement | null) => {
     if (entry.node === node) {
       return;
@@ -483,7 +490,7 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
     }
 
     if (entry.node) {
-      entry.node.removeEventListener('scroll', handleScroll, true);
+      entry.node.removeEventListener('scroll', handleScroll, capture);
     }
 
     entry.node = node;
@@ -506,10 +513,9 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
       bumpRenderVersion();
 
       // Capture runs this before the application's `onScroll` on the viewport.
-      node.addEventListener('scroll', handleScroll, {
-        capture: true,
-        passive: true,
-      });
+      // With `asChild`, the child's own `onScroll` runs first instead.
+      capture = !entry.asChild;
+      node.addEventListener('scroll', handleScroll, { capture, passive: true });
 
       if (typeof ResizeObserver !== 'undefined') {
         entry.resizeObserver = new ResizeObserver(() => {
@@ -1048,6 +1054,8 @@ export function VirtualList<Item>(
   entry.layoutNonce = layoutNonce;
   entry.viewportHeightHint = viewportHeightHint;
   entry.overscan = overscan;
+  entry.asChild = asChild;
+  entry.onScroll = onScroll;
   entry.rowComponent = RowComponent;
   entry.followBottomEnabled = Boolean(followBottom);
   entry.followBottomThreshold =
@@ -1112,6 +1120,8 @@ export function VirtualList<Item>(
     layoutNonce: entry.layoutNonce,
     viewportHeightHint: entry.viewportHeightHint,
     overscan: entry.overscan,
+    asChild: entry.asChild,
+    onScroll: entry.onScroll,
     rowComponent: entry.rowComponent,
     followBottomEnabled: entry.followBottomEnabled,
     followBottomThreshold: entry.followBottomThreshold,
@@ -1207,7 +1217,7 @@ export function VirtualList<Item>(
     }
 
     return cloneJsxElement(
-      withHostScroll(children, onScroll),
+      children,
       {
         ...(finalProps as Record<string, unknown>),
         'data-virtual-scroll-top': String(currentScrollTop),
