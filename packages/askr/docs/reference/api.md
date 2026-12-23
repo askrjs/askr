@@ -85,6 +85,12 @@ Public types:
   `zIndex`, `lineHeight`, `flexGrow`, `fontWeight`, and similar), the value is `0`, or the name
   is a custom property (`--gap`).
 
+  Each `style` entry is one declaration. A value is omitted when it has a `;` outside quotes,
+  brackets and comments, has an unfinished or unmatched quote, bracket or comment, or uses a URI
+  scheme, a resource-loading function such as `url()`, or `expression()`. An entry with an
+  invalid property name is omitted too. A `style` string is written as given, so do not build
+  one from untrusted input.
+
 Control flow (`For`, `Show`, `Case`, `Match`) lives only in
 `@askrjs/askr/control`, and the data surface lives only in `@askrjs/askr/data`.
 Neither is re-exported from the root.

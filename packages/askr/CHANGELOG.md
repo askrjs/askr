@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- Keep each style object entry to one declaration, in server and client rendering. A value is now omitted when it has a `;` outside quotes, brackets and comments, or an unfinished or unmatched quote, bracket or comment. An entry with an invalid property name is omitted, and punctuation in a custom property name is escaped in server output.
 - Keep typed text and checked state when the `value` or `checked` prop of an input or textarea stays `null` or `undefined` across a render. A checkbox or radio without a value now submits `on` instead of an empty string, including after a written value is removed.
   - `value={false}` over an absent value no longer clears the control.
   - Removing the value of a submit, reset or button input removes its attribute, restoring the browser's default label.
