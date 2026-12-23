@@ -183,6 +183,16 @@ export function resolveNodeRequestUrl(
   }
 }
 
+/**
+ * HTTP/1.x frames a request body with `Transfer-Encoding` or a positive `Content-Length`;
+ * a request with neither has no body, whatever its method.
+ */
+function hasRequestBody(request: IncomingMessage): boolean {
+  if (request.method === "GET" || request.method === "HEAD") return false;
+  if (request.headers["transfer-encoding"] !== undefined) return true;
+  return Number(request.headers["content-length"] ?? 0) > 0;
+}
+
 export function requestFromNode(
   request: IncomingMessage,
   options: PreparedNodeHandlerOptions,
@@ -190,8 +200,8 @@ export function requestFromNode(
 ): Request {
   const target = resolveNodeRequestHref(request, options);
   const method = request.method ?? "GET";
-  if (method === "GET" || method === "HEAD") request.resume();
-  const body = method === "GET" || method === "HEAD" ? undefined : (request as unknown as BodyInit);
+  const body = hasRequestBody(request) ? (request as unknown as BodyInit) : undefined;
+  if (!body) request.resume();
   try {
     return new Request(target, {
       method,

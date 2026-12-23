@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Give a POST, PUT, PATCH or DELETE that carries no body a `null` request body, as
+  `app.fetch` does. Optional declared bodies and body-less provider logout no longer answer 400.
 - Close the socket with 1011 when an asynchronous WebSocket listener rejects. The unhandled rejection previously ended the process.
 
 ### Changed
