@@ -8,10 +8,11 @@
   - A replaced item reruns its row and any child component that receives the item, even when its content is equal. Reuse the previous object for unchanged items to skip them.
   - An item no longer reads through to its replacement. An item saved outside the row, or captured by `task()`, a timer or another one-time callback, stays the object it was. Store its key and look up the current item.
   - Properties assigned to an item are no longer kept per row. Assigning to one now changes the source object. Keep per-row values in `state()` inside the row callback.
+- Omit a `style` object value that is not exactly one CSS value, on the server and the client: one with a `;` outside quotes, brackets and comments (including a trailing one, as in `color: 'red;'`), or with an unfinished or unmatched quote, bracket or comment (such as `calc(1px`). Some of these were written before. Remove the trailing `;` or close the construct.
+  - An entry with an invalid property name is omitted, and punctuation in a custom property name is escaped in server output.
 
 ### Fixed
 
-- Keep each style object entry to one declaration, in server and client rendering. A value is now omitted when it has a `;` outside quotes, brackets and comments, or an unfinished or unmatched quote, bracket or comment. An entry with an invalid property name is omitted, and punctuation in a custom property name is escaped in server output.
 - Keep typed text and checked state when the `value` or `checked` prop of an input or textarea stays `null` or `undefined` across a render. A checkbox or radio without a value now submits `on` instead of an empty string, including after a written value is removed.
   - `value={false}` over an absent value no longer clears the control.
   - Removing the value of a submit, reset or button input removes its attribute, restoring the browser's default label.
