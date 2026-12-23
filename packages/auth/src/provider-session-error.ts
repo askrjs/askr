@@ -13,7 +13,7 @@ const messages: Record<ProviderSessionErrorCode, string> = {
   "invalid-callback": "Provider callback is invalid; start a new sign-in flow.",
   "invalid-transaction":
     "Provider transaction is missing, expired or consumed; start a new sign-in flow.",
-  "session-oversize": "Provider session exceeds the cookie budget; configure a session store.",
+  "session-oversize": "Provider session is too large; request fewer or smaller provider tokens.",
   capacity:
     "Provider session authority is full; increase its configured capacity or use a session store.",
   "store-unavailable": "Provider session store is unavailable; restore the store before retrying.",

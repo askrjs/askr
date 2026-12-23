@@ -157,7 +157,8 @@ only decrypt; new writes use the current key. Tampered/unknown-key/expired
 cookies resolve anonymously and cannot enroll anything into authority.
 The serialized cookie has a 3,800-byte UTF-8 budget including its attributes.
 Oversize is a typed `session-oversize` error, not truncation or a fallback to
-unsigned storage; the engine's own cookies stay well within the budget. Session expiry defaults to
+unsigned storage; the engine's own cookies stay well within the budget. A stored
+session over 1,048,576 characters fails the same way before anything is saved. Session expiry defaults to
 8 hours, measured from the successful code exchange start; cache hits and
 renewal never move it forward. Session maxAgeSeconds is an integer 1..2,592,000 (30 days); leewaySeconds is
 0..300 (default 30) and only shortens usable access-token life. maxEntries is an

@@ -578,6 +578,16 @@ describe.each(["without a store", "with a store"])("long provider tokens %s", (m
   });
 });
 
+it("refuses to seal a session that would be too large to read back", async () => {
+  const sealer = sessionSealer(origin, [key]);
+  const authority = (length: number) => ({ grants: ["x".repeat(length)] });
+  const largest = await sealer.seal("authority", authority(780_000));
+  expect(await sealer.open("authority", largest)).toEqual(authority(780_000));
+  await expect(sealer.seal("authority", authority(800_000))).rejects.toMatchObject({
+    code: "session-oversize",
+  });
+});
+
 describe("cookies issued by 0.7.0", () => {
   const released = JSON.parse(
     readFileSync(new URL("./fixtures/provider-session-0.7.0.json", import.meta.url), "utf8"),
