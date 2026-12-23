@@ -128,9 +128,16 @@ function npmInstalls(packument: Packument, range: string, version: string): bool
   if (!wanted.test(parsed[index])) return false;
   // A rewritten caret, tilde, x-range or interval never reaches the next major.
   const lastMajor = range.includes("||") ? Number.POSITIVE_INFINITY : parsed[index].major;
-  for (let above = index + 1; above < parsed.length && parsed[above].major <= lastMajor; above += 1)
-    if (wanted.test(parsed[above]) && !metadata(packument, published[above])?.deprecated)
-      return false;
+  // Releases are sorted, so none can match after the first one over an upper bound.
+  const caps =
+    wanted.set.length === 1
+      ? wanted.set[0].filter((comparator) => comparator.operator.startsWith("<"))
+      : [];
+  for (let above = index + 1; above < parsed.length; above += 1) {
+    const release = parsed[above];
+    if (release.major > lastMajor || caps.some((cap) => !cap.test(release))) break;
+    if (wanted.test(release) && !metadata(packument, published[above])?.deprecated) return false;
+  }
   return true;
 }
 
