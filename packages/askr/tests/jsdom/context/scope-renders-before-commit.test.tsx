@@ -178,4 +178,52 @@ describe('scope provider rendering again before it commits', () => {
 
     expect(text('reader')).toBe('1/1');
   });
+
+  it('should update every reader when two values are provided before a commit', async () => {
+    function Reader() {
+      return <i data-reader={'true'}>{readScope(Version)}</i>;
+    }
+    function Derived() {
+      const version = derive(() => readScope(Version));
+      return <i data-derived={'true'}>{() => version()}</i>;
+    }
+    const body = (
+      <div>
+        <Reader />
+        <Derived />
+        <i data-child={'true'}>{() => readScope(Version)}</i>
+        <i data-bound={'true'} title={() => readScope(Version)} />
+      </div>
+    );
+    let mounted = false;
+    function Page() {
+      const version = currentRoute().query.get('v') ?? '';
+      const other = state(0);
+      const ref = (element: Element | null) => {
+        if (!element || mounted) return;
+        mounted = true;
+        (element as HTMLElement).click();
+      };
+      return (
+        <Version value={`${version}.${other()}`}>
+          {body}
+          {version === '2' ? (
+            <button ref={ref} onClick={() => other.set(1)} />
+          ) : null}
+        </Version>
+      );
+    }
+    route('/', Page);
+    await createSPA({ root: container, registry: currentRouteRegistry() });
+    flushScheduler();
+
+    await go('/?v=2');
+
+    expect(text('reader')).toBe('2.1');
+    expect(text('derived')).toBe('2.1');
+    expect(text('child')).toBe('2.1');
+    expect(container.querySelector('[data-bound]')!.getAttribute('title')).toBe(
+      '2.1'
+    );
+  });
 });
