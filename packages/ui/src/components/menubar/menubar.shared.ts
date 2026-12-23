@@ -1,6 +1,10 @@
 import { defineScope, readScope, state } from '@askrjs/askr';
 import { getOverlayNodes } from '../_internal/overlay';
-import { syncIdAssociation } from '../_internal/id-association';
+import {
+  controlledPartId,
+  syncControlsAssociation,
+  syncIdAssociation,
+} from '../_internal/id-association';
 import {
   createSsrIdRegistration,
   type SsrIdRegistration,
@@ -76,9 +80,10 @@ export type MenubarRootRenderContextValue = {
 /** Shape of the Menubar Menu Context Value. */
 export type MenubarIdAssociation = {
   automatic: { controls: boolean; labelledBy: boolean };
-  sync: () => void;
+  sync: (detached?: boolean) => void;
   ssrTriggerId: SsrIdRegistration;
   ssrContentId: SsrIdRegistration;
+  controlledContentId: () => string | undefined;
 };
 
 export function createMenubarIdAssociation(
@@ -88,18 +93,20 @@ export function createMenubarIdAssociation(
 ): MenubarIdAssociation {
   const automatic = state({ controls: true, labelledBy: true })();
   const ssrTriggerId = state(createSsrIdRegistration(triggerId))();
-  const ssrContentId = state(createSsrIdRegistration(contentId))();
+  const ssrContentId = state(createSsrIdRegistration())();
   return {
     automatic,
     ssrTriggerId,
     ssrContentId,
-    sync: () => {
+    controlledContentId: () =>
+      controlledPartId(getOverlayNodes(identity).content, ssrContentId.cell),
+    sync: (detached) => {
       const nodes = getOverlayNodes(identity);
-      syncIdAssociation(
+      syncControlsAssociation(
         nodes.trigger,
         nodes.content,
-        'aria-controls',
-        automatic.controls
+        automatic.controls,
+        detached
       );
       syncIdAssociation(
         nodes.content,
@@ -149,6 +156,8 @@ export type MenubarMenuContextValue = {
   menuKey: string;
   menuIndex: number;
   placement: CompositePlacement;
+  /** The part's own placement, which holds its position on the page. */
+  ownPlacement: CompositePlacement;
   triggerId: string;
   contentId: string;
   portalId: string;
@@ -182,6 +191,7 @@ export type MenubarContentRenderContextValue = {
 export type MenubarSubContextValue = {
   surfaceIndex: number;
   placement: CompositePlacement;
+  ownPlacement: CompositePlacement;
   triggerId: string;
   contentId: string;
   path: string[];

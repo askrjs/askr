@@ -2,6 +2,7 @@ import { paintOverlay } from "../controller";
 import {
   activateHit,
   announceFocusedHit,
+  brushedKeys,
   filteredHits,
   clearInspection,
   inspectionHits,
@@ -179,16 +180,7 @@ export function onPointerUp<Row>(state: ControllerState<Row>, event: PointerEven
   if (drag.mode === "brush" && drag.moved) {
     const brush = state.scene.interactions.brush;
     const bounds = brushBounds(drag, brush?.axis ?? "xy", state.scene);
-    const keys = new Set(
-      state.hitIndex
-        .queryRect(bounds.x0, bounds.y0, bounds.x1, bounds.y1)
-        .filter((hit) => !hit.series || !state.hiddenSeries.has(hit.series))
-        .flatMap((hit) => {
-          const record = state.scene.transformedRows.find((candidate) => candidate.key === hit.key);
-          return record?.sourceKeys ?? [hit.key];
-        }),
-    );
-    setSelection(state, keys);
+    setSelection(state, brushedKeys(state, bounds));
   }
   if (drag.moved) state.suppressClick = true;
   if (drag.mode === "pan" && drag.moved) commitTransientView(state);

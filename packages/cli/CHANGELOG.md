@@ -14,12 +14,111 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr generate` no longer fails on the `uri-reference` format of the `Problem`
+  schema that `@askrjs/server` adds to every document. The generated client
+  checks that format, so update `@askrjs/schema` together with the CLI. Some
+  documents that the server writes are still rejected: cookie parameters, `2XX`
+  response keys, and media types other than JSON, text, URL-encoded, multipart
+  and `application/octet-stream`.
+- `askr generate` accepts `schema.allOf` of objects that reject unknown keys,
+  which the server writes with `unevaluatedProperties: false`. The client still
+  rejects a key that no member declares.
+- `askr generate` accepts `{}` and types it as `unknown`.
+- `askr generate` accepts an `operationId` such as `users.list` and names the
+  client method `usersList`. Two ids that would get the same name are an error.
+- `askr generate` accepts keywords such as `minLength` beside a type array of one
+  type and `null`, and applies them to values that are not `null`.
+- An `enum` or `const` that does not list `null`, beside a type array that does,
+  now gives a client that rejects `null` instead of an error.
+- `askr generate` rejects an empty `oneOf`, `anyOf` or `allOf` and names where it
+  is, instead of writing a client that does not work.
+- Generated clients no longer fail `noUnusedLocals` on types declared for nested
+  objects with index signatures. `api.ts` and group modules now export those type
+  declarations; the `export` keyword on them is the only change to the output.
+- A format never stops `askr generate`. An unknown string or numeric format,
+  `contentEncoding` and `contentMediaType` are left unchecked, with one warning
+  for each different value. `int32`, `int64`, `float` and `double` are accepted
+  without one. `oneOf` branches that differ only in these are validated as
+  `anyOf`.
+- `askr generate` accepts operations that only redirect. They are left out of the
+  client and named in one warning.
+- `askr generate` accepts a `pattern` that `@askrjs/schema` accepts but that is
+  invalid with the regular expression `u` flag.
+- Stop `askr ssg`, `askr create` and `askr generate` from publishing folders
+  that only their owner can read. A new folder now follows the umask, and an
+  existing one keeps its group and mode, so change the mode once on a folder that 0.7.0
+  left owner-only. A new `askr ssg` output also needs the matching
+  `@askrjs/askr` update.
+- `askr ssg` no longer replaces a folder it did not generate. When `--output` is
+  not empty and holds no earlier generated site, such as `./src`, `./docs` or a
+  client build, it exits with an error and changes nothing. Choose another
+  folder, or empty that one. A folder holding only `.gitkeep`, `.keep` or
+  `.DS_Store` counts as empty. Output from 0.7.0 is recognized. A `gh-pages`
+  checkout holding only `.git` or `CNAME` is refused; build elsewhere and copy
+  the site there.
 - `askr add action` adds to `src/server/action-registry.ts` and
   `src/action-authorizations.ts` instead of rewriting them, so hand-written code
   survives. It registers only the named action. When a file cannot be edited
   safely, including when the action is authorized on another route, it writes
   nothing and prints the manual steps. It no longer overwrites an existing action
   test without `--force`.
+- Output longer than a pipe's buffer, such as a large `--json` report, is no
+  longer cut off when a command is piped. Commands also exit normally when the
+  reader of a pipe stops early. A database command that fails prints its message
+  instead of a stack trace.
+- `askr create --auth` and `askr add auth` produce projects that pass their own
+  checks. StartKit projects no longer fail to build, and SPA projects no longer
+  fail lint and tests. If the starter no longer contains something the auth
+  wiring has to change, the command now stops and writes nothing instead of
+  skipping that change.
+  Projects that 0.7.0 already created with auth are not repaired: in a StartKit
+  project, import `sessionAuth` in `src/router.tsx` from `./auth/client`.
+- Pages from `askr add page` typecheck and build. They use valid `gap` values,
+  show braces in `--title` and `--route` as text, and get a distinct component
+  name when the route file already uses theirs, as with `ops-log` and `ops/log`.
+- `askr update` writes the newest non-breaking release when a newer major
+  exists, instead of writing nothing, and still reports the major. `outdated`
+  previews the same rows. `update` and `upgrade` no longer choose a prerelease or
+  a deprecated release unless the dist-tag or the declared range names it.
+- The peer search in `update`, `outdated` and `upgrade` upgrades large
+  compatible sets instead of giving up on small ones. When it does run out of
+  budget, it applies the best compatible set found and says a newer one may
+  exist. It now advances as many dependencies as it can before preferring newer
+  versions by package name, keeps the peer ranges of local workspaces satisfied,
+  and reports a dependency that is ahead of its dist-tag as current.
+- `update` and `upgrade` only assume versions that npm would install for the
+  specification left in `package.json`. A package that needs an older peer than
+  that is reported as `manual` instead of being written. A `||` range no longer
+  loses or lowers its highest clause, and skipped deprecated or prerelease
+  versions are named.
+- A registry package's ordinary `dependencies` no longer hold it back. An exactly
+  pinned dependency is still matched to the version the chosen packages depend
+  on, where peers allow.
+- `askr upgrade --force` writes the same targets as before, and now says when npm
+  would install a different version for a range it writes.
+- A client generated from a document without component schemas or without
+  operations now type-checks through its `index.ts`.
+- A schema with declared properties and an `additionalProperties` schema of a
+  different type now type-checks. Where a property does not fit, the index
+  signature also lists the property types. Some recursive schemas of this kind
+  still do not type-check, as before, or reject a valid value.
+  `additionalProperties: {}` means the same as `true`.
+- The `oneOf`, `anyOf` and other unions inside an `allOf` are parenthesized, so
+  the type requires every member of the `allOf`.
+- Generated clients type-check when names collide. An operation type that would
+  repeat a schema name or another operation's type gets a numbered suffix, such as
+  `CreateUserBody_2`, and schemas named `Array` or `ClientOptions` keep their names.
+- `askr generate` now reports a schema that refers only to itself, and a reference
+  that points to nothing, instead of writing code that does not compile. A
+  reference to part of a component schema, such as
+  `#/components/schemas/User/properties/name`, gets that part's type.
+- A component schema that only refers to an external schema of the same name now
+  gets that schema, instead of `export type User = User`. External schemas are no
+  longer lost when only component schemas refer to them, and an external file may
+  refer back into the root document.
+- An external schema is no longer replaced by a different root schema of the same
+  name. It gets a numbered name, such as `User2`. An identical copy still uses the
+  root schema.
 
 ## [0.7.0] - 2026-12-12
 

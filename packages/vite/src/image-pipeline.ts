@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ResolvedConfig } from "vite";
-import { imageDeclarations } from "./image-declarations";
+import { imageDeclarations, type ImageDeclaration } from "./image-declarations";
 import {
   IMAGE_METADATA_PATH,
   IMAGE_METADATA_VERSION,
@@ -11,7 +11,7 @@ import {
   type ImageMetadataRecord,
 } from "./image-metadata";
 import type { ImagePipelineOptions, ResponsiveImage } from "./image-types";
-import type { TextEdit } from "./source-map-rewrites";
+import { tracePosition, type RawSourceMap, type TextEdit } from "./source-map-rewrites";
 import {
   declarationKey,
   defaultSharpLoader,
@@ -22,6 +22,35 @@ import {
   type ProcessedImage,
   type SharpLoader,
 } from "./image-transform";
+
+/** The plugin context of a `transform` hook. */
+export interface ImageTransformContext extends AssetPluginContext {
+  environment?: { config?: { consumer?: string } };
+  getCombinedSourcemap?(): unknown;
+  warn?(message: string): void;
+}
+
+/** `file:line:column` of an offset, mapped back through earlier plugins' transforms. */
+function location(
+  context: ImageTransformContext,
+  code: string,
+  id: string,
+  offset: number,
+): string {
+  const before = code.slice(0, offset).split("\n");
+  let line = before.length - 1;
+  let column = before.at(-1)!.length;
+  try {
+    const map = context.getCombinedSourcemap?.() as RawSourceMap | undefined;
+    const original = map && tracePosition(map, line, column);
+    if (original) ({ line, column } = original);
+  } catch {
+    // Without a usable map, the position in the current code is the best there is.
+  }
+  // A byte order mark is not a column that editors show.
+  if (line === 0 && code.startsWith("\uFEFF")) column -= 1;
+  return `${id.split("?", 1)[0]}:${line + 1}:${column + 1}`;
+}
 
 export interface ImagePipelineTransform {
   code: string;
@@ -57,9 +86,9 @@ function imageExpression(processed: ProcessedImage): string {
           ? []
           : [`{type:${JSON.stringify(mime(format))},srcset:${srcsetExpression(variants)}}`];
       });
-  return `image({__askrImage:true,src:${urlExpression(processed.fallback.referenceId)},${
+  return `{__askrImage:true,src:${urlExpression(processed.fallback.referenceId)},${
     processed.passThrough ? "" : `srcset:${srcsetExpression(fallbackVariants)},`
-  }width:${processed.fallback.width},height:${processed.fallback.height},sources:[${sources.join(",")}]})`;
+  }width:${processed.fallback.width},height:${processed.fallback.height},sources:[${sources.join(",")}]}`;
 }
 
 function builtUrl(base: string, fileName: string): string {
@@ -133,50 +162,80 @@ export class ImagePipeline {
   }
 
   async transformWithEdits(
-    context: AssetPluginContext,
+    context: ImageTransformContext,
     code: string,
     id: string,
   ): Promise<ImagePipelineTransform | undefined> {
-    const found = imageDeclarations(code, id);
+    const locate = (offset: number) => location(context, code, id, offset);
+    const found = imageDeclarations(code, id, {
+      browserBuild:
+        this.#config?.command === "build" &&
+        !this.#config.build?.ssr &&
+        context.environment?.config?.consumer !== "server",
+      locate,
+      warn: (message) => context.warn?.(message),
+    });
     if (found.length === 0) return undefined;
     if (!this.#config) throw new Error("@askrjs/vite image pipeline was not configured.");
     if (this.#config.command !== "build") {
       throw new Error(
-        "@askrjs/vite responsive image declarations currently require a Vite+ build.",
+        `@askrjs/vite responsive image declarations currently require a Vite+ build. (${locate(found[0]!.offset)})`,
       );
     }
     const cacheDir = path.join(this.#config.root, "node_modules/.cache/@askrjs/vite/images");
     let transformed = code;
     const edits: TextEdit[] = [];
     for (const declaration of [...found].reverse()) {
-      const sourcePath = fileURLToPath(
-        new URL(declaration.source, pathToFileURL(id.split("?", 1)[0]!)),
-      );
-      context.addWatchFile?.(sourcePath);
-      const key = declarationKey(sourcePath, declaration.options);
-      let processed = this.#processed.get(key);
-      if (processed) {
-        const sourceHash = createHash("sha256")
-          .update(await readImageSource(sourcePath))
-          .digest("hex");
-        if (sourceHash !== processed.sourceHash) processed = undefined;
+      let processed: ProcessedImage;
+      try {
+        processed = await this.#process(context, declaration, id, cacheDir);
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        const location = locate(declaration.offset);
+        if (declaration.required) throw new Error(`${detail} (${location})`, { cause });
+        // What may be an unrelated function of the same name only warns.
+        context.warn?.(`@askrjs/vite did not process this call: ${detail} (${location})`);
+        continue;
       }
-      if (!processed) {
-        processed = await processImage(
-          context,
-          sourcePath,
-          declaration.options,
-          this.#options,
-          cacheDir,
-          this.#sharpLoader,
-        );
-        this.#processed.set(key, processed);
-      }
-      const replacement = imageExpression(processed);
+      const metadata = imageExpression(processed);
+      const replacement = declaration.whole ? `image(${metadata})` : metadata;
       edits.push({ start: declaration.start, end: declaration.end, replacement });
       transformed = `${transformed.slice(0, declaration.start)}${replacement}${transformed.slice(declaration.end)}`;
     }
+    if (edits.length === 0) return undefined;
     return { code: transformed, edits: edits.sort((left, right) => left.start - right.start) };
+  }
+
+  async #process(
+    context: AssetPluginContext,
+    declaration: ImageDeclaration,
+    id: string,
+    cacheDir: string,
+  ): Promise<ProcessedImage> {
+    const sourcePath = fileURLToPath(
+      new URL(declaration.source, pathToFileURL(id.split("?", 1)[0]!)),
+    );
+    context.addWatchFile?.(sourcePath);
+    const key = declarationKey(sourcePath, declaration.options);
+    let processed = this.#processed.get(key);
+    if (processed) {
+      const sourceHash = createHash("sha256")
+        .update(await readImageSource(sourcePath))
+        .digest("hex");
+      if (sourceHash !== processed.sourceHash) processed = undefined;
+    }
+    if (!processed) {
+      processed = await processImage(
+        context,
+        sourcePath,
+        declaration.options,
+        this.#options,
+        cacheDir,
+        this.#sharpLoader,
+      );
+      this.#processed.set(key, processed);
+    }
+    return processed;
   }
 
   async writeMetadata(context: AssetPluginContext): Promise<void> {

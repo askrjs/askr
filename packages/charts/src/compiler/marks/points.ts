@@ -1,7 +1,7 @@
 import { isFiniteNumber } from "../../transforms";
 import type { PlotKey } from "../../model";
 import type { ResolvedScale } from "../../scales";
-import type { HitRegion, SceneMark } from "../../scene-model";
+import type { HitRegion, SceneBrushRows, SceneMark } from "../../scene-model";
 import {
   SERIES_POINT_SHAPES,
   emptyCompiled,
@@ -20,6 +20,7 @@ export function compilePoints<Row>(
   scales: Readonly<Record<string, ResolvedScale>>,
   plotArea: { x: number; y: number; width: number; height: number },
   startOrder: number,
+  brushable: boolean,
 ) {
   const xScale = scales[String(mark.props.xScale ?? "x")];
   const yScale = scales[String(mark.props.yScale ?? "y")];
@@ -37,6 +38,16 @@ export function compilePoints<Row>(
     finiteOr(mark.props.opacity, 1) >= 1;
   const occupied = coalesce ? new Set<number>() : null;
   const visibleKeys: PlotKey[] | undefined = coalesce ? [] : undefined;
+  // Merged rows have no hit region of their own, so the brush needs their positions.
+  const size = coalesce && brushable ? mark.data.length : 0;
+  const brush = size
+    ? {
+        x: new Float64Array(size),
+        y: new Float64Array(size),
+        seriesIndex: new Uint32Array(size),
+        radius: 5,
+      }
+    : null;
   const occupiedColumns = Math.max(1, Math.floor(plotArea.width) + 1);
   const series = new Map<string | null, number>();
   for (const datum of mark.data) {
@@ -48,17 +59,23 @@ export function compilePoints<Row>(
     const y = mapped(yScale, datum.y, true);
     if (x == null || y == null || !pointInPlot(x, y, plotArea)) continue;
     const seriesIndex = series.get(datum.series)!;
+    const radius = Math.max(
+      1,
+      isFiniteNumber(datum.radius) ? datum.radius : finiteOr(mark.props.r, 3.5),
+    );
     if (occupied) {
-      visibleKeys!.push(datum.key);
+      const row = visibleKeys!.push(datum.key) - 1;
+      if (brush) {
+        brush.x[row] = x;
+        brush.y[row] = y;
+        brush.seriesIndex[row] = seriesIndex;
+        brush.radius = Math.max(5, radius);
+      }
       const pixel = Math.floor(x - plotArea.x) + Math.floor(y - plotArea.y) * occupiedColumns;
       const slot = pixel * series.size + seriesIndex;
       if (occupied.has(slot)) continue;
       occupied.add(slot);
     }
-    const radius = Math.max(
-      1,
-      isFiniteNumber(datum.radius) ? datum.radius : finiteOr(mark.props.r, 3.5),
-    );
     const sceneMark = Object.freeze({
       ...markBase(mark, datum, "point", marks.length, scales),
       kind: "point" as const,
@@ -93,5 +110,14 @@ export function compilePoints<Row>(
       }),
     );
   }
-  return { marks, hits, visibleKeys };
+  const brushRows: SceneBrushRows | undefined = brush
+    ? Object.freeze({
+        markOrdinal: mark.ordinal,
+        order: startOrder,
+        keys: visibleKeys!,
+        series: [...series.keys()],
+        ...brush,
+      })
+    : undefined;
+  return { marks, hits, visibleKeys, brushRows: brushRows && [brushRows] };
 }

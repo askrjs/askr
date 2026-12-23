@@ -20,6 +20,8 @@
 
 ### Added
 
+- Accept the `uri-reference` string format, which checks an RFC 3986 URI or a
+  relative reference such as `about:blank` or `/problems/1`.
 - Add `safeParse(value, { maxIssues })` to stop parsing once enough issues are
   found, bounding the work spent on invalid input. Without the option every issue
   is still returned.

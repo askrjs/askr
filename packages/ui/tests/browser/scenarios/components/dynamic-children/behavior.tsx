@@ -303,7 +303,7 @@ export async function accordionIdentity(
     setItems = items.set;
 
     return (
-      <Accordion type="multiple" key={mode} defaultValue={[]}>
+      <Accordion type="multiple" key={mode} defaultValue={['alpha', 'beta']}>
         <DynamicItems mode={mode} each={items()} by={(item) => item.value}>
           {(item) => (
             <AccordionItem key={item.value} value={item.value}>
@@ -474,15 +474,29 @@ export async function menubarIdentity(root: HTMLElement) {
   };
 
   return {
+    triggers: () => ({
+      alpha: getTrigger('Alpha')?.id ?? null,
+      beta: getTrigger('Beta')?.id ?? null,
+    }),
     controls: () => ({
       alpha: getTrigger('Alpha')?.getAttribute('aria-controls') ?? null,
       beta: getTrigger('Beta')?.getAttribute('aria-controls') ?? null,
     }),
-    menuContentCount: (contentId: string) =>
+    menuContentCount: (triggerId: string) =>
       Array.from(document.body.querySelectorAll('[role="menu"]')).filter(
-        (node) => node.id === contentId
+        (node) => node.getAttribute('aria-labelledby') === triggerId
       ).length,
+    controlsItsMenu: (label: string) => {
+      const trigger = getTrigger(label);
+      const id = trigger?.getAttribute('aria-controls');
+      const menu = id ? document.getElementById(id) : null;
+      return menu?.getAttribute('aria-labelledby') === trigger?.id;
+    },
     bodyText: () => document.body.textContent ?? '',
+    clickAlpha: async () => {
+      getTrigger('Alpha')?.click();
+      await flushTimes(3);
+    },
     clickBeta: async () => {
       getTrigger('Beta')?.click();
       await flushTimes(3);

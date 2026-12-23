@@ -34,6 +34,22 @@ export function checkAccessDecision<T extends AccessDecision>(decision: T): T {
   return decision;
 }
 
+/**
+ * Redirects the router decided itself. Their `replace` is not a request from
+ * the application, so the browser keeps the navigation's own history mode.
+ */
+const routerRedirects = new WeakSet<AccessRedirectDecision>();
+
+export function markRouterRedirect<T extends AccessDecision>(decision: T): T {
+  if (decision.kind === 'redirect') routerRedirects.add(decision);
+  return decision;
+}
+
+/** Whether the application asked for this redirect to replace the entry. */
+export function requestsReplace(decision: AccessRedirectDecision): boolean {
+  return decision.replace === true && !routerRedirects.has(decision);
+}
+
 /** Build a redirect decision; a typed destination's href is kept public. */
 export function redirectDecision(
   to: string | RouteDestination,
@@ -60,7 +76,11 @@ export function exposeRedirectDecision(
 ): AccessRedirectDecision {
   const publicHref = (decision as MarkedRedirectDecision)[PUBLIC_REDIRECT_HREF];
   if (publicHref !== undefined && publicHref === decision.to) return decision;
-  return { ...decision, to: addLogicalRouteBasePath(decision.to, basePath) };
+  const exposed = {
+    ...decision,
+    to: addLogicalRouteBasePath(decision.to, basePath),
+  };
+  return routerRedirects.has(decision) ? markRouterRedirect(exposed) : exposed;
 }
 
 /** Policy decision: allow the route to render. */

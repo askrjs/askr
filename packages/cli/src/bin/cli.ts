@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 import { getCliVersion } from "./package-version";
 
@@ -124,11 +125,6 @@ export async function runCli(
   return 1;
 }
 
-async function main(): Promise<void> {
-  const code = await runCli(process.argv.slice(2));
-  process.exit(code);
-}
-
 if (isDirectExecution(import.meta.url)) {
-  void main();
+  void runAndExit(() => runCli(process.argv.slice(2)));
 }

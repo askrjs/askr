@@ -19,14 +19,21 @@ import {
   compositeItemFocusProps,
   repairFocusForDisabledItem,
 } from '../_internal/focus';
+import { createCompositeOrderHandle } from '../_internal/composite-order';
 import { resolvePartId } from '../_internal/id';
+import { createPointerOpenClaim } from '../_internal/trigger-press';
 import { pathIsOpen } from '../_internal/hierarchical-menu';
 import { resolveMenuItemText } from '../_internal/menu';
-import { getPersistentPortal, registerOverlayNode } from '../_internal/overlay';
+import {
+  getOverlayNodes,
+  getPersistentPortal,
+  registerOverlayNode,
+} from '../_internal/overlay';
 import { runCancelablePress } from '../_internal/press';
 import {
   claimVirtualCompositePlacement,
   resolveVirtualCompositePlacement,
+  type CompositePlacement,
 } from '../_internal/virtual-composite';
 import {
   getCompositeCollection,
@@ -86,7 +93,7 @@ function MenubarPortalRuntimeView(props: {
 export function MenubarMenu(props: MenubarMenuProps) {
   const root = readMenubarRootContext();
   const renderContext = readMenubarRootRenderContext();
-  const placement = state<{ index: number; setSize?: number }>({ index: -1 })();
+  const placement = state<CompositePlacement>({ index: -1 })();
   const scopedVirtualPlacement = claimVirtualCompositePlacement(
     placement,
     renderContext.claimMenuIndex,
@@ -107,6 +114,7 @@ export function MenubarMenu(props: MenubarMenuProps) {
     menuKey,
     menuIndex,
     placement: resolvedPlacement,
+    ownPlacement: placement,
     triggerId,
     contentId,
     portalId: resolvePartId(root.menubarId, `portal-${portalRecord.ordinal}`),
@@ -157,6 +165,8 @@ export function MenubarTrigger(
   const root = readMenubarRootContext();
   const menu = readMenubarMenuContext();
   const scopedVirtualPlacement = menu.placement;
+  const orderHandle = createCompositeOrderHandle(menu.ownPlacement);
+  const menuIndex = menu.ownPlacement.order ?? menu.menuIndex;
 
   const { currentTriggerIndex, disabledTriggerIndexes } = root.resolvedState;
   const collection = getCompositeCollection(root.menubarId);
@@ -173,12 +183,17 @@ export function MenubarTrigger(
   });
   const isOpen = () => pathIsOpen(root.getOpenPath(), menu.path);
   const itemText = resolveMenuItemText(children, textValue);
+  const pointerOpen = createPointerOpenClaim();
   const interactionProps = pressable({
     disabled,
     onPress: (event) => {
       runCancelablePress(event, onPress, () => {
-        root.setCurrentTriggerIndex(menu.menuIndex);
-        root.setOpenPath(isOpen() ? [] : menu.path);
+        root.setCurrentTriggerIndex(menuIndex);
+        const keepOpen = pointerOpen.consume(event, root.getOpenPath());
+        const closes = isOpen() && !keepOpen;
+        root.setOpenPath(closes ? [] : menu.path);
+        // Focus can be inside the menu that is going away.
+        if (closes) getOverlayNodes(menu.overlayIdentity).trigger?.focus();
       });
     },
     isNativeButton: false,
@@ -196,7 +211,10 @@ export function MenubarTrigger(
       menu.placement.index = virtualPlacement.index;
       menu.placement.setSize = virtualPlacement.setSize;
     }
-    const resolvedIndex = virtualPlacement?.index ?? menu.menuIndex;
+    const resolvedIndex = virtualPlacement?.index ?? menuIndex;
+    const virtual =
+      menu.ownPlacement.virtualIdentity !== undefined ||
+      (node !== null && resolveVirtualCompositePlacement(node) !== null);
     registerOverlayNode(
       menu.overlayIdentity,
       'trigger',
@@ -205,7 +223,7 @@ export function MenubarTrigger(
     );
     menu.idAssociation.sync();
     registerCompositeNode(
-      menu.triggerId,
+      menu.ownPlacement,
       collection,
       node,
       {
@@ -215,7 +233,8 @@ export function MenubarTrigger(
         value: menu.menuKey,
         text: itemText,
       },
-      registrationOwner
+      registrationOwner,
+      virtual ? undefined : orderHandle
     );
     root.restoreTriggerFocus(resolvedIndex, node);
     repairFocusForDisabledItem({
@@ -243,7 +262,7 @@ export function MenubarTrigger(
 
     if (!event.defaultPrevented && event.key === 'ArrowDown') {
       event.preventDefault();
-      root.setCurrentTriggerIndex(menu.menuIndex);
+      root.setCurrentTriggerIndex(menuIndex);
       root.setOpenPath(menu.path);
     }
   };
@@ -254,7 +273,7 @@ export function MenubarTrigger(
 
     interactionProps.onKeyUp?.(event);
   };
-  const itemFocusProps = nav.item(menu.menuIndex);
+  const itemFocusProps = nav.item(menuIndex);
   const finalProps = mergeComponentProps(callerProps, {
     ...interactionProps,
     onKeyDown: handleKeyDown,
@@ -267,20 +286,23 @@ export function MenubarTrigger(
     'aria-haspopup': 'menu',
     'aria-expanded': isOpen() ? 'true' : 'false',
     'aria-disabled': disabled ? 'true' : undefined,
-    'aria-controls': menu.contentId,
+    'aria-controls': menu.idAssociation.controlledContentId,
     'data-slot': 'menubar-trigger',
     'data-disabled': disabled ? 'true' : undefined,
     'data-state': isOpen() ? 'open' : 'closed',
     tabIndex: disabled ? -1 : itemFocusProps.tabIndex,
     onFocus: (event: FocusEvent) => {
       focusRepairProps.onFocus(event);
-      root.setCurrentTriggerIndex(menu.menuIndex);
+      root.setCurrentTriggerIndex(menuIndex);
     },
     onBlur: focusRepairProps.onBlur,
     onPointerEnter: () => {
-      if (!disabled && root.getOpenPath().length > 0) {
-        root.setCurrentTriggerIndex(menu.menuIndex);
-        root.setOpenPath(menu.path);
+      const switches = !disabled && root.getOpenPath().length > 0;
+      const path = [...menu.path];
+      pointerOpen.record(switches && !isOpen() ? path : null);
+      if (switches) {
+        root.setCurrentTriggerIndex(menuIndex);
+        root.setOpenPath(path);
       }
     },
   });
@@ -295,7 +317,7 @@ export function MenubarTrigger(
   if (typeof nativeId === 'function') {
     (finalProps as Record<string, unknown>).id = () => {
       const id = nativeId();
-      queueMicrotask(menu.idAssociation.sync);
+      queueMicrotask(() => menu.idAssociation.sync());
       return id;
     };
   }

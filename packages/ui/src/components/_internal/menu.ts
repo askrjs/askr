@@ -1,5 +1,12 @@
 import { getSignal, state } from '@askrjs/askr';
 import { createCollection } from '@askrjs/askr/foundations/structures';
+import {
+  compositeOrderRevision,
+  isDisabledByFieldset,
+  scheduleCompositeOrder,
+  setCompositeOrderHandle,
+  type CompositeOrderHandle,
+} from './composite-order';
 import { extractTextContent } from './jsx';
 
 export type MenuItemMetadata = {
@@ -23,7 +30,7 @@ const menuCollections = new Map<
   ReturnType<typeof createCollection<HTMLElement, MenuCollectionMetadata>>
 >();
 const menuCollectionRegistrations = new Map<
-  string,
+  string | object,
   {
     collection: ReturnType<
       typeof createCollection<HTMLElement, MenuCollectionMetadata>
@@ -42,20 +49,35 @@ const menuCollectionObservers = new WeakMap<
       mode: 'count' | 'full';
       notify: () => void;
       queued: boolean;
-      snapshot: Array<{ metadata: MenuCollectionMetadata; node: HTMLElement }>;
+      snapshot: { revision: number; items: MenuCollectionMetadata[] };
     }
   >
 >();
+
+/** A `<fieldset>` can disable an item's node without the item knowing. */
+function isItemDisabled(item: {
+  node: HTMLElement;
+  metadata: MenuCollectionMetadata;
+}): boolean {
+  return item.metadata.disabled || isDisabledByFieldset(item.node);
+}
 
 function getMenuCollectionSnapshot(
   collection: ReturnType<
     typeof createCollection<HTMLElement, MenuCollectionMetadata>
   >
 ) {
-  return collection
-    .items()
-    .slice()
-    .sort((left, right) => left.metadata.index - right.metadata.index);
+  return {
+    revision: compositeOrderRevision(collection),
+    items: collection
+      .items()
+      .map((item) =>
+        isItemDisabled(item) === item.metadata.disabled
+          ? item.metadata
+          : { ...item.metadata, disabled: true }
+      )
+      .sort((left, right) => left.index - right.index),
+  };
 }
 
 function isSameMenuCollectionSnapshot(
@@ -63,9 +85,10 @@ function isSameMenuCollectionSnapshot(
   right: ReturnType<typeof getMenuCollectionSnapshot>
 ) {
   return (
-    left.length === right.length &&
-    left.every((item, index) =>
-      isSameMenuCollectionMetadata(item.metadata, right[index]!.metadata)
+    left.revision === right.revision &&
+    left.items.length === right.items.length &&
+    left.items.every((item, index) =>
+      isSameMenuCollectionMetadata(item, right.items[index]!)
     )
   );
 }
@@ -73,9 +96,8 @@ function isSameMenuCollectionSnapshot(
 function menuCollectionSnapshotCount(
   snapshot: ReturnType<typeof getMenuCollectionSnapshot>
 ) {
-  return snapshot.reduce(
-    (count, item) =>
-      Math.max(count, item.metadata.setSize ?? item.metadata.index + 1),
+  return snapshot.items.reduce(
+    (count, item) => Math.max(count, item.setSize ?? item.index + 1),
     0
   );
 }
@@ -89,6 +111,16 @@ function notifyMenuCollectionObservers(
     []) {
     observer.notify();
   }
+}
+
+function schedulePageOrder(
+  collection: ReturnType<
+    typeof createCollection<HTMLElement, MenuCollectionMetadata>
+  >
+) {
+  scheduleCompositeOrder(collection, () =>
+    notifyMenuCollectionObservers(collection)
+  );
 }
 
 export function getMenuCollection(id: string) {
@@ -145,7 +177,7 @@ export function observeMenuCollection(
         // ordinary items a reorder can change keyboard targets at equal count.
         const unchanged =
           observer.mode === 'count' &&
-          nextSnapshot.some((item) => item.metadata.setSize !== undefined)
+          nextSnapshot.items.some((item) => item.setSize !== undefined)
             ? menuCollectionSnapshotCount(observer.snapshot) ===
               menuCollectionSnapshotCount(nextSnapshot)
             : isSameMenuCollectionSnapshot(observer.snapshot, nextSnapshot);
@@ -203,7 +235,7 @@ export function getMenuCollectionItems(
     .map((item) => ({
       index: item.metadata.index,
       setSize: item.metadata.setSize,
-      disabled: item.metadata.disabled,
+      disabled: isItemDisabled(item),
       value: item.metadata.value,
       text: item.metadata.text ?? '',
     }))
@@ -226,13 +258,14 @@ export function firstEnabledIndex(
 }
 
 export function registerCollectionNode(
-  key: string,
+  key: string | object,
   collection: ReturnType<
     typeof createCollection<HTMLElement, MenuCollectionMetadata>
   >,
   node: HTMLElement | null,
   metadata: MenuCollectionMetadata,
-  owner?: object
+  owner?: object,
+  order?: CompositeOrderHandle
 ) {
   const existing = menuCollectionRegistrations.get(key);
 
@@ -244,6 +277,7 @@ export function registerCollectionNode(
     menuCollectionRegistrations.delete(key);
     if (existing) {
       notifyMenuCollectionObservers(existing.collection);
+      schedulePageOrder(existing.collection);
     }
     return Boolean(existing);
   }
@@ -258,10 +292,15 @@ export function registerCollectionNode(
     !metadataChanged
   ) {
     existing.owner = owner;
+    setCompositeOrderHandle(existing.metadata, order);
+    // The node can have moved without its metadata changing.
+    schedulePageOrder(collection);
     return false;
   }
 
   existing?.unregister();
+  setCompositeOrderHandle(metadata, order);
+  schedulePageOrder(collection);
   menuCollectionRegistrations.set(key, {
     collection,
     metadata,

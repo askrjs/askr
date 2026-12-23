@@ -34,6 +34,12 @@ import {
   toggleDisclosureValue,
 } from '../_internal/disclosure';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
+import { createControlledPart } from '../_internal/controlled-part';
+import {
+  registerRenderedPartId,
+  setSsrIdAssociation,
+  ssrAttributeRootProps,
+} from '../_internal/ssr-id-association';
 import type {
   AccordionContentAsChildProps,
   AccordionContentProps,
@@ -56,11 +62,13 @@ import {
   readAccordionRootContext,
   type AccordionRootContextValue,
 } from './accordion.shared';
+import { createCompositeOrderHandle } from '../_internal/composite-order';
 import {
   claimVirtualCompositePlacement,
   resolveVirtualCompositePlacement,
   trackCompositeOrder,
   VirtualCompositeOwnerContext,
+  type CompositePlacement,
 } from '../_internal/virtual-composite';
 
 function getAsChildRef(children: unknown): Ref<HTMLElement> | undefined {
@@ -323,9 +331,7 @@ export function AccordionItem(props: AccordionItemProps): JSX.Element {
   const { children, disabled = false, ref, value, ...rest } = props;
   const root = readAccordionRootContext();
   const renderContext = readAccordionRenderContext();
-  const placement = state<{ index: number; setSize?: number }>({
-    index: -1,
-  })();
+  const placement = state<CompositePlacement>({ index: -1 })();
   const scopedVirtualPlacement = claimVirtualCompositePlacement(
     placement,
     renderContext.claimItemIndex,
@@ -341,11 +347,13 @@ export function AccordionItem(props: AccordionItemProps): JSX.Element {
     accordionId: root.accordionId,
     itemIndex,
     itemSetSize: scopedVirtualPlacement?.setSize ?? placement.setSize,
+    placement,
     itemValue: value,
     itemDisabled,
     itemId,
     triggerId,
     contentId,
+    controlled: createControlledPart(),
   };
   const finalProps = mergeProps(rest, {
     ref: composeRefs(ref, (node: HTMLDivElement | null) => {
@@ -367,7 +375,7 @@ export function AccordionItem(props: AccordionItemProps): JSX.Element {
   });
 
   return (
-    <AccordionItemContext value={itemContext}>
+    <AccordionItemContext value={itemContext} {...ssrAttributeRootProps}>
       <div {...finalProps}>{children}</div>
     </AccordionItemContext>
   );
@@ -428,6 +436,8 @@ export function AccordionTrigger(
   const root = readAccordionRootContext();
   const item = readAccordionItemContext();
   const collection = root.collection;
+  const orderHandle = createCompositeOrderHandle(item.placement);
+  const itemIndex = item.placement.order ?? item.itemIndex;
   const nav = rovingFocus({
     currentIndex: root.currentIndex,
     itemCount: Math.max(root.itemCount, 1),
@@ -453,12 +463,12 @@ export function AccordionTrigger(
             root.collapsible
           )
         );
-        root.setCurrentIndex(item.itemIndex);
+        root.setCurrentIndex(itemIndex);
       });
     },
     isNativeButton: !asChild,
   });
-  const itemFocusProps = nav.item(item.itemIndex);
+  const itemFocusProps = nav.item(itemIndex);
   const focusRepairProps = compositeItemFocusProps();
   const registrationOwner = {};
   const normalizedRest = { ...rest } as Record<string, unknown>;
@@ -470,6 +480,10 @@ export function AccordionTrigger(
     ref as Ref<HTMLElement>,
     childRef,
     (node: HTMLElement | null) => {
+      item.controlled.setTriggerNode(
+        node,
+        (rest as Record<string, unknown>)['aria-controls'] === undefined
+      );
       const nextPlacement = node
         ? resolveVirtualCompositePlacement(node)
         : null;
@@ -477,31 +491,31 @@ export function AccordionTrigger(
         item.itemIndex = nextPlacement.index;
         item.itemSetSize = nextPlacement.setSize;
       }
+      const virtual =
+        nextPlacement !== null || item.placement.virtualIdentity !== undefined;
+      const index = nextPlacement?.index ?? itemIndex;
       registerCompositeNode(
-        item.triggerId,
+        item.placement,
         collection,
         node,
         {
-          index: item.itemIndex,
+          index,
           setSize: item.itemSetSize,
           disabled: isDisabled,
           value: item.itemValue,
         },
-        registrationOwner
+        registrationOwner,
+        virtual ? undefined : orderHandle
       );
       repairFocusForDisabledItem({
         collection,
         disabled: isDisabled,
-        index: item.itemIndex,
+        index,
         loop: root.loop,
         node,
         setCurrentIndex: root.setCurrentIndex,
       });
-      restorePendingCollectionItemFocus(
-        root.pendingFocus,
-        item.itemIndex,
-        node
-      );
+      restorePendingCollectionItemFocus(root.pendingFocus, index, node);
     }
   );
   const finalProps = mergeProps(normalizedRest, {
@@ -510,13 +524,19 @@ export function AccordionTrigger(
     ref: triggerRef,
     id: item.triggerId,
     'data-slot': 'accordion-trigger',
-    'aria-controls': item.contentId,
+    'aria-controls': item.controlled.controlledContentId,
     'aria-expanded': open ? 'true' : 'false',
     'data-state': open ? 'open' : 'closed',
     'data-disabled': isDisabled ? 'true' : undefined,
     tabIndex: isDisabled ? -1 : 0,
     ...focusRepairProps,
   });
+  setSsrIdAssociation(
+    finalProps,
+    'aria-controls',
+    item.controlled.ssrContent,
+    (rest as Record<string, unknown>)['aria-controls'] === undefined
+  );
 
   if (asChild) {
     return (
@@ -555,9 +575,12 @@ export function AccordionContent(
   const open = isDisclosureValueOpen(root.type, root.value, item.itemValue);
   const motion = motionSurface(open, forceMount);
   const finalProps = mergeProps(rest, {
-    ref: asChild
-      ? resolveAsChildRef(children, ref as Ref<Element> | undefined)
-      : ref,
+    ref: composeRefs(
+      (asChild
+        ? resolveAsChildRef(children, ref as Ref<Element> | undefined)
+        : ref) as Ref<Element> | undefined,
+      (node: Element | null) => item.controlled.setContentNode(node)
+    ),
     id: item.contentId,
     role: 'region',
     'aria-labelledby': item.triggerId,
@@ -565,6 +588,12 @@ export function AccordionContent(
     'data-state': open ? 'open' : 'closed',
   });
   motion.bind(finalProps);
+  // Only rendered content is a target for the trigger's `aria-controls`.
+  registerRenderedPartId(
+    finalProps,
+    item.controlled.ssrContent,
+    motion.mounted
+  );
 
   return (
     <Presence present={motion.mounted}>

@@ -162,7 +162,41 @@ export async function createSiblingStage(target: string, label: string): Promise
   const resolved = path.resolve(target);
   const parent = path.dirname(resolved);
   await fs.mkdir(parent, { recursive: true });
-  return fs.mkdtemp(path.join(parent, `.${path.basename(resolved)}.${label}-`));
+  const stage = path.join(parent, `.${path.basename(resolved)}.${label}-${randomUUID()}`);
+  const existing = await fs.stat(resolved).catch((error: unknown) => {
+    if (isNodeError(error, "ENOENT")) return null;
+    throw error;
+  });
+  // `mkdir` follows the umask, unlike `mkdtemp`, and the stage is never more
+  // open than the directory it replaces.
+  await fs.mkdir(stage, existing ? { mode: 0o700 } : {});
+  // Set before the build, so that what it writes inherits the group. The owner
+  // must be able to fill the stage.
+  if (existing) await keepDirectoryAccess(existing, stage, 0o700);
+  return stage;
+}
+
+/**
+ * Gives `directory` the group and mode of the directory it stands in for. A
+ * group the user may not restore costs the setgid bit, not the build.
+ */
+async function keepDirectoryAccess(
+  replaced: { gid: number; mode: number },
+  directory: string,
+  ownerBits = 0,
+): Promise<void> {
+  // Windows has neither groups nor modes.
+  if (process.platform === "win32") return;
+  const current = await fs.stat(directory);
+  let mode = (replaced.mode & 0o7777) | ownerBits;
+  if (current.gid !== replaced.gid) {
+    try {
+      await fs.chown(directory, -1, replaced.gid);
+    } catch {
+      mode &= ~0o2000;
+    }
+  }
+  await fs.chmod(directory, mode);
 }
 
 /**
@@ -235,6 +269,11 @@ export async function swapStagedDirectoryLocked(stage: string, target: string): 
     await renameWithRetry(resolvedStage, resolvedTarget);
     return;
   }
+  // The published directory keeps the group and mode of the one it replaces.
+  await keepDirectoryAccess(
+    { gid: Number(hadTarget.gid), mode: Number(hadTarget.mode) },
+    resolvedStage,
+  );
   const backup = path.join(
     path.dirname(resolvedTarget),
     `.${path.basename(resolvedTarget)}.askr-backup-${randomUUID()}`,
@@ -294,9 +333,11 @@ export async function publishStagedDirectory(
   stage: string,
   target: string,
   expectedTarget?: DirectoryTargetSnapshot | null,
+  ensureReplaceable?: (target: string) => Promise<void>,
 ): Promise<void> {
   return withDirectoryTargetLock(target, async () => {
     if (expectedTarget !== undefined) await ensureTargetMatchesSnapshot(target, expectedTarget);
+    await ensureReplaceable?.(target);
     await swapStagedDirectoryLocked(stage, target);
   });
 }

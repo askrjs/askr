@@ -262,6 +262,21 @@ function generated(state: AuthState): Record<string, string> {
   };
 }
 
+type Edit = readonly [pattern: string | RegExp, replacement: string];
+
+// An edit that finds nothing would leave the starter half wired, so it fails.
+function applyEdits(relative: string, content: string, edits: readonly Edit[]): string {
+  return edits.reduce((result, [pattern, replacement]) => {
+    const found =
+      typeof pattern === "string" ? result.includes(pattern) : result.search(pattern) !== -1;
+    if (!found)
+      throw new Error(
+        `Cannot wire auth into ${relative}: expected to find ${pattern}. Nothing was written.`,
+      );
+    return result.replace(pattern, () => replacement);
+  }, content);
+}
+
 export async function planProviderAuth(
   root: string,
   provider: string,
@@ -334,61 +349,63 @@ export async function planProviderAuth(
         () => 'export { sessionAuth as routeAuth } from "../auth/client";\n',
       );
       await replace(routeFile, (content) =>
-        content
-          .replace("import { routeAuth }", "import { sessionAuth }")
-          .replace("'./routes/auth-config'", "'./auth/client'")
-          .replace("auth: routeAuth", "auth: sessionAuth"),
+        applyEdits(routeFile, content, [
+          ["import { routeAuth }", "import { sessionAuth }"],
+          [/(["'])\.\/routes\/auth-config\1/, '"./auth/client"'],
+          ["auth: routeAuth", "auth: sessionAuth"],
+        ]),
       );
       await replace(
         "src/pages/auth/login.tsx",
         () => 'export { default } from "../../auth/login";\n',
       );
       await replace("src/components/app-header.tsx", (content) =>
-        content
-          .replace(
+        applyEdits("src/components/app-header.tsx", content, [
+          [
             /import \{ signOut \} from ["']\.\.\/lib\/mock-data["'];/,
             'import { sessionAuth } from "../auth/client";',
-          )
-          .replace("onSelect={() => {", "onSelect={async () => {")
-          .replace("signOut();", "await sessionAuth.logout();")
-          .replace(
+          ],
+          ["onSelect={() => {", "onSelect={async () => {"],
+          ["signOut();", "await sessionAuth.logout();"],
+          [
             "Session state is now cleared from local storage.",
             "The server session is now signed out.",
-          ),
+          ],
+        ]),
       );
       await replace("src/lib/mock-data.ts", (content) =>
-        content
-          .replace(/const sessionStorageKey = ["']startkit:session["'];\n/, "")
-          .replace(/let sessionEmail: string \| null = null;\n/, "")
-          .replace(/\s+sessionEmail = readStorage\(sessionStorageKey\) \?\? sessionEmail;\n/, "")
-          .replace(
+        applyEdits("src/lib/mock-data.ts", content, [
+          [/const sessionStorageKey = ["']startkit:session["'];\n/, ""],
+          [/let sessionEmail: string \| null = null;\n/, ""],
+          [/\s+sessionEmail = readStorage\(sessionStorageKey\) \?\? sessionEmail;\n/, "\n"],
+          [
             /export function isAuthenticated\(\): boolean \{[\s\S]*?(?=export async function getDashboardData)/,
             "",
-          )
-          .replace("  signOut();\n", ""),
+          ],
+          ["  signOut();\n", ""],
+        ]),
       );
       await replace("tests/resources.test.ts", (content) =>
-        content
-          .replace("  isAuthenticated,\n", "")
-          .replace("  signIn,\n", "")
-          .replace("  signOut,\n", "")
-          .replace(/\n  it\('should sign in and sign out session state',[\s\S]*?\n  \}\);/, ""),
+        applyEdits("tests/resources.test.ts", content, [
+          ["  isAuthenticated,\n", ""],
+          ["  signIn,\n", ""],
+          ["  signOut,\n", ""],
+          [/\n {2}it\(["']should sign in and sign out session state["'],[\s\S]*?\n {2}\}\);\n/, ""],
+        ]),
       );
     } else if (template === "spa") {
       await replace(
         routeFile,
         (content) =>
           'import { requireAnonymous, requireUser } from "@askrjs/auth";\nimport { sessionAuth } from "../auth/client";\n' +
-          content
-            .replace(
+          applyEdits(routeFile, content, [
+            [
               "group({ layout: AuthLayout }",
               "group({ layout: AuthLayout, auth: requireAnonymous() }",
-            )
-            .replace(
-              "group({ layout: AppLayout }",
-              "group({ layout: AppLayout, auth: requireUser() }",
-            )
-            .replace(/\n\}\);\s*$/, "\n}, { auth: sessionAuth });\n"),
+            ],
+            ["group({ layout: AppLayout }", "group({ layout: AppLayout, auth: requireUser() }"],
+            [/\n\}\);\s*$/, "\n}, { auth: sessionAuth });\n"],
+          ]),
       );
       await replace(
         "src/pages/auth/login.tsx",
@@ -398,69 +415,72 @@ export async function planProviderAuth(
         "src/pages/app/_layout.tsx",
         (content) =>
           'import { ProviderLogoutButton } from "../../auth/login";\n' +
-          content
-            .replace(
-              /<NavLink href="\/" match="exact">[\s\S]*?<\/NavLink>/,
-              "<ProviderLogoutButton />",
-            )
-            .replace("  LogOutIcon,\n", ""),
+          applyEdits("src/pages/app/_layout.tsx", content, [
+            [/<NavLink href="\/" match="exact">[\s\S]*?<\/NavLink>/, "<ProviderLogoutButton />"],
+            [/\bLogOutIcon,\s*/, ""],
+          ]),
       );
     } else {
       const authImports =
         template === "full-stack"
           ? 'import { requireAnonymous, requireUser } from "@askrjs/auth";\n'
           : 'import { requireAnonymous } from "@askrjs/auth";\n';
+      const edits: Edit[] = [
+        [
+          "createRouteRegistry(() => {",
+          'createRouteRegistry(() => {\n  route("/login", ProviderLoginPage, { auth: requireAnonymous() });',
+        ],
+        [/\n\}\);\s*$/, "\n}, { auth: sessionAuth });\n"],
+      ];
+      if (template === "full-stack")
+        edits.push([
+          "group({ layout: AppLayout }",
+          "group({ layout: AppLayout, auth: requireUser() }",
+        ]);
       await replace(
         routeFile,
         (content) =>
           authImports +
           'import { sessionAuth } from "./auth/client";\nimport ProviderLoginPage from "./auth/login";\n' +
-          content
-            .replace(
-              "createRouteRegistry(() => {",
-              'createRouteRegistry(() => {\n  route("/login", ProviderLoginPage, { auth: requireAnonymous() });',
-            )
-            .replace(
-              template === "full-stack" ? "group({ layout: AppLayout }" : "__no_change__",
-              "group({ layout: AppLayout, auth: requireUser() }",
-            )
-            .replace(/\n\}\);\s*$/, "\n}, { auth: sessionAuth });\n"),
+          applyEdits(routeFile, content, edits),
       );
     }
     const serverFile = template === "full-stack" ? "src/server/app.ts" : "src/entry-server.tsx";
     if (template === "full-stack") {
       await replace(serverFile, (content) =>
-        content
-          .replace(
+        applyEdits(serverFile, content, [
+          [
             'import { createAuth } from "@askrjs/auth";',
             'import { providerAuth } from "../auth/server";',
-          )
-          .replace('  const development = process.env.NODE_ENV !== "production";\n', "")
-          .replace(/        if \(development\) \{[\s\S]*?\n        \}\n/, "")
-          .replace(
+          ],
+          ['  const development = process.env.NODE_ENV !== "production";\n', ""],
+          [/        if \(development\) \{[\s\S]*?\n        \}\n/, ""],
+          [
             /    auth: \{\n      resolver: createAuth\(\{[\s\S]*?\n    \},/,
             "    auth: providerAuth(),",
-          )
-          .replace('ctx.auth.session?.id ?? "anonymous"', 'ctx.auth.principal?.id ?? "anonymous"'),
+          ],
+          ['ctx.auth.session?.id ?? "anonymous"', 'ctx.auth.principal?.id ?? "anonymous"'],
+        ]),
       );
       await replace(
         "src/pages/home.tsx",
         (content) =>
           'import { ProviderLogoutButton } from "../auth/login";\n' +
-          content.replace(
-            /      <form method="post" action="\/api\/session">[\s\S]*?      <\/form>/,
-            "      <ProviderLogoutButton />",
-          ),
+          applyEdits("src/pages/home.tsx", content, [
+            [
+              /      <form method="post" action="\/api\/session">[\s\S]*?      <\/form>/,
+              "      <ProviderLogoutButton />",
+            ],
+          ]),
       );
     } else if (template === "ssr") {
       await replace(
         serverFile,
         (content) =>
           'import { providerAuth } from "./auth/server";\n' +
-          content.replace(
-            "  pages: pageRegistry,",
-            "  pages: pageRegistry,\n  auth: providerAuth(),",
-          ),
+          applyEdits(serverFile, content, [
+            ["  pages: pageRegistry,", "  pages: pageRegistry,\n  auth: providerAuth(),"],
+          ]),
       );
     } else {
       if (
@@ -478,40 +498,36 @@ export async function planProviderAuth(
           await fs.readFile(path.join(await findTemplateDir("ssr"), "server.ts"), "utf8"),
         ),
       );
+      const hydration =
+        "if (root.hasChildNodes()) {\n  await hydrateSPA({ root, registry: pageRegistry });\n} else {\n  await createSPA({ root, registry: pageRegistry });\n}";
       await replace("src/main.tsx", (content) =>
-        (() => {
-          const withHydrationImport = content.replace(
-            "import { createSPA }",
-            "import { createSPA, hydrateSPA }",
-          );
-          const hydration =
-            "if (root.hasChildNodes()) {\n  await hydrateSPA({ root, registry: pageRegistry });\n} else {\n  await createSPA({ root, registry: pageRegistry });\n}";
-          return template === "spa"
-            ? withHydrationImport.replace(
+        applyEdits("src/main.tsx", content, [
+          ["import { createSPA }", "import { createSPA, hydrateSPA }"],
+          template === "spa"
+            ? [
                 /await createSPA\(\{\s*root: document\.getElementById\(["']app["']\)!?,\s*registry: pageRegistry,?\s*\}\);/,
                 `const root = document.getElementById("app");\nif (!root) throw new Error("Missing #app root element.");\n\n${hydration}`,
-              )
-            : withHydrationImport.replace(
-                "await createSPA({ root, registry: pageRegistry });",
-                hydration,
-              );
-        })(),
+              ]
+            : ["await createSPA({ root, registry: pageRegistry });", hydration],
+        ]),
       );
       await replace("index.html", (content) =>
-        content
-          .replace("</head>", "  <!--askr-head-->\n  </head>")
-          .replace('<div id="app"></div>', '<div id="app"><!--askr-app--></div>'),
+        applyEdits("index.html", content, [
+          ["</head>", "  <!--askr-head-->\n  </head>"],
+          ['<div id="app"></div>', '<div id="app"><!--askr-app--></div>'],
+        ]),
       );
       await replace(
         "vite.config.ts",
         (content) =>
           'import { askrServer } from "@askrjs/vite/server";\n' +
-          content
-            .replace(
+          applyEdits("vite.config.ts", content, [
+            [
               "plugins: [askr()]",
               'plugins: [askr(), askrServer({ entry: "./src/entry-server.tsx" })]',
-            )
-            .replace("build: {", "build: {\n    manifest: true,"),
+            ],
+            ["build: {", "build: {\n    manifest: true,"],
+          ]),
       );
     }
     if (template === "ssr" || template === "full-stack") {

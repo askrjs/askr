@@ -8,6 +8,7 @@ import readline from "node:readline";
 import { findTemplateDir } from "../template-path";
 import { planProviderAuth, providerAuthSelection, providerAuthTemplate } from "../generate/auth";
 import { writeFileChanges } from "../file-changes";
+import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 import {
   createSiblingStage,
@@ -1107,11 +1108,6 @@ export async function runCreateCli(
   return 0;
 }
 
-async function main(): Promise<void> {
-  const code = await runCreateCli(process.argv.slice(2));
-  process.exit(code);
-}
-
 if (isDirectExecution(import.meta.url)) {
-  void main();
+  void runAndExit(() => runCreateCli(process.argv.slice(2)));
 }

@@ -43,8 +43,12 @@ export function createDebouncer(
   call(thisArg: unknown, args: unknown[]): void;
   cancel(): void;
   flush(): void;
+  /** Change the delay and edges used by later calls. */
+  update(ms: number, options?: DebounceOptions): void;
+  /** True when no timer is running. */
+  idle(): boolean;
 } {
-  const { leading = false, trailing = true } = options || {};
+  let { leading = false, trailing = true } = options || {};
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   let lastArgs: unknown[] | null = null;
   let lastThis: unknown = null;
@@ -72,6 +76,12 @@ export function createDebouncer(
   };
 
   return {
+    update(nextMs, next) {
+      ms = nextMs;
+      leading = next?.leading ?? false;
+      trailing = next?.trailing ?? true;
+    },
+    idle: () => timeoutId === null,
     call(thisArg, args) {
       const windowActive = timeoutId !== null;
       clearTimer();
@@ -110,8 +120,15 @@ export function createThrottler(
   invoke: Invoke,
   ms: number,
   options?: ThrottleOptions
-): { call(thisArg: unknown, args: unknown[]): void; cancel(): void } {
-  const { leading = true, trailing = true } = options || {};
+): {
+  call(thisArg: unknown, args: unknown[]): void;
+  cancel(): void;
+  /** Change the interval and edges used by later calls. */
+  update(ms: number, options?: ThrottleOptions): void;
+  /** True when no timer is running and no window is open. */
+  idle(): boolean;
+} {
+  let { leading = true, trailing = true } = options || {};
   let lastCallTime: number | null = null;
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   let lastArgs: unknown[] | null = null;
@@ -125,6 +142,14 @@ export function createThrottler(
   };
 
   return {
+    update(nextMs, next) {
+      ms = nextMs;
+      leading = next?.leading ?? true;
+      trailing = next?.trailing ?? true;
+    },
+    idle: () =>
+      timeoutId === null &&
+      (lastCallTime === null || Date.now() - lastCallTime >= ms),
     call(thisArg, args) {
       const callTime = Date.now();
       const timeSinceLastCall =

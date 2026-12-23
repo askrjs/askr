@@ -41,6 +41,8 @@ const expectedPackFiles = [
   'dist/components/monaco-editor/monaco-editor.js.map',
   'dist/components/monaco-editor/monaco-editor.types.d.ts',
   'dist/components/monaco-editor/monaco-editor.types.d.ts.map',
+  'dist/components/monaco-editor/owned-models.js',
+  'dist/components/monaco-editor/owned-models.js.map',
   'dist/components/monaco-editor/index.d.ts.map',
   'dist/components/monaco-editor/index.js.map',
   'dist/explicit.d.ts',

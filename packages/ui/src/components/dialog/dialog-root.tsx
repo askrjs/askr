@@ -22,7 +22,10 @@ import {
 } from './dialog.shared';
 import type { DialogProps } from './dialog.types';
 import { OverlayPortalHost } from '../_internal/overlay-portal-host';
-import { syncIdAssociation } from '../_internal/id-association';
+import {
+  controlledPartId,
+  syncControlsAssociation,
+} from '../_internal/id-association';
 import {
   createSsrIdRegistration,
   ssrAttributeRootProps,
@@ -111,7 +114,7 @@ export function Dialog(props: DialogProps) {
   const descriptionId = resolvePartId(dialogId, 'description');
   const ssrTitle = state(createSsrIdRegistration())();
   const ssrDescription = state(createSsrIdRegistration())();
-  const ssrContent = state(createSsrIdRegistration(contentId))();
+  const ssrContent = state(createSsrIdRegistration())();
   const contentAssociations = state({
     title: true,
     description: true,
@@ -124,29 +127,23 @@ export function Dialog(props: DialogProps) {
   const triggerNodeOwner = {};
   const contentNodeOwner = {};
   const position: DialogPositionOptions = resolveDialogPositionOptions();
-  const syncLabelAttributes = () => {
+  const syncLabelAttributes = (detached?: boolean) => {
     syncDialogLabelAttributes(
       overlayNodes.content,
       overlayNodes.title,
       overlayNodes.description,
       contentAssociations
     );
-    if (
-      contentAssociations.controls &&
-      overlayNodes.trigger &&
-      overlayNodes.content?.isConnected
-    ) {
-      syncIdAssociation(
-        overlayNodes.trigger,
-        overlayNodes.content,
-        'aria-controls',
-        contentAssociations.controls
-      );
-    }
+    syncControlsAssociation(
+      overlayNodes.trigger,
+      overlayNodes.content,
+      contentAssociations.controls,
+      detached
+    );
   };
-  const syncLabelAttributesSoon = () => {
-    syncLabelAttributes();
-    scheduleDialogPortalSync(syncLabelAttributes);
+  const syncLabelAttributesSoon = (detached?: boolean) => {
+    syncLabelAttributes(detached);
+    scheduleDialogPortalSync(() => syncLabelAttributes());
   };
   const withCommittedIdSync = (
     registration: SsrIdRegistration
@@ -184,10 +181,7 @@ export function Dialog(props: DialogProps) {
     ssrTitle: withCommittedIdSync(ssrTitle),
     ssrDescription: withCommittedIdSync(ssrDescription),
     ssrContent: withCommittedIdSync(ssrContent),
-    getContentId: () =>
-      overlayNodes.content?.isConnected
-        ? overlayNodes.content.id || undefined
-        : ssrContent.cell.value,
+    getContentId: () => controlledPartId(overlayNodes.content, ssrContent.cell),
     getTitleId: () =>
       overlayNodes.title?.isConnected
         ? overlayNodes.title.id || undefined
@@ -226,7 +220,7 @@ export function Dialog(props: DialogProps) {
         contentAssociations.title = associations.title;
         contentAssociations.description = associations.description;
       }
-      syncLabelAttributesSoon();
+      syncLabelAttributesSoon(node === null);
     },
     syncPosition: () => {
       if (overlayNodes.content) {

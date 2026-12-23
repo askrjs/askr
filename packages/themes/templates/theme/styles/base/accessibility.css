@@ -106,6 +106,257 @@
     opacity: 0.75;
     backdrop-filter: none;
   }
+
+  /* Switches, progress and sliders draw their value with fills, which forced colors
+     replace with the page background. Draw those shapes in system colours. */
+  :where([data-slot="switch"]) {
+    forced-color-adjust: none;
+    background: Canvas;
+    border-color: ButtonText;
+  }
+
+  :where([data-slot="switch"])::after {
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  :where([data-slot="switch"][data-state="checked"]) {
+    background: Highlight;
+  }
+
+  :where([data-slot="switch"][data-state="checked"])::after {
+    background: HighlightText;
+  }
+
+  :where(
+    [data-slot="switch"]:where(
+      [data-disabled],
+      :disabled,
+      [aria-disabled="true"],
+      fieldset:disabled *
+    )
+  ) {
+    background: Canvas;
+    border-color: GrayText;
+  }
+
+  :where(
+    [data-slot="switch"]:where(
+      [data-disabled],
+      :disabled,
+      [aria-disabled="true"],
+      fieldset:disabled *
+    )
+  )::after {
+    background: GrayText;
+  }
+
+  :where(
+    [data-slot="switch"][data-state="checked"]:where(
+        [data-disabled],
+        :disabled,
+        [aria-disabled="true"],
+        fieldset:disabled *
+      )
+  ) {
+    background: GrayText;
+  }
+
+  :where(
+    [data-slot="switch"][data-state="checked"]:where(
+        [data-disabled],
+        :disabled,
+        [aria-disabled="true"],
+        fieldset:disabled *
+      )
+  )::after {
+    background: Canvas;
+  }
+
+  :where([data-slot="progress"], [data-slot="slider-track"]) {
+    forced-color-adjust: none;
+    border: 1px solid ButtonText;
+    background: Canvas;
+  }
+
+  :where([data-slot="progress-indicator"], [data-slot="slider-range"]) {
+    background: Highlight;
+  }
+
+  :where([data-slot="slider-thumb"]) {
+    border: 2px solid ButtonText;
+    background: Canvas;
+  }
+
+  :where([data-slot="slider-thumb"]):focus-visible {
+    outline-color: Highlight;
+  }
+
+  :where(
+    [data-slot="slider"][data-disabled] :is([data-slot="slider-track"], [data-slot="slider-thumb"])
+  ) {
+    border-color: GrayText;
+  }
+
+  :where([data-slot="slider"][data-disabled] [data-slot="slider-range"]) {
+    background: GrayText;
+  }
+
+  :where([data-slot="progress-circle"]) {
+    forced-color-adjust: none;
+    border: 1px solid ButtonText;
+    background: conic-gradient(Highlight var(--ak-progress-percentage), Canvas 0);
+  }
+
+  :where([data-slot="progress-circle"]:is([data-spinner="true"], [data-state="indeterminate"])) {
+    background: conic-gradient(Highlight 28%, Canvas 28%);
+  }
+
+  :where([data-slot="progress-circle-indicator"]) {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  /* The current or selected item differs only by fill and border colour, as toggles do. */
+  :where(
+    :is(.tab, [data-slot="tab"], .pill, [data-slot="pill"]):is(
+      [aria-current="page"],
+      [data-active="true"]
+    ),
+    :is(.nav-item, .navbar-item, [data-slot="nav-item"]):is(
+      [aria-current="page"],
+      [data-active="true"]
+    ),
+    [data-slot="tabs-trigger"]:is([data-state="active"], [data-active="true"]),
+    [data-slot="pagination-link"]:is([aria-current="page"], [data-active="true"]),
+    [data-slot="calendar-day"]:is(
+      [data-selected="true"],
+      [data-range-start="true"],
+      [data-range-middle="true"],
+      [data-range-end="true"]
+    ),
+    :is(.select-item, [data-slot="select-item"])[data-state="checked"],
+    [data-slot="command-item"]:is([data-selected="true"], [aria-selected="true"])
+  ) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: ButtonText;
+  }
+
+  /* Icons and badges inside the item follow its system colours. */
+  :where(
+      :is(.tab, [data-slot="tab"], .pill, [data-slot="pill"]):is(
+        [aria-current="page"],
+        [data-active="true"]
+      ),
+      :is(.nav-item, .navbar-item, [data-slot="nav-item"]):is(
+        [aria-current="page"],
+        [data-active="true"]
+      ),
+      [data-slot="tabs-trigger"]:is([data-state="active"], [data-active="true"]),
+      :is(.select-item, [data-slot="select-item"])[data-state="checked"],
+      [data-slot="command-item"]:is([data-selected="true"], [aria-selected="true"])
+    )
+    * {
+    background-color: transparent;
+    color: HighlightText;
+  }
+
+  /* Without forced adjustment the focus ring keeps its theme colour; use the system one. */
+  :where(
+    :is(.tab, .pill, .nav-item, .navbar-item),
+    :is(
+      [data-slot="tab"],
+      [data-slot="pill"],
+      [data-slot="nav-item"],
+      [data-slot="tabs-trigger"],
+      [data-slot="pagination-link"],
+      [data-slot="calendar-day"]
+    )
+  ):focus-visible {
+    outline-color: Highlight;
+  }
+
+  /* These rings sit inside the item, on its Highlight fill. */
+  :where(
+    :is(.select-item, [data-slot="select-item"])[data-state="checked"],
+    [data-slot="command-item"]:is([data-selected="true"], [aria-selected="true"])
+  ):focus-visible {
+    outline-color: HighlightText;
+  }
+
+  /* Disabled items stay grey. A disabled selection keeps a fill, in grey. */
+  :where(
+    :is(.tab, [data-slot="tab"], .pill, [data-slot="pill"], .nav-item, .navbar-item),
+    [data-slot="nav-item"],
+    [data-slot="tabs-trigger"],
+    [data-slot="pagination-link"],
+    [data-slot="calendar-day"],
+    :is(.select-item, [data-slot="select-item"]),
+    [data-slot="command-item"]
+  ):where(
+    :disabled,
+    [aria-disabled="true"],
+    [data-disabled]:not([data-disabled="false"]),
+    fieldset:disabled :not(fieldset > legend:first-of-type *)
+  ) {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+
+  :where(
+    :is(.tab, [data-slot="tab"], .pill, [data-slot="pill"]):is(
+      [aria-current="page"],
+      [data-active="true"]
+    ),
+    :is(.nav-item, .navbar-item, [data-slot="nav-item"]):is(
+      [aria-current="page"],
+      [data-active="true"]
+    ),
+    [data-slot="tabs-trigger"]:is([data-state="active"], [data-active="true"]),
+    [data-slot="pagination-link"]:is([aria-current="page"], [data-active="true"]),
+    [data-slot="calendar-day"]:is(
+      [data-selected="true"],
+      [data-range-start="true"],
+      [data-range-middle="true"],
+      [data-range-end="true"]
+    ),
+    :is(.select-item, [data-slot="select-item"])[data-state="checked"],
+    [data-slot="command-item"]:is([data-selected="true"], [aria-selected="true"])
+  ):where(
+    :disabled,
+    [aria-disabled="true"],
+    [data-disabled]:not([data-disabled="false"]),
+    fieldset:disabled :not(fieldset > legend:first-of-type *)
+  ) {
+    background: GrayText;
+    color: Canvas;
+  }
+
+  :where(
+      :is(.tab, [data-slot="tab"], .pill, [data-slot="pill"], .nav-item, .navbar-item),
+      [data-slot="nav-item"],
+      [data-slot="tabs-trigger"],
+      [data-slot="pagination-link"],
+      [data-slot="calendar-day"],
+      :is(.select-item, [data-slot="select-item"]),
+      [data-slot="command-item"]
+    ):where(
+      :disabled,
+      [aria-disabled="true"],
+      [data-disabled]:not([data-disabled="false"]),
+      fieldset:disabled :not(fieldset > legend:first-of-type *)
+    )
+    * {
+    color: inherit;
+  }
+
+  :where([data-slot="calendar-day"][data-today="true"]) {
+    text-decoration: underline;
+  }
 }
 
 @media print {

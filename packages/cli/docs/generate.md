@@ -31,9 +31,98 @@ rejected.
 
 Supported schemas include references, constants, enums, objects, arrays,
 `oneOf`, `anyOf`, `allOf`, nullable 3.0 schemas, and 3.1 type arrays such as
-`type: [string, 'null']`. Path-level parameters are inherited and operation-level
+`type: [string, 'null']`. Keywords such as `minLength`, `items` or `properties`
+beside an array of one type and `null` apply to values that are not `null`. Beside
+several other types, each such keyword has to fit all of them, so
+`[string, integer, 'null']` with `minLength` is rejected. `enum` and `const` also
+apply to `null`: it is accepted only when they list it. Path-level parameters are inherited and operation-level
 parameters override matching `(name, in)` pairs. Path template declarations are
 validated before code is written.
+
+A schema that holds only annotations, such as `{}`, is typed as `unknown` and
+accepts every value. A schema without `type` is otherwise accepted when it has
+`$ref`, `oneOf`, `anyOf`, `allOf`, `enum` or `const`, is read as an array when it
+has `items`, and as an object when it has `properties` or
+`additionalProperties`. Other schemas without `type`, such as
+`{ minLength: 1 }`, are rejected, as are empty `oneOf`, `anyOf` and `allOf`
+lists.
+
+`unevaluatedProperties: false` is supported beside `allOf` on a schema with
+`type: object`, which is what `askr openapi` writes for `schema.allOf` of objects
+that reject unknown keys. The members are objects and further `allOf` schemas,
+inline or referenced; `oneOf`, `anyOf`, `enum` and nullable members are
+rejected. A key is accepted when one member declares it, or has
+`additionalProperties` that accepts it. As with `schema.allOf` on the server, a
+member with `additionalProperties: false`, such as a referenced component, does
+not reject the keys of the other members. This is looser than JSON Schema, under
+which such a member would reject them.
+
+## Client method names
+
+The client method of an operation is its `operationId` when that is a JavaScript
+identifier of ASCII letters, digits, `_` and `$`. Otherwise every character that
+a JavaScript name cannot hold is removed and the letter after it is upper-cased:
+`users.list` becomes `usersList`, and `get-user` becomes `getUser`. A name that
+would start with a digit gets `_` in front. Generation stops, naming both ids,
+when two of them give the same name, and when one gives no name.
+
+When a schema has both declared properties and an `additionalProperties` schema,
+TypeScript needs one index signature that fits all of them. The generated type
+is the `additionalProperties` type itself when TypeScript finds that every
+declared property fits it. Otherwise it also lists the declared property types,
+and `undefined` for an optional property without `exactOptionalPropertyTypes`.
+The validator still checks each declared property with its own schema and every
+other property with `additionalProperties`.
+
+Some recursive schemas with `additionalProperties` still do not type-check, as
+before, or type-check but reject a valid value. A long object type that would be
+written twice is declared once, under a name that starts with `Shared$`.
+
+Types are named after component schemas in PascalCase. Operation types are named
+after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
+name or another operation's type gets a numbered suffix (`CreateUserBody_2`).
+Two component schemas whose PascalCase names are equal are rejected, as are
+schemas that refer to themselves without an object or array in between.
+
+A reference to part of a component schema, such as
+`#/components/schemas/User/properties/name`, gets the type of that part. It uses
+the component named after the part (`name`) when the two are identical.
+
+A schema from another document is named after the last part of its reference.
+If another schema already has that name, it gets a number (`User2`). The first one
+that is identical to the root component of its name uses that component instead,
+and any further copy is numbered.
+
+## Formats
+
+A `format` never stops generation. In OpenAPI 3.1 and JSON Schema it is an
+annotation, so the generator checks the formats it knows and leaves the others
+out.
+
+| Schema              | `format`                                                             | Generated type        | Checked at run time         |
+| ------------------- | -------------------------------------------------------------------- | --------------------- | --------------------------- |
+| `string`            | `uuid`, `email`, `uri`, `uri-reference`, `date`, `date-time`, `byte` | `string`              | Yes                         |
+| `string`            | `binary`                                                             | `string`              | Any string                  |
+| `integer`, `number` | `int32`, `int64`, `float`, `double`                                  | `number`              | No range or precision check |
+| Any                 | Any other                                                            | As without the format | No                          |
+
+For each different format outside this table's first three rows, `askr generate`
+prints one warning that names the first place where it occurs. The same applies
+to `contentEncoding` and `contentMediaType`, which are not checked either.
+Warnings go to standard error and the exit code stays 0. With `--json` they are
+in the `warnings` array of the result instead, so standard output stays one JSON
+value. A known format on another type, such as `int64` on a string, is ignored
+without a warning. A checked format beside `$ref`, `oneOf`, `anyOf` or `allOf`
+is not checked and gets a warning. Warnings escape control and direction
+characters and shorten long names.
+
+Branches of a `oneOf` that differ only in what is not checked, such as two
+strings with the formats `ipv4` and `ipv6`, accept the same values. They are
+validated as `anyOf`, because `oneOf` would reject every one of them. Branches are
+compared through their references, exactly, also for recursive components.
+
+`uri-reference` needs an `@askrjs/schema` release that implements it, which is
+newer than 0.7.0. Update it together with the CLI.
 
 Generated JSON clients require `@askrjs/fetch` and `@askrjs/schema` at runtime. The client validates JSON request bodies before transport and validates JSON success and error responses when decoding. Generation reports unsupported validation keywords at their schema pointers. Read-only and write-only properties follow the direction of use, including through component references.
 
@@ -43,6 +132,12 @@ array buffers. Callbacks, webhooks, cookie parameters, response links, and
 patterned `2XX` response keys are intentionally rejected with JSON-pointer
 diagnostics because the current `@askrjs/fetch` descriptor contract has no
 equivalent representation.
+
+An operation needs a 2xx response. One that has none and answers with a 3xx
+redirect, such as a sign-in or provider callback route, is left out of the
+client: it is meant to be opened as a page, by a link or a form. A call with
+`fetch` would follow the redirect and fail to decode the page it reached, also
+when the request worked. One warning names the operations left out.
 
 ## Adapter groups
 

@@ -65,13 +65,13 @@ test.describe('Collapsible — Determinism', () => {
       await expect(root.locator('button')).toHaveAttribute('aria-expanded');
     });
 
-    test('should always include aria-controls on trigger', async ({
+    test('should not name missing content in aria-controls', async ({
       render,
       root,
     }) => {
       await render('ariaPresenceClosed');
 
-      await expect(root.locator('button')).toHaveAttribute('aria-controls');
+      await expect(root.locator('button')).not.toHaveAttribute('aria-controls');
     });
 
     test('should always include id on content when mounted', async ({

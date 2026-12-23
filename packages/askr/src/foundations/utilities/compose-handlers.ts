@@ -24,6 +24,8 @@
  *    Args are readonly to prevent mutation. Return type matches input.
  */
 
+import { composeTakeOver } from '../../common/listener-takeover';
+
 /** Options for {@link composeHandlers}. */
 export interface ComposeHandlersOptions {
   /**
@@ -65,7 +67,7 @@ export function composeHandlers<A extends readonly unknown[]>(
   // Composition path: both handlers exist
   const checkDefaultPrevented = options?.checkDefaultPrevented !== false;
 
-  return function composed(...args: A) {
+  const composed = function composed(...args: A) {
     first(...args);
 
     if (checkDefaultPrevented && isDefaultPrevented(args[0])) {
@@ -74,6 +76,8 @@ export function composeHandlers<A extends readonly unknown[]>(
 
     second(...args);
   } as (...args: A) => void;
+  composeTakeOver(composed, first, second);
+  return composed;
 }
 
 // Stable no-op for fast path

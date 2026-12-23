@@ -56,8 +56,15 @@ These are documentation groupings only.
   rendering standalone DOM.
 - Select uses `SelectItemText` as the text slot used by `SelectItem` for
   labeling and styling.
+- `AvatarImage` shows once its image has loaded, including an image that loaded
+  or failed before the page hydrated. `onLoadingStatusChange` receives `loaded`
+  or `error` once each time the outcome of the current `src` and `srcset`
+  changes. A `loading="lazy"` image is fetched when the avatar nears the
+  viewport; its host must have a box, which the fallback normally provides.
 - `DebouncedInput` wraps `Input` for search and filter surfaces that need a
-  settled value callback.
+  settled value callback. Its `onInput` is called from a closure, so create an
+  event wrapper for it once; see
+  [Event wrappers and rerenders](../../askr/docs/reference/fx.md#event-wrappers-and-rerenders).
 - `ToastAction` closes a toast after a custom user action; `ToastClose` is the
   explicit dismiss control.
 - `AlertDialogAction` and `AlertDialogCancel` intentionally alias
@@ -187,6 +194,9 @@ Use stable `key` props for array-mapped children and a stable `by` selector for
 `<For>`. Dynamically reordered `MenubarMenu` children should also provide a
 stable, unique `value`; it preserves each menu's trigger, content, and portal
 identity as its position changes. Duplicate sibling values are rejected.
+
+Keyboard order follows the order of the items on the page, not the order they
+render in. Virtualized items take their position from their row instead.
 
 ## Virtualization
 

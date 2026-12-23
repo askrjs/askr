@@ -45,6 +45,70 @@ during a component render, or from a mounted component's `task()`, `watch()`
 callback, or event handler, these wrappers are cancelled when that component
 unmounts.
 
+### Event wrappers and rerenders
+
+Each call to `debounceEvent`, `throttleEvent`, or `rafEvent` makes a wrapper
+with its own timer. When a render puts a new wrapper directly into an event prop
+(`onInput={debounceEvent(200, save)}`) over an older one of the same kind on the
+same element, the new wrapper takes over that timer. Nothing changes until the
+render commits. A pending call runs the handler that received its event; the
+next event uses the new handler and replaces the pending call. A changed delay
+or edge option applies from the next event, and `cancel()` and `flush()` on the
+old or the new wrapper act on the same timer.
+
+A handler composed with `composeHandlers` or `mergeProps`, including the
+composition `@askrjs/ui` does for a DOM handler you pass to a component, keeps
+the timer too. When a rerender composes it differently, the timer moves only if
+there is exactly one wrapper of that kind before and after; otherwise the new
+wrappers start fresh. One case is
+not detected: if a wrapper of yours goes away in the same render that adds a
+component's own in its place, the new one takes over that timer.
+
+These components call your handler themselves and keep the timer in the same
+way:
+
+- `onClick` and `onPress` of `<Link>`.
+- `onClick` and `onPress` of `NavLink`, `Tab`, `Pill`, and `CommandPaletteLink`
+  from `@askrjs/themes`.
+- `onInput` of `DebouncedInput`, and `onScroll` of `VirtualList` and
+  `VirtualTable` without `asChild`, from `@askrjs/ui`.
+
+These do not take over, so a wrapper created on every render restarts its window
+on every render:
+
+- A wrapper called inside your own closure, such as
+  `onInput={(event) => { save(event); ... }}`.
+- `onScroll` of `VirtualList` and `VirtualTable` with `asChild`.
+- A prop that is `undefined` on some render: the listener is removed, so the
+  next wrapper starts fresh.
+- Component props that are not DOM event props: `onPress` of `Button`,
+  `ThemeToggle` and `AlertDialogTrigger`, and `onSelect`, `onValueChange`,
+  `onCheckedChange`, `onOpenChange`, `onDismiss`, `onPointerDownOutside`, and
+  `onRowClick`.
+
+In those cases create the wrapper once instead, and read current values through
+state getters inside it:
+
+```tsx
+const [query, setQuery] = state('');
+const [debounced] = state(debounceEvent(200, () => search(query())));
+const searchLater = debounced();
+
+return (
+  <input
+    value={query()}
+    onInput={(event) => {
+      searchLater(event);
+      setQuery((event.target as HTMLInputElement).value);
+    }}
+  />
+);
+```
+
+The timer belongs to the element, so an element reused for another item shares
+it: a new event there replaces the previous item's pending call. Give each item
+its own `key`, or call `flush()` before switching, to keep them apart.
+
 `scheduleTimeout`, `scheduleIdle`, and `scheduleRetry` throw when called during
 render. Call them from a mounted component's `task()`, `watch()` callback, or
 event handler: the pending work is then cancelled automatically when that

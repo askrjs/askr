@@ -144,6 +144,19 @@ event handlers (which already run in a batch), timers and promise callbacks.
 Nested batches flush only when the outermost one exits. It returns `fn`'s
 result, and queued work still flushes if `fn` throws.
 
+Neither `batch()` nor an event handler flushes while a render is being
+committed or a root is being torn down. A write made there, by a `ref` callback
+or by a handler that a DOM change runs at once (`focus()`, `blur`, `click()`), is
+rendered after the commit: all refs attach and lifecycle work is queued first,
+and a first render's `task()` and `watch()` callbacks see the updated DOM. Until
+then the DOM shows the previous content, so code in the same commit cannot read
+its own write back from it, even through `batch()`.
+
+If a render, `ref` or task fails after the first commit, the content stays
+mounted. `createSPA()` and `hydrateSPA()` report the error and resolve.
+`createIsland()` throws it, unless the failure follows a write that a handler or
+`batch()` made during the commit: it reports those.
+
 `untrack(fn)` does not relax the purity rules: a `state.set()` inside
 `untrack()` within a `derive()` or `selector()` is still rejected, because the
 derived computation is still the one running.

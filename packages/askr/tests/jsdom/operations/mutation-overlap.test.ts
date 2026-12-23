@@ -357,15 +357,17 @@ describe('overlapping mutations', () => {
     await expect(second).rejects.toBeDefined();
   });
 
-  it('should not let an older failed write roll back a newer success', async () => {
+  it('should let a guarded rollback keep a newer success to the same value', async () => {
     let value = 'original';
+    let rollbacks = 0;
     let rejectFirst!: (reason: Error) => void;
     const mutation = createMutation({
       optimistic: (next: string) => {
         const previous = value;
         value = next;
         return () => {
-          value = previous;
+          rollbacks += 1;
+          if (value === next) value = previous;
         };
       },
       action: (input: string) =>
@@ -381,6 +383,7 @@ describe('overlapping mutations', () => {
     rejectFirst(new Error('first failed'));
     await expect(first).rejects.toThrow('first failed');
 
+    expect(rollbacks).toBe(1);
     expect(value).toBe('second');
   });
 

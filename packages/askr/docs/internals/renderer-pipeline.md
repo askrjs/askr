@@ -165,6 +165,13 @@ lifetime ends, it clears the channel only if it is still the current writer.
 Applications stack several layers through one writer that owns the list (see
 [stacking layers](../core/rendering.md#stacking-layers)).
 
+A failure in the content goes to the boundaries of the writer, as it would if
+the writer had rendered it. Lifecycle, binding and update failures get there by
+ownership. A render failure unwinds through the host's ancestors instead, so
+each layer first hands it to the writer's boundaries. A layer is not a boundary
+itself: it catches nothing when no boundary of the writer accepts, and the
+error goes on to the boundaries around the host.
+
 Every application root provides and hosts the default portal, so its code is
 part of the core client bundle even when an app renders no `Portal`; the SSG
 hydration bundle check asserts this.

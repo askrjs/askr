@@ -23,6 +23,7 @@ import {
   isDisclosureValueOpen,
   toggleDisclosureValue,
 } from '../_internal/disclosure';
+import { createCompositeOrderHandle } from '../_internal/composite-order';
 import { resolvePartId } from '../_internal/id';
 import { isJsxElement } from '../_internal/jsx';
 import {
@@ -59,6 +60,10 @@ export function ToggleGroupItem(
     placement,
     renderContext.claimItemIndex,
     renderContext.virtualIdentity
+  );
+  const orderHandle = createCompositeOrderHandle(
+    placement,
+    root.scheduleItemsSync
   );
   const itemIndex = scopedVirtualPlacement?.index ?? placement.index;
   const itemId = resolvePartId(root.groupId, `item-${itemIndex}`);
@@ -118,7 +123,7 @@ export function ToggleGroupItem(
         }
         const resolvedIndex = virtualPlacement?.index ?? itemIndex;
         const changed = registerCompositeNode(
-          itemId,
+          placement,
           collection,
           node,
           {
@@ -127,7 +132,8 @@ export function ToggleGroupItem(
             disabled: isDisabled,
             value,
           },
-          registrationOwner
+          registrationOwner,
+          virtualPlacement ? undefined : orderHandle
         );
 
         if (changed) {

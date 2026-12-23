@@ -51,7 +51,11 @@ const model = monaco.editor.createModel(
 - Controlled parent rerenders retain the live editor host, so focus, selection,
   history, and completion state survive model-content callbacks. Actual component
   unmount remains the single disposal boundary.
-- Wrapper-owned `path` values (usage without a `model` prop) must be unique.
+- Without a `model` prop, the editor keeps a model for each `path` it has shown,
+  so returning to one restores its text, undo history and view. `value` is
+  written only when it changes, as an edit that can be undone. See
+  [switching files](./docs/askr-monaco.md#switching-files-with-path).
+- Wrapper-owned `path` values shown at the same time must be unique.
   Externally-owned models are exempt from this wrapper check; pass an existing
   Monaco model through `model={monaco.editor.getModel(uri)}` when sharing is
   intentional, and retain responsibility for its identity and disposal.

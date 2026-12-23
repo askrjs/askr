@@ -1,4 +1,6 @@
-import type { DatabaseAdapter, QueryOptions } from "./adapter";
+import type { SqlQuery } from "./sql";
+import { assertLockTimeout, UNQUEUED_READ, type UnqueuedReader } from "./migration-options";
+import type { DatabaseAdapter, MigrationLockHolder, QueryOptions } from "./adapter";
 import { normalizeDatabaseError } from "./errors";
 
 /** A single migration bundled into a {@link MigrationManifest} by codegen. */
@@ -40,14 +42,19 @@ export interface MigrationPlan {
 
 /** Progress notification emitted during {@link MigrationsApi.apply}. */
 export interface MigrationEvent {
-  readonly type: "lock-acquired" | "started" | "applied" | "failed" | "complete";
+  readonly type: "lock-waiting" | "lock-acquired" | "started" | "applied" | "failed" | "complete";
   readonly migration?: string;
+  /** How long the migration took, or how long the lock has been waited for. */
   readonly durationMs?: number;
+  /** With `lock-waiting`: who holds the lock, when the database can say. */
+  readonly holder?: MigrationLockHolder;
 }
 
 /** Options for {@link MigrationsApi.apply}. */
 export interface MigrationApplyOptions extends QueryOptions {
   readonly onEvent?: (event: MigrationEvent) => void;
+  /** The longest to wait for another runner's lock. Without it the wait has no limit. */
+  readonly lockTimeoutMs?: number;
 }
 
 /** Result of {@link MigrationsApi.apply}: the ids of migrations applied during that call. */
@@ -96,6 +103,13 @@ async function history(
   options: QueryOptions,
 ): Promise<readonly AppliedMigration[]> {
   await adapter.execute({ text: LEDGER_SQL, values: [] }, options);
+  return readLedger(adapter, options);
+}
+
+async function readLedger(
+  adapter: DatabaseAdapter,
+  options: QueryOptions,
+): Promise<readonly AppliedMigration[]> {
   const result = await adapter.execute<Record<string, unknown>>(
     {
       text: `SELECT "id", "parent", "checksum", "state", "started_at" AS "startedAt", "finished_at" AS "finishedAt", "duration_ms" AS "durationMs" FROM "_askr_migrations" ORDER BY "started_at", "id"`,
@@ -152,29 +166,56 @@ async function recordState(
     {
       text: `INSERT INTO "_askr_migrations" ("id", "parent", "checksum", "state", "started_at", "finished_at", "duration_ms")
 VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CASE WHEN $4 = 'applying' THEN NULL ELSE CURRENT_TIMESTAMP END, $5)
-ON CONFLICT ("id") DO UPDATE SET "state" = EXCLUDED."state", "finished_at" = EXCLUDED."finished_at", "duration_ms" = EXCLUDED."duration_ms"`,
+ON CONFLICT ("id") DO UPDATE SET "state" = EXCLUDED."state", "finished_at" = EXCLUDED."finished_at", "duration_ms" = EXCLUDED."duration_ms"
+WHERE "_askr_migrations"."state" <> 'applied'`,
       values: [migration.id, migration.parent, migration.checksum, state, durationMs],
     },
     options,
   );
 }
 
+/**
+ * Whether another runner recorded the migration since the plan was made. The lock prevents it,
+ * so this guards against a runner that does not take the same one, such as an older release.
+ */
+async function alreadyApplied(
+  transaction: DatabaseAdapter,
+  migration: BundledMigration,
+  options: QueryOptions,
+): Promise<boolean> {
+  const entry = (await readLedger(transaction, options)).find((row) => row.id === migration.id);
+  if (!entry) return false;
+  if (entry.state !== "applied") {
+    throw new Error(
+      `Migration ${entry.id} is ${entry.state}; inspect the database and run migration resolve.`,
+    );
+  }
+  if (entry.checksum !== migration.checksum) {
+    throw new Error(`Migration ${entry.id} checksum drift detected.`);
+  }
+  return true;
+}
+
+/** Returns false when there was nothing left to do. */
 async function applyOne(
   adapter: DatabaseAdapter,
   migration: BundledMigration,
   options: MigrationApplyOptions,
-): Promise<number> {
+): Promise<boolean> {
   const started = performance.now();
+  const transaction = options.signal === undefined ? {} : { signal: options.signal };
   options.onEvent?.({ type: "started", migration: migration.id });
   if (migration.transactional) {
-    await adapter.transaction(
-      async (transaction) => {
-        await executeScript(transaction, migration.sql, options);
-        await recordState(transaction, migration, "applied", performance.now() - started, options);
-      },
-      options.signal === undefined ? {} : { signal: options.signal },
-    );
+    const ran = await adapter.transaction(async (inside) => {
+      if (await alreadyApplied(inside, migration, options)) return false;
+      await executeScript(inside, migration.sql, options);
+      await recordState(inside, migration, "applied", performance.now() - started, options);
+      return true;
+    }, transaction);
+    if (!ran) return false;
   } else {
+    // Its script manages its own transactions, so only the migration lock covers this claim.
+    if (await alreadyApplied(adapter, migration, options)) return false;
     await recordState(adapter, migration, "applying", null, options);
     try {
       await executeScript(adapter, migration.sql, options);
@@ -188,7 +229,7 @@ async function applyOne(
   }
   const durationMs = performance.now() - started;
   options.onEvent?.({ type: "applied", migration: migration.id, durationMs });
-  return durationMs;
+  return true;
 }
 
 async function executeScript(
@@ -198,6 +239,26 @@ async function executeScript(
 ): Promise<void> {
   if (adapter.executeScript) await adapter.executeScript(sql, options);
   else await adapter.execute({ text: sql, values: [] }, options);
+}
+
+/** Whether a SQLite ledger already records every migration. Other databases always lock. */
+async function isSettled(adapter: DatabaseAdapter, manifest: MigrationManifest): Promise<boolean> {
+  const reader = adapter as DatabaseAdapter & UnqueuedReader;
+  if (adapter.dialect !== "sqlite" || !reader[UNQUEUED_READ]) return false;
+  try {
+    const ledger: Pick<DatabaseAdapter, "execute"> = {
+      async execute<Row>(query: SqlQuery) {
+        const rows = reader[UNQUEUED_READ]!(query) as Row[] | undefined;
+        if (!rows) throw new Error("The ledger cannot be read without waiting.");
+        return { rows, rowCount: rows.length };
+      },
+    };
+    const applied = await readLedger(ledger as DatabaseAdapter, {});
+    return buildPlan(manifest, applied).pending.length === 0;
+  } catch {
+    // No ledger yet, or a migration that is still running: decide under the lock.
+    return false;
+  }
 }
 
 export function createMigrationsApi(
@@ -218,23 +279,37 @@ export function createMigrationsApi(
       if (!adapter.migrationLock) {
         throw new Error("Migration apply requires dialect migration locking support.");
       }
+      assertLockTimeout(options.lockTimeoutMs);
+      // With nothing to do there is nothing to lock, so a read-only directory is no obstacle.
+      if (await isSettled(adapter, manifest)) {
+        options.onEvent?.({ type: "complete" });
+        return { applied: [] };
+      }
       try {
-        return await adapter.migrationLock(async (session) => {
-          options.onEvent?.({ type: "lock-acquired" });
-          const applied: string[] = [];
-          const plan = buildPlan(manifest, await history(session, options));
-          for (const migration of plan.pending) {
-            try {
-              await applyOne(session, migration, options);
-              applied.push(migration.id);
-            } catch (error) {
-              options.onEvent?.({ type: "failed", migration: migration.id });
-              throw error;
+        return await adapter.migrationLock(
+          async (session) => {
+            options.onEvent?.({ type: "lock-acquired" });
+            const applied: string[] = [];
+            const plan = buildPlan(manifest, await history(session, options));
+            for (const migration of plan.pending) {
+              try {
+                if (await applyOne(session, migration, options)) applied.push(migration.id);
+              } catch (error) {
+                options.onEvent?.({ type: "failed", migration: migration.id });
+                throw error;
+              }
             }
-          }
-          options.onEvent?.({ type: "complete" });
-          return { applied };
-        });
+            options.onEvent?.({ type: "complete" });
+            return { applied };
+          },
+          {
+            ...(options.signal ? { signal: options.signal } : {}),
+            ...(options.lockTimeoutMs === undefined
+              ? {}
+              : { lockTimeoutMs: options.lockTimeoutMs }),
+            onWait: (wait) => options.onEvent?.({ type: "lock-waiting", ...wait }),
+          },
+        );
       } catch (error) {
         throw normalizeDatabaseError(error);
       }

@@ -22,7 +22,16 @@ warnings. Use `vp lint --format json` for machine-readable diagnostics.
   checks token references in values and other literals. Other rules still run.
 - `askr/stable-render-call` enforces stable top-level calls for state, derived
   values, selectors, resources, lifecycle operations, actions, queries, and
-  mutations where the AST establishes a component render context.
+  mutations where the AST establishes a component render context. It reports a
+  call inside a condition or loop, and a call that an earlier `return`, a
+  labelled `break`, or a `throw` caught inside the function can skip. An uncaught
+  `throw` is not reported: it discards the render.
+
+  ```tsx
+  if (props.hidden) return null;
+  const count = state(0); // reported: move it above the return
+  ```
+
 - `askr/stable-control-boundary` reports statically resolved `defineScope()`
   calls created conditionally during rendering. `For`, `Show`, and `Case` are
   lazy controls and may be rendered conditionally.
@@ -95,10 +104,16 @@ warnings. Use `vp lint --format json` for machine-readable diagnostics.
 - `askr/route-path-syntax` mirrors the runtime's static path validation,
   including leading and duplicate slashes, complete `{name}` interpolation,
   non-empty unique parameter names, final named splats, and non-empty page
-  paths.
+  paths. A relative `route()` path is reported only when the call can be shown
+  to run outside every `page()` scope. A call whose parent cannot be traced,
+  such as one in a helper built by a factory, may be a child route.
 - `askr/route-scope-structure` follows named definitions and groups to report
   nested pages, duplicate page indexes, and absolute child routes. A proven
   child-route leading slash has a safe fix.
+- Route path fixes are offered only when the result is certain. A leading slash
+  is added or removed only when every use of the call's enclosing functions is
+  visible and in the same scope. Exported helpers are reported without that fix.
+  `:name` is rewritten only when it is a whole segment.
 - `askr/link-contract` requires one unambiguous destination, rejects the
   runtime's unsafe URL schemes, and checks static `to(routeRef, { ... })`
   parameter objects against workspace route declarations. Dynamic objects and

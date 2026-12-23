@@ -2,7 +2,7 @@ import { lineHitShape } from "../../hit-index";
 import { curveWindow, downsamplePixelEnvelope } from "../../paths";
 import type { ResolvedScale } from "../../scales";
 import type { PlotKey } from "../../model";
-import type { HitRegion, SceneMark, ScenePoint } from "../../scene-model";
+import type { HitRegion, SceneBrushRows, SceneMark, ScenePoint } from "../../scene-model";
 import {
   SERIES_LINE_DASHES,
   emptyCompiled,
@@ -24,6 +24,7 @@ export function compileLines<Row>(
   scales: Readonly<Record<string, ResolvedScale>>,
   plotArea: { x: number; y: number; width: number; height: number },
   startOrder: number,
+  brushable: boolean,
 ) {
   const xScale = scales[String(mark.props.xScale ?? "x")];
   const yScale = scales[String(mark.props.yScale ?? "y")];
@@ -33,6 +34,7 @@ export function compileLines<Row>(
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
   const visibleKeys: PlotKey[] = [];
+  const brushRows: SceneBrushRows[] = [];
   let groupIndex = 0;
   for (const data of groups.values()) {
     const seriesIndex = groupIndex;
@@ -100,6 +102,34 @@ export function compileLines<Row>(
           : resolveDash(mark.props.dash, "Line"),
     });
     marks.push(sceneMark);
+    // Thinned rows have no hit region, so the brush needs their positions.
+    if (brushable) {
+      const x = new Float64Array(data.length);
+      const y = new Float64Array(data.length);
+      const keys: PlotKey[] = [];
+      for (const segment of rawSegments) {
+        for (const point of segment) {
+          if (!pointInPlot(point.x, point.y, plotArea)) continue;
+          x[keys.length] = point.x;
+          y[keys.length] = point.y;
+          keys.push(point.key);
+        }
+      }
+      brushRows.push(
+        Object.freeze({
+          markOrdinal: mark.ordinal,
+          order: startOrder + hits.length,
+          radius: 0,
+          keys,
+          x,
+          y,
+          series: [data[0]!.series],
+          ...(keys.length > sceneMark.sourceKeys.length && {
+            thinned: [{ markId: sceneMark.id, start: 0, end: keys.length }],
+          }),
+        }),
+      );
+    }
     for (const segment of segments) {
       for (let pointIndex = 0; pointIndex < segment.length; pointIndex += 1) {
         const point = segment[pointIndex]!;
@@ -125,7 +155,7 @@ export function compileLines<Row>(
       }
     }
   }
-  return { marks, hits, visibleKeys: Object.freeze(visibleKeys) };
+  return { marks, hits, visibleKeys: Object.freeze(visibleKeys), brushRows };
 }
 
 export function clipPointsToPlotX(

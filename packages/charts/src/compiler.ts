@@ -12,6 +12,7 @@ import type {
   HitRegion,
   PlotScene,
   SceneAxis,
+  SceneBrushRows,
   SceneDiagnostic,
   SceneExportRow,
   SceneMark,
@@ -145,6 +146,8 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
   const visibleKeys = new Set<PlotKey>();
+  const brushRows: SceneBrushRows[] = [];
+  const brushable = options.descriptors.some((descriptor) => descriptor.kind === "Brush");
   const directExportMark =
     preparedMarks.length === 1 && preparedMarks[0]!.directSourceIdentity ? preparedMarks[0]! : null;
   const exportRowsByKey = directExportMark
@@ -172,7 +175,8 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
   let placeLabel: PlaceLabel | undefined;
   for (const prepared of layers) {
     if (automatic(prepared)) placeLabel ??= createLabelLayout(plotArea, hits, preparedMarks);
-    const rendered = compileMark(prepared, scales, plotArea, order, measure, placeLabel);
+    const rendered = compileMark(prepared, scales, plotArea, order, measure, placeLabel, brushable);
+    for (const rows of rendered.brushRows ?? []) brushRows.push(rows);
     if (prepared.kind === "Line" || prepared.kind === "Point") {
       const name = String(prepared.props.colorScale ?? "color");
       const symbols = legendSymbols.get(name) ?? new Map<string, LegendSymbol>();
@@ -202,7 +206,10 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
       for (const datum of prepared.data) {
         const existing = exportRowsByKey.get(datum.key);
         if (existing) {
-          Object.assign(existing.values, datum.values);
+          for (const [name, value] of Object.entries(datum.values)) {
+            // A mark without this channel must not erase another mark's value.
+            if (value !== undefined || !(name in existing.values)) existing.values[name] = value;
+          }
           for (const key of datum.sourceKeys) existing.sourceKeys.add(key);
         } else {
           exportRowsByKey.set(datum.key, {
@@ -293,6 +300,7 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
     grids: Object.freeze(grids),
     marks: Object.freeze(marks),
     hits: Object.freeze(hits),
+    ...(brushRows.length > 0 && { brushRows: Object.freeze(brushRows) }),
     legends: Object.freeze(legends),
     interactions,
     sourceRows,

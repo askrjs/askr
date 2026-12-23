@@ -2,6 +2,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 import { getCliVersion } from "./package-version";
 import { writeFileChanges } from "../file-changes";
@@ -228,7 +229,12 @@ function buildComponentName(segments: string[]): string {
 }
 
 function escapeJsxText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("{", "&#123;")
+    .replaceAll("}", "&#125;");
 }
 
 const RESERVED_IDENTIFIERS = new Set([
@@ -408,6 +414,15 @@ function toImportSpecifier(fromFile: string, toFile: string): string {
   return withoutExtension.startsWith(".") ? withoutExtension : `./${withoutExtension}`;
 }
 
+/** `ops-log` and `ops/log` share a name, and so may a page the file already imports. */
+function unusedName(name: string, content: string): string {
+  let candidate = name;
+  for (let suffix = 2; new RegExp(`\\b${candidate}\\b`).test(content); suffix += 1) {
+    candidate = `${name}${suffix}`;
+  }
+  return candidate;
+}
+
 function createUpdatedRouteFile(
   routeFileContent: string,
   options: { componentName: string; importSpecifier: string; routePath: string },
@@ -415,7 +430,8 @@ function createUpdatedRouteFile(
   const normalized = routeFileContent.replace(/\r\n/g, "\n");
   const importLine = `import ${options.componentName} from '${options.importSpecifier}';`;
   if (
-    normalized.includes(importLine) ||
+    normalized.includes(`from '${options.importSpecifier}';`) ||
+    normalized.includes(`from "${options.importSpecifier}";`) ||
     normalized.includes(`route('${options.routePath}',`) ||
     normalized.includes(`route("${options.routePath}",`)
   ) {
@@ -457,9 +473,9 @@ function renderPageFile(options: {
     "",
     `export default function ${options.componentName}() {`,
     "  return (",
-    '    <Stack gap="5">',
+    '    <Stack gap="lg">',
     '      <section class="page-heading">',
-    '        <Stack gap="2">',
+    '        <Stack gap="sm">',
     `          <Badge>${options.badge}</Badge>`,
     `          <h1>${escapeJsxText(options.title)}</h1>`,
     '          <p class="lead">',
@@ -476,7 +492,7 @@ function renderPageFile(options: {
     "          </CardDescription>",
     "        </CardHeader>",
     "        <CardContent>",
-    '          <Stack gap="3">',
+    '          <Stack gap="md">',
     "            <p>Start with a focused feature boundary instead of inline data fetching.</p>",
     "            <p>Prefer resource(), derive(), and For once the page takes on real state.</p>",
     "          </Stack>",
@@ -532,7 +548,7 @@ async function addPage(parsed: ParsedArgs, io: CliIo, writeChanges: WriteChanges
   }
 
   const title = parsed.title || toTitleCase(toWords(segments));
-  const componentName = buildComponentName(segments);
+  let componentName = buildComponentName(segments);
   let routePath = "";
   try {
     routePath = buildRoutePath(branch, segments, parsed.routePath);
@@ -546,6 +562,7 @@ async function addPage(parsed: ParsedArgs, io: CliIo, writeChanges: WriteChanges
   let updatedRoutes = "";
   try {
     routeFileContent = await fs.readFile(routesFile, "utf8");
+    componentName = unusedName(componentName, routeFileContent);
     updatedRoutes = createUpdatedRouteFile(routeFileContent, {
       componentName,
       importSpecifier,
@@ -887,11 +904,6 @@ export async function runAddCli(
   return 1;
 }
 
-async function main(): Promise<void> {
-  const code = await runAddCli(process.argv.slice(2));
-  process.exit(code);
-}
-
 if (isDirectExecution(import.meta.url)) {
-  void main();
+  void runAndExit(() => runAddCli(process.argv.slice(2)));
 }

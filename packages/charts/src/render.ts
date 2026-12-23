@@ -108,6 +108,7 @@ export function renderPlotScene<Row>(
     background?: string | null;
     hiddenSeries?: ReadonlySet<string>;
     selectedKeys?: ReadonlySet<PlotKey>;
+    selectedMarks?: ReadonlySet<string>;
   } = {},
 ): void {
   renderPlotChrome(context, scene, theme, options.background);
@@ -141,6 +142,8 @@ export function renderPlotMarks<Row>(
     clear?: boolean;
     hiddenSeries?: ReadonlySet<string>;
     selectedKeys?: ReadonlySet<PlotKey>;
+    /** Marks to highlight for selected rows that their own keys do not name. */
+    selectedMarks?: ReadonlySet<string>;
   } = {},
 ): void {
   context.save();
@@ -154,9 +157,10 @@ export function renderPlotMarks<Row>(
     if (mark.series && options.hiddenSeries?.has(mark.series)) continue;
     drawMark(context, mark, theme);
     if (
-      options.selectedKeys &&
-      (options.selectedKeys.has(mark.key) ||
-        (mark.sourceKeys ?? []).some((key) => options.selectedKeys?.has(key)))
+      options.selectedMarks?.has(mark.id) ||
+      (options.selectedKeys &&
+        (options.selectedKeys.has(mark.key) ||
+          (mark.sourceKeys ?? []).some((key) => options.selectedKeys?.has(key))))
     )
       drawSelectedMark(context, mark, theme);
   }

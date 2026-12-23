@@ -1288,6 +1288,22 @@ test("should ensure add action refuses registries that changed after it read the
   }
 });
 
+/** Mark hand-written files as the output of an earlier generation. */
+async function markAsGenerated(outputDir: string): Promise<void> {
+  await fs.mkdir(path.join(outputDir, ".askr"), { recursive: true });
+  await fs.mkdir(path.join(outputDir, "previous"), { recursive: true });
+  await fs.writeFile(path.join(outputDir, "previous/index.html"), "<main>previous</main>");
+  const route = { routeId: "/previous", path: "/previous", htmlHash: "00000000" };
+  await fs.writeFile(
+    path.join(outputDir, ".askr/ssg-manifest.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      seed: 12345,
+      routes: [{ ...route, filePath: "previous/index.html" }],
+    }),
+  );
+}
+
 test("should ensure runSsgCli prints help without requiring config", async () => {
   const { io, logs, errors } = createIo();
   const code = await runSsgCli(["--help"], undefined, io);
@@ -1310,6 +1326,7 @@ test("should ensure runSsgCli preserves live output when sitemap metadata fails"
   const output = path.join(root, "dist");
   await fs.mkdir(output);
   await fs.writeFile(path.join(output, "original.txt"), "original");
+  await markAsGenerated(output);
   try {
     const code = await runSsgCli(
       ["--config", "ssg.config.ts", "--output", "dist", "--incremental"],
@@ -1381,6 +1398,17 @@ test("should ensure concurrent SSG invocations publish only complete output tree
             const value = String((run += 1));
             await fs.writeFile(path.join(outputDir, "index.html"), value);
             await fs.writeFile(path.join(outputDir, "complete.txt"), value);
+            // The second build regenerates what the first one published.
+            await fs.writeFile(
+              path.join(outputDir, "metadata.json"),
+              JSON.stringify({
+                generatedAt: "2026-01-01T00:00:00.000Z",
+                totalRoutes: 1,
+                successful: 1,
+                failed: 0,
+                routes: [{ path: "/", filePath: "index.html", status: "success" }],
+              }),
+            );
             return {
               mode: "full",
               successful: 1,
@@ -1414,6 +1442,7 @@ test("should ensure concurrent incremental SSG builds do not discard a published
   const output = path.join(root, "dist");
   await fs.mkdir(path.join(output, "base"), { recursive: true });
   await fs.writeFile(path.join(output, "base/index.html"), "<main>base</main>");
+  await markAsGenerated(output);
   let arrivals = 0;
   let release!: () => void;
   const bothReady = new Promise<void>((resolve) => {
@@ -1681,6 +1710,7 @@ test("should ensure runSsgCli preserves the previous full output when sitemap ge
   await fs.writeFile(path.join(outputDir, "index.html"), "previous", "utf8");
   const { io, errors } = createIo();
 
+  await markAsGenerated(outputDir);
   try {
     const code = await runSsgCli(
       ["--config", "ssg.config.ts", "--output", outputDir],
@@ -1829,6 +1859,7 @@ test("should ensure runSsgCli preserves live output when a prefixed asset is mis
   await fs.writeFile(path.join(outputDir, "index.html"), "previous");
   const { io, errors } = createIo();
 
+  await markAsGenerated(outputDir);
   try {
     const code = await runSsgCli(
       ["--config", "ssg.config.ts", "--output", outputDir],
@@ -1880,6 +1911,7 @@ test("should ensure runSsgCli preserves live output when an output budget fails"
   await fs.writeFile(path.join(outputDir, "index.html"), "previous");
   const { io, errors } = createIo();
 
+  await markAsGenerated(outputDir);
   try {
     const code = await runSsgCli(
       ["--config", "ssg.config.ts", "--output", outputDir],
@@ -1929,6 +1961,7 @@ test("should ensure runSsgCli reports the complete staged result for incremental
   await fs.writeFile(path.join(outputDir, "old/index.html"), "<main>retained</main>");
   await fs.writeFile(path.join(outputDir, "assets/retained.js"), "export const retained = true;");
 
+  await markAsGenerated(outputDir);
   try {
     const code = await runSsgCli(
       ["--config", "ssg.config.ts", "--output", outputDir, "--incremental"],
@@ -1979,6 +2012,7 @@ test("should ensure runSsgCli removes a retained output report when reporting is
   await fs.writeFile(path.join(outputDir, "index.html"), "<main>retained</main>");
   await fs.writeFile(path.join(outputDir, ".askr/ssg-output.json"), "stale");
 
+  await markAsGenerated(outputDir);
   try {
     const code = await runSsgCli(
       ["--config", "ssg.config.ts", "--output", outputDir, "--incremental"],

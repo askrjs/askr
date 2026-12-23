@@ -1,14 +1,22 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { setMaxListeners } from "node:events";
 import type { Pool as PoolType, PoolConfig, QueryResult } from "pg";
 import type {
   DatabaseAdapter,
   DatabaseDriver,
   ExecutionResult,
+  MigrationLockHolder,
+  MigrationLockOptions,
   QueryOptions,
   TransactionOptions,
 } from "./adapter";
 import type { SqlQuery } from "./sql";
-import { CheckedOutClient } from "./postgres-client";
+import type { BufferedStream } from "./buffered-stream";
+import { CheckedOutClient, watchClients } from "./postgres-client";
 import { createPostgresTooling } from "./postgres-tooling";
+import { assertLockTimeout } from "./migration-options";
+import { waitForMigrationLock } from "./migration-lock";
+import { expectedOnAbort, SerialQueue } from "./serial-queue";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
 
 const MIGRATION_LOCK_KEY = "4707438161740729";
@@ -20,103 +28,208 @@ export interface PostgresOptions {
   readonly pool?: Omit<PoolConfig, "connectionString">;
 }
 
-function lazy(value: string | (() => string) | undefined, environment: string): string {
+const URLS = {
+  DATABASE_URL: { option: "url", use: "the application database" },
+  DATABASE_SHADOW_URL: {
+    option: "shadowUrl",
+    use: "a disposable database that generate, validate and migration create erase and rebuild",
+  },
+} as const;
+
+function lazy(value: string | (() => string) | undefined, environment: keyof typeof URLS): string {
   const result = typeof value === "function" ? value() : (value ?? process.env[environment]);
-  if (!result) throw new Error(`PostgreSQL requires ${environment} or an explicit lazy URL.`);
+  if (!result) {
+    const { option, use } = URLS[environment];
+    throw new Error(`PostgreSQL requires ${environment} or the ${option} option: ${use}.`);
+  }
   return result;
+}
+
+/** One level of a pinned connection: the session itself, a transaction, or a savepoint. */
+interface Scope {
+  readonly queue: SerialQueue;
+  readonly parent?: Scope | undefined;
+  readonly inTransaction: boolean;
+  active: boolean;
+  /** Aborted when this level or an enclosing one is abandoned: its callback failed. */
+  readonly ended: AbortSignal;
+  readonly end: AbortController;
+}
+const context = new AsyncLocalStorage<Scope>();
+
+function createScope(inTransaction: boolean, parent?: Scope): Scope {
+  const end = new AbortController();
+  const ended = parent ? AbortSignal.any([parent.ended, end.signal]) : end.signal;
+  // Every queued sibling listens, so the default limit would warn about a busy transaction.
+  setMaxListeners(0, ended);
+  return { queue: new SerialQueue(), parent, inTransaction, active: true, ended, end };
 }
 
 class PgAdapter implements DatabaseAdapter {
   readonly identity: string;
   private closed = false;
+  /** Streams that each hold a connection of their own from the pool. */
+  private readonly streams = new Set<BufferedStream<unknown>>();
   constructor(
     private readonly executor: { query(config: unknown): Promise<QueryResult> },
     identity: string,
     private readonly pool?: PoolType,
     private readonly client?: CheckedOutClient,
-    private readonly transactionDepth = 0,
+    private readonly scope = createScope(false),
   ) {
     this.identity = identity;
   }
 
+  /** The innermost open level, within this adapter's, that the current call comes from. */
+  private currentScope(): Scope {
+    let nearest: Scope | undefined;
+    for (let scope = context.getStore(); scope; scope = scope.parent) {
+      if (!scope.active) nearest = undefined;
+      else nearest ??= scope;
+      if (scope === this.scope) return nearest ?? scope;
+    }
+    return this.scope;
+  }
+
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) throw options.signal.reason;
-    const result = await this.executor.query({
-      text: query.text,
-      values: query.values,
-      ...(options.preparedName ? { name: options.preparedName } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
-    });
+    this.scope.ended.throwIfAborted();
+    const result = await this.request(
+      this.executor.query({
+        text: query.text,
+        values: query.values,
+        ...(options.preparedName ? { name: options.preparedName } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
+      }),
+    );
     return { rows: result.rows as Row[], rowCount: result.rowCount ?? result.rows.length };
   }
 
   async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
     if (options.signal?.aborted) throw options.signal.reason;
-    await this.executor.query({
-      text: sql,
-      ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
-    });
+    this.scope.ended.throwIfAborted();
+    await this.request(
+      this.executor.query({
+        text: sql,
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
+      }),
+    );
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
     if (options.signal?.aborted) throw options.signal.reason;
+    this.scope.ended.throwIfAborted();
     if (!this.client && !this.pool) throw new Error("PostgreSQL streaming requires a pool.");
-    const owned = this.client ? undefined : new CheckedOutClient(await this.pool!.connect());
+    const owned = this.client
+      ? undefined
+      : new CheckedOutClient(await this.request(this.pool!.connect()));
     const client = this.client ?? owned;
     if (!client) throw new Error("PostgreSQL streaming requires a pinned client.");
+    let abort: (() => void) | undefined;
+    let cursor: import("pg-query-stream");
+    let rows: BufferedStream<Row> | undefined;
+    const end = () => {
+      if (abort) options.signal?.removeEventListener("abort", abort);
+      if (rows) this.streams.delete(rows);
+      owned?.release();
+    };
     try {
       if (options.signal?.aborted) throw options.signal.reason;
       const { default: QueryStream } = await import("pg-query-stream");
       if (options.signal?.aborted) throw options.signal.reason;
-      const stream = client.startStream(new QueryStream(query.text, [...query.values]));
-      const abort = () => stream.destroy(options.signal?.reason);
+      cursor = new QueryStream(query.text, [...query.values]);
+      rows = await client.openStream<Row>(cursor, end, this.scope.ended);
+    } catch (error) {
+      owned?.release();
+      throw error;
+    }
+    try {
+      if (owned) {
+        this.streams.add(rows);
+        this.relieve();
+      }
+      abort = () => rows.stop(options.signal?.reason);
       options.signal?.addEventListener("abort", abort, { once: true });
       if (options.signal?.aborted) abort();
-      try {
-        for await (const row of stream) yield row as Row;
-        client.assertHealthy();
-      } catch (error) {
-        client.recordStatementFailure(error);
-        throw error;
-      } finally {
-        options.signal?.removeEventListener("abort", abort);
-        stream.destroy();
+      while (true) {
+        this.scope.ended.throwIfAborted();
+        const part = await rows.next();
+        if (part.done) return;
+        this.scope.ended.throwIfAborted();
+        if (options.signal?.aborted) throw options.signal.reason;
+        yield part.value;
       }
     } finally {
-      owned?.release();
+      await rows.close();
     }
   }
 
-  async transaction<T>(
+  /** Awaits a request that may queue for a pool connection which an open stream holds. */
+  private request<T>(pending: Promise<T>): Promise<T> {
+    this.relieve();
+    return pending;
+  }
+
+  /** Finishes reading root streams while the exhausted pool has requests waiting. */
+  private relieve(): void {
+    const pool = this.pool;
+    if (!pool || this.streams.size === 0 || pool.totalCount < pool.options.max) return;
+    const waiting = pool.waitingCount - pool.idleCount;
+    for (const stream of [...this.streams].slice(0, Math.max(waiting, 0))) void stream.drain();
+  }
+
+  transaction<T>(
     callback: (adapter: DatabaseAdapter) => Promise<T>,
     options: TransactionOptions = {},
   ): Promise<T> {
-    if (this.client && this.transactionDepth > 0) {
-      const savepoint = `askr_${Math.random().toString(36).slice(2)}`;
-      await this.client.query(`SAVEPOINT ${savepoint}`);
-      try {
-        const value = await callback(
-          new PgAdapter(
-            this.client,
-            this.identity,
-            undefined,
-            this.client,
-            this.transactionDepth + 1,
-          ),
-        );
-        await this.client.query(`RELEASE SAVEPOINT ${savepoint}`);
-        return value;
-      } catch (error) {
-        await this.client.cleanup(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-        await this.client.cleanup(`RELEASE SAVEPOINT ${savepoint}`);
-        throw error;
-      }
+    // Not `async`: the caller must get the promise that `queued` can mark as handled.
+    if (this.client) return this.queued(this.client, callback, options);
+    return this.pooled(callback, options);
+  }
+
+  private async pooled<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions,
+  ): Promise<T> {
+    if (!this.pool) throw new Error("PostgreSQL transactions require a pool.");
+    const owned = new CheckedOutClient(await this.request(this.pool.connect()));
+    try {
+      return await this.begin(owned, undefined, callback, options);
+    } finally {
+      owned.release();
     }
-    if (!this.client && !this.pool) throw new Error("PostgreSQL transactions require a pool.");
-    const owned = this.client ? undefined : new CheckedOutClient(await this.pool!.connect());
-    const client = this.client ?? owned!;
+  }
+
+  /**
+   * Runs a transaction on the pinned connection after its siblings: they share it, so each must
+   * finish before the next one starts. Statements do not queue: they belong to whichever
+   * savepoint is open.
+   */
+  private queued<T>(
+    client: CheckedOutClient,
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions,
+  ): Promise<T> {
+    const parent = this.currentScope();
+    const signal = options.signal ? AbortSignal.any([options.signal, parent.ended]) : parent.ended;
+    return expectedOnAbort(parent.ended, () =>
+      parent.queue.run(async () => {
+        parent.ended.throwIfAborted();
+        return parent.inTransaction
+          ? this.savepoint(client, parent, callback)
+          : this.begin(client, parent, callback, options);
+      }, signal),
+    );
+  }
+
+  private async begin<T>(
+    client: CheckedOutClient,
+    parent: Scope | undefined,
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions,
+  ): Promise<T> {
     try {
       const clauses = [
         options.isolation && `ISOLATION LEVEL ${options.isolation.toUpperCase()}`,
@@ -125,34 +238,86 @@ class PgAdapter implements DatabaseAdapter {
         .filter(Boolean)
         .join(" ");
       await client.query(`BEGIN${clauses ? ` ${clauses}` : ""}`);
-      const value = await callback(new PgAdapter(client, this.identity, undefined, client, 1));
+      const value = await this.level(client, parent, callback);
       await client.commit();
       return value;
     } catch (error) {
       await client.cleanup("ROLLBACK");
       throw error;
+    }
+  }
+
+  private async savepoint<T>(
+    client: CheckedOutClient,
+    parent: Scope,
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+  ): Promise<T> {
+    const savepoint = `askr_${Math.random().toString(36).slice(2)}`;
+    await client.query(`SAVEPOINT ${savepoint}`);
+    try {
+      parent.ended.throwIfAborted();
+      const value = await this.level(client, parent, callback);
+      parent.ended.throwIfAborted();
+      await client.query(`RELEASE SAVEPOINT ${savepoint}`);
+      return value;
+    } catch (error) {
+      // An abandoned level is rolled back by its parent, and the connection may be reused.
+      if (!parent.ended.aborted) {
+        await client.cleanup(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+        await client.cleanup(`RELEASE SAVEPOINT ${savepoint}`);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Runs a transaction callback. A successful one returns only once the nested transactions it
+   * started have finished, so their writes stay inside. A failed one abandons them instead.
+   */
+  private async level<T>(
+    client: CheckedOutClient,
+    parent: Scope | undefined,
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+  ): Promise<T> {
+    const scope = createScope(true, parent);
+    const adapter = new PgAdapter(client, this.identity, undefined, client, scope);
+    try {
+      const value = await context.run(scope, () => callback(adapter));
+      await scope.queue.drained();
+      return value;
+    } catch (error) {
+      scope.end.abort(new Error("The transaction has ended because its callback failed."));
+      client.stopAbandonedStream();
+      throw error;
     } finally {
-      owned?.release();
+      scope.active = false;
     }
   }
 
   async session<T>(callback: (adapter: PgAdapter) => Promise<T>): Promise<T> {
     if (this.client) return callback(this);
     if (!this.pool) throw new Error("PostgreSQL sessions require a pool.");
-    const client = new CheckedOutClient(await this.pool.connect());
+    const client = new CheckedOutClient(await this.request(this.pool.connect()));
+    const adapter = new PgAdapter(client, this.identity, undefined, client);
     try {
-      const value = await callback(new PgAdapter(client, this.identity, undefined, client));
+      const value = await callback(adapter);
       client.assertHealthy();
       return value;
     } finally {
+      await adapter.scope.queue.drained();
       client.release();
     }
   }
 
-  async migrationLock<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {
+  async migrationLock<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: MigrationLockOptions = {},
+  ): Promise<T> {
+    assertLockTimeout(options.lockTimeoutMs);
     return this.session(async (session) => {
-      await session.execute({ text: `SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`, values: [] });
+      await session.acquireMigrationLock(options);
       try {
+        options.signal?.throwIfAborted();
         return await callback(session);
       } finally {
         await session.client!.cleanup(`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
@@ -160,9 +325,44 @@ class PgAdapter implements DatabaseAdapter {
     });
   }
 
+  /**
+   * Asks for the lock until it is free. A statement that blocks on it would hold a snapshot, and
+   * `CREATE INDEX CONCURRENTLY` in the runner that has the lock waits for every older snapshot:
+   * PostgreSQL would end the deadlock by failing one of the two, often the index build.
+   */
+  async acquireMigrationLock(options: MigrationLockOptions): Promise<void> {
+    await waitForMigrationLock(
+      async () => {
+        const { rows } = await this.execute<{ locked: boolean }>({
+          text: `SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS locked`,
+          values: [],
+        });
+        return Boolean(rows[0]?.locked);
+      },
+      options,
+      () => this.migrationLockHolder(),
+    );
+  }
+
+  private async migrationLockHolder(): Promise<MigrationLockHolder | undefined> {
+    const { rows } = await this.execute<{ processId: number; applicationName: string | null }>({
+      text: `SELECT l.pid AS "processId", a.application_name AS "applicationName"
+FROM pg_locks l LEFT JOIN pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND ((l.classid::bigint << 32) | l.objid::bigint) = ${MIGRATION_LOCK_KEY}`,
+      values: [],
+    });
+    const [holder] = rows;
+    if (!holder) return undefined;
+    const { processId, applicationName } = holder;
+    return { processId, ...(applicationName ? { applicationName } : {}) };
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    for (const stream of this.streams) void stream.drain();
     await this.pool?.end();
   }
 }
@@ -189,6 +389,7 @@ async function createPool(
   const pool = new module.Pool({ ...options, connectionString: url });
   // The pool already discards an idle client that fails; an unhandled event would end the process.
   pool.on("error", () => undefined);
+  watchClients(pool);
   return pool;
 }
 

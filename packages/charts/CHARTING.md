@@ -285,7 +285,9 @@ Data export selects:
 - `scope: "all" | "visible" | "selected"`;
 - `format: "csv" | "json"`.
 
-PNG and SVG require a mounted plot with resolved dimensions. SVG references fonts rather than embedding them. Export does not create a visible SVG renderer.
+PNG and SVG require a mounted plot with resolved dimensions. SVG references fonts rather than embedding them. It accepts any paint the canvas accepts and writes it as hex or `rgba()`, so viewers without CSS Color 4 can read it; other colour spaces are converted to sRGB. Export does not create a visible SVG renderer.
+
+Transformed data, in exports and in the plot's data table, keeps every row field under its own name. A channel adds a column only when it holds something other than the field of the same name, and is then headed `"<channel> (plotted)"` if such a field exists. Channels without a value add no column.
 
 CSV export neutralizes string cells that spreadsheet applications could interpret as formulas. JSON export preserves dates as ISO strings and represents non-finite numbers as `null`.
 
@@ -298,6 +300,7 @@ CSV export neutralizes string cells that spreadsheet applications could interpre
 - A false `Line.defined` accessor result is a real path break, including when it guards a missing channel value.
 - Aggregates and moving windows skip missing numeric values rather than adding zero.
 - A log scale omits zero and negative inputs because they are outside its domain. Use `symlog` when signed or zero-adjacent values are meaningful.
+- Bars and areas on a log scale rest on the domain minimum instead of zero. Without an explicit domain, the minimum is the power of the base below the smallest positive value. A bar or area with an explicit non-positive `y2` is omitted.
 - Development diagnostics and accessible summaries expose omitted counts.
 
 ## SSR and accessibility

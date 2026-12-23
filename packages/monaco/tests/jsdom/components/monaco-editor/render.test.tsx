@@ -209,7 +209,7 @@ describe('MonacoEditor - jsdom', () => {
     expect(fake.themeCalls).toEqual(['vs-dark', 'vs-light']);
   });
 
-  it('should dispose each wrapper-owned model exactly once during rapid path replacement', async () => {
+  it('should keep each path model and dispose it exactly once on unmount', async () => {
     const fake = createFakeMonaco();
     let setPath!: (path: string) => void;
     function Harness() {
@@ -234,13 +234,15 @@ describe('MonacoEditor - jsdom', () => {
     }
 
     expect(fake.createdModels).toHaveLength(9);
-    expect(
-      fake.createdModels.slice(0, -1).every((model) => model.disposeCalls === 1)
-    ).toBe(true);
-    expect(
-      fake.createdModels[fake.createdModels.length - 1]?.disposeCalls
-    ).toBe(0);
+    expect(fake.createdModels.every((model) => model.disposeCalls === 0)).toBe(
+      true
+    );
     expect(fake.editors[0].disposed).toBe(false);
+    unmount(container);
+    container = undefined;
+    expect(fake.createdModels.every((model) => model.disposeCalls === 1)).toBe(
+      true
+    );
   });
 
   it('should keep the editor mounted when its change event updates controlled parent state', async () => {

@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An `AvatarImage` that loaded or failed before hydration now shows that result
+  and calls `onLoadingStatusChange`, which is no longer repeated when the avatar
+  re-renders. A `loading="lazy"` avatar loads when it nears the viewport instead
+  of staying on the fallback, and an image with only `srcset` is no longer
+  reported as an error.
+- Server-rendered pages with a `Select` or `Dropdown` hydrate with markup
+  verification on, inside a shadow root as well. `aria-controls` on the triggers of `Select`, `Dropdown`,
+  `Popover`, `HoverCard`, `Dialog`, `AlertDialog`, `Menubar`, `Collapsible` and
+  `Accordion` is now present only while the content is rendered, including
+  force-mounted content, so it never names a missing element. Code that read it
+  from a closed trigger to find the content ID now gets nothing. With `asChild`,
+  a component used as the trigger receives this `aria-controls` as a getter
+  function, which it must pass to its element.
+- Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler
+  created during a render when it is passed as `onInput` to `DebouncedInput` or
+  `onScroll` to `VirtualList` or `VirtualTable` without `asChild`. It previously
+  restarted on every rerender. This needs the matching `@askrjs/askr` release.
+- Without `asChild`, `onScroll` of `VirtualList` and `VirtualTable` is now an
+  ordinary event handler of the viewport element: its state writes apply together
+  after it returns, `this` is the element, and an error it throws is reported
+  like any handler error. It now runs after the rows were updated, so it sees the
+  new rows in the DOM.
+- Pressing an open `Menubar` trigger closes its menu instead of closing and
+  reopening it. A click or tap that follows pointing at a trigger or submenu
+  trigger, which opens its menu, leaves that menu open. A press that closes a
+  menu or submenu leaves focus on its trigger.
+- Arrow keys, Home, End and typeahead follow the order on the page in menus,
+  dropdowns, selects, menubars, accordions, radio groups and toggle groups when
+  items are wrapped in other elements, added, removed or reordered. Wrapping an
+  item no longer makes items unreachable or gives two of them the same ID.
+  Radios and other form controls disabled by a `<fieldset>` are skipped.
 - A `Toast` with element children or inline handlers no longer re-renders without
   end when a component inside `ToastHost` renders it. Adding, updating or removing
   a toast no longer re-renders the rest of the host's subtree, and an expiring

@@ -100,6 +100,8 @@ function isSameOriginNavigableHref(href: string): boolean {
   }
 }
 
+function noop(): void {}
+
 /**
  * Link component that prevents default navigation and uses navigate()
  * Provides declarative way to navigate between routes
@@ -224,10 +226,14 @@ export function Link({
           )
         : (userProps.ref as never),
   });
-  const consumerActivation = (e: Event) => {
-    onPress?.(e);
-    onClick?.(e as MouseEvent);
-  };
+  // Composed, not called from a closure, so a debounced or throttled handler
+  // keeps its timer across renders. The no-ops give each prop a fixed slot, so
+  // one handler never takes over the other's timer.
+  const consumerActivation = composeHandlers<[Event]>(
+    onPress ?? noop,
+    (onClick as ((e: Event) => void) | undefined) ?? noop,
+    { checkDefaultPrevented: false }
+  );
 
   const props = mergeProps(interaction, {
     ...rest,

@@ -5,7 +5,7 @@ import { Presence, Slot } from '@askrjs/askr/foundations/structures';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import { mergeComponentProps } from '../_internal/component-props';
 import {
-  registerSsrPartId,
+  registerRenderedPartId,
   setSsrIdAssociation,
 } from '../_internal/ssr-id-association';
 import { rovingFocus } from '../_internal/roving-focus';
@@ -23,6 +23,7 @@ import {
   VirtualCompositeOwnerContext,
 } from '../_internal/virtual-composite';
 import { pathIsOpen } from '../_internal/hierarchical-menu';
+import { keepTriggerPress } from '../_internal/trigger-press';
 import {
   getCompositeCollection,
   observeCompositeCollection,
@@ -186,7 +187,7 @@ function renderMenubarSurfaceContent(
       node,
       overlayNodeOwner
     );
-    owner.idAssociation.sync();
+    owner.idAssociation.sync(node === null);
     if (!node) {
       registerOverlayNode(
         contentContext.overlayIdentity,
@@ -354,7 +355,11 @@ function renderMenubarSurfaceContent(
     },
   });
   motion.bind(finalProps);
-  registerSsrPartId(finalProps, owner.idAssociation.ssrContentId);
+  registerRenderedPartId(
+    finalProps,
+    owner.idAssociation.ssrContentId,
+    motion.mounted
+  );
   setSsrIdAssociation(
     finalProps,
     'aria-labelledby',
@@ -365,7 +370,7 @@ function renderMenubarSurfaceContent(
   if (typeof nativeId === 'function') {
     (finalProps as Record<string, unknown>).id = () => {
       const id = nativeId();
-      queueMicrotask(owner.idAssociation.sync);
+      queueMicrotask(() => owner.idAssociation.sync());
       return id;
     };
   }
@@ -376,6 +381,9 @@ function renderMenubarSurfaceContent(
           <VirtualCompositeOwnerContext value>
             <FocusScope inert={!open} autoFocus={false} restoreFocus>
               <DismissableLayer
+                onPointerDownOutside={(event) =>
+                  keepTriggerPress(contentContext.overlayIdentity, event)
+                }
                 disabled={!open}
                 onDismiss={() => {
                   root.setOpenPath(contentContext.path.slice(0, -1));

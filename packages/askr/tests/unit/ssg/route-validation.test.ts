@@ -98,4 +98,15 @@ describe('SSG portable output path collisions', () => {
       ])
     ).toThrow(/output path collision/i);
   });
+
+  it.each([
+    // The earlier route is named, whether it is the file or the directory.
+    [['/a/index.html/b', '/a/index.html/c', '/a'], '/a/index.html/b', '/a'],
+    [['/z', '/a', '/A/index.html/b'], '/a', '/A/index.html/b'],
+    [['/Caf\u00e9', '/CAFE\u0301'], '/Caf\u00e9', '/CAFE\u0301'],
+  ])('should name the first colliding routes of %j', (paths, first, second) => {
+    expect(() => validateOutputPathCollisions(paths.map(descriptor))).toThrow(
+      `SSG output path collision: routes "${first}" and "${second}" map to overlapping paths after case-insensitive normalization`
+    );
+  });
 });

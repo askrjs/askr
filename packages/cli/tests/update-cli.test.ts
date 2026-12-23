@@ -202,7 +202,7 @@ describe("update CLI", () => {
       registry: registry({
         foo: {
           "dist-tags": { latest: "2.0.0" },
-          versions: { "1.9.0": {}, "2.0.0": {} },
+          versions: { "1.0.0": {}, "2.0.0": {} },
         },
       }),
     });
@@ -210,6 +210,30 @@ describe("update CLI", () => {
     expect(code).toBe(0);
     expect(await fs.readFile(path.join(root, "package.json"), "utf8")).toBe(source);
     expect(capture.logs.join("\n")).toContain("available via askr upgrade");
+  });
+
+  test("should write the safe release and still report the major when updating", async () => {
+    const source = '{"name":"fixture","dependencies":{"foo":"^1.0.0"}}\n';
+    const root = await tempRoot(source);
+    const packages = registry({
+      foo: {
+        "dist-tags": { latest: "2.0.0" },
+        versions: { "1.0.0": {}, "1.5.0": {}, "2.0.0": {} },
+      },
+    });
+
+    const preview = ioCapture();
+    expect(await runOutdatedCli(["--cwd", root], preview.io, { registry: packages })).toBe(0);
+    expect(await fs.readFile(path.join(root, "package.json"), "utf8")).toBe(source);
+
+    const capture = ioCapture();
+    expect(await runUpdateCli(["--cwd", root], capture.io, { registry: packages })).toBe(0);
+    expect(await fs.readFile(path.join(root, "package.json"), "utf8")).toBe(
+      source.replace("^1.0.0", "^1.5.0"),
+    );
+    for (const output of [preview, capture]) {
+      expect(output.logs.join("\n")).toMatch(/\^1\.5\.0.*2\.0\.0 available via askr upgrade/);
+    }
   });
 
   test("should apply a breaking edit given upgrade when peer dependencies allow it", async () => {
@@ -491,4 +515,37 @@ describe("update CLI", () => {
       /^import .* from "\.\/(?:add|analyze|create|generate|openapi|skills|ssg|update)";/m,
     );
   });
+});
+
+describe("update CLI peer search budget", () => {
+  test("should apply the best set and say it may not be the newest", async () => {
+    // Linked triples in which one member can move, too many to prove optimal.
+    const count = 16;
+    const name = (index: number): string => `p-${String(index).padStart(2, "0")}`;
+    const packages: Record<string, Packument> = {};
+    const dependencies: Record<string, string> = {};
+    for (let index = 0; index < count * 3; index += 1) {
+      const triple = index - (index % 3);
+      const others = [triple, triple + 1, triple + 2].filter((other) => other !== index);
+      if (index % 3 === 2 && index + 1 < count * 3) others.push(index + 1);
+      dependencies[name(index)] = "1.0.0";
+      packages[name(index)] = {
+        "dist-tags": { latest: "1.1.0" },
+        versions: {
+          "1.0.0": {},
+          "1.1.0": {
+            peerDependencies: Object.fromEntries(others.map((other) => [name(other), "1.0.0"])),
+          },
+        },
+      };
+    }
+    const root = await tempRoot(JSON.stringify({ name: "fixture", dependencies }));
+    const capture = ioCapture();
+
+    const code = await runUpgradeCli(["--cwd", root], capture.io, { registry: registry(packages) });
+
+    expect(code).toBe(0);
+    expect(capture.logs.join("\n")).toContain(`Updated ${count} manifest occurrences.`);
+    expect(capture.logs.join("\n")).toMatch(/budget.*may not be the newest.*p-00/);
+  }, 60_000);
 });

@@ -2,14 +2,16 @@ import { areaHitShape } from "../../hit-index";
 import { curveWindow, pixelEnvelope } from "../../paths";
 import type { ResolvedScale } from "../../scales";
 import type { PlotKey } from "../../model";
-import type { HitRegion, SceneMark } from "../../scene-model";
+import type { HitRegion, SceneBrushRows, SceneMark } from "../../scene-model";
 import {
   emptyCompiled,
   finiteOr,
   groupBySeries,
   mapped,
   markBase,
+  omittedFromLogStack,
   pointSourceKeys,
+  scaleBaseline,
   hitTitle,
   toCurve,
   type MappedAreaDatum,
@@ -21,6 +23,7 @@ export function compileAreas<Row>(
   scales: Readonly<Record<string, ResolvedScale>>,
   plotArea: { x: number; y: number; width: number; height: number },
   startOrder: number,
+  brushable: boolean,
 ) {
   const xScale = scales[String(mark.props.xScale ?? "x")];
   const yScale = scales[String(mark.props.yScale ?? "y")];
@@ -29,14 +32,27 @@ export function compileAreas<Row>(
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
   const visibleKeys = new Set<PlotKey>();
+  const brushRows: SceneBrushRows[] = [];
   for (const data of groupBySeries(mark.data).values()) {
     const runs: MappedAreaDatum<Row>[][] = [];
     let run: MappedAreaDatum<Row>[] | undefined;
     for (const datum of data) {
       const x = mapped(xScale, datum.x, true);
-      const y = mapped(yScale, datum.stack1 ?? datum.y, true);
-      const y0 = mapped(yScale, datum.stack0 ?? datum.y2 ?? finiteOr(mark.props.baseline, 0), true);
-      if (datum.defined === false || x == null || y == null || y0 == null) {
+      const top = datum.stack1 ?? datum.y;
+      const y = mapped(yScale, top, true);
+      // An explicit y2 is data, so a log scale omits a non-positive one.
+      const bottom =
+        datum.stack0 == null && datum.y2 != null
+          ? datum.y2
+          : scaleBaseline(yScale, datum.stack0 ?? finiteOr(mark.props.baseline, 0), top);
+      const y0 = mapped(yScale, bottom, true);
+      if (
+        datum.defined === false ||
+        omittedFromLogStack(yScale, datum) ||
+        x == null ||
+        y == null ||
+        y0 == null
+      ) {
         run = undefined;
         continue;
       }
@@ -57,8 +73,33 @@ export function compileAreas<Row>(
         datum,
       });
     }
+    // Thinned rows have no hit region, so the brush needs their columns.
+    const brush = brushable
+      ? {
+          markOrdinal: mark.ordinal,
+          order: startOrder + hits.length,
+          radius: 0,
+          keys: [] as PlotKey[],
+          x: new Float64Array(data.length),
+          y: new Float64Array(data.length),
+          base: new Float64Array(data.length),
+          series: [data[0]!.series],
+          thinned: [] as { markId: string; start: number; end: number }[],
+        }
+      : null;
+    if (brush) brushRows.push(Object.freeze(brush));
     for (const mappedData of runs) {
       mappedData.sort((left, right) => left.point.x - right.point.x);
+      const start = brush?.keys.length ?? 0;
+      if (brush) {
+        for (const { point, baseline } of mappedData) {
+          if (!visibleKeys.has(point.key)) continue;
+          const row = brush.keys.push(point.key) - 1;
+          brush.x[row] = point.x;
+          brush.y[row] = point.y;
+          brush.base[row] = baseline.y;
+        }
+      }
       const clippedData =
         curve === "linear"
           ? clipAreaDataToPlotX(mappedData, plotArea)
@@ -85,6 +126,8 @@ export function compileAreas<Row>(
         curve,
       });
       marks.push(sceneMark);
+      if (brush && brush.keys.length - start > sceneMark.sourceKeys.length)
+        brush.thinned.push({ markId: sceneMark.id, start, end: brush.keys.length });
       for (let index = 0; index < sampledData.length; index += 1) {
         const entry = sampledData[index]!;
         const point = entry.point;
@@ -110,7 +153,7 @@ export function compileAreas<Row>(
       }
     }
   }
-  return { marks, hits, visibleKeys: Object.freeze([...visibleKeys]) };
+  return { marks, hits, visibleKeys: Object.freeze([...visibleKeys]), brushRows };
 }
 
 function clipAreaDataToPlotX<Row>(

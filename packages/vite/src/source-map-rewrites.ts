@@ -266,3 +266,21 @@ export function traceSourcePosition(
   }
   return match ? { line: match[2]!, column: match[3]! } : undefined;
 }
+
+/**
+ * Like {@link traceSourcePosition}, but keeps the distance from the segment, for
+ * maps that mark only the start of each line or edit.
+ */
+export function tracePosition(
+  map: RawSourceMap,
+  line: number,
+  column: number,
+): { line: number; column: number } | undefined {
+  const segments = decodeMappings(map.mappings)[line] ?? [];
+  let match: number[] | undefined;
+  for (const segment of segments) {
+    if (segment[0]! > column) break;
+    if (segment.length >= 4) match = segment;
+  }
+  return match ? { line: match[2]!, column: match[3]! + column - match[0]! } : undefined;
+}

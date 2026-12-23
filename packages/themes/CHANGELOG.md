@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler
+  created during a render when it is passed as `onClick` or `onPress` to
+  `NavLink`, `Tab`, `Pill` or `CommandPaletteLink`. It previously restarted on
+  every rerender. This needs the matching `@askrjs/askr` release.
+- Show the switch position, progress and slider values, and the current or
+  selected tab, pill, nav item, pagination link, calendar day, select item and
+  command item in forced colors. Disabled items stay grey, selected or not.
+  Rendering outside forced colors is unchanged.
+
 ## 0.7.0 - 2026-12-12
 
 ### Breaking changes

@@ -1,7 +1,11 @@
 import { defineScope, readScope } from '@askrjs/askr';
 import type { getCompositeCollection } from '../_internal/composite';
 import type { PendingCollectionFocus } from '../_internal/focus';
-import { readVirtualCompositeIdentity } from '../_internal/virtual-composite';
+import type { ControlledPart } from '../_internal/controlled-part';
+import {
+  readVirtualCompositeIdentity,
+  type CompositePlacement,
+} from '../_internal/virtual-composite';
 import type { AccordionOrientation } from './accordion.types';
 
 /** Shape of the Accordion Root Context Value. */
@@ -32,11 +36,13 @@ export type AccordionItemContextValue = {
   accordionId: string;
   itemIndex: number;
   itemSetSize?: number;
+  placement: CompositePlacement;
   itemValue: string;
   itemDisabled: boolean;
   itemId: string;
   triggerId: string;
   contentId: string;
+  controlled: ControlledPart;
 };
 
 export const AccordionRootContext =

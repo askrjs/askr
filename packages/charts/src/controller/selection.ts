@@ -5,7 +5,7 @@ import type {
   PlotRowKey,
   PlotSelection,
 } from "../model";
-import type { HitRegion } from "../scene-model";
+import type { HitRegion, PlotScene, SceneBrushRows } from "../scene-model";
 import { pointInPlot } from "../compiler/shared";
 import { paintBase, paintOverlay } from "../controller";
 import { hideTooltip, updateTooltip } from "./tooltip";
@@ -19,10 +19,105 @@ export function setSelection<Row>(state: ControllerState<Row>, keys: Set<PlotKey
   paintOverlay(state);
 }
 
+/**
+ * The source keys inside the brushed rectangle: of every mark's hit region, and
+ * of every row of the layers that list their rows for the brush.
+ */
+export function brushedKeys<Row>(
+  state: ControllerState<Row>,
+  bounds: { x0: number; y0: number; x1: number; y1: number },
+): Set<PlotKey> {
+  const keys = new Set<PlotKey>();
+  const add = (key: PlotKey) => {
+    for (const sourceKey of recordSourceKeys(state.scene, key)) keys.add(sourceKey);
+  };
+  const visible = (series: string | null) => !series || !state.hiddenSeries.has(series);
+  const layers = state.scene.brushRows ?? [];
+  const merged = new Set(layers.map((layer) => layer.markOrdinal));
+  const rect = {
+    x0: Math.min(bounds.x0, bounds.x1),
+    y0: Math.min(bounds.y0, bounds.y1),
+    x1: Math.max(bounds.x0, bounds.x1),
+    y1: Math.max(bounds.y0, bounds.y1),
+  };
+  const { scaleX, scaleY, translateX, translateY } = state.hitTransform ?? {
+    scaleX: 1,
+    scaleY: 1,
+    translateX: 0,
+    translateY: 0,
+  };
+  const zoom = Math.max(Math.abs(scaleX), Math.abs(scaleY));
+  let next = 0;
+  // Keys keep the order of the marks, whichever way a layer's rows are found.
+  const addLayersBefore = (order: number) => {
+    for (; next < layers.length && layers[next]!.order < order; next += 1) {
+      const layer = layers[next]!;
+      const radius = layer.radius * zoom;
+      for (let index = 0; index < layer.keys.length; index += 1) {
+        if (!visible(layer.series[layer.seriesIndex?.[index] ?? 0]!)) continue;
+        // A row is a circle around its point or, on an area, around its column.
+        const x = layer.x[index]! * scaleX + translateX;
+        const y = layer.y[index]! * scaleY + translateY;
+        const base = layer.base ? layer.base[index]! * scaleY + translateY : y;
+        const dx = Math.max(rect.x0 - x, 0, x - rect.x1);
+        const dy = Math.max(rect.y0 - Math.max(y, base), 0, Math.min(y, base) - rect.y1);
+        if (dx * dx + dy * dy <= radius * radius) add(layer.keys[index]!);
+      }
+    }
+  };
+  for (const hit of state.hitIndex.queryRect(bounds.x0, bounds.y0, bounds.x1, bounds.y1)) {
+    if (merged.has(hit.markOrdinal!) || !visible(hit.series)) continue;
+    addLayersBefore(hit.order);
+    add(hit.key);
+  }
+  addLayersBefore(Infinity);
+  return keys;
+}
+
 export function selectionKeys<Row>(state: ControllerState<Row>): ReadonlySet<PlotKey> {
   return state.config.props.selection
     ? new Set(state.config.props.selection.keys)
     : state.internalSelection;
+}
+
+const thinnedSelections = new WeakMap<
+  readonly SceneBrushRows[],
+  { selection: object; marks: ReadonlySet<string> }
+>();
+
+/**
+ * The thinned lines and areas of a scene that have a selected row. The rows are
+ * only searched again when the scene or the selection changes, not on each frame.
+ */
+export function selectedThinnedMarks<Row>(
+  state: ControllerState<Row>,
+  scene: PlotScene<Row>,
+): ReadonlySet<string> | undefined {
+  const layers = scene.brushRows;
+  if (!layers) return undefined;
+  const selection = state.config.props.selection?.keys ?? state.internalSelection;
+  const cached = thinnedSelections.get(layers);
+  if (cached?.selection === selection) return cached.marks;
+  const selected = selectionKeys(state);
+  const marks = new Set<string>();
+  if (selected.size > 0) {
+    for (const layer of layers) {
+      for (const { markId, start, end } of layer.thinned ?? []) {
+        for (let index = start; index < end; index += 1) {
+          const key = layer.keys[index]!;
+          if (
+            selected.has(key) ||
+            recordSourceKeys(scene, key).some((source) => selected.has(source))
+          ) {
+            marks.add(markId);
+            break;
+          }
+        }
+      }
+    }
+  }
+  thinnedSelections.set(layers, { selection, marks });
+  return marks;
 }
 
 export function retainSelection<Row>(state: ControllerState<Row>): void {
@@ -251,11 +346,26 @@ export function sourceKeysForHit<Row>(
   hit: HitRegion<Row>,
 ): readonly PlotKey[] {
   if (hit.sourceKeys && hit.sourceKeys.length > 0) return hit.sourceKeys;
-  return (
-    state.scene.transformedRows.find((candidate) => candidate.key === hit.key)?.sourceKeys ?? [
-      hit.key,
-    ]
-  );
+  return recordSourceKeys(state.scene, hit.key);
+}
+
+const sourceKeyIndexes = new WeakMap<object, ReadonlyMap<PlotKey, readonly PlotKey[]>>();
+
+/** The source rows behind a transformed record. Indexed once per scene, as brushing asks often. */
+export function recordSourceKeys<Row>(
+  scene: ControllerState<Row>["scene"],
+  key: PlotKey,
+): readonly PlotKey[] {
+  let index = sourceKeyIndexes.get(scene.transformedRows);
+  if (!index) {
+    const built = new Map<PlotKey, readonly PlotKey[]>();
+    for (const record of scene.transformedRows) {
+      if (!built.has(record.key)) built.set(record.key, record.sourceKeys);
+    }
+    index = built;
+    sourceKeyIndexes.set(scene.transformedRows, index);
+  }
+  return index.get(key) ?? [key];
 }
 
 export function toggleFocusedSelection<Row>(

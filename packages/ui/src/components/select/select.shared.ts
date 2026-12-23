@@ -38,12 +38,13 @@ export type SelectRootContextValue = {
   overlayIdentity: object;
   idAssociation: {
     automatic: { controls: boolean };
-    sync: () => void;
+    sync: (detached?: boolean) => void;
     ssrContentId: SsrIdRegistration;
   };
   open: boolean;
   setOpen: (open: boolean) => void;
   contentId: string;
+  controlledContentId: () => string | undefined;
   portal: OverlayPortal;
   value: string;
   setValue: (value: string) => void;

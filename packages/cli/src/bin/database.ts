@@ -51,7 +51,7 @@ export async function runDatabaseCommand(
 ): Promise<number> {
   try {
     const tooling = await loader(cwd);
-    return tooling.runDatabaseCli(args, { cwd, io });
+    return await tooling.runDatabaseCli(args, { cwd, io });
   } catch (error) {
     io.error(error instanceof Error ? error.message : String(error));
     return 1;

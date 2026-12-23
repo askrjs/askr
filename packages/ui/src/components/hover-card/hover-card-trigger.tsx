@@ -80,7 +80,7 @@ export function HoverCardTrigger(
     id: root.triggerId,
     'aria-haspopup': 'dialog',
     'aria-expanded': root.open ? 'true' : 'false',
-    'aria-controls': root.contentId,
+    'aria-controls': root.controlledContentId,
     'data-slot': 'hover-card-trigger',
     'data-disabled': disabled ? 'true' : undefined,
     'data-state': root.open ? 'open' : 'closed',

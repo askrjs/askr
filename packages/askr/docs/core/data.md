@@ -741,27 +741,53 @@ callback aborts or resets the mutation, Askr rolls back its change and does not
 start the action. Cancellation before a result is published rejects the pending
 execution even if the action has already returned; a successful write still
 triggers its configured query invalidation. For example,
-inside a component with a `state()` value:
+with the value and its write count together in one `state()`, so that both last
+across renders:
 
-```ts
+```tsx
 import { state } from '@askrjs/askr';
 import { createMutation } from '@askrjs/askr/data';
 
-const displayedName = state('Ada');
-const saveName = createMutation({
-  action: (name: string, { signal }) => userService.saveName(name, { signal }),
-  optimistic: (name) => {
-    const previous = displayedName();
-    displayedName.set(name);
-    return () => displayedName.set(previous);
-  },
-});
+function NameEditor() {
+  const displayedName = state({ text: 'Ada', write: 0 });
+  const saveName = createMutation({
+    action: (name: string, { signal }) =>
+      userService.saveName(name, { signal }),
+    optimistic: (name) => {
+      const previous = displayedName();
+      const write = previous.write + 1;
+      displayedName.set({ text: name, write });
+      return () => {
+        // A newer write owns the value, even one that wrote the same name.
+        if (displayedName().write !== write) return;
+        displayedName.set(previous);
+      };
+    },
+  });
+
+  return (
+    <button onClick={() => saveName.execute('Grace')}>
+      {displayedName().text}
+    </button>
+  );
+}
 ```
 
-When writes overlap, each execution owns its rollback. If several writes
-change the same local value, guard the rollback with an application version
-or use separate state per write so an older failure cannot replace a newer
-successful value. Cancellation is best effort for the remote write: if an
+When writes overlap, each execution owns its rollback: another write's success
+never discards it. A failed write's rollback waits while a write started after
+it is still pending, and failed writes roll back newest first. If several
+writes change the same local value, guard the rollback, as above, or use
+separate state per write, so an older failure cannot replace a newer successful
+value. Comparing the current value with the written one is not enough when two
+writes wrote the same value.
+
+Where a throwing rollback surfaces depends on what ran it. A write's own failure
+rejects its `execute()` with an `AggregateError`, and so does the failure of a
+newer write that the rollback was waiting for. `abort()` and `reset()` throw
+one. If a newer write's success ran it, that write still succeeds and the error
+is reported with `reportError()`.
+
+Cancellation is best effort for the remote write: if an
 action ignores its aborted signal and later succeeds, its affected queries
 are still invalidated.
 

@@ -5,6 +5,10 @@ import { Signal } from '../core/reactive/graph';
 import { resolveNavigationUrl } from '../common/url';
 import { reportUncaughtErrorLater } from '../common/report-error';
 import { navigateToPublicHref } from './navigate';
+import { addRouteBasePath, removeRouteBasePath } from './base-path';
+import { getActiveRouteBasePath } from './store';
+import { localTarget } from './local-target';
+import { pendingNavigationHistory } from './navigation-state';
 import {
   getCurrentRouteRequestId,
   isStaleRouteRequest,
@@ -59,6 +63,12 @@ const anonymous: AuthContext = Object.freeze({
 });
 const CHANNEL = 'askr:provider-session:1';
 const STORAGE = '__askr_provider_session_1';
+/** Recoveries allowed in the window while nobody acts on the page. */
+const RECOVERY_LIMIT = 9;
+const RECOVERY_WINDOW_MS = 30_000;
+/** What shows that a person, not a loop, is asking again. */
+const VISITOR_EVENTS = ['click', 'keydown', 'popstate'] as const;
+const STOPPED = '[Askr] Session recovery stopped:';
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -242,6 +252,21 @@ export function createSessionAuth(
   let recoveryTarget: SessionRecovery | undefined;
   /** The latest recovery, kept until the identity changes (boot guard). */
   let lastRecovery: SessionRecovery | undefined;
+  /**
+   * Per route registry: the pages sent to the login page since a route last
+   * resolved, and whether the login page has redirected since (loop guard).
+   */
+  let circles = new WeakMap<object, { pages: Set<string>; ledAway: boolean }>();
+  /** When the recent recoveries happened, for loops of any shape. */
+  let recoveries: number[] = [];
+  /** The last counted page, until a route resolves. */
+  let countedPage: string | undefined;
+  /** Whether `handleAuthFailure()` has reported the current stop. */
+  let stopReported = false;
+  const resetRecoveries = () => {
+    recoveries = [];
+    stopReported = false;
+  };
   let transitions = 0;
   let announced = false;
 
@@ -315,14 +340,17 @@ export function createSessionAuth(
     // the token's session is judged against the last identity the server
     // confirmed.
     const next = JSON.stringify(project(value));
-    if (confirmedIdentity !== undefined && confirmedIdentity !== next)
+    if (confirmedIdentity !== undefined && confirmedIdentity !== next) {
       revokeHydratedCsrfToken();
+      resetRecoveries();
+    }
     confirmedIdentity = next;
     const previous = identity.peek();
     if (
       previous !== undefined &&
       JSON.stringify(project(previous)) !== JSON.stringify(project(value))
     ) {
+      circles = new WeakMap();
       retire();
       if (mountedRoots.size)
         queueMicrotask(() =>
@@ -338,6 +366,47 @@ export function createSessionAuth(
     lastRecovery = undefined;
     identity.write(value);
   };
+  /** Forget everything an earlier recovery chose: the identity is changing. */
+  const forgetRecovery = () => {
+    recoveryTarget = undefined;
+    lastRecovery = undefined;
+    circles = new WeakMap();
+  };
+  // A script can dispatch these events too, so only the browser's own count.
+  const visitorActed = (event: Event) => {
+    if (event.isTrusted) resetRecoveries();
+  };
+  /**
+   * Count one recovery, or say why it must not happen. Reports of one page
+   * before any route resolves are one failure arriving late.
+   */
+  const countRecovery = (returnTo: string): Error | undefined => {
+    if (returnTo === countedPage) return undefined;
+    // Monotonic: setting the system clock must not hold the window open.
+    const now = performance.now();
+    recoveries = recoveries.filter((at) => now - at < RECOVERY_WINDOW_MS);
+    if (recoveries.length >= RECOVERY_LIMIT)
+      return new Error(
+        `${STOPPED} ${returnTo} still needs sign-in after ${RECOVERY_LIMIT} recoveries in ${RECOVERY_WINDOW_MS / 1000} seconds.`
+      );
+    recoveries.push(now);
+    countedPage = returnTo;
+    stopReported = false;
+    return undefined;
+  };
+  /** A page without the base path, always a path on this origin. */
+  const logicalTarget = (href: string, basePath: string): string =>
+    localTarget(removeRouteBasePath(href, basePath) ?? href);
+  /** The logical pathname of a page, without a trailing slash. */
+  const pagePath = (href: string, basePath: string): string =>
+    resolveNavigationUrl(logicalTarget(href, basePath)).pathname.replace(
+      /(.)\/$/,
+      '$1'
+    );
+  const isLoginPage = (
+    href: string,
+    basePath = getActiveRouteBasePath()
+  ): boolean => pagePath(href, basePath) === pagePath(loginPath, basePath);
   /**
    * Fetch the server session without touching the cached identity first.
    * `commit` retires private state and re-resolves the page only when the
@@ -426,7 +495,8 @@ export function createSessionAuth(
   };
   const recover = (
     failure: unknown,
-    returnTo: string
+    returnTo: string,
+    basePath = getActiveRouteBasePath()
   ): SessionRecovery | undefined => {
     const problem = readProblem(failure);
     if (!problem) return undefined;
@@ -434,6 +504,16 @@ export function createSessionAuth(
     // login target is issued; a failure after that computes a fresh target,
     // so a later 401 from another page returns there after login.
     if (recoveryTarget) return recoveryTarget;
+    const stopped = countRecovery(returnTo);
+    if (stopped) throw Object.assign(stopped, { cause: failure });
+    // The login page reports for itself: open it again as it is, without
+    // nesting it in `next`.
+    const onLoginPage =
+      problem.reason === 'login' && isLoginPage(returnTo, basePath);
+    // Read before invalidation retires a navigation that reported this itself.
+    const history = onLoginPage
+      ? 'replace'
+      : pendingNavigationHistory(returnTo);
     invalidate(anonymous);
     if (problem.reason === 'consent') {
       recoveryTarget = {
@@ -445,10 +525,19 @@ export function createSessionAuth(
         document: true,
       };
     } else {
-      const target = new URL(localPath(loginPath), 'http://askr.invalid');
-      target.searchParams.set('next', localPath(returnTo));
+      // Both are logical here, as navigation adds the base path: `loginPath`
+      // may already include it, and `next` goes from the login page to
+      // `navigate()`.
+      const target = new URL(
+        logicalTarget(loginPath, basePath),
+        'http://askr.invalid'
+      );
+      const next = logicalTarget(returnTo, basePath);
+      target.searchParams.set('next', next);
       recoveryTarget = {
-        href: `${target.pathname}${target.search}${target.hash}`,
+        href: onLoginPage
+          ? next
+          : `${target.pathname}${target.search}${target.hash}`,
         document: false,
       };
     }
@@ -468,12 +557,12 @@ export function createSessionAuth(
         if (target.document)
           loadDocument(
             new URL(target.href, window.location.href).href,
-            'replace'
+            history
           );
         else
           navigateToPublicHref(
-            target.href,
-            { replace: true },
+            addRouteBasePath(target.href, getActiveRouteBasePath()),
+            { history },
             { skipBlockers: true }
           );
       });
@@ -486,16 +575,76 @@ export function createSessionAuth(
     }
     return target;
   };
+  /**
+   * Recovery for a route that failed to resolve. The login page cannot be
+   * recovered by opening the login page, and a page that fails again after the
+   * login page redirected is going in a circle: both end in an error.
+   */
+  const recoverRoute = (
+    failure: unknown,
+    returnTo: string,
+    basePath = getActiveRouteBasePath(),
+    owner: object = binding
+  ): SessionRecovery | undefined => {
+    // Failures reported together share one recovery.
+    if (!recoveryTarget && readProblem(failure)?.reason === 'login') {
+      const page = pagePath(returnTo, basePath);
+      const circle = circles.get(owner) ?? {
+        pages: new Set<string>(),
+        ledAway: false,
+      };
+      const loop = isLoginPage(returnTo, basePath)
+        ? `the login page ${returnTo} needs sign-in itself`
+        : circle.ledAway && circle.pages.has(page)
+          ? `${returnTo} still needs sign-in, and the login page ${loginPath} leads back to it`
+          : undefined;
+      if (loop)
+        throw Object.assign(new Error(`${STOPPED} ${loop}.`), {
+          cause: failure,
+        });
+      circle.pages.add(page);
+      circles.set(owner, circle);
+    }
+    return recover(failure, returnTo, basePath);
+  };
+  /** A route of `owner` resolved: to a page, or to a redirect from `from`. */
+  const settled = (owner: object, from?: string, basePath = '') => {
+    countedPage = undefined;
+    if (from === undefined) {
+      circles.delete(owner);
+      return;
+    }
+    const circle = circles.get(owner);
+    if (circle && isLoginPage(from, basePath)) circle.ledAway = true;
+  };
   const handleAuthFailure = (failure: unknown): boolean => {
     if (typeof window === 'undefined') return false;
-    const target = recover(failure, browserHref());
+    const href = browserHref();
+    // An anonymous visitor on the login page is already where recovery leads;
+    // retiring the page would only run the failing request again.
+    if (
+      cached?.authenticated === false &&
+      readProblem(failure)?.reason === 'login' &&
+      isLoginPage(href)
+    )
+      return true;
+    let target: SessionRecovery | undefined;
+    try {
+      target = recover(failure, href);
+    } catch (stopped) {
+      // The caller asked for recovery, so it gets no exception: the page
+      // stays, and the error says why.
+      if (!stopReported) reportUncaughtErrorLater(stopped);
+      stopReported = true;
+      return true;
+    }
     if (!target) return false;
     if (mountedRoots.size) return true;
     if (target.document)
       loadDocument(new URL(target.href, window.location.href).href, 'replace');
     else if (!roots.size)
       navigateToPublicHref(
-        target.href,
+        addRouteBasePath(target.href, getActiveRouteBasePath()),
         { replace: true },
         { skipBlockers: true }
       );
@@ -512,8 +661,7 @@ export function createSessionAuth(
         (value.kind !== 'changed' && value.kind !== 'logout')
       )
         return;
-      recoveryTarget = undefined;
-      lastRecovery = undefined;
+      forgetRecovery();
       // A channel message is only an invalidation hint. It may be delayed
       // past a newer login, so always consult the current server authority.
       invalidate(undefined);
@@ -564,6 +712,8 @@ export function createSessionAuth(
     window.addEventListener('focus', focus);
     window.addEventListener('pageshow', pageshow);
     document.addEventListener('visibilitychange', visibility);
+    for (const type of VISITOR_EVENTS)
+      window.addEventListener(type, visitorActed, true);
     stopEvents = () => {
       eventGeneration++;
       channel?.close();
@@ -572,6 +722,8 @@ export function createSessionAuth(
       window.removeEventListener('focus', focus);
       window.removeEventListener('pageshow', pageshow);
       document.removeEventListener('visibilitychange', visibility);
+      for (const type of VISITOR_EVENTS)
+        window.removeEventListener(type, visitorActed, true);
     };
   };
 
@@ -585,8 +737,8 @@ export function createSessionAuth(
       if (typeof window === 'undefined')
         throw new Error('[Askr] Session logout requires a browser.');
       // Invalidate before the network await; older GET completions cannot win.
-      recoveryTarget = undefined;
-      lastRecovery = undefined;
+      forgetRecovery();
+      resetRecoveries();
       invalidate(anonymous);
       const ownGeneration = generation;
       // The server session is still alive when the request fails: drop the
@@ -654,7 +806,8 @@ export function createSessionAuth(
       return true;
     },
     hasMountedRoots: () => mountedRoots.size > 0,
-    isDocumentRecovery: () => lastRecovery?.document === true,
+    recovery: () => lastRecovery,
+    settled,
     attach(root, callback, mounted = true) {
       roots.set(root, callback);
       if (mounted) mountedRoots.add(root);
@@ -677,7 +830,7 @@ export function createSessionAuth(
         }
       };
     },
-    recover,
+    recover: recoverRoute,
   });
   return Object.freeze(binding);
 }

@@ -129,11 +129,13 @@ type VirtualListEntry<Item> = {
   windowResizeHandler: (() => void) | null;
   rootRef: (node: HTMLElement | null) => void;
   handleScroll: ((event?: Event, programmatic?: boolean) => void) | undefined;
+  /** With `asChild`, the component's listener calls `onScroll` itself. */
+  asChild: boolean;
+  onScroll: ((event: Event) => void) | undefined;
   handleResize: (() => void) | undefined;
   schedulePendingScrollTop: () => void;
   api: VirtualListApi<Item>;
   visibleRange: VirtualRange;
-  onScroll: ((event: Event) => void) | undefined;
   layoutRules: Map<string, string>;
   nextLayoutRules: Map<string, string>;
   layoutNonce: string | undefined;
@@ -333,7 +335,8 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
   const handleScroll = (event?: Event, programmatic = false) => {
     const node = entry.node;
 
-    if (!node) {
+    // A capturing listener also sees nested elements scroll.
+    if (!node || (!entry.asChild && event && event.target !== node)) {
       return;
     }
 
@@ -377,7 +380,7 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
     updateVisibleRange(nextScrollTop, viewportHeight);
     bumpRenderVersion();
 
-    if (event) {
+    if (event && entry.asChild) {
       entry.onScroll?.(event);
     }
   };
@@ -452,6 +455,7 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
   };
 
   let attachmentGeneration = 0;
+  let capture = true;
   const rootRef = (node: HTMLElement | null) => {
     if (entry.node === node) {
       return;
@@ -486,7 +490,7 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
     }
 
     if (entry.node) {
-      entry.node.removeEventListener('scroll', handleScroll);
+      entry.node.removeEventListener('scroll', handleScroll, capture);
     }
 
     entry.node = node;
@@ -508,7 +512,10 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
       setScrollTop(node.scrollTop);
       bumpRenderVersion();
 
-      node.addEventListener('scroll', handleScroll, { passive: true });
+      // Capture runs this before the application's `onScroll` on the viewport.
+      // With `asChild`, the child's own `onScroll` runs first instead.
+      capture = !entry.asChild;
+      node.addEventListener('scroll', handleScroll, { capture, passive: true });
 
       if (typeof ResizeObserver !== 'undefined') {
         entry.resizeObserver = new ResizeObserver(() => {
@@ -1047,8 +1054,9 @@ export function VirtualList<Item>(
   entry.layoutNonce = layoutNonce;
   entry.viewportHeightHint = viewportHeightHint;
   entry.overscan = overscan;
-  entry.rowComponent = RowComponent;
+  entry.asChild = asChild;
   entry.onScroll = onScroll;
+  entry.rowComponent = RowComponent;
   entry.followBottomEnabled = Boolean(followBottom);
   entry.followBottomThreshold =
     typeof followBottom === 'boolean'
@@ -1112,8 +1120,9 @@ export function VirtualList<Item>(
     layoutNonce: entry.layoutNonce,
     viewportHeightHint: entry.viewportHeightHint,
     overscan: entry.overscan,
-    rowComponent: entry.rowComponent,
+    asChild: entry.asChild,
     onScroll: entry.onScroll,
+    rowComponent: entry.rowComponent,
     followBottomEnabled: entry.followBottomEnabled,
     followBottomThreshold: entry.followBottomThreshold,
     keys: entry.keys,
@@ -1226,6 +1235,7 @@ export function VirtualList<Item>(
   return (
     <div
       {...finalProps}
+      onScroll={onScroll}
       data-virtual-scroll-top={String(currentScrollTop)}
       data-virtual-viewport-height={String(viewportHeight)}
       data-virtual-render-version={String(renderVersion)}

@@ -18,6 +18,7 @@ import {
   registerCollectionNode,
   resolveMenuItemText,
 } from '../_internal/menu';
+import { createCompositeOrderHandle } from '../_internal/composite-order';
 import { resolvePartId } from '../_internal/id';
 import {
   claimVirtualCompositePlacement,
@@ -65,6 +66,7 @@ export function MenuItem(props: MenuItemProps | MenuItemAsChildProps) {
     renderContext.claimItemIndex,
     renderContext.virtualIdentity
   );
+  const orderHandle = createCompositeOrderHandle(placement);
   const itemIndex = scopedVirtualPlacement?.index ?? placement.index;
   const itemId = resolvePartId(root.menuId, `item-${itemIndex}`);
   const itemText = resolveMenuItemText(children, textValue);
@@ -113,7 +115,7 @@ export function MenuItem(props: MenuItemProps | MenuItemAsChildProps) {
         }
         const resolvedIndex = virtualPlacement?.index ?? itemIndex;
         registerCollectionNode(
-          itemId,
+          placement,
           collection,
           node,
           {
@@ -122,7 +124,8 @@ export function MenuItem(props: MenuItemProps | MenuItemAsChildProps) {
             disabled,
             text: itemText,
           },
-          registrationOwner
+          registrationOwner,
+          virtualPlacement ? undefined : orderHandle
         );
         root.restoreItemFocus(resolvedIndex, node);
         repairFocusForDisabledItem({

@@ -41,10 +41,32 @@ function createTextModel(
     disposeCalls: 0,
     languageId: language,
     getValue: () => currentValue,
+    // `setValue` forgets the history; pushed edits can be undone.
     setValue: (nextValue: string | Monaco.editor.ITextSnapshot) => {
       currentValue = typeof nextValue === 'string' ? nextValue : currentValue;
+      history.length = 0;
+      version = ++versions;
+    },
+    getAlternativeVersionId: () => version,
+    getFullModelRange: () => ({}) as Monaco.Range,
+    pushStackElement: () => undefined,
+    pushEditOperations: (
+      _selections: unknown,
+      edits: Array<{ text: string }>
+    ) => {
+      history.push({ value: currentValue, version });
+      currentValue = edits[0]!.text;
+      version = ++versions;
+      return null;
+    },
+    undo: () => {
+      const previous = history.pop();
+      if (!previous) return;
+      currentValue = previous.value;
+      version = previous.version;
     },
     getLanguageId: () => model.languageId ?? 'plaintext',
+    isDisposed: () => model.disposed,
     dispose: () => {
       model.disposed = true;
       model.disposeCalls += 1;
@@ -53,6 +75,9 @@ function createTextModel(
   } as unknown as FakeTextModel;
 
   let currentValue = value;
+  let versions = 1;
+  let version = 1;
+  const history: Array<{ value: string; version: number }> = [];
   return model;
 }
 

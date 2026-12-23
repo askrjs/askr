@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import path from "node:path";
+import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 import type { PackumentResults, RegistryRequirements } from "../update/registry";
 import type {
@@ -223,7 +224,11 @@ function emitJson(
 
 function rangeText(occurrence: PlannedOccurrence, command: DependencyCommand): string {
   if (occurrence.proposedSpecification) {
-    return `${occurrence.currentSpecification} → ${occurrence.proposedSpecification}`;
+    const change = `${occurrence.currentSpecification} → ${occurrence.proposedSpecification}`;
+    if (occurrence.npmInstalls) return `${change} (npm would install ${occurrence.npmInstalls})`;
+    return occurrence.breakingTarget
+      ? `${change} (${occurrence.breakingTarget} available via askr upgrade)`
+      : change;
   }
   if (occurrence.status === "breaking") {
     return command === "upgrade"
@@ -288,6 +293,27 @@ function emitHuman(
     .filter((status) => summary[status] > 0)
     .map((status) => `${summary[status]} ${status}`)
     .join(", ");
+  const incomplete = decisions.filter((decision) =>
+    decision.occurrences.some((occurrence) => occurrence.searchIncomplete),
+  );
+  if (incomplete.length > 0) {
+    io.log("");
+    io.log(
+      `The peer search stopped at its budget, so these may not be the newest compatible versions: ${incomplete
+        .map((decision) => decision.package)
+        .join(", ")}`,
+    );
+  }
+
+  const skipped = decisions.flatMap((decision) => {
+    const release = decision.occurrences.find((occurrence) => occurrence.skipped)?.skipped;
+    return release ? [`${decision.package} ${release}`] : [];
+  });
+  if (skipped.length > 0) {
+    io.log("");
+    io.log(`Skipped: ${skipped.join(", ")}`);
+  }
+
   io.log("");
   io.log(
     `Scanned ${summary.packages} package${summary.packages === 1 ? "" : "s"}${counts ? `: ${counts}` : "."}`,
@@ -396,6 +422,7 @@ async function runDependencyCli(
       cliTag: parsed.tag,
       mode: command === "upgrade" ? (parsed.force ? "force" : "upgrade") : "update",
       localVersions: project.localVersions,
+      localPackages: project.localPackages,
     });
 
     let applied = 0;
@@ -450,8 +477,6 @@ export const runUpgradeCli = (args: string[], io: CliIo = console, runtime: Upda
 export const runOutdatedCli = (args: string[], io: CliIo = console, runtime: UpdateRuntime = {}) =>
   runDependencyCli("outdated", args, io, runtime);
 
-async function main(): Promise<void> {
-  process.exit(await runUpdateCli(process.argv.slice(2)));
+if (isDirectExecution(import.meta.url)) {
+  void runAndExit(() => runUpdateCli(process.argv.slice(2)));
 }
-
-if (isDirectExecution(import.meta.url)) void main();

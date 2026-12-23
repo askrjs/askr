@@ -22,7 +22,7 @@ The runner records `npm ls --all --json` diagnostics. The existing Vite+ 0.3.3 a
 
 These SSG routes have no invalidation keys: unchanged incremental generation deliberately rerenders all three routes, reports three cache hits with Core's `written:false`, and preserves the published HTML bytes. CLI atomic publication may replace physical files, so this does not assert unchanged inodes or modification times. It does not claim three skipped routes.
 
-CI lints these helpers on all three operating systems and runs the compiled runtime acceptance after building on Linux and macOS. The process-lifecycle checks use Unix SIGTERM semantics; Windows retains its existing application checks without claiming this runtime gate is portable there.
+CI lints these helpers and runs the compiled runtime acceptance on Linux. The process-lifecycle checks use Unix SIGTERM semantics, so this gate is not portable to Windows.
 
 Baseline mode explicitly requires the current `>=0.4.0 <0.5.0` declarations and published 0.4 packages. It records the actual Node/npm versions; `packageManager` metadata is not substituted for the executing npm version. The helpers remove `NODE_PATH`/`NODE_OPTIONS`, supply no application dependencies or overrides, and do not rewrite manifests. Existing root browser journeys remain a separate gate.
 

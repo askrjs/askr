@@ -3,7 +3,7 @@ import type { JSX } from '@askrjs/askr/jsx-runtime';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import { mergeComponentProps } from '../_internal/component-props';
-import { registerSsrPartId } from '../_internal/ssr-id-association';
+import { registerRenderedPartId } from '../_internal/ssr-id-association';
 import { trackCompositeOrder } from '../_internal/virtual-composite';
 import { rovingFocus } from '../_internal/roving-focus';
 import { DismissableLayer } from '../dismissable-layer';
@@ -86,7 +86,7 @@ export function DropdownContent(
       node,
       overlayNodeOwner
     );
-    root.idAssociation.sync();
+    root.idAssociation.sync(node === null);
 
     if (node && root.open) {
       syncOverlayPosition(root.overlayIdentity, root.dropdownId, {
@@ -165,12 +165,16 @@ export function DropdownContent(
     },
   });
   motion.bind(finalProps);
-  registerSsrPartId(finalProps, root.idAssociation.ssrContentId);
+  registerRenderedPartId(
+    finalProps,
+    root.idAssociation.ssrContentId,
+    motion.mounted
+  );
   const nativeId = (finalProps as Record<string, unknown>).id;
   if (typeof nativeId === 'function') {
     (finalProps as Record<string, unknown>).id = () => {
       const id = nativeId();
-      queueMicrotask(root.idAssociation.sync);
+      queueMicrotask(() => root.idAssociation.sync());
       return id;
     };
   }
