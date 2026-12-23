@@ -20,29 +20,33 @@ import type { HydrationInteractionReplay } from './hydration-interaction-replay'
 const DEFERRED_PAYLOAD = '__askr_deferred__';
 const SSR_STYLE_REGISTRY_ATTR = 'data-askr-style-registry';
 
+/**
+ * Apply the streamed patches whose scripts never ran, as when a content
+ * security policy blocked them. The scripts' own version is in
+ * `ssr/deferred-patch.ts`.
+ */
 export function applyDeferredStreamPatches(rootElement: Element): void {
   // The response appends its patches to the root; a `<template>` anywhere else
   // belongs to the page's own markup.
-  const patches = Array.from(rootElement.children).filter(
-    (child): child is HTMLTemplateElement =>
-      child.hasAttribute('data-askr-deferred-patch')
-  );
-  if (!patches.length) return;
-
-  // Boundary comments by their text (`askr:d:0`, `/askr:d:0`).
-  const markers = new Map<string, Node[]>();
+  const patches: HTMLTemplateElement[] = [];
   const scripts = new Map<string, Element[]>();
   function add<T>(index: Map<string, T[]>, key: string, node: T): void {
     const matches = index.get(key);
     if (matches) matches.push(node);
     else index.set(key, [node]);
   }
-  function indexTargets(parent: Node & ParentNode) {
-    for (const script of parent.querySelectorAll(
-      ':scope > script[data-askr-deferred-apply]'
-    )) {
-      add(scripts, script.getAttribute('data-askr-deferred-apply')!, script);
+  for (const child of rootElement.children) {
+    const id = child.getAttribute('data-askr-deferred-apply');
+    if (id !== null && child.localName === 'script') add(scripts, id, child);
+    else if (child.hasAttribute('data-askr-deferred-patch')) {
+      patches.push(child as HTMLTemplateElement);
     }
+  }
+  if (!patches.length) return;
+
+  // Boundary comments by their text (`askr:<id>`, `/askr:<id>`).
+  const markers = new Map<string, ChildNode[]>();
+  function indexMarkers(parent: Node) {
     const comments = document.createTreeWalker(parent, NodeFilter.SHOW_COMMENT);
     while (comments.nextNode()) {
       const comment = comments.currentNode as Comment;
@@ -51,8 +55,8 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
   }
   // Replacing a placeholder can detach earlier candidates or introduce a new
   // nested target before an existing one. Preserve the first live match.
-  function firstLive(data: string, after?: Node): Node | undefined {
-    let first: Node | undefined;
+  function firstLive(data: string, after?: Node): ChildNode | undefined {
+    let first: ChildNode | undefined;
     for (const candidate of markers.get(data) ?? []) {
       if (!rootElement.contains(candidate)) continue;
       if (
@@ -75,14 +79,12 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
     return first;
   }
 
-  indexTargets(rootElement);
-  // One range for every patch: each live range is updated on every mutation.
-  // It covers markers the parser left in different parents, such as around
-  // rows it wrapped in an implied `tbody`.
+  indexMarkers(rootElement);
+  // One range, reused: see `ssr/deferred-patch.ts` for why it is rarely used.
   const range = document.createRange();
+  const applied = new Set<string>();
   for (const template of patches) {
-    const id = template.getAttribute('data-askr-deferred-patch');
-    if (!id) continue;
+    const id = template.getAttribute('data-askr-deferred-patch')!;
     const start = firstLive(`askr:${id}`);
     const end = start && firstLive(`/askr:${id}`, start);
     if (start && end) {
@@ -95,16 +97,26 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
         while (inner.firstChild) outer.before(inner.firstChild);
         outer.remove();
       }
-      indexTargets(content);
-      range.setStartBefore(start);
-      range.setEndAfter(end);
-      range.deleteContents();
-      range.insertNode(content);
-      range.setStart(template.content, 0);
+      indexMarkers(content);
+      if (start.parentNode === end.parentNode) {
+        while (start.nextSibling !== end) start.nextSibling!.remove();
+      } else {
+        range.setStartAfter(start);
+        range.setEndBefore(end);
+        range.deleteContents();
+        range.setStart(template.content, 0);
+      }
+      end.before(content);
+      start.remove();
+      end.remove();
     }
     template.remove();
+    // The apply script and, under the response's token, the function's.
+    applied.add(id);
+    applied.add(id.slice(0, id.lastIndexOf(':')));
+  }
+  for (const id of applied) {
     for (const script of scripts.get(id) ?? []) script.remove();
-    scripts.delete(id);
   }
 }
 

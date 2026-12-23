@@ -3,6 +3,7 @@ import { JSDOM } from 'jsdom';
 import { createRouteRegistry, route } from '../../../src/router/route';
 import { defer, Resolve } from '../../../src/router/deferred';
 import { renderRouteRequest } from '../../../src/ssr';
+import { registerSSRStyle } from '../../../src/common/render-context';
 
 /** Stream `page` and run its patch scripts the way a browser would. */
 async function stream(page: () => unknown, release: () => void) {
@@ -104,5 +105,73 @@ describe('deferred boundary context', () => {
     expect(document.querySelector('svg > style')!.textContent).toBe(
       '</svg></template><img src=x>'
     );
+  });
+
+  it('should apply two responses on one page and leave no global behind', async () => {
+    const render = async (text: string) => {
+      const first = later(`${text} one`);
+      const second = later(`${text} two`);
+      const { html } = await stream(
+        () => (
+          <ul>
+            <Resolve value={first.data}>{(item) => <li>{item}</li>}</Resolve>
+            <Resolve value={second.data}>{(item) => <li>{item}</li>}</Resolve>
+          </ul>
+        ),
+        () => {
+          second.release();
+          first.release();
+        }
+      );
+      return html;
+    };
+    const html = (await render('a')) + (await render('b'));
+    const { window } = new JSDOM(`<div>${html}</div>`, {
+      runScripts: 'dangerously',
+    });
+
+    expect(
+      Array.from(
+        window.document.querySelectorAll('li'),
+        (item) => item.textContent
+      )
+    ).toEqual(['a one', 'a two', 'b one', 'b two']);
+    expect(
+      Object.keys(window).filter((key) => key.startsWith('askr:'))
+    ).toEqual([]);
+    expect(window.document.querySelectorAll('script, template')).toHaveLength(
+      0
+    );
+  });
+
+  it('should gather the styles of every patch into one registry', async () => {
+    const first = later('one');
+    const second = later('two');
+    function Styled(props: { name: string }) {
+      registerSSRStyle(props.name, `.${props.name}{color:red}`);
+      return <b class={props.name}>{props.name}</b>;
+    }
+    const { document } = await stream(
+      () => (
+        <div>
+          <Resolve value={first.data}>
+            {(name) => <Styled name={name} />}
+          </Resolve>
+          <Resolve value={second.data}>
+            {(name) => <Styled name={name} />}
+          </Resolve>
+        </div>
+      ),
+      () => {
+        first.release();
+        second.release();
+      }
+    );
+
+    const styles = document.querySelectorAll('style');
+    expect(styles).toHaveLength(1);
+    expect(styles[0]!.textContent).toContain('.one{color:red}');
+    expect(styles[0]!.textContent).toContain('.two{color:red}');
+    expect(styles[0]!.hasAttribute('data-askr-deferred-style')).toBe(false);
   });
 });

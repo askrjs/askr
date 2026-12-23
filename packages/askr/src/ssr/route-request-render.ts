@@ -51,7 +51,6 @@ import {
   getActiveRenderContext,
   setDeferredBoundaryParent,
   type DeferredBoundaryRegistration,
-  type DeferredBoundarySite,
 } from '../common/render-context';
 import {
   serializeHydrationRenderData,
@@ -59,7 +58,7 @@ import {
 } from './hydration-data';
 import type { PageRenderEnvelope } from '../common/page-render-envelope';
 import { validateCspNonce } from '../csp-nonce';
-import { createBoundaryToken } from './deferred-patch';
+import { createBoundaryToken, deferredPatchChunk } from './deferred-patch';
 import type { SSRStyleRegistration } from '../common/ssr';
 
 /** Options for {@link renderRouteRequest} and {@link renderRouteRequestToString}. */
@@ -149,7 +148,7 @@ interface BoundaryRenderPass {
   cspNonce: string | undefined;
   authContext: AuthContext | undefined;
   route: RenderRouteState;
-  /** Marks this response's boundaries. */
+  /** Marks this response's boundaries; see `deferred-patch.ts`. */
   boundaryToken: string;
 }
 
@@ -203,62 +202,13 @@ function escapeStyleRawText(value: string): string {
   return value.replace(/<\/style/gi, '<\\/style');
 }
 
-/**
- * A patch is parsed in a `<template>`, which reads table rows and options as
- * such but knows nothing of SVG or MathML, so foreign content is written inside
- * the elements (`depth` of them) that the apply step unwraps.
- */
-function patchWrapper(
-  namespace: DeferredBoundarySite['namespace'] | undefined
-): { open: string; close: string; depth: 1 | 2 } | undefined {
-  if (namespace === 'svg' || namespace === 'math') {
-    return {
-      open: `<${namespace}>`,
-      close: `</${namespace}>`,
-      depth: 1,
-    };
-  }
-  if (namespace === 'math-annotation') {
-    return {
-      open: '<math><annotation-xml>',
-      close: '</annotation-xml></math>',
-      depth: 2,
-    };
-  }
-  return undefined;
-}
-
-/**
- * The template and the script that moves its content to the boundary's place.
- * The script's range covers markers the parser left in different parents, such
- * as around rows it wrapped in an implied `tbody`. A live range is updated on
- * every later mutation, so the script then moves it to the template's inert
- * document; without that, many patches cost quadratic time.
- */
-function patchChunk(
-  boundary: DeferredBoundaryRegistration,
-  html: string,
+function styleCarrier(
   styles: readonly SSRStyleRegistration[],
-  cspNonce: string | undefined
+  nonce: string
 ): string {
-  const { id } = boundary;
-  const wrapper = patchWrapper(boundary.site?.namespace);
-  const styleCarrier =
-    styles.length === 0
-      ? ''
-      : `<style data-askr-style-registry="true" data-askr-deferred-style="true"${
-          cspNonce ? ` nonce="${escapeHtmlAttribute(cspNonce)}"` : ''
-        }>${escapeStyleRawText(styles.map((style) => style.cssText).join('\n'))}\n</style>`;
-  return (
-    `${styleCarrier}<template data-askr-deferred-patch="${escapeHtmlAttribute(id)}"${
-      wrapper ? ` data-askr-deferred-wrap="${wrapper.depth}"` : ''
-    }>${wrapper ? wrapper.open + html + wrapper.close : html}</template>` +
-    `<script${cspNonce ? ` nonce="${escapeHtmlAttribute(cspNonce)}"` : ''} data-askr-deferred-apply="${escapeHtmlAttribute(id)}">(function(s){var t=s.previousElementSibling;var c=t&&t.previousElementSibling;var r=document.querySelector('style[data-askr-style-registry="true"]:not([data-askr-deferred-style])');if(c&&c.tagName==='STYLE'&&r&&r!==c){r.append(c.textContent||'');c.remove();}else if(c&&c.tagName==='STYLE'){c.removeAttribute('data-askr-deferred-style');}var w=document.createTreeWalker(document,128),f=function(d,n){while((n=w.nextNode())&&n.data!=d);return n},a=f(${JSON.stringify(`askr:${id}`)}),z=f(${JSON.stringify(`/askr:${id}`)});if(z&&t){var p=t.content.cloneNode(true)${
-      wrapper
-        ? `,o=p.firstChild,e=o${wrapper.depth === 2 ? '.firstChild' : ''};while(e.firstChild)o.before(e.firstChild);o.remove()`
-        : ''
-    };var g=new Range();g.setStartBefore(a);g.setEndAfter(z);g.deleteContents();g.insertNode(p);g.setStart(t.content,0);}if(t)t.remove();s.remove();})(document.currentScript)</script>`
-  );
+  if (styles.length === 0) return '';
+  const css = styles.map((style) => style.cssText).join('\n');
+  return `<style data-askr-style-registry="true" data-askr-deferred-style="true"${nonce}>${escapeStyleRawText(css)}\n</style>`;
 }
 
 /**
@@ -279,6 +229,7 @@ function createDeferredRenderStream(
   let cancelled = false;
   let closed = false;
   let unsettled = 0;
+  let patched = false;
   const ready: (() => void)[] = [];
   const drain = (controller: ReadableStreamDefaultController<Uint8Array>) => {
     while (
@@ -332,16 +283,24 @@ function createDeferredRenderStream(
         ready.push(() => {
           try {
             const rendered = renderBoundary(boundary, state, payload, pass);
+            const nonce = pass.cspNonce
+              ? ` nonce="${escapeHtmlAttribute(pass.cspNonce)}"`
+              : '';
             controller.enqueue(
               encoder.encode(
-                patchChunk(
-                  boundary,
-                  rendered.html,
-                  rendered.styles,
-                  pass.cspNonce
-                )
+                deferredPatchChunk({
+                  token: pass.boundaryToken,
+                  id: boundary.id,
+                  namespace: boundary.site?.namespace,
+                  html: rendered.html,
+                  styles: styleCarrier(rendered.styles, nonce),
+                  nonce,
+                  first: !patched,
+                  last: unsettled === 1 && rendered.boundaries.length === 0,
+                })
               )
             );
+            patched = true;
             for (const nested of rendered.boundaries) {
               streamBoundary(controller, nested);
             }
