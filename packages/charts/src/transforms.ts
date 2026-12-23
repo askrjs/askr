@@ -161,7 +161,7 @@ export function transformRowsWithIndices<Row>(
           original,
           value: readChannel<Row>(rows[original]!, index, by),
         }))
-        .sort((left, right) => compareValues(left.value, right.value) * direction)
+        .sort((left, right) => compareValues(left.value, right.value, direction))
         .map(({ original }) => original);
     }
   }
@@ -169,15 +169,22 @@ export function transformRowsWithIndices<Row>(
   return { rows: Object.freeze(indices.map((index) => rows[index]!)), indices };
 }
 
-function compareValues(left: unknown, right: unknown): number {
-  if (left == null && right == null) return 0;
-  if (left == null) return 1;
-  if (right == null) return -1;
-  const leftValue = left instanceof Date ? left.getTime() : left;
-  const rightValue = right instanceof Date ? right.getTime() : right;
-  if (leftValue < rightValue) return -1;
-  if (leftValue > rightValue) return 1;
+function compareValues(left: unknown, right: unknown, direction: 1 | -1): number {
+  const leftValue = sortableValue(left);
+  const rightValue = sortableValue(right);
+  // Missing values stay last in both directions.
+  if (leftValue === null || rightValue === null) {
+    return Number(leftValue === null) - Number(rightValue === null);
+  }
+  if (leftValue < rightValue) return -direction;
+  if (leftValue > rightValue) return direction;
   return 0;
+}
+
+function sortableValue(value: unknown): {} | null {
+  if (value == null) return null;
+  const comparable = value instanceof Date ? value.getTime() : value;
+  return typeof comparable === "number" && !Number.isFinite(comparable) ? null : comparable;
 }
 
 export function createBins(

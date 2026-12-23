@@ -20,6 +20,7 @@
 - Fix `createBins` adding an extra, almost empty bin that held the maximum, for example eleven bins for an interval of `0.1` over `[0, 1]`.
 - Fix time axis ticks around a daylight saving change. In the repeated autumn hour ticks could all fall before the domain or be missing; both occurrences of the hour now get ticks.
 - Fix a full-circle arc drawing nothing with `padAngle={0}`, such as a pie with one non-zero slice or a gauge at 100%.
+- Fix `sortRows` leaving rows unsorted when a column holds `NaN`. `NaN`, infinite numbers, invalid dates, `null` and `undefined` now sort last in both directions; a descending sort used to put `null` first.
 
 ## 0.7.0 - 2026-12-12
 

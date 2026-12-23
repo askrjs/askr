@@ -212,6 +212,37 @@ describe("moving windows and regression", () => {
 });
 
 describe("row transforms", () => {
+  it.each([
+    ["ascending", [1, 3, 4, 5]],
+    ["descending", [5, 4, 3, 1]],
+  ] as const)("should sort %s with missing and non-finite values last", (direction, expected) => {
+    const missing = [
+      Number.NaN,
+      null,
+      Number.POSITIVE_INFINITY,
+      undefined,
+      -Number.POSITIVE_INFINITY,
+    ];
+    const rows = [5, missing[0], 3, missing[1], missing[2], 1, missing[3], 4, missing[4]].map(
+      (value) => ({ value }),
+    );
+
+    const result = applyRowTransforms(rows, sortRows({ by: "value", direction }));
+
+    // Rows without a value keep their source order.
+    expect(result.map(({ value }) => value)).toEqual([...expected, ...missing]);
+  });
+
+  it("should treat invalid dates as missing when sorting", () => {
+    const rows = [new Date(2_000), new Date(Number.NaN), new Date(1_000)].map((value) => ({
+      value,
+    }));
+
+    const result = applyRowTransforms(rows, sortRows({ by: "value", direction: "ascending" }));
+
+    expect(result.map(({ value }) => value.getTime())).toEqual([1_000, 2_000, Number.NaN]);
+  });
+
   it("should filter then stably sort without mutating input given transform descriptors when applying", () => {
     const first = { id: "first", group: "keep", value: 2 };
     const second = { id: "second", group: "drop", value: 0 };

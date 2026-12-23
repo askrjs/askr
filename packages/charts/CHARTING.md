@@ -127,7 +127,7 @@ Mark-level transforms run before layout and do not mutate source rows:
 | Helper                                                     | Purpose                                                       |
 | ---------------------------------------------------------- | ------------------------------------------------------------- |
 | `filterRows(predicate)`                                    | Keep rows matching a typed predicate                          |
-| `sortRows({ by, direction? })`                             | Stable ascending or descending sort by field/accessor         |
+| `sortRows({ by, direction? })`                             | Stable ascending or descending sort, with missing values last |
 | `partition({ id, parentId?, children?, value, padding? })` | Convert flat-parent or nested hierarchy into rectangle layout |
 
 ```tsx
