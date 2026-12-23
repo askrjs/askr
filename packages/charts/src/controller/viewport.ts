@@ -393,12 +393,13 @@ export function applyCanvasViewTransform<Row>(
   state.marksCanvas.style.transformOrigin = "0 0";
   state.marksCanvas.style.transform = `matrix(${x.scale}, 0, 0, ${y.scale}, ${x.translate}, ${y.translate})`;
   state.marksCanvas.style.willChange = "transform";
-  const hits = transformHitRegions(state.scene.hits, {
+  state.hitTransform = {
     scaleX: x.scale,
     scaleY: y.scale,
     translateX: x.translate,
     translateY: y.translate,
-  });
+  };
+  const hits = transformHitRegions(state.scene.hits, state.hitTransform);
   state.hitIndex = createHitIndex(hits, { width: state.scene.width, height: state.scene.height });
   paintTransientChrome(state, x, y);
 }
@@ -434,6 +435,7 @@ export function clearCanvasTransform<Row>(state: ControllerState<Row>): void {
   state.marksCanvas.style.removeProperty("transform");
   state.marksCanvas.style.removeProperty("transform-origin");
   state.marksCanvas.style.removeProperty("will-change");
+  state.hitTransform = null;
   state.hitIndex = createHitIndex(state.scene.hits, {
     width: state.scene.width,
     height: state.scene.height,

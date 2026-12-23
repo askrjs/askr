@@ -1,6 +1,6 @@
 import { MARK_KINDS } from "../compiler/shared";
 import type { PlotDescriptor } from "../descriptors";
-import type { HitIndex } from "../hit-index";
+import type { HitIndex, HitTransform } from "../hit-index";
 import type { PlotApi, PlotKey, PlotView } from "../model";
 import type { PlotTheme } from "../render";
 import type { HitRegion, PlotScene } from "../scene-model";
@@ -75,6 +75,8 @@ export interface ControllerState<Row> {
   config: PlotRuntimeConfig<Row>;
   scene: PlotScene<Row>;
   hitIndex: HitIndex<Row>;
+  /** How a zoom or pan preview has moved the hit regions from the scene's geometry. */
+  hitTransform: HitTransform | null;
   theme: PlotTheme;
   internalView: PlotView | undefined;
   internalSelection: Set<PlotKey>;

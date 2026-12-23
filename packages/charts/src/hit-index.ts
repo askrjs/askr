@@ -259,9 +259,16 @@ export function projectHitRegions<Row>(
   return Object.freeze(projected);
 }
 
+export interface HitTransform {
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly translateX: number;
+  readonly translateY: number;
+}
+
 export function transformHitRegions<Row>(
   regions: readonly HitRegion<Row>[],
-  transform: { scaleX: number; scaleY: number; translateX: number; translateY: number },
+  transform: HitTransform,
 ): readonly HitRegion<Row>[] {
   return Object.freeze(
     regions.map((region) =>
@@ -270,10 +277,7 @@ export function transformHitRegions<Row>(
   );
 }
 
-function transformShape(
-  shape: HitShape,
-  transform: { scaleX: number; scaleY: number; translateX: number; translateY: number },
-): HitShape {
+export function transformShape(shape: HitShape, transform: HitTransform): HitShape {
   const x = (value: number) => value * transform.scaleX + transform.translateX;
   const y = (value: number) => value * transform.scaleY + transform.translateY;
   switch (shape.kind) {

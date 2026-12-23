@@ -48,6 +48,7 @@ import {
   inspectHits,
   retainSelection,
   selectionKeys,
+  selectedThinnedMarks,
 } from "./controller/selection";
 import type { ControllerState, FocusTarget } from "./controller/state";
 import { syncPlotSemantics } from "./controller/semantics";
@@ -179,6 +180,7 @@ export function createPlotController<Row>(
     tooltipHideTimer: null,
     config,
     scene: initialScene,
+    hitTransform: null,
     hitIndex: createHitIndex([], {
       width: initialScene.width,
       height: initialScene.height,
@@ -306,6 +308,7 @@ function createApi<Row>(state: ControllerState<Row>): PlotApi<Row> {
         theme: state.theme,
         hiddenSeries: state.hiddenSeries,
         selectedKeys: selectionKeys(state),
+        selectedMarks: selectedThinnedMarks(state, scene),
         overlays: options?.includeOverlays ? interactionOverlayState(state) : undefined,
         resolveColor: createSvgColorResolver(state.marksCanvas),
       });
@@ -652,6 +655,7 @@ function paintBaseScene<Row>(state: ControllerState<Row>, scene: PlotScene<Row>)
   renderPlotMarks(marks, scene, state.theme, {
     hiddenSeries: state.hiddenSeries,
     selectedKeys: selectionKeys(state),
+    selectedMarks: selectedThinnedMarks(state, scene),
   });
 }
 
@@ -918,6 +922,7 @@ async function exportPng<Row>(
     background: options.background,
     hiddenSeries: state.hiddenSeries,
     selectedKeys: selectionKeys(state),
+    selectedMarks: selectedThinnedMarks(state, scene),
   });
   if (options.includeOverlays) {
     renderInteractionOverlay(
