@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep one MCP change listener for each session. A repeated
   `notifications/initialized` added another one, which used memory and sent every
   list-changed notification again.
+- Apply `registerMcpRoutes({ maxRequestBytes })` above the application limit.
+  Larger requests answered 413.
+- Without `maxRequestBytes` on `registerMcpRoutes`, a request body sent without
+  `Content-Length` now keeps a lower application limit.
 - The OpenAPI document for `schema.allOf` no longer makes standard validators
   refuse data that the server accepts. A component that rejects unknown keys is
   written inline and open where it is a member of the `allOf`, which then has

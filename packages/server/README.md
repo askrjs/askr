@@ -594,6 +594,10 @@ registerMcpRoutes(router, "/mcp", mcp, {
 
 The HTTP adapter validates `Origin` and `Host`, requires JSON POST bodies, and
 requires clients to advertise both JSON and server-sent events in `Accept`.
+Request bodies are limited to 1 MiB, or to a lower application
+`maxRequestBytes`. The `maxRequestBytes` option of `registerMcpRoutes` replaces
+both limits for the MCP endpoint.
+
 Stateful mode issues bounded, expiring session IDs and exposes an optional GET
 event stream. Initialization negotiates the newest supported revision when a
 client proposes a different revision; subsequent unsupported protocol headers

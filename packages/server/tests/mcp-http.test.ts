@@ -48,6 +48,35 @@ function post(body: unknown, headers: HeadersInit = {}) {
 }
 
 describe("MCP Streamable HTTP", () => {
+  it.each([
+    { application: undefined, mcp: undefined, size: 1_000, status: 200 },
+    { application: undefined, mcp: undefined, size: 2 * 1024 * 1024, status: 413 },
+    { application: undefined, mcp: 8 * 1024 * 1024, size: 2 * 1024 * 1024, status: 200 },
+    { application: 4_096, mcp: undefined, size: 8_192, status: 413 },
+    { application: 4_096, mcp: 16_384, size: 8_192, status: 200 },
+    { application: undefined, mcp: 4_096, size: 8_192, status: 413 },
+  ])(
+    "should answer $status to $size bytes with limits $application and $mcp",
+    async ({ application: maximum, mcp, size, status }) => {
+      const router = createRouter();
+      registerMcpRoutes(router, "/mcp", createMcpServer({ name: "http", version: "1" }), {
+        dependencies: undefined,
+        allowedOrigins: ["https://client.example"],
+        allowedHosts: ["server.example"],
+        ...(mcp === undefined ? {} : { maxRequestBytes: mcp }),
+      });
+      const app = createServerApp({
+        router,
+        ...(maximum === undefined ? {} : { maxRequestBytes: maximum }),
+      });
+      const body = { ...initialize, padding: "x".repeat(size) };
+      const declared = { "content-length": String(JSON.stringify(body).length) };
+
+      expect((await app.fetch(post(body, declared))).status).toBe(status);
+      expect((await app.fetch(post(body))).status).toBe(status);
+    },
+  );
+
   it("should enforce negotiation, request limits, Origin, and Host", async () => {
     const app = application();
     expect(
