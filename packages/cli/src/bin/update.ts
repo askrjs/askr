@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import path from "node:path";
+import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 import type { PackumentResults, RegistryRequirements } from "../update/registry";
 import type {
@@ -476,8 +477,6 @@ export const runUpgradeCli = (args: string[], io: CliIo = console, runtime: Upda
 export const runOutdatedCli = (args: string[], io: CliIo = console, runtime: UpdateRuntime = {}) =>
   runDependencyCli("outdated", args, io, runtime);
 
-async function main(): Promise<void> {
-  process.exit(await runUpdateCli(process.argv.slice(2)));
+if (isDirectExecution(import.meta.url)) {
+  void runAndExit(() => runUpdateCli(process.argv.slice(2)));
 }
-
-if (isDirectExecution(import.meta.url)) void main();

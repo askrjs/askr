@@ -32,6 +32,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   safely, including when the action is authorized on another route, it writes
   nothing and prints the manual steps. It no longer overwrites an existing action
   test without `--force`.
+- Output longer than a pipe's buffer, such as a large `--json` report, is no
+  longer cut off when a command is piped. Commands also exit normally when the
+  reader of a pipe stops early. A database command that fails prints its message
+  instead of a stack trace.
+- `askr create --auth` and `askr add auth` produce projects that pass their own
+  checks. StartKit projects no longer fail to build, and SPA projects no longer
+  fail lint and tests. If the starter no longer contains something the auth
+  wiring has to change, the command now stops and writes nothing instead of
+  skipping that change.
+  Projects that 0.7.0 already created with auth are not repaired: in a StartKit
+  project, import `sessionAuth` in `src/router.tsx` from `./auth/client`.
+- Pages from `askr add page` typecheck and build. They use valid `gap` values,
+  show braces in `--title` and `--route` as text, and get a distinct component
+  name when the route file already uses theirs, as with `ops-log` and `ops/log`.
 - `askr update` writes the newest non-breaking release when a newer major
   exists, instead of writing nothing, and still reports the major. `outdated`
   previews the same rows. `update` and `upgrade` no longer choose a prerelease or
