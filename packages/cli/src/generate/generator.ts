@@ -1224,6 +1224,7 @@ function renderEndpointDefinitions(module: EndpointModule, parent: string) {
 
 export function generateFiles(
   input: Json,
+  warn: (warning: string) => void = () => {},
 ): Record<(typeof OWNED)[number] | `groups/${string}.ts`, string> {
   const document = relaxUncheckedOneOf(resolvePartReferences(input));
   const version = String(document.openapi ?? "");
@@ -1552,10 +1553,9 @@ export function generateFiles(
     `${JSON.stringify({ version: 1, files: [...OWNED, ...groupFiles] }, null, 2)}\n`;
   if (!refersToItself(schemas)) return files;
   const repaired = repairIndexSignatures(files);
-  if (repaired.broken.length)
-    fail(
-      `TypeScript cannot resolve the index signatures of ${repaired.broken.join(", ")}`,
-      "#/components/schemas",
+  if (repaired.unresolved.length)
+    warn(
+      `TypeScript 6 cannot resolve the index signatures of ${repaired.unresolved.join(", ")}; they are written unrepaired`,
     );
   return repaired.files;
 }
@@ -1672,8 +1672,9 @@ export async function generate(
     }
   }
   const document = await loadOpenApi(input, loadOptions);
-  const files = generateFiles(document);
+  const warnings: string[] = [];
+  const files = generateFiles(document, (warning) => warnings.push(warning));
   if (!check) await mkdir(dirname(resolve(output)), { recursive: true });
   await writeGenerated(output, files, check);
-  generationWarnings(document).forEach(warn);
+  [...generationWarnings(document), ...warnings].forEach(warn);
 }

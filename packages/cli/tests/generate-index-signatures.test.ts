@@ -12,7 +12,7 @@ vi.mock("../src/generate/index-signatures", async (original) => {
   const actual = await original<typeof import("../src/generate/index-signatures")>();
   return {
     repairIndexSignatures: <T extends Record<string, string>>(files: T) =>
-      repair.off ? { files, broken: [] } : actual.repairIndexSignatures(files),
+      repair.off ? { files, unresolved: [] } : actual.repairIndexSignatures(files),
   };
 });
 

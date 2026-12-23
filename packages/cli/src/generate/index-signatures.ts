@@ -24,6 +24,8 @@ const libraries = new Map<string, TS.SourceFile>();
 interface Failures {
   /** Signatures, as written, that can become a union. */
   readonly signatures: ReadonlySet<string>;
+  /** Unions, as written, that a property still does not fit. */
+  readonly unions: ReadonlySet<string>;
   /** The types that have a property which still does not fit. */
   readonly types: ReadonlySet<string>;
 }
@@ -64,6 +66,7 @@ function failing(ts: typeof TS, files: Files): Failures {
   const program = ts.createProgram({ rootNames: [...sources.keys()], options, host });
 
   const signatures = new Set<string>();
+  const unions = new Set<string>();
   const types = new Set<string>();
   for (const name of sources.keys()) {
     const source = program.getSourceFile(name)!;
@@ -83,9 +86,10 @@ function failing(ts: typeof TS, files: Files): Failures {
       const type = literal?.members.find(ts.isIndexSignatureDeclaration)?.type;
       const written = type?.getText(source);
       if (written?.startsWith(WITH)) signatures.add(written);
+      else if (written?.startsWith(UNION)) unions.add(written);
     }
   }
-  return { signatures, types };
+  return { signatures, unions, types };
 }
 
 const WITH_DECLARATION = /\n(export )?type With\$Properties<P, T> =[^\n]*\n/;
@@ -121,23 +125,41 @@ const ROUNDS = 16;
 /**
  * Returns the files with a union wherever the conditional type does not compile.
  * Files that type-check come back as they were, as do files that the compiler
- * itself fails on. `broken` names the types that no union could repair.
+ * itself fails on. `unresolved` names the types that no union could repair:
+ * their signatures are left as they were, so nothing is worse than without this.
  */
-export function repairIndexSignatures<T extends Files>(files: T): { files: T; broken: string[] } {
-  if (!Object.values(files).some((content) => content.includes(WITH))) return { files, broken: [] };
+export function repairIndexSignatures<T extends Files>(
+  files: T,
+): { files: T; unresolved: string[] } {
+  const untouched = { files, unresolved: [] as string[] };
+  if (!Object.values(files).some((content) => content.includes(WITH))) return untouched;
   // Loaded here because only a recursive document needs the compiler.
   const ts = createRequire(import.meta.url)("typescript") as typeof TS;
-  let result: Files = files;
-  for (let round = 0; ; round++) {
-    let failures: Failures;
-    try {
+  // The signatures to write as unions, as `files` has them.
+  const repaired = new Set<string>();
+  const asWritten = (signature: string) => signature.replaceAll(UNION, () => WITH);
+  try {
+    let result: Files = files;
+    let failures = failing(ts, result);
+    const before = failures.types;
+    for (let round = 0; round < ROUNDS && failures.signatures.size; round++) {
+      for (const signature of failures.signatures) repaired.add(asWritten(signature));
+      result = asUnions(files, repaired);
       failures = failing(ts, result);
-    } catch {
-      // The compiler can fail on a type itself, so no repair could be verified.
-      return { files, broken: [] };
     }
-    if (!failures.signatures.size || round === ROUNDS)
-      return { files: result as T, broken: [...failures.types].sort() };
-    result = asUnions(result, failures.signatures);
+    // A union that still does not fit was no repair, so take it back.
+    for (let round = 0; round < ROUNDS; round++) {
+      const useless = [...failures.unions].map(asWritten).filter((one) => repaired.delete(one));
+      if (!useless.length) break;
+      result = asUnions(files, repaired);
+      failures = failing(ts, result);
+    }
+    // Taking one back must not break a type that compiled.
+    if ([...failures.types].some((type) => !before.has(type)))
+      return { files, unresolved: [...before].sort() };
+    return { files: result as T, unresolved: [...failures.types].sort() };
+  } catch {
+    // The compiler can fail on a type itself, so no repair could be verified.
+    return untouched;
   }
 }

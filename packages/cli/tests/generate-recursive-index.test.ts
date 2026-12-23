@@ -1,4 +1,8 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
+import { generate, generateFiles } from "../src/generate/generator";
 import { repairIndexSignatures } from "../src/generate/index-signatures";
 import {
   expectClientsToTypecheck,
@@ -141,8 +145,59 @@ type With$Properties<P, T> = T | P;
 
     expect(repairIndexSignatures({ "schemas.ts": source })).toEqual({
       files: { "schemas.ts": source },
-      broken: ["Bad"],
+      unresolved: ["Bad"],
     });
+  });
+
+  // TypeScript 6 cannot resolve `B`, with the conditional type or a union.
+  const unresolved = {
+    B: {
+      properties: {
+        p0: {
+          allOf: [ref("B"), { properties: { p1: ref("C") }, additionalProperties: ref("B") }],
+        },
+        p1: string,
+      },
+      additionalProperties: string,
+    },
+    C: { properties: { p0: {} } },
+  };
+
+  it("writes what it cannot resolve as it was, and keeps the other repairs", () => {
+    const warnings: string[] = [];
+    const document = spec({ ...unresolved, Node: node({ child: ref("Node") }, map(ref("Node"))) });
+
+    const files = generateFiles(document, (warning) => warnings.push(warning));
+
+    expect(warnings).toEqual([
+      "TypeScript 6 cannot resolve the index signatures of B; they are written unrepaired",
+    ]);
+    expect(files["schemas.ts"]).toMatch(
+      /export type B = \{[^\0]*?\[key: string\]: With\$Properties</,
+    );
+    expect(files["schemas.ts"]).toMatch(/export type Node = \{[^}]*Union\$Properties</);
+  });
+
+  it("warns the same way when generating and when checking", async () => {
+    const root = await mkdtemp(join(tmpdir(), "askr-unresolved-"));
+    try {
+      const input = join(root, "openapi.json");
+      await writeFile(input, JSON.stringify(spec(unresolved)));
+      const runs: string[][] = [];
+      for (const check of [false, true, true]) {
+        const warnings: string[] = [];
+        await generate(input, join(root, "out"), check, {}, (warning) => warnings.push(warning));
+        runs.push(warnings);
+      }
+
+      expect(runs[0]).toHaveLength(1);
+      expect(runs).toEqual([runs[0], runs[0], runs[0]]);
+      expect(await readFile(join(root, "out", "schemas.ts"), "utf8")).not.toContain(
+        "Union$Properties",
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("leaves the conditional type where it compiles", async () => {

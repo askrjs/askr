@@ -80,7 +80,10 @@ other property with `additionalProperties`.
 In a recursive schema TypeScript may not be able to work that out, so `askr
 generate` type-checks a document that refers to itself, with TypeScript 6.0 in
 strict mode, and writes such a signature as the union of the
-`additionalProperties` type and the property types. With
+`additionalProperties` type and the property types. The check follows the
+stricter TypeScript 6 rules, so a type may be written as a union that a newer
+compiler would not need. Where no union resolves a signature, it is written as
+it was and `askr generate` warns, naming the types. With
 `exactOptionalPropertyTypes`, some recursive schemas still do not type-check or
 reject a valid value, and where the compiler itself fails the output is left
 unchecked. A long object type that would be written twice is declared once,

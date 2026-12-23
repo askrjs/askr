@@ -32,7 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document that refers to itself, which takes a little longer, and where
   TypeScript cannot resolve an index signature writes it as a union of the
   `additionalProperties` type and the property types. Other output is unchanged.
-  `exactOptionalPropertyTypes` is not checked.
+  `exactOptionalPropertyTypes` is not checked. It warns about signatures that
+  TypeScript 6 cannot resolve either way, and writes them as before.
 - `askr generate` accepts `{}` and types it as `unknown`.
 - `askr generate` accepts an `operationId` such as `users.list` and names the
   client method `usersList`. Two ids that would get the same name are an error.
