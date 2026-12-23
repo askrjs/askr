@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Accept the `uri-reference` string format, which checks an RFC 3986 URI or a
+  relative reference such as `about:blank` or `/problems/1`.
+
 ### Fixed
 
 - Reject an object property, array item, record value or `allOf` member whose schema fails

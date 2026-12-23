@@ -9,6 +9,12 @@ import {
   withDirectoryTargetLock,
 } from "../directory-swap";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  CHECKED_STRING_FORMATS,
+  generationWarnings,
+  redirectsOnly,
+  relaxUncheckedOneOf,
+} from "./formats";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { load } from "js-yaml";
 
@@ -133,7 +139,12 @@ function validatorExpression(
     "deprecated",
     "readOnly",
     "writeOnly",
+    "format",
+    "contentEncoding",
+    "contentMediaType",
   ];
+  if (value.format !== undefined && typeof value.format !== "string")
+    fail("Expected a string", at + "/format");
   const check = (...keys: string[]) => {
     for (const key of Object.keys(value)) {
       if (!annotations.includes(key) && !keys.includes(key) && !key.startsWith("x-"))
@@ -176,7 +187,7 @@ function validatorExpression(
   }
   const type = value.type ?? (value.items ? "array" : "object");
   const keys: Record<string, string[]> = {
-    string: ["minLength", "maxLength", "pattern", "format"],
+    string: ["minLength", "maxLength", "pattern"],
     number: ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"],
     array: ["minItems", "maxItems", "uniqueItems"],
     object: ["minProperties", "maxProperties"],
@@ -192,21 +203,19 @@ function validatorExpression(
         : [];
   check("type", "nullable", ...options, ...structural);
   const args = Object.fromEntries(options.filter((k) => k in value).map((k) => [k, value[k]]));
-  if (
-    value.format &&
-    !["uuid", "email", "uri", "date", "date-time", "byte", "binary"].includes(value.format)
-  )
-    fail("Unsupported string format", at + "/format");
+  // Any other format is only an annotation, so it is left out of the validator.
+  if (type === "string" && CHECKED_STRING_FORMATS.has(value.format)) args.format = value.format;
   if (type === "string" && "pattern" in value) {
     try {
-      new RegExp(value.pattern, "u");
+      // Without flags, as `@askrjs/schema` compiles it.
+      new RegExp(value.pattern);
     } catch {
       fail("Invalid regular expression", at + "/pattern");
     }
   }
   for (const key of options) {
     if (!(key in args)) continue;
-    if (["pattern", "format"].includes(key)) {
+    if (key === "pattern") {
       if (typeof args[key] !== "string") fail("Expected a string", at + "/" + key);
     } else if (key === "uniqueItems") {
       if (typeof args[key] !== "boolean") fail("Expected a boolean", at + "/" + key);
@@ -825,8 +834,9 @@ function renderEndpointDefinitions(module: EndpointModule, parent: string) {
 }
 
 export function generateFiles(
-  document: Json,
+  input: Json,
 ): Record<(typeof OWNED)[number] | `groups/${string}.ts`, string> {
+  const document = relaxUncheckedOneOf(input);
   const version = String(document.openapi ?? "");
   if (!/^3\.(0|1)\.\d+$/.test(version))
     fail(`Unsupported OpenAPI version ${version || "missing"}`, "#/openapi");
@@ -882,6 +892,7 @@ export function generateFiles(
         fail("A unique JavaScript-identifier operationId is required", `${at}/operationId`, id);
       if (seen.has(id)) fail("Duplicate operationId", `${at}/operationId`, id);
       seen.add(id);
+      if (redirectsOnly(operation)) continue;
       const group: unknown = operation["x-adapter-group"];
       let module = ungrouped;
       if (group !== undefined) {
@@ -1192,6 +1203,7 @@ export async function generate(
   output: string,
   check = false,
   loadOptions: OpenApiLoadOptions = {},
+  warn: (warning: string) => void = () => {},
 ) {
   if (!/^https?:\/\//.test(input)) {
     const resolvedInput = resolve(input);
@@ -1205,4 +1217,5 @@ export async function generate(
   const files = generateFiles(document);
   if (!check) await mkdir(dirname(resolve(output)), { recursive: true });
   await writeGenerated(output, files, check);
+  generationWarnings(document).forEach(warn);
 }

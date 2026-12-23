@@ -35,6 +35,37 @@ Supported schemas include references, constants, enums, objects, arrays,
 parameters override matching `(name, in)` pairs. Path template declarations are
 validated before code is written.
 
+## Formats
+
+A `format` never stops generation. In OpenAPI 3.1 and JSON Schema it is an
+annotation, so the generator checks the formats it knows and leaves the others
+out.
+
+| Schema              | `format`                                                             | Generated type        | Checked at run time         |
+| ------------------- | -------------------------------------------------------------------- | --------------------- | --------------------------- |
+| `string`            | `uuid`, `email`, `uri`, `uri-reference`, `date`, `date-time`, `byte` | `string`              | Yes                         |
+| `string`            | `binary`                                                             | `string`              | Any string                  |
+| `integer`, `number` | `int32`, `int64`, `float`, `double`                                  | `number`              | No range or precision check |
+| Any                 | Any other                                                            | As without the format | No                          |
+
+For each different format outside this table's first three rows, `askr generate`
+prints one warning that names the first place where it occurs. The same applies
+to `contentEncoding` and `contentMediaType`, which are not checked either.
+Warnings go to standard error and the exit code stays 0. With `--json` they are
+in the `warnings` array of the result instead, so standard output stays one JSON
+value. A known format on another type, such as `int64` on a string, is ignored
+without a warning. A checked format beside `$ref`, `oneOf`, `anyOf` or `allOf`
+is not checked and gets a warning. Warnings escape control and direction
+characters and shorten long names.
+
+Branches of a `oneOf` that differ only in what is not checked, such as two
+strings with the formats `ipv4` and `ipv6`, accept the same values. They are
+validated as `anyOf`, because `oneOf` would reject every one of them. Branches are
+compared through their references, exactly, also for recursive components.
+
+`uri-reference` needs an `@askrjs/schema` release that implements it, which is
+newer than 0.7.0. Update it together with the CLI.
+
 Generated JSON clients require `@askrjs/fetch` and `@askrjs/schema` at runtime. The client validates JSON request bodies before transport and validates JSON success and error responses when decoding. Generation reports unsupported validation keywords at their schema pointers. Read-only and write-only properties follow the direction of use, including through component references.
 
 Supported parameter locations are path, query, and header. Supported bodies and
@@ -43,6 +74,12 @@ array buffers. Callbacks, webhooks, cookie parameters, response links, and
 patterned `2XX` response keys are intentionally rejected with JSON-pointer
 diagnostics because the current `@askrjs/fetch` descriptor contract has no
 equivalent representation.
+
+An operation needs a 2xx response. One that has none and answers with a 3xx
+redirect, such as a sign-in or provider callback route, is left out of the
+client: it is meant to be opened as a page, by a link or a form. A call with
+`fetch` would follow the redirect and fail to decode the page it reached, also
+when the request worked. One warning names the operations left out.
 
 ## Adapter groups
 
