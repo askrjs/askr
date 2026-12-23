@@ -134,6 +134,85 @@ function twoBoundaryPage() {
   );
 }
 
+describe('a deferred boundary whose content fails to render', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const fail = (): never => {
+    throw new TypeError('secret internal detail');
+  };
+
+  async function renderFailingFirst(rejected?: (error: unknown) => unknown) {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const registry = createRouteRegistry(() => {
+      route(
+        '/',
+        () => {
+          const data = routeData<{
+            first: ReturnType<typeof defer<string>>;
+            second: ReturnType<typeof defer<string>>;
+          }>();
+          return (
+            <main>
+              <Resolve
+                value={data.first}
+                pending={<i>first pending</i>}
+                rejected={rejected as never}
+              >
+                {fail}
+              </Resolve>
+              <Resolve value={data.second} pending={<i>second pending</i>}>
+                {(value) => <b id="second">{value}</b>}
+              </Resolve>
+            </main>
+          );
+        },
+        {
+          loader: () => ({
+            first: defer(
+              new Promise<string>((resolve) => setTimeout(resolve, 1, 'one'))
+            ),
+            second: defer(
+              new Promise<string>((resolve) => setTimeout(resolve, 5, 'two'))
+            ),
+          }),
+        }
+      );
+    });
+    const result = await renderRouteRequest({ url: '/', registry });
+    if (result.kind !== 'render' || !result.stream) {
+      throw new Error('expected stream');
+    }
+    const html = await new Response(result.stream).text();
+    return { html, page: parseWithInlinePatches(html), logged };
+  }
+
+  it('should render its rejected state and finish the response', async () => {
+    const { html, page, logged } = await renderFailingFirst((error) => (
+      <p id="failed">{String(error)}</p>
+    ));
+
+    expect(page.querySelector('#failed')!.textContent).toBe(
+      'Error: Deferred value rejected.'
+    );
+    expect(page.querySelector('#second')!.textContent).toBe('two');
+    expect(html).toContain('"two"');
+    expect(html).not.toContain('secret internal detail');
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('deferred boundary'),
+      expect.any(TypeError)
+    );
+  });
+
+  it('should keep the pending state when the rejected state fails too', async () => {
+    const { page } = await renderFailingFirst(fail);
+
+    expect(page.querySelector('i')!.textContent).toBe('first pending');
+    expect(page.querySelector('#second')!.textContent).toBe('two');
+  });
+});
+
 describe('deferred route streaming', () => {
   // Boundary markers carry random bytes; leave them all zero.
   const TOKEN = 'AAAAAAAAAAAAAAAA';
@@ -301,7 +380,7 @@ describe('deferred route streaming', () => {
     await b.cancel();
   });
 
-  it('should fail a stream when a deferred renderer throws and leave the next request usable', async () => {
+  it('should finish a stream when a deferred renderer throws and leave the next request usable', async () => {
     let release!: (value: string) => void;
     const pending = new Promise<string>((resolve) => {
       release = resolve;
@@ -329,7 +408,9 @@ describe('deferred route streaming', () => {
     const reader = result.stream.getReader();
     await reader.read();
     release('ready');
-    await expect(reader.read()).rejects.toBe(failure);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    while (!(await reader.read()).done);
+    expect(logged).toHaveBeenCalledWith(expect.any(String), failure);
     const next = await renderRouteRequestToString({
       url: '/',
       registry: createRouteRegistry(() => route('/', () => <p>next</p>)),
