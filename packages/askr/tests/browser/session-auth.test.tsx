@@ -125,7 +125,33 @@ test('should treat a delayed native cross-tab logout as a hint and revalidate th
   }
 });
 
-test('should count recoveries again after a real click and a real Back', async () => {
+interface Visit {
+  root: HTMLElement;
+  home(): Promise<void>;
+}
+
+// Two tests, because WebKit allows only 100 history writes in 10 seconds.
+test.each([
+  [
+    'click',
+    async ({ root }: Visit) => {
+      await userEvent.click(root.querySelector('button')!);
+    },
+  ],
+  [
+    'Back',
+    async ({ home }: Visit) => {
+      history.back();
+      await vi.waitFor(() => {
+        flush();
+        expect(location.pathname).not.toBe('/session-home');
+      });
+      await settle();
+      await home();
+      navigate('/session-orders');
+    },
+  ],
+])('should count recoveries again after a real %s', async (_name, visit) => {
   const root = document.createElement('div');
   document.body.append(root);
   const before = location.href;
@@ -186,19 +212,7 @@ test('should count recoveries again after a real click and a real Back', async (
 
     await useUpWindow(9);
     await home();
-    await userEvent.click(root.querySelector('button')!);
-    await shows('login');
-
-    await useUpWindow(8);
-    await home();
-    history.back();
-    await vi.waitFor(() => {
-      flush();
-      expect(location.pathname).not.toBe('/session-home');
-    });
-    await settle();
-    await home();
-    navigate('/session-orders');
+    await visit({ root, home });
     await shows('login');
   } finally {
     clock.mockRestore();
