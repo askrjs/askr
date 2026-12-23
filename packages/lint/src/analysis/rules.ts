@@ -6,6 +6,7 @@ import {
   RENDER_SCOPED_CONCEPTS,
   type ImportedAskrBinding,
 } from "./catalog";
+import { exitCanSkip } from "./hook-order";
 import { workspaceRelativeFile } from "./project";
 import { isTestSourcePath } from "./source-paths";
 import type {
@@ -240,7 +241,7 @@ function isControlFlowAncestor(node: ts.Node, boundary: ts.Node): boolean {
       ts.isForOfStatement(current) ||
       ts.isWhileStatement(current) ||
       ts.isDoStatement(current) ||
-      ts.isTryStatement(current)
+      (ts.isTryStatement(current) && current.catchClause === child)
     ) {
       return true;
     }
@@ -297,8 +298,9 @@ const stableRenderRule: AnalyzeRule = {
           );
           return;
         }
+        const conditional = isControlFlowAncestor(node, owner);
         if (
-          isControlFlowAncestor(node, owner) &&
+          (conditional || exitCanSkip(node, owner, context.checker)) &&
           (!POSITIONAL_DATA_CONCEPTS.has(name) ||
             /^[A-Z]/.test(functionName(owner) ?? "") ||
             containsJsx(owner))
@@ -308,8 +310,12 @@ const stableRenderRule: AnalyzeRule = {
               context,
               node.expression,
               this,
-              `${name}() is called conditionally, so its render position is unstable.`,
-              `Call ${name}() unconditionally at the top level and branch on its result.`,
+              conditional
+                ? `${name}() is called conditionally, so its render position is unstable.`
+                : `${name}() can be skipped by an earlier exit, so its render position is unstable.`,
+              conditional
+                ? `Call ${name}() unconditionally at the top level and branch on its result.`
+                : `Call ${name}() before the first statement that can return or leave early.`,
             ),
           );
         }
@@ -1998,6 +2004,159 @@ const routeRegistryRule: AnalyzeRule = {
   },
 };
 
+type RouteScopeProof = "root" | "page" | "unknown";
+
+// Route modules declare many calls in one function; prove each function once.
+const ROUTE_SCOPE_CACHE = new WeakMap<ts.TypeChecker, WeakMap<ts.Node, RouteScopeProof>>();
+
+function routeScopeProof(
+  call: ts.CallExpression,
+  context: WorkspaceAnalysisContext,
+): RouteScopeProof {
+  const owner = containingFunction(call);
+  if (!owner) return "root";
+  const cache = ROUTE_SCOPE_CACHE.get(context.checker) ?? new WeakMap();
+  ROUTE_SCOPE_CACHE.set(context.checker, cache);
+  const proof = cache.get(owner) ?? proveRouteScope(call, context, new Set());
+  cache.set(owner, proof);
+  return proof;
+}
+
+// The route walk only shows where a call can run. Rewriting a path also needs
+// proof that it cannot run anywhere else, so follow every use of each enclosing
+// function back to the registry, group() or page() callback that receives it.
+const IDENTIFIER_CACHE = new WeakMap<ts.SourceFile, Map<string, ts.Identifier[]>>();
+
+function identifiersNamed(
+  sourceFile: ts.SourceFile,
+  text: string,
+  checker: ts.TypeChecker,
+): readonly ts.Identifier[] {
+  let index = IDENTIFIER_CACHE.get(sourceFile);
+  if (!index) {
+    index = new Map();
+    for (const node of sourceFacts(sourceFile, checker).nodes) {
+      if (!ts.isIdentifier(node)) continue;
+      const uses = index.get(node.text);
+      if (uses) uses.push(node);
+      else index.set(node.text, [node]);
+    }
+    IDENTIFIER_CACHE.set(sourceFile, index);
+  }
+  return index.get(text) ?? [];
+}
+
+function proveRouteScope(
+  node: ts.Node,
+  context: WorkspaceAnalysisContext,
+  seen: Set<ts.Node>,
+): RouteScopeProof {
+  const owner = containingFunction(node);
+  if (!owner) return "root";
+  if (seen.has(owner)) return "unknown";
+  const next = new Set(seen).add(owner);
+  let name: ts.Identifier | undefined;
+  let declaration: ts.Node = owner;
+  if (ts.isFunctionDeclaration(owner)) name = owner.name;
+  else if (ts.isArrowFunction(owner) || ts.isFunctionExpression(owner)) {
+    if (!ts.isVariableDeclaration(owner.parent)) return routeCallbackProof(owner, context, next);
+    declaration = owner.parent;
+    if (ts.isIdentifier(owner.parent.name) && owner.parent.parent.flags & ts.NodeFlags.Const) {
+      name = owner.parent.name;
+    }
+  }
+  if (!name || ts.getCombinedModifierFlags(declaration as ts.Declaration) & ts.ModifierFlags.Export)
+    return "unknown";
+  const symbol = context.checker.getSymbolAtLocation(name);
+  const proofs = new Set<RouteScopeProof>();
+  for (const use of identifiersNamed(owner.getSourceFile(), name.text, context.checker)) {
+    if (use === name) continue;
+    const used = ts.isShorthandPropertyAssignment(use.parent)
+      ? context.checker.getShorthandAssignmentValueSymbol(use.parent)
+      : ts.isExportSpecifier(use.parent)
+        ? context.checker.getExportSpecifierLocalTargetSymbol(use.parent)
+        : context.checker.getSymbolAtLocation(use);
+    if (used !== symbol) continue;
+    proofs.add(
+      ts.isCallExpression(use.parent) && use.parent.expression === use
+        ? proveRouteScope(use.parent, context, next)
+        : routeCallbackProof(use, context, next),
+    );
+  }
+  return proofs.size === 1 ? [...proofs][0] : "unknown";
+}
+
+function routeCallbackProof(
+  callback: ts.Expression,
+  context: WorkspaceAnalysisContext,
+  seen: Set<ts.Node>,
+): RouteScopeProof {
+  const call = callback.parent;
+  if (!ts.isCallExpression(call)) return "unknown";
+  const bindings = sourceBindings(call.getSourceFile(), context.checker);
+  const name = canonicalCallName(call.expression, bindings);
+  const index = call.arguments.indexOf(callback);
+  if (name === "createRouteRegistry" && index === 0) return "root";
+  if (name === "group" && index === 1) return proveRouteScope(call, context, seen);
+  if (name === "page" && index >= 1 && index === call.arguments.length - 1) return "page";
+  return "unknown";
+}
+
+// ":name" is only certainly a parameter when it is a whole segment.
+function normalizeRouteLiteral(pathname: string): string {
+  return pathname.replace(/\/{2,}/g, "/").replace(/(^|\/):([A-Za-z_$][\w$-]*)(?=\/|$)/g, "$1{$2}");
+}
+
+function routeSegmentProblem(pathname: string): readonly [string, string] | null {
+  const segments = pathname.split("/").filter(Boolean);
+  const seenParameters = new Set<string>();
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    if (segment === "*") continue;
+    const hasOpenBrace = segment.includes("{");
+    const hasCloseBrace = segment.includes("}");
+    if (!hasOpenBrace && !hasCloseBrace) continue;
+    if (!(segment.startsWith("{") && segment.endsWith("}"))) {
+      return [
+        "Route parameter segments must use complete {name} interpolation.",
+        "Make the entire path segment a {name} or {*name} interpolation.",
+      ];
+    }
+
+    const rawParameter = segment.slice(1, -1).trim();
+    const splat = rawParameter.startsWith("*");
+    const parameter = (splat ? rawParameter.slice(1) : rawParameter).trim();
+    if (!parameter) {
+      return [
+        splat
+          ? "Route splat parameter name cannot be empty."
+          : "Route parameter name cannot be empty.",
+        "Give every route parameter a non-empty name.",
+      ];
+    }
+    if (splat && parameter === "*") {
+      return [
+        'Route named splat parameter name cannot be "*".',
+        "Use a descriptive named splat such as {*path}.",
+      ];
+    }
+    if (splat && index !== segments.length - 1) {
+      return [
+        "Route named splat parameters must be the final segment.",
+        "Move the named splat to the end of the route path.",
+      ];
+    }
+    if (seenParameters.has(parameter)) {
+      return [
+        `Route path cannot reuse duplicate parameter name "${parameter}".`,
+        "Use a unique name for each route parameter.",
+      ];
+    }
+    seenParameters.add(parameter);
+  }
+  return null;
+}
+
 const routePathRule: AnalyzeRule = {
   id: "askr/route-path-syntax",
   category: "correctness",
@@ -2005,17 +2164,36 @@ const routePathRule: AnalyzeRule = {
   description: "Static route paths must satisfy the runtime authoring contract.",
   analyze(context) {
     const diagnostics: AnalyzeDiagnostic[] = [];
-    const seen = new Set<string>();
-    const inspect: RouteDefinitionCallVisitor = (call, name, scope) => {
+    const visits = new Map<
+      ts.StringLiteral,
+      {
+        readonly call: ts.CallExpression;
+        readonly name: "page" | "route";
+        page: RoutePageAnalysisScope | null;
+        atRoot: boolean;
+      }
+    >();
+    const record = (
+      call: ts.CallExpression,
+      name: string,
+      scope?: RouteDefinitionAnalysisScope,
+    ): void => {
       if (name !== "route" && name !== "page") return;
       const literal = call.arguments[0];
       if (!literal || !ts.isStringLiteral(literal)) return;
+      const visit = visits.get(literal) ?? { call, name, page: null, atRoot: false };
+      if (scope?.page) visit.page ??= scope.page;
+      else if (scope) visit.atRoot = true;
+      visits.set(literal, visit);
+    };
+    walkRouteDefinitions(context, record);
+    for (const sourceFile of context.sourceFiles) {
+      for (const { node, name } of sourceFacts(sourceFile, context.checker).calls) {
+        record(node, name);
+      }
+    }
 
-      const sourceFile = literal.getSourceFile();
-      const key = `${sourceFile.fileName}:${literal.getStart(sourceFile)}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-
+    for (const [literal, { call, name, page, atRoot }] of visits) {
       if (name === "page" && literal.text.length === 0) {
         diagnostics.push(
           diagnostic(
@@ -2026,167 +2204,74 @@ const routePathRule: AnalyzeRule = {
             "Pass a non-empty path to page().",
           ),
         );
-        return;
+        continue;
       }
 
-      if (scope.page && name === "page") return;
-      if (scope.page && literal.text.startsWith("/")) return;
+      const proof = routeScopeProof(call, context);
+      const inPage = page !== null || proof === "page";
+      const atRootScope = atRoot || proof === "root";
+      // The nested-page and absolute-child diagnostics belong to route-scope-structure.
+      if (inPage && name === "page") continue;
+      const absolute = literal.text.startsWith("/");
+      if (inPage && absolute && !atRootScope) continue;
 
-      let pathname = literal.text;
-      if (!pathname.startsWith("/")) {
-        if (name === "route" && !scope.page) {
-          const replacement = `/${pathname}`;
-          diagnostics.push(
-            diagnostic(
-              context,
-              literal,
-              this,
-              `Route path '${pathname}' must begin with "/" outside a page scope.`,
-              `Use '${replacement}'.`,
-              {
-                description: "Add the required leading slash to the root route path",
-                filePath: sourceFile.fileName,
-                expectedContent: sourceFile.text,
-                start: literal.getStart(sourceFile),
-                end: literal.getEnd(),
-                replacement: JSON.stringify(replacement),
-              },
-            ),
-          );
-          return;
-        }
-        pathname = scope.page?.pathPrefix
-          ? joinAnalyzedRoutePath(scope.page.pathPrefix, pathname)
-          : `/${pathname.replace(/^\/+/, "")}`;
-      }
+      const sourceFile = literal.getSourceFile();
+      const fixTo = (replacement: string): AnalyzeDiagnostic["fix"] => ({
+        description: "Rewrite the route path to the Askr path syntax",
+        filePath: sourceFile.fileName,
+        expectedContent: sourceFile.text,
+        start: literal.getStart(sourceFile),
+        end: literal.getEnd(),
+        replacement: JSON.stringify(replacement),
+      });
 
-      if (/\/{2,}/.test(pathname)) {
-        const replacement = literal.text.replace(/\/{2,}/g, "/");
+      if (name === "route" && !absolute && atRootScope) {
+        const replacement = normalizeRouteLiteral(`/${literal.text}`);
         diagnostics.push(
           diagnostic(
             context,
             literal,
             this,
-            `Route path '${literal.text}' contains consecutive slashes.`,
-            `Use '${replacement}'.`,
-            {
-              description: "Collapse consecutive slashes in the route path",
-              filePath: sourceFile.fileName,
-              expectedContent: sourceFile.text,
-              start: literal.getStart(sourceFile),
-              end: literal.getEnd(),
-              replacement: JSON.stringify(replacement),
-            },
+            `Route path '${literal.text}' must begin with "/" outside a page scope.`,
+            `Use '/${literal.text}'.`,
+            proof === "root" && !inPage && !routeSegmentProblem(replacement)
+              ? fixTo(replacement)
+              : undefined,
           ),
         );
-        return;
+        continue;
       }
 
-      const colonParameter = /:([^/{}]+)/;
-      if (colonParameter.test(pathname)) {
-        const replacement = literal.text.replace(/:([^/{}]+)/g, "{$1}");
+      // A relative path of unknown parent is checked as a child, which it may be.
+      const pathname = absolute
+        ? literal.text
+        : joinAnalyzedRoutePath(page?.pathPrefix ?? "/", literal.text);
+      const slashes = /\/{2,}/.test(pathname);
+      const colons = /:([^/{}]+)/.test(pathname);
+      if (slashes || colons) {
+        const replacement = normalizeRouteLiteral(literal.text);
+        const safe = !/\/{2,}|:([^/{}]+)/.test(replacement) && !routeSegmentProblem(replacement);
+        const remediation = safe
+          ? `Use '${replacement}'.`
+          : "Write every parameter as a whole {name} segment and separate segments with one slash.";
         diagnostics.push(
           diagnostic(
             context,
             literal,
             this,
-            `Route path '${literal.text}' uses colon parameters instead of {name} segments.`,
-            `Use '${replacement}'.`,
-            {
-              description: "Convert colon route parameters to Askr {name} segments",
-              filePath: sourceFile.fileName,
-              expectedContent: sourceFile.text,
-              start: literal.getStart(sourceFile),
-              end: literal.getEnd(),
-              replacement: JSON.stringify(replacement),
-            },
+            slashes
+              ? `Route path '${literal.text}' contains consecutive slashes.`
+              : `Route path '${literal.text}' uses colon parameters instead of {name} segments.`,
+            remediation,
+            safe ? fixTo(replacement) : undefined,
           ),
         );
-        return;
+        continue;
       }
 
-      const segments = pathname.split("/").filter(Boolean);
-      const seenParameters = new Set<string>();
-      for (let index = 0; index < segments.length; index += 1) {
-        const segment = segments[index];
-        if (segment === "*") continue;
-        const hasOpenBrace = segment.includes("{");
-        const hasCloseBrace = segment.includes("}");
-        if (!hasOpenBrace && !hasCloseBrace) continue;
-        if (!(segment.startsWith("{") && segment.endsWith("}"))) {
-          diagnostics.push(
-            diagnostic(
-              context,
-              literal,
-              this,
-              "Route parameter segments must use complete {name} interpolation.",
-              "Make the entire path segment a {name} or {*name} interpolation.",
-            ),
-          );
-          return;
-        }
-
-        const rawParameter = segment.slice(1, -1).trim();
-        const splat = rawParameter.startsWith("*");
-        const parameter = (splat ? rawParameter.slice(1) : rawParameter).trim();
-        if (!parameter) {
-          diagnostics.push(
-            diagnostic(
-              context,
-              literal,
-              this,
-              splat
-                ? "Route splat parameter name cannot be empty."
-                : "Route parameter name cannot be empty.",
-              "Give every route parameter a non-empty name.",
-            ),
-          );
-          return;
-        }
-        if (splat && parameter === "*") {
-          diagnostics.push(
-            diagnostic(
-              context,
-              literal,
-              this,
-              'Route named splat parameter name cannot be "*".',
-              "Use a descriptive named splat such as {*path}.",
-            ),
-          );
-          return;
-        }
-        if (splat && index !== segments.length - 1) {
-          diagnostics.push(
-            diagnostic(
-              context,
-              literal,
-              this,
-              "Route named splat parameters must be the final segment.",
-              "Move the named splat to the end of the route path.",
-            ),
-          );
-          return;
-        }
-        if (seenParameters.has(parameter)) {
-          diagnostics.push(
-            diagnostic(
-              context,
-              literal,
-              this,
-              `Route path cannot reuse duplicate parameter name "${parameter}".`,
-              "Use a unique name for each route parameter.",
-            ),
-          );
-          return;
-        }
-        seenParameters.add(parameter);
-      }
-    };
-    walkRouteDefinitions(context, inspect);
-    for (const sourceFile of context.sourceFiles) {
-      for (const { node, name } of sourceFacts(sourceFile, context.checker).calls) {
-        if (name !== "route" && name !== "page") continue;
-        inspect(node, name, { page: null });
+      const problem = routeSegmentProblem(pathname);
+      if (problem) {
+        diagnostics.push(diagnostic(context, literal, this, problem[0], problem[1]));
       }
     }
     return diagnostics;
@@ -3958,6 +4043,8 @@ const frameworkConfigRule: AnalyzeRule = {
         try {
           const parsed = JSON.parse(tsconfigSource) as Record<string, unknown>;
           if (parsed.extends) throw new Error("Inherited config");
+          // Another JSX runtime is a choice this fix must not overwrite.
+          if (jsxImportSource !== undefined) throw new Error("Explicit JSX import source");
           const compilerOptions =
             parsed.compilerOptions &&
             typeof parsed.compilerOptions === "object" &&
@@ -4574,6 +4661,8 @@ const routeScopeStructureRule: AnalyzeRule = {
     const diagnostics: AnalyzeDiagnostic[] = [];
     const seen = new Set<string>();
     const visitedCalls = new Set<ts.CallExpression>();
+    const rootCalls = new Set<ts.CallExpression>();
+    const absoluteChildren = new Map<ts.CallExpression, ts.StringLiteral>();
     const reportOnce = (node: ts.Node, kind: string, create: () => AnalyzeDiagnostic): void => {
       const sourceFile = node.getSourceFile();
       const key = `${sourceFile.fileName}:${node.getStart(sourceFile)}:${kind}`;
@@ -4584,7 +4673,10 @@ const routeScopeStructureRule: AnalyzeRule = {
 
     const inspect: RouteDefinitionCallVisitor = (call, name, scope) => {
       visitedCalls.add(call);
-      if (!scope.page) return;
+      if (!scope.page) {
+        rootCalls.add(call);
+        return;
+      }
       if (name === "page") {
         reportOnce(call, "nested-page", () =>
           diagnostic(
@@ -4622,25 +4714,7 @@ const routeScopeStructureRule: AnalyzeRule = {
       ) {
         return;
       }
-      const sourceFile = routePath.getSourceFile();
-      const replacement = routePath.text.replace(/^\/+/, "");
-      reportOnce(routePath, "absolute-child", () =>
-        diagnostic(
-          context,
-          routePath,
-          this,
-          `Child route '${routePath.text}' is absolute inside a page scope.`,
-          `Use the relative child path '${replacement}'.`,
-          {
-            description: "Strip the leading slash from a proven child route",
-            filePath: sourceFile.fileName,
-            expectedContent: sourceFile.text,
-            start: routePath.getStart(sourceFile),
-            end: routePath.getEnd(),
-            replacement: JSON.stringify(replacement),
-          },
-        ),
-      );
+      absoluteChildren.set(call, routePath);
     };
 
     walkRouteDefinitions(context, inspect);
@@ -4654,6 +4728,30 @@ const routeScopeStructureRule: AnalyzeRule = {
           literal && ts.isStringLiteral(literal) ? analyzedPagePrefix(literal.text) : null;
         walkRouteDefinition(context, callback, { page: { pathPrefix, indexCount: 0 } }, inspect);
       }
+    }
+    for (const [call, routePath] of absoluteChildren) {
+      const sourceFile = routePath.getSourceFile();
+      const replacement = normalizeRouteLiteral(routePath.text.replace(/^\/+/, ""));
+      const proven = !rootCalls.has(call) && routeScopeProof(call, context) === "page";
+      diagnostics.push(
+        diagnostic(
+          context,
+          routePath,
+          this,
+          `Child route '${routePath.text}' is absolute inside a page scope.`,
+          `Use the relative child path '${replacement}'.`,
+          proven && replacement
+            ? {
+                description: "Strip the leading slash from a proven child route",
+                filePath: sourceFile.fileName,
+                expectedContent: sourceFile.text,
+                start: routePath.getStart(sourceFile),
+                end: routePath.getEnd(),
+                replacement: JSON.stringify(replacement),
+              }
+            : undefined,
+        ),
+      );
     }
     return diagnostics;
   },
