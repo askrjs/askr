@@ -222,6 +222,7 @@ export function createPlotController<Row>(
     inspectionFrameHandle: null,
     pendingInspectionPoint: null,
     pendingDataTransition: false,
+    themeKey: "",
     renderedConfig: null,
     fullViewSource: null,
     hasPaintedScene: config.transitionFromScene !== undefined,
@@ -377,18 +378,21 @@ function bindController<Row>(state: ControllerState<Row>): void {
 
   if (typeof ResizeObserver !== "undefined") {
     const observer = new ResizeObserver(() => {
-      const width = measureWidth(state.host, state.config.props.width);
-      const height = measureHeight(state.host, state.config.props.height);
-      if (Math.abs(state.scene.width - width) > 1 || Math.abs(state.scene.height - height) > 1) {
-        scheduleCompile(state);
-      }
+      if (sizeChanged(state)) scheduleCompile(state);
     });
     observer.observe(state.host);
     state.cleanups.push(() => observer.disconnect());
   }
 
   if (typeof window !== "undefined") {
-    const resize = () => scheduleCompile(state);
+    // A window resize often leaves a plot alone, but its media queries can
+    // still restyle it.
+    const resize = () => {
+      const restyled = refreshTheme(state);
+      if (restyled || sizeChanged(state) || state.scene.pixelRatio !== devicePixelRatioValue()) {
+        scheduleCompile(state);
+      }
+    };
     window.addEventListener("resize", resize);
     state.cleanups.push(() => window.removeEventListener("resize", resize));
   }
@@ -411,10 +415,9 @@ function bindController<Row>(state: ControllerState<Row>): void {
   if (typeof MutationObserver !== "undefined") {
     const observer = new MutationObserver(() => {
       const font = state.theme.smallFont;
-      state.theme = resolvePlotTheme(state.host);
+      // Scrolls and drags write ancestor styles every frame; repainting is costly.
+      if (!refreshTheme(state)) return;
       if (font !== state.theme.smallFont) {
-        // A scene rendered for the old font no longer fits.
-        state.renderedConfig = null;
         scheduleCompile(state);
         return;
       }
@@ -448,7 +451,7 @@ function bindController<Row>(state: ControllerState<Row>): void {
     let active = true;
     void fonts.ready.then(() => {
       if (active && !state.destroyed) {
-        state.theme = resolvePlotTheme(state.host);
+        refreshTheme(state);
         if (loading) {
           // The font's metrics changed after any pending re-render measured them.
           state.renderedConfig = null;
@@ -485,9 +488,7 @@ function compileAndPaint<Row>(state: ControllerState<Row>): void {
   const view = state.config.props.view ?? state.internalView;
   const animateDataUpdate = state.pendingDataTransition;
   state.pendingDataTransition = false;
-  const rows = state.followPaused
-    ? (state.frozenFollowRows ?? state.scene.sourceRows)
-    : undefined;
+  const rows = state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined;
   const compile = (compileView: PlotView | undefined) =>
     compileRuntimeScene(
       state.config,
@@ -521,6 +522,27 @@ function compileAndPaint<Row>(state: ControllerState<Row>): void {
   }
   state.fullViewSource = source;
   installSceneAndPaint(state, scene, width, height, animateDataUpdate);
+}
+
+function sizeChanged<Row>(state: ControllerState<Row>): boolean {
+  const width = measureWidth(state.host, state.config.props.width);
+  const height = measureHeight(state.host, state.config.props.height);
+  return Math.abs(state.scene.width - width) > 1 || Math.abs(state.scene.height - height) > 1;
+}
+
+/** Reads the theme and reports whether anything the canvases paint with changed. */
+function refreshTheme<Row>(state: ControllerState<Row>): boolean {
+  const theme = resolvePlotTheme(state.host);
+  // Paints such as `currentColor` and `light-dark()` follow the canvas's own style.
+  const style = typeof getComputedStyle === "function" && getComputedStyle(state.marksCanvas);
+  const key = JSON.stringify([
+    theme,
+    style && [style.color, style.colorScheme, style.fontSize, style.direction],
+  ]);
+  const changed = key !== state.themeKey;
+  state.theme = theme;
+  state.themeKey = key;
+  return changed;
 }
 
 function sameSource<Row>(
@@ -562,7 +584,7 @@ function installSceneAndPaint<Row>(
   if (state.internalSelection.size > 0 || (state.config.props.selection?.keys.length ?? 0) > 0) {
     retainSelection(state);
   }
-  state.theme = resolvePlotTheme(state.host);
+  refreshTheme(state);
   const ratio = devicePixelRatioValue();
   resizeCanvas(state.chromeCanvas, width, height, ratio);
   resizeCanvas(state.marksCanvas, width, height, ratio);

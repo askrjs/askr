@@ -22,6 +22,8 @@
 - Fix a full-circle arc drawing nothing with `padAngle={0}`, such as a pie with one non-zero slice or a gauge at 100%.
 - Fix `sortRows` leaving rows unsorted when a column holds `NaN`. `NaN`, infinite numbers, invalid dates, `null` and `undefined` now sort last in both directions; a descending sort used to put `null` first.
 - Compile a mounted chart once for each data update or opening of the data table, instead of two or three times. A zoomed chart now compiles twice for a data update rather than three times, and once when a zoom settles. A `summary` function or tick formatter is called correspondingly less often.
+- Stop recompiling every chart on a window resize that changes neither its size, the pixel ratio nor its theme.
+- Stop repainting every mark when an ancestor `style`, `class` or `data-theme` is written without changing how the chart looks, such as a CSS variable updated while scrolling or dragging.
 
 ## 0.7.0 - 2026-12-12
 

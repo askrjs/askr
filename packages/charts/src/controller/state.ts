@@ -78,6 +78,7 @@ export interface ControllerState<Row> {
   /** How a zoom or pan preview has moved the hit regions from the scene's geometry. */
   hitTransform: HitTransform | null;
   theme: PlotTheme;
+  themeKey: string;
   internalView: PlotView | undefined;
   internalSelection: Set<PlotKey>;
   hiddenSeries: Set<string>;

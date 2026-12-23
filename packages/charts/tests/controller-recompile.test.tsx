@@ -21,8 +21,10 @@ describe("work done by a mounted plot", () => {
   let data: State<readonly Row[]>;
   let api: PlotApi<Row>;
   let size: { width: number; height: number };
+  let ratio: number;
   // A summary function runs once for every scene compilation.
   const compile = vi.fn(() => "summary");
+  const paint = vi.fn();
   const viewChange = vi.fn();
   const plotWidth = () => container.querySelector("canvas")!.style.width;
 
@@ -57,13 +59,16 @@ describe("work done by a mounted plot", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     compile.mockClear();
+    paint.mockClear();
     size = { width: 900, height: 400 };
+    ratio = 1;
+    vi.stubGlobal("devicePixelRatio", ratio);
     vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(() => size.width);
     vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => size.height);
     const context = new Proxy(
       { measureText: (text: string) => ({ width: text.length * 6 }) } as Record<string, unknown>,
       {
-        get: (target, key) => (key in target ? target[key as string] : () => undefined),
+        get: (target, key) => (key in target ? target[key as string] : () => paint(key)),
         set: () => true,
       },
     );
@@ -76,6 +81,8 @@ describe("work done by a mounted plot", () => {
   afterEach(() => {
     cleanupApp(container);
     container.remove();
+    document.body.removeAttribute("style");
+    document.body.removeAttribute("class");
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -128,5 +135,51 @@ describe("work done by a mounted plot", () => {
     mount({ view: { x: [0, 5] } });
 
     expect(await compilesFor(() => data.set(appended))).toBe(2);
+  });
+
+  it("ignores a window resize that leaves the plot unchanged", async () => {
+    mount();
+
+    expect(await compilesFor(() => window.dispatchEvent(new Event("resize")))).toBe(0);
+    size = { width: 700, height: 400 };
+    expect(await compilesFor(() => window.dispatchEvent(new Event("resize")))).toBe(1);
+    expect(plotWidth()).toBe("700px");
+    vi.stubGlobal("devicePixelRatio", 2);
+    expect(await compilesFor(() => window.dispatchEvent(new Event("resize")))).toBe(1);
+  });
+
+  it("recompiles on a window resize that changes the chart font", async () => {
+    mount();
+    await settle();
+
+    document.body.style.setProperty("--ak-chart-font-size-small", "20px");
+    await settle();
+    expect(await compilesFor(() => window.dispatchEvent(new Event("resize")))).toBe(0);
+  });
+
+  it("does not repaint for ancestor writes that leave the theme unchanged", async () => {
+    mount();
+    await settle();
+    paint.mockClear();
+
+    document.body.style.setProperty("--unrelated", "1");
+    document.body.className = "dragging";
+    await settle();
+
+    expect(paint).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["--ak-chart-series-1", "#ff0000"],
+    ["color", "rgb(255, 0, 0)"],
+  ])("repaints when an ancestor changes %s", async (property, value) => {
+    mount();
+    await settle();
+    paint.mockClear();
+
+    document.body.style.setProperty(property, value);
+    await settle();
+
+    expect(paint).toHaveBeenCalled();
   });
 });
