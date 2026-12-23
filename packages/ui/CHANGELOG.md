@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pressing an open `Menubar` trigger closes its menu instead of closing and
+  reopening it. A click or tap that follows pointing at a trigger or submenu
+  trigger, which opens its menu, leaves that menu open. A press that closes a
+  menu or submenu leaves focus on its trigger.
+- Arrow keys, Home, End and typeahead follow the order on the page in menus,
+  dropdowns, selects, menubars, accordions, radio groups and toggle groups when
+  items are wrapped in other elements, added, removed or reordered. Wrapping an
+  item no longer makes items unreachable or gives two of them the same ID.
+  Radios and other form controls disabled by a `<fieldset>` are skipped.
 - A `Toast` with element children or inline handlers no longer re-renders without
   end when a component inside `ToastHost` renders it. Adding, updating or removing
   a toast no longer re-renders the rest of the host's subtree, and an expiring

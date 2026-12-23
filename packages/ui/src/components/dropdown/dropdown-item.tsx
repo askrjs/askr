@@ -19,6 +19,7 @@ import {
   registerCollectionNode,
   resolveMenuItemText,
 } from '../_internal/menu';
+import { createCompositeOrderHandle } from '../_internal/composite-order';
 import { resolvePartId } from '../_internal/id';
 import {
   claimVirtualCompositePlacement,
@@ -75,6 +76,7 @@ export function DropdownItem(
     renderContext.claimItemIndex,
     renderContext.virtualIdentity
   );
+  const orderHandle = createCompositeOrderHandle(placement);
   const itemIndex = scopedVirtualPlacement?.index ?? placement.index;
   const stableItemKey =
     typeof value === 'string' && value.length > 0 ? value : String(itemIndex);
@@ -136,7 +138,7 @@ export function DropdownItem(
     }
     const resolvedIndex = virtualPlacement?.index ?? itemIndex;
     registerCollectionNode(
-      itemId,
+      placement,
       collection,
       node,
       {
@@ -146,7 +148,8 @@ export function DropdownItem(
         value: stableItemKey,
         text: itemText,
       },
-      registrationOwner
+      registrationOwner,
+      virtualPlacement ? undefined : orderHandle
     );
     root.restoreItemFocus(resolvedIndex, node);
     repairFocusForDisabledItem({

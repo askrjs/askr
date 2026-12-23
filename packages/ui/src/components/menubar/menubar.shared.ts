@@ -149,6 +149,8 @@ export type MenubarMenuContextValue = {
   menuKey: string;
   menuIndex: number;
   placement: CompositePlacement;
+  /** The part's own placement, which holds its position on the page. */
+  ownPlacement: CompositePlacement;
   triggerId: string;
   contentId: string;
   portalId: string;
@@ -182,6 +184,7 @@ export type MenubarContentRenderContextValue = {
 export type MenubarSubContextValue = {
   surfaceIndex: number;
   placement: CompositePlacement;
+  ownPlacement: CompositePlacement;
   triggerId: string;
   contentId: string;
   path: string[];

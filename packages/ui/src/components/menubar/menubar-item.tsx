@@ -19,10 +19,12 @@ import {
   compositeItemFocusProps,
   repairFocusForDisabledItem,
 } from '../_internal/focus';
+import { createCompositeOrderHandle } from '../_internal/composite-order';
 import { resolvePartId } from '../_internal/id';
+import { createPointerOpenClaim } from '../_internal/trigger-press';
 import { pathIsOpen } from '../_internal/hierarchical-menu';
 import { resolveMenuItemText } from '../_internal/menu';
-import { registerOverlayNode } from '../_internal/overlay';
+import { getOverlayNodes, registerOverlayNode } from '../_internal/overlay';
 import { runCancelablePress } from '../_internal/press';
 import {
   getCompositeCollection,
@@ -89,6 +91,7 @@ export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
     renderContext.claimSurfaceIndex,
     renderContext.virtualIdentity
   );
+  const orderHandle = createCompositeOrderHandle(placement);
   const surfaceIndex = scopedVirtualPlacement?.index ?? placement.index;
 
   const root = readOptionalMenubarRootContext();
@@ -149,7 +152,7 @@ export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
     }
     const resolvedIndex = virtualPlacement?.index ?? surfaceIndex;
     registerCompositeNode(
-      surfaceId,
+      placement,
       collection,
       node,
       {
@@ -158,7 +161,8 @@ export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
         disabled,
         text: itemText,
       },
-      registrationOwner
+      registrationOwner,
+      virtualPlacement ? undefined : orderHandle
     );
     content.restoreItemFocus(resolvedIndex, node);
     repairFocusForDisabledItem({
@@ -250,6 +254,7 @@ export function MenubarSub(props: MenubarSubProps) {
   const subContext: MenubarSubContextValue = {
     surfaceIndex,
     placement: resolvedPlacement,
+    ownPlacement: placement,
     triggerId,
     contentId,
     path: [...content.path, subKey],
@@ -301,6 +306,8 @@ export function MenubarSubTrigger(
   const content = readMenubarContentContext();
   const sub = readMenubarSubContext();
   const scopedTriggerPlacement = sub.placement;
+  const orderHandle = createCompositeOrderHandle(sub.ownPlacement);
+  const surfaceIndex = sub.ownPlacement.order ?? sub.surfaceIndex;
 
   const root = readOptionalMenubarRootContext();
 
@@ -324,12 +331,16 @@ export function MenubarSubTrigger(
     },
   });
   const isOpen = () => pathIsOpen(root.getOpenPath(), sub.path);
+  const pointerOpen = createPointerOpenClaim();
   const interactionProps = pressable({
     disabled,
     onPress: (event) => {
       runCancelablePress(event, onPress, () => {
-        content.setCurrentIndex(sub.surfaceIndex);
-        root.setOpenPath(isOpen() ? content.path : sub.path);
+        content.setCurrentIndex(surfaceIndex);
+        const keepOpen = pointerOpen.consume(event, root.getOpenPath());
+        const closes = isOpen() && !keepOpen;
+        root.setOpenPath(closes ? content.path : sub.path);
+        if (closes) getOverlayNodes(sub.overlayIdentity).trigger?.focus();
       });
     },
     isNativeButton: false,
@@ -347,7 +358,10 @@ export function MenubarSubTrigger(
       sub.placement.index = virtualPlacement.index;
       sub.placement.setSize = virtualPlacement.setSize;
     }
-    const resolvedIndex = virtualPlacement?.index ?? sub.surfaceIndex;
+    const resolvedIndex = virtualPlacement?.index ?? surfaceIndex;
+    const virtual =
+      sub.ownPlacement.virtualIdentity !== undefined ||
+      (node !== null && resolveVirtualCompositePlacement(node) !== null);
     registerOverlayNode(
       sub.overlayIdentity,
       'trigger',
@@ -356,7 +370,7 @@ export function MenubarSubTrigger(
     );
     sub.idAssociation.sync();
     registerCompositeNode(
-      sub.triggerId,
+      sub.ownPlacement,
       collection,
       node,
       {
@@ -365,7 +379,8 @@ export function MenubarSubTrigger(
         disabled,
         text: itemText,
       },
-      registrationOwner
+      registrationOwner,
+      virtual ? undefined : orderHandle
     );
     content.restoreItemFocus(resolvedIndex, node);
     repairFocusForDisabledItem({
@@ -395,7 +410,7 @@ export function MenubarSubTrigger(
       resolveTextDirection(event) === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
     if (!event.defaultPrevented && event.key === openKey) {
       event.preventDefault();
-      content.setCurrentIndex(sub.surfaceIndex);
+      content.setCurrentIndex(surfaceIndex);
       root.setOpenPath(sub.path);
     }
   };
@@ -406,7 +421,7 @@ export function MenubarSubTrigger(
 
     interactionProps.onKeyUp?.(event);
   };
-  const itemFocusProps = nav.item(sub.surfaceIndex);
+  const itemFocusProps = nav.item(surfaceIndex);
   const finalProps = mergeComponentProps(callerProps, {
     ...interactionProps,
     onKeyDown: handleKeyDown,
@@ -428,13 +443,15 @@ export function MenubarSubTrigger(
     onFocus: (event: FocusEvent) => {
       focusRepairProps.onFocus(event);
       if (!disabled) {
-        content.setCurrentIndex(sub.surfaceIndex);
+        content.setCurrentIndex(surfaceIndex);
       }
     },
     onPointerEnter: () => {
+      const path = [...sub.path];
+      pointerOpen.record(!disabled && !isOpen() ? path : null);
       if (!disabled) {
-        content.setCurrentIndex(sub.surfaceIndex);
-        root.setOpenPath(sub.path);
+        content.setCurrentIndex(surfaceIndex);
+        root.setOpenPath(path);
       }
     },
   });

@@ -21,6 +21,7 @@ import {
   getCompositeCollection,
   registerCompositeNode,
 } from '../_internal/composite';
+import { createCompositeOrderHandle } from '../_internal/composite-order';
 import { resolvePartId } from '../_internal/id';
 import {
   claimVirtualCompositePlacement,
@@ -82,6 +83,10 @@ export function RadioGroupItem(
     renderContext.claimItemIndex,
     renderContext.virtualIdentity
   );
+  const orderHandle = createCompositeOrderHandle(
+    placement,
+    root.scheduleItemsSync
+  );
   const itemIndex = scopedVirtualPlacement?.index ?? placement.index;
   const itemId = resolvePartId(root.groupId, `item-${itemIndex}`);
   const collection = getCompositeCollection(root.groupId);
@@ -126,7 +131,7 @@ export function RadioGroupItem(
     }
     const resolvedIndex = virtualPlacement?.index ?? itemIndex;
     const changed = registerCompositeNode(
-      itemId,
+      placement,
       collection,
       node,
       {
@@ -135,7 +140,8 @@ export function RadioGroupItem(
         disabled: isDisabled,
         value,
       },
-      registrationOwner
+      registrationOwner,
+      virtualPlacement ? undefined : orderHandle
     );
 
     if (changed) {

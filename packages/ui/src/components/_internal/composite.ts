@@ -1,5 +1,12 @@
 import { getSignal, state } from '@askrjs/askr';
 import { createCollection } from '@askrjs/askr/foundations/structures';
+import {
+  compositeOrderRevision,
+  isDisabledByFieldset,
+  scheduleCompositeOrder,
+  setCompositeOrderHandle,
+  type CompositeOrderHandle,
+} from './composite-order';
 
 export type CompositeCollectionMetadata = {
   index: number;
@@ -14,7 +21,7 @@ const compositeCollections = new Map<
   ReturnType<typeof createCollection<HTMLElement, CompositeCollectionMetadata>>
 >();
 const compositeRegistrations = new Map<
-  string,
+  string | object,
   {
     collection: ReturnType<
       typeof createCollection<HTMLElement, CompositeCollectionMetadata>
@@ -32,23 +39,36 @@ const compositeObservers = new WeakMap<
     {
       notify: () => void;
       queued: boolean;
-      snapshot: Array<{
-        metadata: CompositeCollectionMetadata;
-        node: HTMLElement;
-      }>;
+      snapshot: {
+        revision: number;
+        items: CompositeCollectionMetadata[];
+      };
     }
   >
 >();
+
+/** Metadata as it applies now: a `<fieldset>` can disable an item's node. */
+function liveMetadata(item: {
+  node: HTMLElement;
+  metadata: CompositeCollectionMetadata;
+}): CompositeCollectionMetadata {
+  return item.metadata.disabled || !isDisabledByFieldset(item.node)
+    ? item.metadata
+    : { ...item.metadata, disabled: true };
+}
 
 function getCompositeSnapshot(
   collection: ReturnType<
     typeof createCollection<HTMLElement, CompositeCollectionMetadata>
   >
 ) {
-  return collection
-    .items()
-    .slice()
-    .sort((left, right) => left.metadata.index - right.metadata.index);
+  return {
+    revision: compositeOrderRevision(collection),
+    items: collection
+      .items()
+      .map(liveMetadata)
+      .sort((left, right) => left.index - right.index),
+  };
 }
 
 function isSameCompositeSnapshot(
@@ -56,9 +76,10 @@ function isSameCompositeSnapshot(
   right: ReturnType<typeof getCompositeSnapshot>
 ) {
   return (
-    left.length === right.length &&
-    left.every((item, index) =>
-      isSameCompositeMetadata(item.metadata, right[index]!.metadata)
+    left.revision === right.revision &&
+    left.items.length === right.items.length &&
+    left.items.every((item, index) =>
+      isSameCompositeMetadata(item, right.items[index]!)
     )
   );
 }
@@ -71,6 +92,16 @@ function notifyCompositeObservers(
   for (const observer of compositeObservers.get(collection)?.values() ?? []) {
     observer.notify();
   }
+}
+
+function schedulePageOrder(
+  collection: ReturnType<
+    typeof createCollection<HTMLElement, CompositeCollectionMetadata>
+  >
+) {
+  scheduleCompositeOrder(collection, () =>
+    notifyCompositeObservers(collection)
+  );
 }
 
 export function getCompositeCollection(id: string) {
@@ -151,7 +182,7 @@ export function getCompositeCollectionItems(
 ): CompositeCollectionMetadata[] {
   return collection
     .items()
-    .map((item) => item.metadata)
+    .map(liveMetadata)
     .sort((left, right) => left.index - right.index);
 }
 
@@ -169,13 +200,14 @@ function isSameCompositeMetadata(
 }
 
 export function registerCompositeNode(
-  key: string,
+  key: string | object,
   collection: ReturnType<
     typeof createCollection<HTMLElement, CompositeCollectionMetadata>
   >,
   node: HTMLElement | null,
   metadata: CompositeCollectionMetadata,
-  owner?: object
+  owner?: object,
+  order?: CompositeOrderHandle
 ): boolean {
   const existing = compositeRegistrations.get(key);
 
@@ -187,6 +219,7 @@ export function registerCompositeNode(
     compositeRegistrations.delete(key);
     if (existing) {
       notifyCompositeObservers(existing.collection);
+      schedulePageOrder(existing.collection);
     }
     return Boolean(existing);
   }
@@ -201,10 +234,15 @@ export function registerCompositeNode(
     !metadataChanged
   ) {
     existing.owner = owner;
+    setCompositeOrderHandle(existing.metadata, order);
+    // The node can have moved without its metadata changing.
+    schedulePageOrder(collection);
     return false;
   }
 
   existing?.unregister();
+  setCompositeOrderHandle(metadata, order);
+  schedulePageOrder(collection);
 
   const unregister = collection.register(node, metadata);
 
