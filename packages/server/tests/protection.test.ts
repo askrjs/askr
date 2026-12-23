@@ -59,6 +59,32 @@ describe("request protection", () => {
     expect((await store.consume("recent", 1, 100)).allowed).toBe(true);
   });
 
+  it("should prune an expired key behind live keys with longer windows", async () => {
+    let now = 0;
+    const store = createMemoryRateLimitStore({ maxEntries: 3, now: () => now });
+    await store.consume("long", 1, 100);
+    await store.consume("other", 1, 100);
+    await store.consume("short", 1, 10);
+
+    now = 20;
+    await store.consume("new", 1, 100);
+
+    expect((await store.consume("long", 1, 100)).allowed).toBe(false);
+    expect((await store.consume("other", 1, 100)).allowed).toBe(false);
+  });
+
+  it("should not search every entry for each new key once full", async () => {
+    const size = 50_000;
+    const store = createMemoryRateLimitStore({ maxEntries: size, now: () => 0 });
+    for (let index = 0; index < size; index += 1) await store.consume(`old-${index}`, 1, 100);
+
+    const started = performance.now();
+    for (let index = 0; index < 10_000; index += 1) await store.consume(`new-${index}`, 1, 100);
+
+    // A search of the whole store for each key takes many times this long.
+    expect(performance.now() - started).toBeLessThan(2_000);
+  }, 30_000);
+
   it("should prune expired keys before evicting an active key", async () => {
     let now = 0;
     const store = createMemoryRateLimitStore({ maxEntries: 2, now: () => now });
