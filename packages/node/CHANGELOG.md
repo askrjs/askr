@@ -15,6 +15,9 @@
   signals abort; connections still open one second later are destroyed. Requests that
   previously held shutdown open for longer are now cut off.
 - Keep draining when the first OS signal arrives during a programmatic `close()`.
+- Deliver WebSocket messages and close events that arrive before the handler subscribes. A
+  socket that sends more than 256 messages or 1 MiB (or `maxPayload`, if larger) before
+  `onMessage` is subscribed now closes with code 1008.
 - Close the socket with 1011 when an asynchronous WebSocket listener rejects. The unhandled rejection previously ended the process.
 
 ### Changed

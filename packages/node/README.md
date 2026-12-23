@@ -89,6 +89,12 @@ Upgrades require an `Origin`. The request origin is allowed by default; set
 `websocket.allowedOrigins` to a canonical allowlist when trusted browser origins differ from the
 application origin.
 
+A handler may await before it subscribes. Messages received before the first `onMessage` are held
+and then delivered in order, followed by a close that happened meanwhile. Up to 256 messages and
+1 MiB (or `maxPayload`, if larger) are held; past either limit the socket closes with code 1008
+and the held messages are dropped. They are also dropped if the socket closes and the handler has
+returned without subscribing.
+
 ```ts
 router.ws("/echo", (socket) => {
   socket.onMessage((message) => socket.send(message));
