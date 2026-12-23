@@ -21,6 +21,7 @@ import {
 } from "./actions";
 import { createAskrPageHandler } from "./page-handler";
 import type { CspNonceProvider } from "../csp-nonce";
+import { createMatcher } from "../router/matcher";
 import { parseRoutePath } from "../router/path";
 import { providerSnapshot } from "../auth/provider-snapshot";
 import { providerErrorResponse } from "../auth/provider-errors";
@@ -170,7 +171,11 @@ export function createAskrApp<Dependencies, P extends Principal = Principal>(
       )
     : undefined;
   const router = (api.createRouter as (dependencies: Dependencies) => Router)(options.dependencies);
-  router.get(`${prefix}/*`, (context) => context.notFound("API route not found"));
+  // Not a route on `router`: it would count in method negotiation, so unknown
+  // paths would answer 405 and known ones would advertise GET.
+  const underPrefix = createMatcher([
+    { method: "GET", path: `${prefix}/*`, handler: () => new Response() },
+  ]);
   const pages = createAskrPageHandler({
     registry: options.pages,
     auth: provider
@@ -197,10 +202,13 @@ export function createAskrApp<Dependencies, P extends Principal = Principal>(
           problem(500)
       : options.onError,
     onAccessDenied: options.onAccessDenied,
-    fallback: (context) =>
-      provider && (context.url.pathname === "/auth" || context.url.pathname.startsWith("/auth/"))
-        ? context.notFound()
-        : pages(context),
+    fallback: (context) => {
+      const { pathname } = context.url;
+      if (provider && (pathname === "/auth" || pathname.startsWith("/auth/")))
+        return context.notFound();
+      if (underPrefix.match(pathname, "GET").match) return context.notFound("API route not found");
+      return pages(context);
+    },
   });
   let closing: Promise<void> | undefined;
   return Object.freeze({

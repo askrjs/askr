@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `createAskrApp` answers 404 to every method on an unknown path under the API
+  prefix. Methods other than `GET` and `HEAD` got 405 or, for `OPTIONS`, 204. A
+  known path now answers 405 to `GET` when it has no `GET` route, and its `Allow`
+  header no longer lists a `GET` that does not exist.
+
 - Answer MCP `-32601 Method not found` for a `resources/*` or `prompts/*` method
   that the server does not have, such as `resources/subscribe`. It ran the
   resource or prompt handler. Call `resources/read` or `prompts/get` instead.
