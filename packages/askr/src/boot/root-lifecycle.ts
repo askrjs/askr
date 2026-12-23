@@ -43,6 +43,7 @@ import { wrapRootRouteHandler } from './root-handler';
 import type { BootAppRouteSource } from './types';
 import {
   attachSessionAuthRoot,
+  detachSessionAuthRoot,
   isSessionDataRuntime,
 } from './session-auth-runtime';
 import { getSessionAuthState } from '../router/session-auth-state';
@@ -194,6 +195,41 @@ export interface MountOptions {
   onCommit?: () => void;
 }
 
+/**
+ * Run work that follows a commit. The page already shows that commit, so a
+ * failure is reported and the caller carries on to leave the app complete.
+ */
+export function finishCommit(work: () => void): void {
+  try {
+    work();
+  } catch (error) {
+    reportUncaughtErrorLater(error);
+  }
+}
+
+/**
+ * Commit the app's view. Throws when nothing was committed; an app that
+ * fails that way on its first render is removed.
+ */
+function commitView(app: AppRoot, created: boolean): void {
+  let prepared: ReturnType<Root['prepare']>;
+  try {
+    prepared = app.root.prepare(app.view());
+    prepared.apply();
+  } catch (error) {
+    if (created) {
+      try {
+        disposeAppRoot(app);
+        detachSessionAuthRoot(app);
+      } catch (cleanup) {
+        reportUncaughtErrorLater(cleanup);
+      }
+    }
+    throw error;
+  }
+  finishCommit(() => prepared.publish());
+}
+
 /** Mount `component` at `rootElement`, or re-render the app already there. */
 export function mountOrUpdate(
   rootElement: Element,
@@ -203,6 +239,7 @@ export function mountOrUpdate(
   ensureBrowserRuntime();
   const nonce = validateCspNonce(options?.cspNonce);
   let app = appRoots.get(rootElement);
+  const created = app === undefined;
   const replacingIsland =
     app !== undefined && app.component !== component && !app.routed;
   if (!app) {
@@ -226,9 +263,9 @@ export function mountOrUpdate(
   if (typeof options?.cleanupStrict === 'boolean') {
     app.cleanupStrict = options.cleanupStrict;
   }
-  app.root.render(app.view());
+  commitView(app, created);
   options?.onCommit?.();
-  flushSync();
+  finishCommit(flushSync);
   if (replacingIsland) {
     const callbacks = Array.from(app.callbacks);
     app.callbacks.clear();
@@ -289,8 +326,8 @@ export function activateHydrationBoundary(
     for (const failure of pass.discard()) reportUncaughtErrorLater(failure);
     throw clarifyRenderOverflow(error);
   }
-  pass.commit();
-  flushSync();
+  finishCommit(() => pass.commit());
+  finishCommit(flushSync);
   return true;
 }
 
@@ -345,7 +382,7 @@ export function replaceDataRuntime(
     if (prepared.aborted) app.appRuntime = previous;
     throw error;
   }
-  flushSync();
+  finishCommit(flushSync);
 }
 
 /** Check whether an app is currently mounted at `root`. */

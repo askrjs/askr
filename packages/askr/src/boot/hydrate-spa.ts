@@ -25,7 +25,7 @@ import {
 import { settleNavigationChunks } from '../router/stale-deployment';
 import { readHydratedAuth, withoutHydratedAuth } from '../router/auth';
 import { assertExecutionModel } from '../common/execution-model';
-import { flushSync as flushRuntimeScheduler } from '../core/reactive/scheduler';
+import { flushSync } from '../core/reactive/scheduler';
 import { createAppRenderRuntime } from '../common/app-render-runtime';
 import {
   startHydrationRenderPhase,
@@ -41,6 +41,7 @@ import {
 } from './hydration';
 import {
   activateHydrationBoundary,
+  finishCommit,
   mountOrUpdate,
   registerAppNavigation,
   registerRootCleanupCallback,
@@ -393,7 +394,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
             interactionReplay
           )
         );
-        flushRuntimeScheduler();
+        finishCommit(flushSync);
         if (!rootElement.querySelector('[data-skip-hydrate]')) {
           await verifyClientMarkup?.();
         }
@@ -417,7 +418,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
         appRuntime: appRouteSource.runtime,
       }
     );
-    flushRuntimeScheduler();
+    finishCommit(flushSync);
     await verifyClientMarkup?.();
     boot.assertCurrent();
     interactionReplay.complete();

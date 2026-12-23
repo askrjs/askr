@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { batch, state } from '../../../src';
-import { cleanupApp, createIsland } from '../../../src/boot';
+import { cleanupApp, createIsland, hasApp } from '../../../src/boot';
 import { For } from '../../../src/control';
 import { task } from '../../../src/resources';
 import { ErrorBoundary } from '../../../src/components';
@@ -23,6 +23,23 @@ describe('state writes during a commit', () => {
     cleanupApp(container);
     cleanup();
   });
+
+  const listeners: Array<(event: ErrorEvent) => void> = [];
+  afterEach(() => {
+    for (const listener of listeners.splice(0)) {
+      window.removeEventListener('error', listener);
+    }
+  });
+  function captureReports(): unknown[] {
+    const reported: unknown[] = [];
+    const listener = (event: ErrorEvent) => {
+      event.preventDefault();
+      reported.push(event.error);
+    };
+    listeners.push(listener);
+    window.addEventListener('error', listener);
+    return reported;
+  }
 
   const mount = (component: () => unknown) => {
     createIsland({ root: container, component: component as never });
@@ -314,7 +331,7 @@ describe('state writes during a commit', () => {
     expect(text('fallback')).toBe('true');
   });
 
-  it('should report a render that fails after the write and keep working', () => {
+  it('should report a render that fails after the write and keep working', async () => {
     let fix!: () => void;
     function App() {
       const broken = state(false);
@@ -324,14 +341,45 @@ describe('state writes during a commit', () => {
         <input data-out="true" ref={focus} onFocus={() => broken.set(true)} />
       );
     }
-    expect(() => {
-      createIsland({ root: container, component: App });
-      flushScheduler();
-    }).toThrow('broken on focus');
+    const reported = captureReports();
+    createIsland({ root: container, component: App });
+    expect(hasApp(container)).toBe(true);
+    // The first render stays.
+    const input = container.querySelector('input');
+    expect(input).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(String(reported[0])).toContain('broken on focus');
 
     fix();
     flushScheduler();
+    expect(container.querySelector('input')).toBe(input);
+  });
+
+  it('should report a failing update of a mounted island', async () => {
+    function Ready() {
+      return <p>ready</p>;
+    }
+    function Broken() {
+      const broken = state(false);
+      if (broken()) throw new Error('broken on update');
+      return <input ref={focus} onFocus={() => broken.set(true)} />;
+    }
+    const reported = captureReports();
+    createIsland({ root: container, component: Ready });
+    createIsland({ root: container, component: Broken });
     expect(container.querySelector('input')).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(String(reported[0])).toContain('broken on update');
+  });
+
+  it('should leave no app behind when the first render throws', () => {
+    function Broken(): never {
+      throw new Error('first render');
+    }
+    expect(() => createIsland({ root: container, component: Broken })).toThrow(
+      'first render'
+    );
+    expect(hasApp(container)).toBe(false);
   });
 
   it('should keep the outer components when a ref mounts another island', () => {
@@ -398,7 +446,7 @@ describe('state writes during a commit', () => {
     }
   });
 
-  it('should stop a handler that writes at every render at the flush limit', () => {
+  it('should stop a handler that writes at every render at the flush limit', async () => {
     let writes = 0;
     function App() {
       const count = state(0);
@@ -415,15 +463,10 @@ describe('state writes during a commit', () => {
         </p>
       );
     }
-    let failure: unknown;
-    // A ref is attached once; an inline ref is attached again at each render.
-    try {
-      createIsland({ root: container, component: App });
-      flushScheduler();
-    } catch (error) {
-      failure = error;
-    }
-    expect(String(failure)).toContain('exceeded MAX_FLUSH_DEPTH (50)');
+    const reported = captureReports();
+    createIsland({ root: container, component: App });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(String(reported[0])).toContain('exceeded MAX_FLUSH_DEPTH (50)');
     expect(writes).toBeLessThan(60);
   });
 });

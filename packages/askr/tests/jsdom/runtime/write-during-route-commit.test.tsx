@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
-import { defineScope, readScope, state } from '../../../src';
-import { cleanupApp, createSPA, hydrateSPA } from '../../../src/boot';
+import { batch, defineScope, readScope, state } from '../../../src';
+import { cleanupApp, createSPA, hasApp, hydrateSPA } from '../../../src/boot';
 import { currentRoute, group, route } from '../../../src/router/route';
 import { navigate } from '../../../src/router/navigate';
 import { renderToStringSync } from '../../../src/ssr';
@@ -29,6 +29,23 @@ describe('state writes while a route commits', () => {
     resetRouteState();
     window.history.replaceState({}, '', '/');
   });
+
+  const listeners: Array<(event: ErrorEvent) => void> = [];
+  afterEach(() => {
+    for (const listener of listeners.splice(0)) {
+      window.removeEventListener('error', listener);
+    }
+  });
+  function captureReports(): unknown[] {
+    const reported: unknown[] = [];
+    const listener = (event: ErrorEvent) => {
+      event.preventDefault();
+      reported.push(event.error);
+    };
+    listeners.push(listener);
+    window.addEventListener('error', listener);
+    return reported;
+  }
 
   const text = () => container.querySelector('[data-out]')!.textContent;
   const focus = (el: Element | null) => (el as HTMLElement | null)?.focus();
@@ -194,5 +211,85 @@ describe('state writes while a route commits', () => {
       'render',
     ]);
     expect(text()).toBe('1');
+  });
+
+  /** A component whose write during its first commit cannot be rendered. */
+  const failing = (how: 'focus' | 'click' | 'batch' | 'direct' | 'ref') =>
+    function Failing() {
+      const bad = state(false);
+      if (bad()) throw new Error('boom');
+      return (
+        <input
+          data-failing="true"
+          ref={(el) => {
+            if (!el) return;
+            if (how === 'focus') el.focus();
+            if (how === 'click') (el as HTMLElement).click();
+            if (how === 'batch') batch(() => bad.set(true));
+            if (how === 'direct') bad.set(true);
+            if (how === 'ref') throw new Error('boom');
+          }}
+          onFocus={() => bad.set(true)}
+          onClick={() => bad.set(true)}
+        />
+      );
+    };
+
+  const Two = () => <p data-out="true">two</p>;
+
+  async function expectCompleteApp(reported: unknown[]) {
+    expect(container.querySelector('[data-failing]')).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reported.map(String).join()).toContain('boom');
+    navigate('/two');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(window.location.pathname).toBe('/two');
+    expect(text()).toBe('two');
+  }
+
+  for (const how of ['focus', 'click', 'batch', 'direct', 'ref'] as const) {
+    it(`should report a failure after the first commit (${how}) and finish createSPA`, async () => {
+      route('/', failing(how));
+      route('/two', Two);
+      const reported = captureReports();
+      await createSPA({ root: container, registry: currentRouteRegistry() });
+      await expectCompleteApp(reported);
+    });
+
+    it(`should report a failure after the first commit (${how}) and finish hydrateSPA`, async () => {
+      const First = failing(how);
+      container.innerHTML = '<input data-failing="true">';
+      const reported = captureReports();
+      await hydrateSPA({
+        root: container,
+        registry: routeRegistryFromTable([
+          { path: '/', handler: First },
+          { path: '/two', handler: Two },
+        ]),
+        hydrate: { verifyMarkup: false },
+      });
+      await expectCompleteApp(reported);
+    });
+  }
+
+  it('should leave nothing of an app whose first render throws', async () => {
+    route('/', () => {
+      throw new Error('first render');
+    });
+    const registry = currentRouteRegistry();
+    await expect(createSPA({ root: container, registry })).rejects.toThrow(
+      'first render'
+    );
+    expect(hasApp(container)).toBe(false);
+
+    container.innerHTML = '<p>server</p>';
+    await expect(
+      hydrateSPA({
+        root: container,
+        registry,
+        hydrate: { verifyMarkup: false },
+      })
+    ).rejects.toThrow('first render');
+    expect(hasApp(container)).toBe(false);
   });
 });
