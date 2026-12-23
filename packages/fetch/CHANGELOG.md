@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Fail with a `request` result, before sending, when a path parameter is `null` or makes a whole
+  path segment empty, `.` or `..`. Such values previously sent the request to a different address.
+- Keep the request body when `apiKeyAuth` adds the key to the query in a browser. Such requests
+  previously failed with a `network` result.
+- Leave the response body readable when `retry` stops because waiting would pass the deadline.
+- Honor abort and timeout after `retry` discards a streamed error response. Both were previously
+  ignored and the remaining attempts still ran.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.
