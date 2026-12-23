@@ -223,28 +223,53 @@ function isDateTime(value: string): boolean {
   );
 }
 
-// RFC 3986 `pchar`, without its "@" and ":" so that each component can add them.
-const uriText = "[A-Za-z0-9._~!$&'()*+,;=-]|%[0-9A-Fa-f]{2}";
+// Every test below is one pass over the value: no expression here can go back.
+const uriCharacters = /^[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]*$/;
+const brokenEscape = /%(?![0-9A-Fa-f]{2})/;
+
+/** Splits at the first `separator`; the second part is undefined without one. */
+function splitAt(value: string, separator: string): [string, string | undefined] {
+  const at = value.indexOf(separator);
+  return at < 0 ? [value, undefined] : [value.slice(0, at), value.slice(at + 1)];
+}
+
+/** RFC 3986 section 3.2: `[userinfo@]host[:port]`. */
+function isUriAuthority(authority: string): boolean {
+  const at = authority.indexOf("@");
+  if (/[[\]]/.test(authority.slice(0, at + 1))) return false;
+  const rest = authority.slice(at + 1);
+  if (!rest.startsWith("[")) {
+    const [host, port = ""] = splitAt(rest, ":");
+    return !/[@[\]]/.test(host) && /^\d*$/.test(port);
+  }
+  const end = rest.indexOf("]");
+  if (end < 0 || !/^(?::\d*)?$/.test(rest.slice(end + 1))) return false;
+  const literal = rest.slice(1, end);
+  if (/^v[0-9A-F]+\.[A-Za-z0-9._~!$&'()*+,;=:-]+$/i.test(literal)) return true;
+  return /^[0-9A-Fa-f:.]+$/.test(literal) && URL.canParse(`http://[${literal}]`);
+}
 
 /** RFC 3986 section 4.1: a URI, or a reference relative to one. */
 function isUriReference(value: string): boolean {
-  // The component split of RFC 3986 appendix B, which matches any single line.
-  const match = /^(?:([^:/?#]+):)?(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(value);
-  if (!match) return false;
-  const [, scheme, authority, path = "", query = "", fragment = ""] = match;
-  const only = (extra: string, part: string) =>
-    new RegExp(`^(?:${uriText}|[${extra}])*$`).test(part);
-  if (scheme !== undefined && !/^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme)) return false;
-  // Without a scheme, a colon in the first segment would read as one.
-  if (scheme === undefined && authority === undefined && /^[^/]*:/.test(path)) return false;
-  if (!only(":@/", path) || !only(":@/?", query) || !only(":@/?", fragment)) return false;
-  if (authority === undefined) return true;
-  const host = /^(?:([^@]*)@)?(\[[^\]]*\]|[^:@[\]]*)(?::\d*)?$/.exec(authority);
-  if (!host || !only(":", host[1] ?? "")) return false;
-  if (!host[2]!.startsWith("[")) return only("", host[2]!);
-  const literal = host[2]!.slice(1, -1);
-  if (/^v[0-9A-F]+\.[A-Za-z0-9._~!$&'()*+,;=:-]+$/i.test(literal)) return true;
-  return /^[0-9A-Fa-f:.]+$/.test(literal) && URL.canParse(`http://${host[2]}`);
+  if (!uriCharacters.test(value) || brokenEscape.test(value)) return false;
+  const [beforeFragment, fragment = ""] = splitAt(value, "#");
+  if (/[#[\]]/.test(fragment)) return false;
+  const [hierarchy, query = ""] = splitAt(beforeFragment, "?");
+  if (/[[\]]/.test(query)) return false;
+  let path = hierarchy;
+  // A colon in the first segment ends a scheme.
+  const colon = path.indexOf(":");
+  const slash = path.indexOf("/");
+  if (colon >= 0 && (slash < 0 || colon < slash)) {
+    if (!/^[A-Za-z][A-Za-z0-9+.-]*$/.test(path.slice(0, colon))) return false;
+    path = path.slice(colon + 1);
+  }
+  if (path.startsWith("//")) {
+    const end = path.indexOf("/", 2);
+    if (!isUriAuthority(path.slice(2, end < 0 ? path.length : end))) return false;
+    path = end < 0 ? "" : path.slice(end);
+  }
+  return !/[[\]]/.test(path);
 }
 
 function stringFormat(format: string | undefined, value: string): boolean {

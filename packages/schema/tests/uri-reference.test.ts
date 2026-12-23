@@ -46,4 +46,26 @@ describe("uri-reference format", () => {
   it("should project the format into JSON Schema", () => {
     expect(reference.jsonSchema).toMatchObject({ type: "string", format: "uri-reference" });
   });
+
+  // A backtracking match needs tens of seconds for these; one pass needs none.
+  it.each([
+    ["a newline after a fragment", (a: string) => `//${a}#${a}\n`],
+    ["a newline after a query", (a: string) => `//${a}?${a}\n`],
+    ["a second number sign", (a: string) => `//${a}#${a}#`],
+    ["a bad escape at the end", (a: string) => `${a}?${a}#${a}%`],
+    ["many user info separators", (a: string) => `//${a}${"@".repeat(a.length)} `],
+    ["many port separators", (a: string) => `//${a}${":".repeat(a.length)}x`],
+    ["many brackets", (a: string) => `//${"[".repeat(a.length)}${a}`],
+    ["many scheme separators", (a: string) => `${a}${":".repeat(a.length)}[`],
+  ])(
+    "should reject %s in linear time",
+    (_name, build) => {
+      const value = build("a".repeat(100_000));
+      const started = performance.now();
+
+      expect(reference.safeParse(value).success).toBe(false);
+      expect(performance.now() - started).toBeLessThan(1_000);
+    },
+    120_000,
+  );
 });
