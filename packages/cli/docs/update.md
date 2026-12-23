@@ -75,6 +75,17 @@ The selected dist-tag is compared with the highest published version currently
 allowed by each range. A stable-package major change is breaking. Before `1.0`,
 a minor change is breaking and a patch change is compatible.
 
+`update` chooses the newest non-breaking release up to the tag target, and
+rewrites the range to it even when the target itself is breaking. The newer
+breaking release is still reported: the row is `safe` and names it when there is
+something to write, and `breaking` when there is not. `outdated` previews exactly
+what `update` would write.
+
+A release newer than the tag target is never chosen. `update` and `upgrade` do
+not choose a prerelease or a deprecated release unless it is the tag target or
+the declared version; a prerelease in either place also admits other prereleases
+of the same version.
+
 | Current specification    | `askr update` result                                      | `askr upgrade` result                              |
 | ------------------------ | --------------------------------------------------------- | -------------------------------------------------- |
 | Exact version            | Exact target                                              | Exact target                                       |

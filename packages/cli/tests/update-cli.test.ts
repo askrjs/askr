@@ -202,7 +202,7 @@ describe("update CLI", () => {
       registry: registry({
         foo: {
           "dist-tags": { latest: "2.0.0" },
-          versions: { "1.9.0": {}, "2.0.0": {} },
+          versions: { "1.0.0": {}, "2.0.0": {} },
         },
       }),
     });
@@ -210,6 +210,30 @@ describe("update CLI", () => {
     expect(code).toBe(0);
     expect(await fs.readFile(path.join(root, "package.json"), "utf8")).toBe(source);
     expect(capture.logs.join("\n")).toContain("available via askr upgrade");
+  });
+
+  test("should write the safe release and still report the major when updating", async () => {
+    const source = '{"name":"fixture","dependencies":{"foo":"^1.0.0"}}\n';
+    const root = await tempRoot(source);
+    const packages = registry({
+      foo: {
+        "dist-tags": { latest: "2.0.0" },
+        versions: { "1.0.0": {}, "1.5.0": {}, "2.0.0": {} },
+      },
+    });
+
+    const preview = ioCapture();
+    expect(await runOutdatedCli(["--cwd", root], preview.io, { registry: packages })).toBe(0);
+    expect(await fs.readFile(path.join(root, "package.json"), "utf8")).toBe(source);
+
+    const capture = ioCapture();
+    expect(await runUpdateCli(["--cwd", root], capture.io, { registry: packages })).toBe(0);
+    expect(await fs.readFile(path.join(root, "package.json"), "utf8")).toBe(
+      source.replace("^1.0.0", "^1.5.0"),
+    );
+    for (const output of [preview, capture]) {
+      expect(output.logs.join("\n")).toMatch(/\^1\.5\.0.*2\.0\.0 available via askr upgrade/);
+    }
   });
 
   test("should apply a breaking edit given upgrade when peer dependencies allow it", async () => {

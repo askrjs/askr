@@ -68,6 +68,8 @@ export interface PlannedOccurrence {
   reason: string;
   allowedVersion: string | null;
   selectedVersion: string | null;
+  /** Newer breaking release that `update` leaves for `upgrade`, beside a safe change. */
+  breakingTarget?: string | null;
 }
 
 export interface PackageDecision {

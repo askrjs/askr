@@ -223,7 +223,10 @@ function emitJson(
 
 function rangeText(occurrence: PlannedOccurrence, command: DependencyCommand): string {
   if (occurrence.proposedSpecification) {
-    return `${occurrence.currentSpecification} → ${occurrence.proposedSpecification}`;
+    const change = `${occurrence.currentSpecification} → ${occurrence.proposedSpecification}`;
+    return occurrence.breakingTarget
+      ? `${change} (${occurrence.breakingTarget} available via askr upgrade)`
+      : change;
   }
   if (occurrence.status === "breaking") {
     return command === "upgrade"

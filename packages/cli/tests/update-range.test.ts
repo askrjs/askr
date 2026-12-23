@@ -75,17 +75,69 @@ describe("update range planner", () => {
   });
 
   test("should skip a stable major change given force is absent when planning", () => {
-    expect(proposal("^1.4.0", "2.1.0", ["1.9.0", "2.1.0"])).toMatchObject({
+    expect(proposal("^1.4.0", "2.1.0", ["1.4.0", "2.1.0"])).toMatchObject({
       status: "breaking",
       proposedSpecification: null,
     });
   });
 
   test("should skip a pre-one minor change given force is absent when planning", () => {
-    expect(proposal(">=0.0.53 <0.1.0", "0.1.4", ["0.0.61", "0.1.4"])).toMatchObject({
+    expect(proposal(">=0.0.53 <0.1.0", "0.1.4", ["0.0.53", "0.1.4"])).toMatchObject({
       status: "breaking",
       proposedSpecification: null,
     });
+  });
+
+  test.each([
+    ["^1.0.0", "^1.5.0"],
+    ["~1.0.0", "~1.5.0"],
+    ["1.0.0", "1.5.0"],
+    ["1.0.x", "1.5.x"],
+    [">=1.0.0 <2.0.0", ">=1.5.0 <2.0.0"],
+    ["^0.9.0 || ^1.0.0", "^0.9.0 || ^1.5.0"],
+  ])("writes the newest safe release for %s when a newer major exists", (spec, proposed) => {
+    const result = proposal(spec, "2.0.0", ["1.0.0", "1.5.0", "2.0.0"]);
+    expect(result).toMatchObject({
+      status: "safe",
+      selectedVersion: "1.5.0",
+      proposedSpecification: proposed,
+    });
+    expect(result.reason).toContain("latest@2.0.0");
+    expect(result.reason).toContain("askr upgrade");
+  });
+
+  test("reports a newer major for a peer range that already covers the safe release", () => {
+    const plan = planUpdates({
+      occurrences: [peerOccurrence("^1.0.0", "fixture")],
+      packuments: new Map([["fixture", packument("2.0.0", ["1.0.0", "1.5.0", "2.0.0"])]]),
+    });
+    expect(plan.decisions[0].occurrences[0]).toMatchObject({
+      status: "breaking",
+      proposedSpecification: null,
+    });
+  });
+
+  test("stays at or below a dist-tag that trails the newest release", () => {
+    expect(proposal("^1.0.0", "1.3.0", ["1.0.0", "1.3.0", "1.5.0"])).toMatchObject({
+      status: "safe",
+      proposedSpecification: "^1.3.0",
+    });
+  });
+
+  test("does not write a prerelease that the dist-tag does not name", () => {
+    expect(proposal("^1.0.0", "2.0.0", ["1.0.0", "1.5.0", "1.6.0-beta.1", "2.0.0"])).toMatchObject({
+      proposedSpecification: "^1.5.0",
+    });
+  });
+
+  test("does not write a deprecated release below the dist-tag", () => {
+    const fixture = packument("2.0.0", ["1.0.0", "1.4.0", "1.5.0", "2.0.0"]);
+    fixture.versions!["1.5.0"] = { version: "1.5.0", deprecated: "broken" };
+    const plan = planUpdates({
+      occurrences: [occurrence("^1.0.0")],
+      packuments: new Map([["fixture", fixture]]),
+    });
+    expect(plan.decisions[0].occurrences[0].proposedSpecification).toBe("^1.4.0");
   });
 
   test("should rebase a bounded range given a breaking target and force when planning", () => {

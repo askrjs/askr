@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   safely, including when the action is authorized on another route, it writes
   nothing and prints the manual steps. It no longer overwrites an existing action
   test without `--force`.
+- `askr update` writes the newest non-breaking release when a newer major
+  exists, instead of writing nothing, and still reports the major. `outdated`
+  previews the same rows. `update` and `upgrade` no longer choose a prerelease or
+  a deprecated release unless the dist-tag or the declared range names it.
 
 ## [0.7.0] - 2026-12-12
 

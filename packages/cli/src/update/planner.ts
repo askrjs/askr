@@ -25,6 +25,7 @@ interface PlannerOptions {
 }
 
 interface VersionMetadata extends Record<string, unknown> {
+  deprecated?: unknown;
   dependencies?: Record<string, unknown>;
   peerDependencies?: Record<string, unknown>;
   peerDependenciesMeta?: Record<string, unknown>;
@@ -66,6 +67,27 @@ function metadata(packument: Packument, version: string): VersionMetadata | null
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as VersionMetadata)
     : null;
+}
+
+/**
+ * Prereleases are reached through dist-tags, and deprecated releases are not
+ * picked on the user's behalf. The tag target and the declared version are
+ * always eligible.
+ */
+function eligible(
+  packument: Packument,
+  version: string,
+  target: string,
+  declared: string,
+): boolean {
+  if (version === target || version === declared) return true;
+  if (metadata(packument, version)?.deprecated) return false;
+  const parsed = new semver.SemVer(version);
+  if (parsed.prerelease.length === 0) return true;
+  return [target, declared].some((named) => {
+    const other = new semver.SemVer(named);
+    return other.prerelease.length > 0 && parsed.compareMain(other) === 0;
+  });
 }
 
 function baseOccurrence(
@@ -142,36 +164,42 @@ function planOne(
     };
   const selected = chosen ?? target;
   const withVersions = { ...base, allowedVersion: allowed, selectedVersion: selected };
+  // `update` stays inside the current line, but still reports a newer breaking one.
+  const breakingTarget =
+    mode === "update" && semver.gt(target, allowed) && isBreakingChange(allowed, target)
+      ? target
+      : null;
+  const withBreaking = (reason: string): string =>
+    breakingTarget
+      ? `${reason}; breaking update ${tag}@${breakingTarget} is available via askr upgrade`
+      : reason;
+  const unchanged = (reason: string): ReturnType<typeof planOne> => ({
+    targetVersion: target,
+    occurrence: breakingTarget
+      ? {
+          ...withVersions,
+          status: "breaking",
+          reason: "breaking update is available via askr upgrade",
+        }
+      : { ...withVersions, status: "current", reason },
+  });
   if (blocker)
     return {
       targetVersion: target,
-      occurrence: { ...withVersions, status: "manual", reason: blocker },
+      occurrence: { ...withVersions, status: "manual", reason: withBreaking(blocker) },
     };
   if (
     occurrence.section === "peerDependencies" &&
     semver.satisfies(selected, occurrence.currentSpecification, { includePrerelease: true })
   )
-    return {
-      targetVersion: target,
-      occurrence: {
-        ...withVersions,
-        status: "current",
-        reason: "the selected version remains supported by the declared peer range",
-      },
-    };
+    return unchanged("the selected version remains supported by the declared peer range");
   const declared = semver.minVersion(occurrence.currentSpecification)?.version ?? allowed;
   if (!semver.gt(selected, declared)) {
-    return {
-      targetVersion: target,
-      occurrence: {
-        ...withVersions,
-        status: "current",
-        reason:
-          selected === target
-            ? "the declared version is current"
-            : `compatible version ${selected} selected below ${tag}@${target}`,
-      },
-    };
+    return unchanged(
+      selected === target
+        ? "the declared version is current"
+        : `compatible version ${selected} selected below ${tag}@${target}`,
+    );
   }
   const analysis = analyzeRange(occurrence.currentSpecification);
   if (!analysis.shape)
@@ -191,25 +219,20 @@ function planOne(
     };
   const proposedSpecification = rewriteRange(analysis.shape, selected, breaking);
   if (proposedSpecification === occurrence.currentSpecification) {
-    return {
-      targetVersion: target,
-      occurrence: {
-        ...withVersions,
-        status: "current",
-        reason: "the selected version cannot further rebase this range style",
-      },
-    };
+    return unchanged("the selected version cannot further rebase this range style");
   }
   return {
     targetVersion: target,
     occurrence: {
       ...withVersions,
       proposedSpecification,
+      breakingTarget,
       status: breaking ? "breaking" : "safe",
-      reason:
+      reason: withBreaking(
         selected === target
           ? "selected tag target is eligible"
           : `compatible version ${selected} selected below ${tag}@${target}`,
+      ),
     },
   };
 }
@@ -243,7 +266,6 @@ function solveWorkspace(
 ): {
   choices: Map<string, string>;
   blockers: Map<string, string>;
-  constrained: Set<string>;
 } {
   const selectedNames = new Set(
     selectedOccurrences.filter((entry) => entry.kind === "fetch").map((entry) => entry.package),
@@ -267,6 +289,7 @@ function solveWorkspace(
             (version) =>
               semver.gte(version, minimum) &&
               semver.lte(version, target) &&
+              eligible(packument, version, target, minimum) &&
               (mode === "upgrade" || !isBreakingChange(current, version)),
           )
           .sort(semver.rcompare);
@@ -342,15 +365,12 @@ function solveWorkspace(
   // Join only packages that can constrain one another. Independent packages are
   // resolved immediately instead of inflating a whole-workspace Cartesian search.
   const edges = new Map(variables.map(([name]) => [name, new Set<string>()]));
-  const constrained = new Set<string>();
   for (const [name, state] of variables) {
     for (const version of state.candidates) {
       const meta = metadata(packuments.get(name)!, version);
       for (const constraints of [meta?.dependencies, meta?.peerDependencies]) {
         for (const dependency of Object.keys(constraints ?? {})) {
-          if (states.has(dependency)) constrained.add(name);
           if (!edges.has(dependency)) continue;
-          constrained.add(dependency);
           edges.get(name)!.add(dependency);
           edges.get(dependency)!.add(name);
         }
@@ -471,7 +491,7 @@ function solveWorkspace(
       validate(attempted) ?? "no jointly peer-compatible update advances this dependency",
     );
   }
-  return { choices, blockers, constrained };
+  return { choices, blockers };
 }
 
 function aggregateStatus(occurrences: PlannedOccurrence[]): UpdateStatus {
@@ -539,10 +559,7 @@ export function planUpdates(options: PlannerOptions): UpdatePlan {
       const planned = occurrences.map((occurrence) => {
         const solution = workspaceSolutions.get(occurrence.workspace);
         const blocker = solution?.blockers.get(packageName);
-        const chosen =
-          mode === "update" && !solution?.constrained.has(packageName)
-            ? undefined
-            : solution?.choices.get(packageName);
+        const chosen = solution?.choices.get(packageName);
         return planOne(
           occurrence,
           options.packuments.get(packageName),
