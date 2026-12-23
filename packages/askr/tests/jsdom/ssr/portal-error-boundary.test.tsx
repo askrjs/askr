@@ -637,6 +637,75 @@ describe('SSR portal failures across render passes', () => {
     ).toThrow(failure);
   });
 
+  it('should report a failure once after an earlier writer failed inside keyed content', () => {
+    const calls: string[] = [];
+    const html = component(() => (
+      <main>
+        <ErrorBoundary fallback={<em>one</em>}>
+          <Portal>
+            <ul>
+              <li
+                key="x"
+                title={
+                  (() => {
+                    throw failure;
+                  }) as never
+                }
+              />
+            </ul>
+          </Portal>
+        </ErrorBoundary>
+        <Portal>
+          <ErrorBoundary
+            fallback={<em>two</em>}
+            onError={() => calls.push('two')}
+          >
+            <Fail />
+          </ErrorBoundary>
+        </Portal>
+        <DefaultPortal />
+      </main>
+    ));
+    expect(html).toContain('<em>one</em>');
+    expect(html).toContain('<em>two</em>');
+    expect(calls).toEqual(['two']);
+  });
+
+  it('should render many keyed boundaries beside a failing one in linear time', () => {
+    // Twenty seconds when every boundary looks through the ones before it.
+    const html = component(() => (
+      <main>
+        {Array.from({ length: 20_000 }, (_, index) => (
+          <ErrorBoundary key={index} fallback="f">
+            <i />
+          </ErrorBoundary>
+        ))}
+        <ErrorBoundary key="last" fallback={fallback}>
+          <Portal>
+            <Fail />
+          </Portal>
+        </ErrorBoundary>
+      </main>
+    ));
+    expect(html).toContain('<i></i><em>failed</em></main>');
+  });
+
+  it('should tell siblings with the same key apart', () => {
+    const html = component(() => (
+      <main>
+        {[0, 1, 2].map((index) => (
+          <ErrorBoundary key="same" fallback={<em>{index}</em>}>
+            <b>{index}</b>
+            <Portal>{index === 1 ? <Fail /> : null}</Portal>
+          </ErrorBoundary>
+        ))}
+      </main>
+    ));
+    expect(html).toContain('<b>0</b>');
+    expect(html).toContain('<em>1</em>');
+    expect(html).toContain('<b>2</b>');
+  });
+
   it('should not send the resource snapshots of failed content', async () => {
     const Pending = () => {
       const value = resource(() => null, []);

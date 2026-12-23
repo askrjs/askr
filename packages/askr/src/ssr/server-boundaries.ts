@@ -21,6 +21,13 @@ export interface KeyChain {
   readonly outer: KeyChain | null;
 }
 
+/** The places of the first `scanned` children of an owner that have keys. */
+interface KeyedChildren {
+  scanned: number;
+  readonly counts: Map<string, number>;
+  readonly segments: Map<Owner, string>;
+}
+
 export class ServerBoundaries {
   /** Failures of portal content, by the boundary that takes each. */
   private readonly failures = new Map<string, unknown>();
@@ -28,6 +35,7 @@ export class ServerBoundaries {
   /** What stands for an owner's place, where its index does not do. */
   private labels = new WeakMap<Owner, string>();
   private keys = new WeakMap<Owner, KeyChain>();
+  private keyedChildren = new WeakMap<Owner, KeyedChildren>();
   private hosts = new WeakMap<Owner, Owner>();
   private caught = new WeakSet<Owner>();
   /** Set when the current pass's output has to be discarded. */
@@ -36,6 +44,7 @@ export class ServerBoundaries {
   startPass(): void {
     this.labels = new WeakMap();
     this.keys = new WeakMap();
+    this.keyedChildren = new WeakMap();
     this.hosts = new WeakMap();
     this.caught = new WeakSet();
     this.retry = false;
@@ -71,14 +80,23 @@ export class ServerBoundaries {
    */
   private segmentOf(owner: Owner): string {
     if (!this.keys.has(owner)) return `/${owner.ownedIndex}`;
-    const keys = this.keysOf(owner);
-    let nth = 0;
-    const siblings = owner.parent?.owned ?? [];
-    for (let index = 0; index < owner.ownedIndex; index++) {
-      const sibling = siblings[index];
-      if (sibling && this.keysOf(sibling) === keys) nth++;
+    const parent = owner.parent!;
+    let children = this.keyedChildren.get(parent);
+    if (!children) {
+      children = { scanned: 0, counts: new Map(), segments: new Map() };
+      this.keyedChildren.set(parent, children);
     }
-    return `/${keys}#${nth}`;
+    // Each child is looked at once, however many of them ask.
+    const { counts, segments } = children;
+    for (; children.scanned <= owner.ownedIndex; children.scanned++) {
+      const child = parent.owned![children.scanned];
+      if (!child || !this.keys.has(child)) continue;
+      const keys = this.keysOf(child);
+      const nth = counts.get(keys) ?? 0;
+      counts.set(keys, nth + 1);
+      segments.set(child, `/${keys}#${nth}`);
+    }
+    return segments.get(owner)!;
   }
 
   private keysOf(owner: Owner): string {
@@ -108,6 +126,8 @@ export class ServerBoundaries {
     const place = this.placeOf(instance);
     this.caught.add(instance);
     this.labels.set(instance, `${place}f`);
+    // The fallback's children take the indexes of the discarded ones.
+    this.keyedChildren.delete(instance);
     const reported = this.reported.has(place);
     this.reported.add(place);
     return instance.boundary!(error, false, reported);

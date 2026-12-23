@@ -418,8 +418,11 @@ function renderChild(child: ChildDescriptor, sink: SinkTarget): void {
   const render = state();
   const outer = render.keys;
   if (child.key !== undefined) render.keys = { key: child.key, outer };
-  renderDescriptor(child, sink);
-  render.keys = outer;
+  try {
+    renderDescriptor(child, sink);
+  } finally {
+    render.keys = outer;
+  }
 }
 
 function renderDescriptor(child: ChildDescriptor, sink: SinkTarget): void {
