@@ -9,7 +9,16 @@ import {
 } from '@askrjs/askr/router';
 import { flush } from '@askrjs/askr/testing';
 
-// Real focus and blur: a browser also blurs an element as it is removed.
+// Real focus and blur. Chromium also blurs a focused element as it is removed;
+// Firefox and WebKit do not.
+const blursOnRemoval = () => {
+  const input = document.body.appendChild(document.createElement('input'));
+  let blurs = 0;
+  input.onblur = () => blurs++;
+  input.focus();
+  input.remove();
+  return blurs;
+};
 
 let originalUrl = '';
 let root: HTMLElement;
@@ -109,11 +118,12 @@ test('a blur write from the page that is left reaches the next page', async () =
 
   navigate('/second');
   await settle();
-  expect(text()).toBe('yes 0');
+  const left = blursOnRemoval() ? 'yes' : 'no';
+  expect(text()).toBe(`${left} 0`);
   expect(departedRenders).toBe(renders);
   bump();
   flush();
-  expect(text()).toBe('yes 1');
+  expect(text()).toBe(`${left} 1`);
 });
 
 test('a blur write while the app is torn down renders nothing removed', async () => {
@@ -136,7 +146,7 @@ test('a blur write while the app is torn down renders nothing removed', async ()
   await mount(App);
   cleanupApp(root);
   flush();
-  expect(blurs).toBe(1);
+  expect(blurs).toBe(blursOnRemoval());
   expect(renders).toBe(1);
 });
 
@@ -162,8 +172,9 @@ test('a blur write while a focused field is removed keeps the rest correct', asy
   toggle();
   flush();
   expect(root.querySelector('input')).toBeNull();
-  expect(text()).toBe('1 0');
+  const blurs = blursOnRemoval();
+  expect(text()).toBe(`${blurs} 0`);
   bump();
   flush();
-  expect(text()).toBe('1 1');
+  expect(text()).toBe(`${blurs} 1`);
 });
