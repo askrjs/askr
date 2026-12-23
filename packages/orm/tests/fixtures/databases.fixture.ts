@@ -71,14 +71,17 @@ export function describeDatabases(
   );
 }
 
-/** Fails with a clear message instead of waiting for the test timeout. */
+/** Fails with a clear message, naming the deadline, instead of waiting for the test timeout. */
 export async function settlesWithin<T>(pending: Promise<T>, milliseconds = 5000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       pending,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("The operation hung.")), milliseconds);
+        timer = setTimeout(
+          () => reject(new Error(`Timed out after ${milliseconds} ms.`)),
+          milliseconds,
+        );
       }),
     ]);
   } finally {

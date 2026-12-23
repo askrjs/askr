@@ -14,7 +14,10 @@ const [from = 1, to = from] = (process.env.ASKR_ORM_TEST_SEEDS ?? "20261223")
   .map(Number);
 const seeds = Array.from({ length: to - from + 1 }, (_, index) => from + index);
 const sequences = Number(process.env.ASKR_ORM_TEST_SEQUENCES ?? 60);
-/** Long enough for a loaded machine; an operation that hangs never settles at all. */
+/**
+ * Long enough for a loaded machine. A timeout with the same operations pending under a longer
+ * deadline is a hang; one that goes away was only slow.
+ */
 const deadline = 15_000;
 
 /** The failures a sequence may provoke. Anything else, a protocol error included, is a bug. */
@@ -69,6 +72,12 @@ describeDatabases("random transaction use", [], (open) => {
       const trace: string[] = [];
       const unexpected: string[] = [];
       const unhandled: unknown[] = [];
+      const pendingOperations = new Set<{ readonly name: string }>();
+      const watch = <T>(name: string, work: Promise<T>): Promise<T> => {
+        const operation = { name };
+        pendingOperations.add(operation);
+        return work.finally(() => pendingOperations.delete(operation));
+      };
       const record = (error: unknown) => unhandled.push(error);
       process.on("unhandledRejection", record);
 
@@ -98,7 +107,7 @@ describeDatabases("random transaction use", [], (open) => {
         const pending: Promise<unknown>[] = [];
         const run = async (name: string, work: () => Promise<unknown>) => {
           trace.push(name);
-          const settled = tolerate(work());
+          const settled = tolerate(watch(`${name} (sequence ${done - 1}, depth ${depth})`, work()));
           pending.push(settled);
           if (random.chance(0.6)) await settled;
           else if (random.chance(0.5)) await new Promise((resolve) => setImmediate(resolve));
@@ -175,7 +184,11 @@ describeDatabases("random transaction use", [], (open) => {
             postgresql && random.chance(0.1)
               ? database.adapter.stream!(select())[Symbol.asyncIterator]()
               : undefined;
-          if (rootStream) await settlesWithin(tolerate(rootStream.next()), deadline);
+          if (rootStream)
+            await settlesWithin(
+              watch("root stream first read", tolerate(rootStream.next())),
+              deadline,
+            );
           const reject = random.chance(0.3);
           const transaction = database.adapter.transaction(async (tx) => {
             let lose: (() => Promise<unknown>) | undefined;
@@ -190,16 +203,23 @@ describeDatabases("random transaction use", [], (open) => {
             for (let count = 1 + random.below(6); count > 0 && done < sequences; count -= 1) {
               trace.push(`\n#${done}`);
               done += 1;
-              await settlesWithin(sequence(tx, streams, lose, 0), deadline);
+              await settlesWithin(watch("sequence", sequence(tx, streams, lose, 0)), deadline);
             }
             if (reject) throw new Error("callback fails");
           });
-          await settlesWithin(tolerate(transaction), deadline);
+          await settlesWithin(watch("transaction", tolerate(transaction)), deadline);
           // Iterators outlive their transaction; each must still finish.
           for (const stream of streams)
-            await settlesWithin(tolerate(stream.rows.return!()), deadline);
-          if (rootStream) await settlesWithin(tolerate(rootStream.return!()), deadline);
-          await settlesWithin(database.adapter.execute(statement("SELECT 1")), deadline);
+            await settlesWithin(watch("stream return", tolerate(stream.rows.return!())), deadline);
+          if (rootStream)
+            await settlesWithin(
+              watch("root stream return", tolerate(rootStream.return!())),
+              deadline,
+            );
+          await settlesWithin(
+            watch("pool query afterwards", database.adapter.execute(statement("SELECT 1"))),
+            deadline,
+          );
           if (other) {
             const open = await other.execute({
               text: "SELECT 1 FROM pg_stat_activity WHERE application_name = $1 AND state LIKE 'idle in%'",
@@ -212,7 +232,11 @@ describeDatabases("random transaction use", [], (open) => {
         await pause(20);
         expect(unhandled).toEqual([]);
       } catch (error) {
-        throw new Error(`seed ${seed}: ${String(error)}\n${trace.join(" ")}`, { cause: error });
+        const pending = [...pendingOperations].map(({ name }) => name).join(", ") || "none";
+        throw new Error(
+          `seed ${seed}: ${String(error)}\nStill pending: ${pending}\n${trace.join(" ")}`,
+          { cause: error },
+        );
       } finally {
         process.off("unhandledRejection", record);
       }
