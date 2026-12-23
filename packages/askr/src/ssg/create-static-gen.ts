@@ -16,7 +16,7 @@ import { resolveParallelism } from './parallelism';
 import {
   withOutputDirectoryLock,
   createStagingDirectory,
-  keepDirectoryMode,
+  keepDirectoryAccess,
   copyStaticAssets,
   replaceOutputDirectory,
   validateAssetOutputCollisions,
@@ -274,7 +274,9 @@ async function publishGeneration({
     );
 
     if (effectiveMode === 'full') {
-      await keepDirectoryMode(outputDir, targetOutputDir);
+      // Rendering takes time: something else may have filled the directory.
+      await assertReplaceableOutputDirectory(outputDir);
+      await keepDirectoryAccess(outputDir, targetOutputDir);
       await replaceOutputDirectory(targetOutputDir, outputDir);
     }
   } catch (error) {

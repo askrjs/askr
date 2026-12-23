@@ -405,7 +405,13 @@ export async function runSsgCli(
       await removeSsgOutputReport(generationOutputDir);
     }
     if (result.failed === 0 && cliStagingDir) {
-      await publishStagedDirectory(cliStagingDir, resolvedOutputDir, incrementalSnapshot);
+      // Rendering takes time: something else may have filled the directory.
+      await publishStagedDirectory(
+        cliStagingDir,
+        resolvedOutputDir,
+        incrementalSnapshot,
+        assertReplaceableOutputDirectory,
+      );
       cliStagingDir = undefined;
     }
     const duration = ((resolvedDeps.now() - startTime) / 1000).toFixed(2);

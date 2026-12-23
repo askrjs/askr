@@ -16,14 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Stop `askr ssg`, `askr create` and `askr generate` from publishing folders
   that only their owner can read. A new folder now follows the umask, and an
-  existing one keeps its mode, so change the mode once on a folder that 0.7.0
+  existing one keeps its group and mode, so change the mode once on a folder that 0.7.0
   left owner-only. A new `askr ssg` output also needs the matching
   `@askrjs/askr` update.
 - `askr ssg` no longer replaces a folder it did not generate. When `--output` is
   not empty and holds no earlier generated site, such as `./src`, `./docs` or a
   client build, it exits with an error and changes nothing. Choose another
   folder, or empty that one. A folder holding only `.gitkeep`, `.keep` or
-  `.DS_Store` counts as empty. Output from 0.7.0 is recognized.
+  `.DS_Store` counts as empty. Output from 0.7.0 is recognized. A `gh-pages`
+  checkout holding only `.git` or `CNAME` is refused; build elsewhere and copy
+  the site there.
 - `askr add action` adds to `src/server/action-registry.ts` and
   `src/action-authorizations.ts` instead of rewriting them, so hand-written code
   survives. It registers only the named action. When a file cannot be edited

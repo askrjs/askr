@@ -34,14 +34,35 @@ durability or uncooperative concurrent filesystem changes.
 A build replaces the whole `--output` directory, so the command only writes to a
 directory that is missing, empty (`.gitkeep`, `.keep` and `.DS_Store` are
 ignored) or holds an earlier static generation, including one made by 0.7.0. It
-recognizes that by `metadata.json` or `.askr/ssg-manifest.json` and the pages
-they list. Anything else, such as a source folder or a client build, is refused
-before anything changes. Choose another directory, or delete that one yourself.
+recognizes that by `metadata.json` or `.askr/ssg-manifest.json`: more than half
+of the pages listed there must still exist as files, though you may edit or
+minify them. A site with no pages, or with half of them or fewer left, is only
+accepted when the directory holds nothing you added. Anything else, such as a
+source folder or a client build, is refused before anything changes. The command
+checks again just before publishing. Choose another directory, or delete that
+one yourself.
 
 Build client assets into a separate directory, such as `.askr/client`, and copy
 them with `assets`. A later client build into the output directory removes the
 generated files, and the next `askr ssg` then refuses it. Files you add to a
 generated directory are removed by the next full build.
+
+### GitHub Pages and other repository folders
+
+A folder holding only `.git`, `.gitignore`, `.nojekyll` or `CNAME`, such as a new
+`gh-pages` worktree, is refused: the build would delete those files. Build into a
+separate directory, then copy the result into the worktree. Keep `CNAME` and
+`.nojekyll` in your project and add them to the site with `assets`:
+
+```ts
+assets: [
+  { from: "./CNAME", to: "CNAME" },
+  { from: "./.nojekyll", to: ".nojekyll" },
+];
+```
+
+A published directory keeps the group and mode of the one it replaces. If you
+cannot restore the group, the build continues without the setgid bit.
 
 ## Sitemap ownership
 

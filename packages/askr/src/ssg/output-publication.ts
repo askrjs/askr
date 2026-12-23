@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as pathModule from 'node:path';
 import type { SSGAssetSource } from './types';
@@ -76,13 +77,37 @@ export async function withOutputDirectoryLock<T>(
   }
 }
 
-async function directoryMode(directory: string): Promise<number | null> {
+async function statDirectory(directory: string): Promise<Stats | null> {
   try {
-    return (await fs.stat(directory)).mode & 0o7777;
+    return await fs.stat(directory);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
+}
+
+/**
+ * Give `directory` the group and mode of the directory it stands in for.
+ * A group the user may not restore costs the setgid bit, not the build.
+ */
+export async function keepDirectoryAccess(
+  outputDir: string,
+  directory: string,
+  ownerBits = 0
+): Promise<void> {
+  const output = await statDirectory(outputDir);
+  // Windows has neither groups nor modes.
+  if (!output || process.platform === 'win32') return;
+  const current = await fs.stat(directory);
+  let mode = (output.mode & 0o7777) | ownerBits;
+  if (current.gid !== output.gid) {
+    try {
+      await fs.chown(directory, -1, output.gid);
+    } catch {
+      mode &= ~0o2000;
+    }
+  }
+  await fs.chmod(directory, mode);
 }
 
 /**
@@ -99,21 +124,11 @@ export async function createStagingDirectory(
     parent,
     `.${base}.askr-staging-${randomUUID()}`
   );
-  const mode = await directoryMode(outputDir);
-  // The build itself needs to write into the staging directory.
-  await fs.mkdir(staging, mode === null ? {} : { mode: mode | 0o700 });
+  const output = await statDirectory(outputDir);
+  await fs.mkdir(staging, output ? { mode: 0o700 } : {});
+  // Set before the build, so that what it writes inherits the group.
+  await keepDirectoryAccess(outputDir, staging, 0o700);
   return staging;
-}
-
-/** Give the staging directory the mode of the output it is about to replace. */
-export async function keepDirectoryMode(
-  outputDir: string,
-  stagingDir: string
-): Promise<void> {
-  const mode = await directoryMode(outputDir);
-  if (mode !== null && mode !== (await directoryMode(stagingDir))) {
-    await fs.chmod(stagingDir, mode);
-  }
 }
 
 function resolveAssetDestination(

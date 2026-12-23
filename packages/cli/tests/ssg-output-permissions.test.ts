@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRouteRegistry, route } from "@askrjs/askr/router";
-import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { runSsgCli } from "../src/bin/ssg";
 
 let root: string;
@@ -12,6 +12,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await fs.rm(root, { recursive: true, force: true });
 });
 
@@ -58,3 +59,39 @@ test.each([0o755, 0o775, 0o750, 0o700])(
     }
   },
 );
+
+/** A group the user belongs to other than the one new directories get. */
+async function otherGroup(): Promise<number | undefined> {
+  const { gid } = await fs.stat(root);
+  return process.getgroups?.().find((group) => group !== gid);
+}
+
+test("keeps the group and setgid bit of an existing output directory", async ({ skip }) => {
+  const group = await otherGroup();
+  if (group === undefined) return skip();
+  const output = path.join(root, "site");
+  await fs.mkdir(output);
+  await fs.chown(output, -1, group);
+  await fs.chmod(output, 0o2775);
+
+  for (const args of [[], [], ["--incremental"]]) {
+    expect(await run(...args)).toBe(0);
+    expect((await fs.stat(output)).gid).toBe(group);
+    expect(await mode(output)).toBe(0o2775);
+    expect((await fs.stat(path.join(output, "index.html"))).gid).toBe(group);
+  }
+});
+
+test("drops setgid rather than give it to another group", async ({ skip }) => {
+  const group = await otherGroup();
+  if (group === undefined) return skip();
+  const output = path.join(root, "site");
+  await fs.mkdir(output);
+  await fs.chown(output, -1, group);
+  await fs.chmod(output, 0o2775);
+  vi.spyOn(fs, "chown").mockRejectedValue(Object.assign(new Error("denied"), { code: "EPERM" }));
+
+  expect(await run()).toBe(0);
+
+  expect(await mode(output)).toBe(0o775);
+});
