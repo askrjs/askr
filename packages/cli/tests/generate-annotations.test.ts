@@ -118,3 +118,31 @@ export const response: CopyResponse200 = body;`,
     expect(result.ok && result.data.byteLength).toBe(2);
   }, 30_000);
 });
+
+describe("schema names without Latin letters", () => {
+  it("keeps names apart and uses them for the types", async () => {
+    const files = generateFiles(
+      spec(
+        {
+          Пользователь: object({ name: string }, { required: ["name"] }),
+          Заказ: object({ owner: ref("Пользователь") }),
+          用户2: string,
+          商品2: string,
+        },
+        { "/order": returns("order", ref("Заказ")) },
+      ),
+    );
+
+    await expectClientsToTypecheck([
+      {
+        files,
+        consumer: `import type { Заказ, Пользователь, 用户2, 商品2 } from "./schemas";
+export const order: Заказ = { owner: { name: "a" } satisfies Пользователь };
+export const names: [用户2, 商品2] = ["a", "b"];`,
+      },
+    ]);
+    const accepts = await responseChecker(files);
+    expect(await accepts("order", { owner: { name: "Ada" } })).toBe(true);
+    expect(await accepts("order", { owner: {} })).toBe(false);
+  }, 30_000);
+});

@@ -93,7 +93,8 @@ reject a valid value, and where the compiler itself fails the output is left
 unchecked. A long object type that would be written twice is declared once,
 under a name that starts with `Shared$`.
 
-Types are named after component schemas in PascalCase. Operation types are named
+Types are named after component schemas in PascalCase. A name with no Latin
+letter keeps its own letters. Operation types are named
 after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
 name or another operation's type gets a numbered suffix (`CreateUserBody_2`).
 Two component schemas whose PascalCase names are equal are rejected, as are

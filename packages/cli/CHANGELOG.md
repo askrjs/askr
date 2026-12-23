@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr generate` no longer reports a name collision for a schema whose name has
+  no Latin letters; its type keeps those letters. Types for schemas and
+  operations named like this may be renamed.
 - `askr generate` accepts `discriminator` and `externalDocs`, `type: object`
   beside `allOf`, and `application/octet-stream` content without a schema, which
   it types as `ArrayBuffer`.

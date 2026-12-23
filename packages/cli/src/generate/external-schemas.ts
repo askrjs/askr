@@ -11,10 +11,16 @@ export interface ExternalSchema {
 }
 
 export const pascal = (name: string) => {
-  const result = name
+  let result = name
     .replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_, _s, c) => c.toUpperCase())
     .replace(/[^A-Za-z0-9_$]/g, "");
-  return /^\d/.test(result) ? `_${result}` : result;
+  // A name with no Latin letter keeps its own letters, or all would look alike.
+  if (!/[A-Za-z]/.test(result) && /\p{L}/u.test(name))
+    result = name
+      .split(/[^$\p{ID_Continue}]+|_+/u)
+      .map((part) => part.replace(/^./u, (c) => c.toUpperCase()))
+      .join("");
+  return /^[^$_\p{ID_Start}]/u.test(result) ? `_${result}` : result;
 };
 
 const annotations = new Set([
