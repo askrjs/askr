@@ -13,6 +13,8 @@ const HYDRATION_INTERACTION_TYPES = [
 type QueuedHydrationInteraction = {
   target: EventTarget;
   event: Event;
+  /** A key press whose browser default was canceled, to perform on replay. */
+  canceled?: boolean;
   controlState?:
     | { value: string }
     | { checked: boolean }
@@ -118,36 +120,132 @@ function restoreControlState(interaction: QueuedHydrationInteraction): void {
   }
 }
 
-function allowsNativeTextInput(event: Event, target: EventTarget): boolean {
-  if (
-    !(event instanceof KeyboardEvent) ||
-    event.type !== 'keydown' ||
-    (event.key.length !== 1 &&
-      event.key !== 'Backspace' &&
-      event.key !== 'Delete') ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.altKey
-  ) {
+/** Keys whose default moves the caret or the view, or dismisses. */
+const NAVIGATION_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'Escape',
+]);
+
+const TEXT_INPUT_TYPES = new Set([
+  'text',
+  'search',
+  'email',
+  'url',
+  'tel',
+  'password',
+  'number',
+]);
+
+function isTextInput(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(target.type)
+  );
+}
+
+/**
+ * Whether a key keeps its browser default while handlers are unavailable.
+ * Activation and submission are canceled, and performed on replay instead.
+ */
+function keepsNativeDefault(event: Event, target: EventTarget): boolean {
+  if (!(event instanceof KeyboardEvent)) return false;
+  // Keys an input method takes are part of the text being composed.
+  if (event.isComposing || event.key === 'Process') return true;
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (NAVIGATION_KEYS.has(event.key)) return true;
+  const textArea =
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable);
+  if (!textArea && !isTextInput(target)) return false;
+  if ((target as HTMLInputElement).readOnly) return false;
+  if ((target as HTMLInputElement).disabled) return false;
+  return (
+    event.key.length === 1 ||
+    event.key === 'Backspace' ||
+    event.key === 'Delete' ||
+    (textArea && event.key === 'Enter')
+  );
+}
+
+const BUTTON_TYPES = new Set(['button', 'submit', 'reset', 'image']);
+const TOGGLE_TYPES = new Set(['checkbox', 'radio']);
+
+function isButton(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLButtonElement ||
+    (target instanceof HTMLInputElement && BUTTON_TYPES.has(target.type)) ||
+    (target instanceof HTMLElement && target.localName === 'summary')
+  );
+}
+
+/** What Enter does in a form field: click the default button, or submit. */
+function submitImplicitly(field: HTMLInputElement): void {
+  const form = field.form;
+  if (!form) return;
+  const controls = Array.from(form.elements);
+  const button = controls.find(
+    (control): control is HTMLButtonElement | HTMLInputElement =>
+      (control instanceof HTMLButtonElement ||
+        control instanceof HTMLInputElement) &&
+      (control.type === 'submit' || control.type === 'image')
+  );
+  if (button) button.click();
+  else if (controls.filter(isTextInput).length === 1) form.requestSubmit();
+}
+
+/**
+ * The default the browser did not perform for a canceled key press: Enter
+ * activates on keydown, Space on keyup after a keydown that was let through.
+ */
+function createKeyDefaults(): (event: Event, target: EventTarget) => void {
+  let spaceDown: EventTarget | undefined;
+  return (event, target) => {
+    const { type, key, ctrlKey, metaKey, altKey } = event as KeyboardEvent;
+    const modified = ctrlKey || metaKey || altKey;
+    if (modified || event.defaultPrevented) return;
+    if (type === 'keydown' && key === 'Enter') {
+      if (isButton(target) || (target as Element).matches?.('a[href]')) {
+        (target as HTMLElement).click();
+      } else if (
+        target instanceof HTMLInputElement &&
+        (isTextInput(target) || TOGGLE_TYPES.has(target.type))
+      ) {
+        submitImplicitly(target);
+      }
+    } else if (type === 'keydown' && key === ' ') {
+      spaceDown = target;
+    } else if (type === 'keyup' && key === ' ' && spaceDown === target) {
+      spaceDown = undefined;
+      if (
+        isButton(target) ||
+        (target instanceof HTMLInputElement && TOGGLE_TYPES.has(target.type))
+      ) {
+        (target as HTMLElement).click();
+      }
+    }
+  };
+}
+
+/** Submit for real: a copy of the event would not send the form. */
+function resubmit(event: Event, form: EventTarget): boolean {
+  if (event.type !== 'submit' || !(form instanceof HTMLFormElement)) {
     return false;
   }
-  // Preserve ordinary native text edits while handlers are unavailable. Submit,
-  // shortcuts and activation keys retain the normal replay cancellation.
-  return (
-    (target instanceof HTMLTextAreaElement ||
-      (target instanceof HTMLInputElement &&
-        [
-          'text',
-          'search',
-          'email',
-          'url',
-          'tel',
-          'password',
-          'number',
-        ].includes(target.type))) &&
-    !target.readOnly &&
-    !target.disabled
-  );
+  const submitter = (event as SubmitEvent).submitter as
+    | (HTMLButtonElement | HTMLInputElement)
+    | null
+    | undefined;
+  // A replaced submitter cannot be named to the form; handlers still see it.
+  if (submitter && submitter.form !== form) return false;
+  if (submitter) form.requestSubmit(submitter);
+  else form.requestSubmit();
+  return true;
 }
 
 /**
@@ -168,6 +266,7 @@ export function beginHydrationInteractionReplay(
   let replaying = false;
   let hadDeferredBoundaries = false;
   let onDeferredBoundariesDrained: (() => void) | undefined;
+  const performKeyDefault = createKeyDefaults();
 
   function isPermanentlySkipped(target: EventTarget): boolean {
     const element =
@@ -233,7 +332,11 @@ export function beginHydrationInteractionReplay(
     }
   }
 
-  function replayInteraction(interaction: QueuedHydrationInteraction): void {
+  /** `immediate`: the original event is still being dispatched. */
+  function replayInteraction(
+    interaction: QueuedHydrationInteraction,
+    immediate = false
+  ): void {
     if (
       aborted ||
       !(interaction.target instanceof Node) ||
@@ -264,7 +367,11 @@ export function beginHydrationInteractionReplay(
     replaying = true;
     try {
       restoreControlState(interaction);
-      interaction.target.dispatchEvent(interaction.event);
+      const { target, event } = interaction;
+      if (immediate || !resubmit(event, target)) {
+        target.dispatchEvent(event);
+        if (interaction.canceled) performKeyDefault(event, target);
+      }
     } finally {
       replaying = false;
     }
@@ -285,12 +392,21 @@ export function beginHydrationInteractionReplay(
     if (!hydratingRoot && !boundary) {
       return;
     }
+    // Focus moves at once; a replayed Tab would move it a second time.
+    if ((event as KeyboardEvent).key === 'Tab') return;
 
-    if (!allowsNativeTextInput(event, target)) event.preventDefault();
+    const isKey = event instanceof KeyboardEvent;
+    // An activated boundary submits the original event itself.
+    const keeps =
+      keepsNativeDefault(event, target) ||
+      (!hydratingRoot && event.type === 'submit');
+    const canceled = isKey && !keeps && !event.defaultPrevented;
+    if (!keeps) event.preventDefault();
     event.stopImmediatePropagation();
     const interaction = {
       target,
       event: cloneInteractionEvent(event),
+      canceled,
       controlState: captureControlState(event, target),
     };
 
@@ -298,7 +414,7 @@ export function beginHydrationInteractionReplay(
       queued.push(interaction);
       return;
     }
-    replayInteraction(interaction);
+    replayInteraction(interaction, true);
     // An immediately activated boundary can still cancel the native edit.
     if (interaction.event.defaultPrevented) event.preventDefault();
   }

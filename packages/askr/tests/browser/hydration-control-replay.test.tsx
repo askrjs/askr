@@ -424,3 +424,109 @@ test('should replay a trusted pointer checkbox activation once after public root
   expect(root.querySelector('input')!.checked).toBe(true);
   expect(observed).toEqual([true]);
 });
+
+test('should keep Tab, arrow keys and Escape working before handlers exist', async () => {
+  const Page = () => (
+    <div>
+      <input value="abc" onInput={() => {}} />
+      <button type="button">next</button>
+    </div>
+  );
+  await duringIdle(Page, async (root) => {
+    const input = root.querySelector('input')!;
+    input.focus();
+    input.setSelectionRange(3, 3);
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(input.selectionStart).toBe(2);
+    const escape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(false);
+    await userEvent.keyboard('{Tab}');
+    expect(document.activeElement).not.toBe(input);
+  });
+});
+
+test.each(['{Enter}', ' '])(
+  'should click a button once for %s pressed before hydration',
+  async (keys) => {
+    const clicks: string[] = [];
+    const Page = () => (
+      <button type="button" onClick={() => clicks.push('click')}>
+        go
+      </button>
+    );
+    await duringIdle(Page, async (root) => {
+      root.querySelector('button')!.focus();
+      await userEvent.keyboard(keys);
+      expect(clicks).toEqual([]);
+    });
+    expect(clicks).toEqual(['click']);
+  }
+);
+
+test('should toggle a checkbox once for Space pressed before hydration', async () => {
+  const observed: boolean[] = [];
+  const Page = () => <Toggle observed={observed} />;
+  const root = await duringIdle(Page, async (root) => {
+    root.querySelector('input')!.focus();
+    await userEvent.keyboard(' ');
+  });
+  expect(observed).toEqual([true]);
+  expect(root.querySelector('input')!.checked).toBe(true);
+});
+
+test.each([true, false])(
+  'should submit once for Enter pressed in a field before hydration (button: %s)',
+  async (hasButton) => {
+    const seen: string[] = [];
+    const Page = () => (
+      <form
+        onSubmit={(event: Event) => {
+          event.preventDefault();
+          seen.push('submit');
+        }}
+      >
+        <input name="q" />
+        {hasButton ? (
+          <button onClick={() => seen.push('click')}>Go</button>
+        ) : null}
+      </form>
+    );
+    await duringIdle(Page, async (root) => {
+      root.querySelector('input')!.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(seen).toEqual([]);
+    });
+    expect(seen).toEqual(hasButton ? ['click', 'submit'] : ['submit']);
+  }
+);
+
+test('should submit a form natively after a submit event queued before hydration', async () => {
+  const seen: string[] = [];
+  const Page = () => (
+    <form onSubmit={() => void seen.push('handler')}>
+      <input name="q" />
+    </form>
+  );
+  let natively = 0;
+  await duringIdle(Page, (root) => {
+    const form = root.querySelector('form')!;
+    document.addEventListener(
+      'submit',
+      (event) => {
+        // Only a real submission is trusted; a replayed copy does nothing.
+        if (event.isTrusted && !event.defaultPrevented) natively++;
+        event.preventDefault();
+      },
+      { once: true }
+    );
+    form.requestSubmit();
+    expect(seen).toEqual([]);
+  });
+  expect(seen).toEqual(['handler']);
+  expect(natively).toBe(1);
+});
