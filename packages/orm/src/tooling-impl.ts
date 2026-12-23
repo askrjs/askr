@@ -11,6 +11,15 @@ import type { BundledMigration, MigrationManifest, MigrationPlan } from "./migra
 import { quoteIdentifier } from "./naming";
 import { sqlStructure } from "./placeholders";
 import { canonicalQuery, sqliteType } from "./sqlite-structure";
+import {
+  BY_HAND,
+  describeFeatures,
+  guardFeatures,
+  tableLabel,
+  type TableFeature,
+  type UnmanagedRelation,
+  type ViewWithOptions,
+} from "./postgres-features";
 import type {
   AnyTable,
   ColumnAst,
@@ -57,7 +66,7 @@ export interface SnapshotTable {
   readonly columns: readonly SnapshotColumn[];
   readonly constraints: readonly TableConstraint[];
   readonly primaryKeyColumns?: readonly string[];
-  /** SQLite introspection: further foreign keys on a column that has one. */
+  /** Introspection: further foreign keys on a column that has one. */
   readonly otherReferences?: readonly {
     readonly column: string;
     readonly reference: NonNullable<SnapshotColumn["reference"]>;
@@ -66,6 +75,10 @@ export interface SnapshotTable {
   readonly virtual?: boolean;
   /** SQLite introspection: clauses a definition cannot declare. They are not compared. */
   readonly notes?: readonly TableNote[];
+  /** PostgreSQL introspection: what a definition cannot declare. It is not compared. */
+  readonly features?: readonly TableFeature[];
+  /** PostgreSQL introspection: a relation that a definition cannot declare. */
+  readonly unmanaged?: UnmanagedRelation;
 }
 
 /** A clause of a table that a definition cannot declare, and what it does. */
@@ -944,6 +957,16 @@ async function desiredPhysicalSnapshot(
   if (database.definition.dialect === "sqlite")
     return sqlitePhysicalSnapshot(scratch, manifest, declared);
   if (database.definition.dialect !== "postgres") return declared;
+  for (const table of current.tables) {
+    if (!table.unmanaged || table.unmanaged === "partitioned table") continue;
+    const taken = [...declared.tables, ...declared.views].some(
+      (entry) => entry.schema === table.schema && entry.name === table.name,
+    );
+    if (taken)
+      throw new Error(
+        `${tableLabel(table)} is a ${table.unmanaged} in the migrations, which a definition cannot declare. Remove it from the definition, or change it by hand with \`migration create\`.`,
+      );
+  }
   await scratch.execute("BEGIN");
   let failed = false;
   let primaryError: unknown;
@@ -951,13 +974,19 @@ async function desiredPhysicalSnapshot(
   try {
     for (const view of current.views)
       await scratch.execute(`DROP VIEW IF EXISTS ${qualified(view.schema, view.name)} CASCADE`);
-    for (const table of current.tables)
+    for (const table of current.tables.filter(
+      (entry) => !entry.unmanaged || entry.unmanaged === "partitioned table",
+    ))
       await scratch.execute(`DROP TABLE IF EXISTS ${qualified(table.schema, table.name)} CASCADE`);
     for (const value of current.enums)
       await scratch.execute(`DROP TYPE IF EXISTS ${qualified(value.schema, value.name)} CASCADE`);
     await scratch.execute(renderInitialSchema(activeSnapshot(declared), "postgres"));
     const physical = (await scratch.introspect()) as SchemaSnapshot;
-    result = withIntent(physical, declared);
+    // A materialized view that reads no table outlives the drops above.
+    result = withIntent(
+      { ...physical, tables: physical.tables.filter((table) => !table.unmanaged) },
+      declared,
+    );
   } catch (error) {
     failed = true;
     primaryError = error;
@@ -975,7 +1004,7 @@ async function desiredPhysicalSnapshot(
 }
 
 /**
- * Reads a SQLite history the way its definition can say it. Where the history has more than the
+ * Reads a history the way its definition can say it. Where the history has more than the
  * definition could hold, the part it declares is compared and the rest becomes a note.
  */
 function settle(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnapshot {
@@ -988,7 +1017,7 @@ function settle(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnaps
   return {
     ...snapshot,
     tables: snapshot.tables
-      .filter((table) => !table.virtual || find(table))
+      .filter((table) => (!table.virtual && !table.unmanaged) || find(table))
       .map((table) => {
         const { otherReferences, ...rest } = table;
         if (!otherReferences) return rest;
@@ -1001,7 +1030,9 @@ function settle(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnaps
           );
           const all = [column.reference!, ...others.map((other) => other.reference)];
           const chosen = all.find((entry) => canonicalJson(entry) === wanted) ?? all[0]!;
-          for (const entry of all.filter((candidate) => candidate !== chosen)) {
+          // PostgreSQL reports these as features, which name their constraints.
+          const unreported = table.features ? [] : all.filter((candidate) => candidate !== chosen);
+          for (const entry of unreported) {
             notes.push({
               column: column.name,
               feature: "SECOND FOREIGN KEY",
@@ -1027,8 +1058,7 @@ function settle(snapshot: SchemaSnapshot, declared: SchemaSnapshot): SchemaSnaps
 }
 
 /** A view of a SQLite history, with what a definition has no way to say about it. */
-type HistoryView = SchemaSnapshot["views"][number] & {
-  readonly query: string;
+type HistoryView = ViewWithOptions & {
   readonly columnList?: string;
   readonly note?: string;
 };
@@ -1039,30 +1069,32 @@ function comparisonSnapshot(snapshot: SchemaSnapshot, declared: SchemaSnapshot):
   return {
     ...settled,
     views: settled.views.map((view) => {
-      const { note: _note, ...rest } = view as HistoryView;
+      const { note: _note, viewOptions: _options, ...rest } = view as HistoryView;
       return rest;
     }),
-    tables: settled.tables.map(({ notes: _notes, ...table }) => {
-      const definition = declared.tables.find(
-        (entry) =>
-          entry.schema === table.schema &&
-          (entry.name === table.name || entry.renamedFrom === table.name),
-      );
-      const explicitNames = new Set(
-        definition?.constraints
-          .map((constraint) => constraint.name)
-          .filter((name) => name !== undefined),
-      );
-      return {
-        ...table,
-        constraints: table.constraints
-          .map((constraint) => {
-            const { name, ...unnamed } = constraint;
-            return name && explicitNames.has(name) ? constraint : unnamed;
-          })
-          .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-      };
-    }),
+    tables: settled.tables.map(
+      ({ notes: _notes, features: _features, unmanaged: _kind, ...table }) => {
+        const definition = declared.tables.find(
+          (entry) =>
+            entry.schema === table.schema &&
+            (entry.name === table.name || entry.renamedFrom === table.name),
+        );
+        const explicitNames = new Set(
+          definition?.constraints
+            .map((constraint) => constraint.name)
+            .filter((name) => name !== undefined),
+        );
+        return {
+          ...table,
+          constraints: table.constraints
+            .map((constraint) => {
+              const { name, ...unnamed } = constraint;
+              return name && explicitNames.has(name) ? constraint : unnamed;
+            })
+            .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+        };
+      },
+    ),
   };
 }
 
@@ -1154,7 +1186,24 @@ function mismatch(
   physical: SchemaSnapshot,
   declared: SchemaSnapshot,
 ): Error {
-  if (database.definition.dialect !== "sqlite") return new Error(message);
+  if (database.definition.dialect !== "sqlite") {
+    // Where the two differ on a table with undeclarable features, name them.
+    const wanted = comparisonSnapshot(physical, declared).tables;
+    const found = comparisonSnapshot(history, declared).tables.flatMap((table) => {
+      const other = wanted.find(
+        (entry) => entry.schema === table.schema && entry.name === table.name,
+      );
+      const features = history.tables.find(
+        (entry) => entry.schema === table.schema && entry.name === table.name,
+      );
+      const { renamedFrom: _left, ...left } = table;
+      const { renamedFrom: _right, ...right } = other ?? table;
+      return features?.features && other && canonicalJson(left) !== canonicalJson(right)
+        ? [`${tableLabel(table)} has ${describeFeatures(features)}`]
+        : [];
+    });
+    return new Error(found.length === 0 ? message : `${message} ${found.join("; ")}. ${BY_HAND}`);
+  }
   const found = differences(
     comparisonSnapshot(history, declared),
     comparisonSnapshot(physical, declared),
@@ -1184,7 +1233,26 @@ function warnUndeclared(
         warn({ database: database.name, table: table.name, ...note });
     }
   }
+  for (const table of history.tables) {
+    for (const { feature, meaning, column } of table.features ?? []) {
+      warn({
+        database: database.name,
+        table: tableLabel(table),
+        ...(column === undefined ? {} : { column }),
+        feature,
+        meaning,
+      });
+    }
+  }
   for (const view of settle(history, declared).views as readonly HistoryView[]) {
+    if (view.viewOptions !== undefined)
+      warn({
+        database: database.name,
+        table: tableLabel(view),
+        kind: "view",
+        feature: "VIEW OPTIONS",
+        meaning: `it has ${view.viewOptions}`,
+      });
     if (view.note === undefined) continue;
     warn({
       database: database.name,
@@ -1243,6 +1311,8 @@ async function generateOne(database: LoadedDatabase, warn: Warn): Promise<string
   try {
     const physical = await desiredPhysicalSnapshot(database, replayed, declared);
     warnUndeclared(database, replayed.current, physical, declared, warn);
+    if (database.definition.dialect === "postgres")
+      guardFeatures(settle(replayed.current, declared), comparisonSnapshot(physical, declared));
     const delta = diffSnapshots(
       comparisonSnapshot(replayed.current, declared),
       comparisonSnapshot(physical, declared),
@@ -1512,8 +1582,16 @@ export async function runDatabaseCli(
       options.onWarning?.(warning);
       if (parsed.json) return;
       const column = warning.column === undefined ? "" : ` on column ${warning.column}`;
+      const sqlite =
+        selected.find((entry) => entry.name === warning.database)?.definition.dialect === "sqlite";
+      const change =
+        warning.kind === "view"
+          ? "recreating the view"
+          : sqlite
+            ? "a table rebuild"
+            : "a manual migration that changes it";
       io.error(
-        `${warning.database}: warning: ${warning.kind ?? "table"} ${warning.table} has ${warning.feature}${column}: ${warning.meaning}. A definition cannot declare it, so ${warning.kind === "view" ? "recreating the view" : "a table rebuild"} has to repeat it.`,
+        `${warning.database}: warning: ${warning.kind ?? "table"} ${warning.table} has ${warning.feature}${column}: ${warning.meaning}. A definition cannot declare it, so ${change} has to repeat it.`,
       );
     };
     for (const database of selected) {

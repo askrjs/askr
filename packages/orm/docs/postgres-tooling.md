@@ -53,16 +53,54 @@ primary key, preserving its declared column order. Known enum identifiers are
 quoted individually, including embedded quotes and reserved URL characters.
 
 This is a supported-declaration comparison, not a model of every PostgreSQL
-object. Materialized/partitioned/foreign relations, inheritance, unlogged tables, identity
-columns, custom column collations, non-stored generated columns, deferred,
-unvalidated or unenforced constraints, NULLS NOT DISTINCT uniqueness,
-multi-column/non-default foreign keys, invalid indexes and indexes with included
-columns currently produce corrective errors. Standalone
-sequences, functions, extension-owned objects, grants and other administrative
-objects are outside the snapshot; maintain them explicitly in reviewed SQL.
-Additional unsupported physical changes and constraint/index changes require a
-manual migration. A failed desired-schema probe or final comparison is never
-accepted as an unchanged schema.
+object. Standalone sequences, functions, triggers, policies, extension-owned
+objects, grants and other administrative objects are outside the snapshot;
+maintain them explicitly in reviewed SQL. Additional unsupported physical changes
+and constraint/index changes require a manual migration. A failed desired-schema
+probe or final comparison is never accepted as an unchanged schema.
+
+## What a definition cannot declare
+
+A migration history may hold the following. `generate`, `validate` and
+`migration create` read it, and report each one by table and name, as a warning
+on stderr, through `onWarning`, and under `warnings` with `--json`:
+
+- foreign keys with `ON DELETE` or `ON UPDATE` actions, `MATCH FULL`, several
+  columns, or a second foreign key on a column;
+- deferrable, `NOT VALID`, `NOT ENFORCED`, `NULLS NOT DISTINCT`, temporal
+  (`WITHOUT OVERLAPS`) and exclusion constraints, and constraint triggers;
+- indexes that are invalid, have `INCLUDE` columns or are `NULLS NOT DISTINCT`;
+- columns with their own collation, identity columns and virtual generated columns;
+- unlogged, partitioned and inheritance tables, partitions, materialized views,
+  foreign tables, and views with options such as `security_invoker`.
+
+Where the definition declares the same thing without the extra part, such as the
+same foreign key without `ON DELETE CASCADE` or the same unique constraint
+without `DEFERRABLE`, that is not a difference to migrate. Changes to other
+tables and to unrelated columns are generated as usual, and table and column
+renames keep these features.
+
+`generate` stops, naming the feature, before a change that would:
+
+- drop or change the type of a column that the feature uses, or that its foreign
+  key references;
+- change the nullability of a column with its own collation, identity or
+  generation mode;
+- drop its table or the table it references;
+- remove or retarget the foreign key, or remove the constraint or index;
+- change anything but the name of a partitioned or inheritance table, or of a
+  table with a constraint of a kind the tooling does not know;
+- replace or drop a view that has options;
+- declare a table or view with the name of a materialized view, foreign table or
+  partition.
+
+Make such a change by hand with `migration create`, repeating in the SQL what
+should stay. For example, `ALTER COLUMN ... TYPE` needs its `COLLATE` clause
+again. A partitioned table or materialized view that the definition leaves out
+is ignored.
+
+Index ordering, operator classes and index collations are neither compared nor
+reported.
 
 ## Query metadata without execution
 

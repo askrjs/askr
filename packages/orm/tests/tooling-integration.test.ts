@@ -3,7 +3,7 @@ import path from "node:path";
 import { Pool } from "pg";
 import { describe, expect, it } from "vite-plus/test";
 import { postgres } from "../src/postgres";
-import { runDatabaseCli, type SchemaSnapshot } from "../src/tooling-impl";
+import { runDatabaseCli, type SchemaSnapshot, type SchemaWarning } from "../src/tooling-impl";
 
 const targetUrl = process.env.ASKR_ORM_TEST_DATABASE_URL;
 const shadowUrl = process.env.ASKR_ORM_TEST_SHADOW_URL;
@@ -409,53 +409,354 @@ export default defineDatabase({ driver: postgres({ url: ${JSON.stringify(targetU
 
   it.each([
     [
-      "identity",
-      "CREATE TABLE unsupported (id integer GENERATED ALWAYS AS IDENTITY)",
-      /Identity column/,
+      "identity column",
+      "CREATE TABLE odd (id integer GENERATED ALWAYS AS IDENTITY)",
+      "IDENTITY",
+      "id",
     ],
-    ["materialized view", "CREATE MATERIALIZED VIEW unsupported AS SELECT 1 AS id", /kind m/],
+    ["materialized view", "CREATE MATERIALIZED VIEW odd AS SELECT 1 AS id", "MATERIALIZED", "odd"],
     [
       "foreign key action",
-      "CREATE TABLE parent (id integer PRIMARY KEY); CREATE TABLE unsupported (id integer REFERENCES parent ON DELETE CASCADE)",
-      /Foreign key.*cannot be represented/,
+      "CREATE TABLE parent (id integer PRIMARY KEY); CREATE TABLE odd (id integer REFERENCES parent ON DELETE CASCADE ON UPDATE SET NULL)",
+      "ON UPDATE SET NULL, ON DELETE CASCADE",
+      "odd_id_fkey",
+    ],
+    [
+      "composite foreign key",
+      "CREATE TABLE parent (a integer, b integer, PRIMARY KEY (a, b)); CREATE TABLE odd (a integer, b integer, FOREIGN KEY (a, b) REFERENCES parent)",
+      "COMPOSITE FOREIGN KEY",
+      "odd_a_b_fkey",
+    ],
+    [
+      "second foreign key on a column",
+      "CREATE TABLE parent (id integer PRIMARY KEY); CREATE TABLE odd (id integer REFERENCES parent, CONSTRAINT again FOREIGN KEY (id) REFERENCES parent)",
+      "SEVERAL FOREIGN KEYS",
+      "again",
     ],
     [
       "included index",
-      "CREATE TABLE unsupported (id integer, label text); CREATE INDEX included ON unsupported (id) INCLUDE (label)",
-      /covering index/,
+      "CREATE TABLE odd (id integer, label text); CREATE INDEX included ON odd (id) INCLUDE (label)",
+      "INCLUDE",
+      "included",
     ],
     [
       "unvalidated check",
-      "CREATE TABLE unsupported (id integer); ALTER TABLE unsupported ADD CONSTRAINT positive CHECK (id > 0) NOT VALID",
-      /unvalidated constraint/,
+      "CREATE TABLE odd (id integer); ALTER TABLE odd ADD CONSTRAINT positive CHECK (id > 0) NOT VALID",
+      "NOT VALID",
+      "positive",
     ],
     [
       "nulls not distinct",
-      "CREATE TABLE unsupported (id integer UNIQUE NULLS NOT DISTINCT)",
-      /cannot be represented/,
+      "CREATE TABLE odd (id integer UNIQUE NULLS NOT DISTINCT)",
+      "NULLS NOT DISTINCT",
+      "odd_id_key",
+    ],
+    [
+      "deferrable primary key",
+      "CREATE TABLE odd (id integer PRIMARY KEY DEFERRABLE)",
+      "DEFERRABLE",
+      "odd_pkey",
+    ],
+    [
+      "exclusion constraint",
+      "CREATE TABLE odd (id integer, CONSTRAINT apart EXCLUDE USING btree (id WITH =))",
+      "EXCLUDE",
+      "apart",
     ],
     [
       "inheritance",
-      "CREATE TABLE parent (id integer); CREATE TABLE unsupported () INHERITS (parent)",
-      /cannot be represented/,
+      "CREATE TABLE parent (id integer); CREATE TABLE odd () INHERITS (parent)",
+      "INHERITANCE",
+      "odd",
     ],
-    ["unlogged table", "CREATE UNLOGGED TABLE unsupported (id integer)", /cannot be represented/],
     [
-      "nondefault collation",
-      'CREATE TABLE unsupported (id text COLLATE "C")',
-      /cannot be represented/,
+      "partitioned table",
+      "CREATE TABLE odd (id integer) PARTITION BY RANGE (id); CREATE TABLE odd_low PARTITION OF odd FOR VALUES FROM (0) TO (10)",
+      "PARTITION",
+      "odd_low",
     ],
-  ])(
-    "rejects unsupported %s rather than accepting an incomplete schema",
-    async (_name, sql, error) => {
-      const scratch = await postgres({ url: targetUrl!, shadowUrl: shadowUrl! }).shadow();
-      try {
-        await scratch.reset();
-        await scratch.execute(sql);
-        await expect(scratch.introspect()).rejects.toThrow(error);
-      } finally {
-        await scratch.close?.();
-      }
-    },
+    ["unlogged table", "CREATE UNLOGGED TABLE odd (id integer)", "UNLOGGED", "odd"],
+    ["column collation", 'CREATE TABLE odd (id text COLLATE "C")', 'COLLATE "C"', "id"],
+    [
+      "view options",
+      "CREATE VIEW odd WITH (security_invoker = true) AS SELECT 1 AS id",
+      "VIEW OPTIONS",
+      "security_invoker",
+    ],
+  ])("reads a %s and reports it by name", async (_name, sql, feature, named) => {
+    const project = await historyProject(sql);
+    try {
+      await project.declare("");
+      // An empty definition lacks the tables, so only the reading and its report are checked.
+      await project.run("validate");
+      expect(project.output()).not.toMatch(/cannot (be represented|diff)/);
+      const reported = project.warnings.filter((warning) => warning.feature.includes(feature));
+      expect(reported.length, JSON.stringify(project.warnings)).toBeGreaterThan(0);
+      expect(JSON.stringify(reported)).toContain(named);
+      expect(JSON.stringify(reported)).toContain("odd");
+    } finally {
+      await project.remove();
+    }
+  });
+});
+
+/** A project whose history is one hand-written migration. */
+async function historyProject(history: string) {
+  const root = await fs.mkdtemp(
+    path.join(path.resolve(import.meta.dirname, ".."), ".orm-pg-features-"),
   );
+  const directory = path.join(root, "database");
+  const migrations = path.join(directory, "migrations");
+  await fs.mkdir(migrations, { recursive: true });
+  await fs.writeFile(
+    path.join(migrations, "00000000000000000000000001.sql"),
+    `-- askr:id 00000000000000000000000001\n-- askr:parent none\n-- askr:transactional true\n-- askr:risk review\n\n${history};\n`,
+  );
+  const messages: string[] = [];
+  const warnings: SchemaWarning[] = [];
+  let version = 0;
+  return {
+    warnings,
+    output: () => messages.join("\n"),
+    /** Each version is its own entry file, so that it is imported again. */
+    async declare(body: string, tables = "", views = "") {
+      version++;
+      const file = `schema${version}.ts`;
+      await fs.writeFile(
+        path.join(directory, file),
+        `import { defineDatabase, table, text, integer, bigInt, view } from "../../src/index.ts";
+import { postgres } from "../../src/postgres.ts";
+${body}
+export default defineDatabase({ driver: postgres({ url: ${JSON.stringify(targetUrl)}, shadowUrl: ${JSON.stringify(shadowUrl)} }), tables: { ${tables} }, views: [${views}] });
+`,
+      );
+      await fs.writeFile(
+        path.join(directory, "index.ts"),
+        `export { default } from "./${file}";\n`,
+      );
+    },
+    async run(command: "validate" | "generate") {
+      messages.length = 0;
+      warnings.length = 0;
+      return runDatabaseCli([command], {
+        cwd: root,
+        io: {
+          log: (value: unknown = "") => messages.push(String(value)),
+          error: (value: unknown = "") => messages.push(`ERROR ${value}`),
+        },
+        onWarning: (warning) => warnings.push(warning),
+      });
+    },
+    async migrations() {
+      const files = (await fs.readdir(migrations)).sort();
+      return Promise.all(files.map((file) => fs.readFile(path.join(migrations, file), "utf8")));
+    },
+    remove: () => fs.rm(root, { recursive: true, force: true }),
+  };
+}
+
+/** A history with features that a definition cannot declare, and the definition without them. */
+const featureHistory = `
+CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL, nickname text COLLATE "C",
+  CONSTRAINT users_email_key UNIQUE (email) DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE posts (id integer PRIMARY KEY,
+  user_id integer CONSTRAINT posts_author REFERENCES users ON DELETE CASCADE, title text)`;
+
+const featureSchema = `
+const users = table("users", { id: integer().primaryKey(), email: text().notNull().unique(), nickname: text() });
+const posts = table("posts", { id: integer().primaryKey(), userId: integer().name("user_id").references(() => users.id), title: text() });`;
+
+postgresTests("PostgreSQL features a definition cannot declare", () => {
+  it("validates, reports them and changes what does not touch them", async () => {
+    const project = await historyProject(featureHistory);
+    try {
+      await project.declare(featureSchema, "users, posts");
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect(project.output()).toContain("default: unchanged");
+      expect(await project.run("validate"), project.output()).toBe(0);
+      expect(project.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            table: "posts",
+            column: "user_id",
+            feature: "ON DELETE CASCADE",
+            meaning: expect.stringContaining("posts_author"),
+          }),
+          expect.objectContaining({
+            table: "users",
+            feature: "DEFERRABLE",
+            meaning: expect.stringContaining("users_email_key"),
+          }),
+          expect.objectContaining({ table: "users", column: "nickname", feature: 'COLLATE "C"' }),
+        ]),
+      );
+      expect(project.warnings).toHaveLength(3);
+
+      await project.declare(
+        `${featureSchema.replace("title: text()", "title: text(), body: text()")}
+const tags = table("tags", { id: integer().primaryKey(), postId: integer().references(() => posts.id) });`,
+        "users, posts, tags",
+      );
+      expect(await project.run("generate"), project.output()).toBe(0);
+      const added = (await project.migrations()).at(-1)!;
+      expect(added).toContain('ADD COLUMN "body"');
+      expect(added).not.toMatch(/DROP|users|user_id|nickname/);
+      expect(await project.run("validate"), project.output()).toBe(0);
+      expect(project.warnings).toHaveLength(3);
+    } finally {
+      await project.remove();
+    }
+  }, 30_000);
+
+  it("renames tables and columns that have them", async () => {
+    const project = await historyProject(featureHistory);
+    try {
+      await project.declare(
+        `const users = table("people", { id: integer().name("person_id").renamedFrom("id").primaryKey(), email: text().name("mail").renamedFrom("email").notNull().unique(), nickname: text().name("alias").renamedFrom("nickname") }, { renamedFrom: "users" });
+const posts = table("posts", { id: integer().primaryKey(), userId: integer().name("author_id").renamedFrom("user_id").references(() => users.id), title: text() });`,
+        "users, posts",
+      );
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect((await project.migrations()).at(-1)!).not.toMatch(/DROP/);
+      expect(await project.run("validate"), project.output()).toBe(0);
+      expect(project.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ column: "author_id", feature: "ON DELETE CASCADE" }),
+          expect.objectContaining({ table: "people", feature: "DEFERRABLE" }),
+          expect.objectContaining({ column: "alias", feature: 'COLLATE "C"' }),
+        ]),
+      );
+    } finally {
+      await project.remove();
+    }
+  }, 30_000);
+
+  it.each([
+    [
+      "the type of a column with its own collation",
+      ["nickname: text()", 'nickname: integer().convertUsing("nickname::integer")'],
+      /users\.nickname.*COLLATE "C"/,
+    ],
+    [
+      "the nullability of a column with its own collation",
+      ["nickname: text()", "nickname: text().notNull()"],
+      /users\.nickname.*COLLATE "C"/,
+    ],
+    ["a column with its own collation away", [", nickname: text()", ""], /COLLATE "C"/],
+    [
+      "the type of a cascading foreign key column",
+      [
+        'userId: integer().name("user_id")',
+        'userId: bigInt().name("user_id").convertUsing("user_id::bigint")',
+      ],
+      /posts_author.*ON DELETE CASCADE/,
+    ],
+    [
+      "the type of a column a cascading foreign key references",
+      [
+        'users = table("users", { id: integer()',
+        'users = table("users", { id: bigInt().convertUsing("id::bigint")',
+      ],
+      /posts_author.*ON DELETE CASCADE/,
+    ],
+    ["a cascading foreign key away", [".references(() => users.id)", ""], /posts_author/],
+    [
+      "the target of a cascading foreign key",
+      ["references(() => users.id)", "references((): any => posts.id)"],
+      /posts_author/,
+    ],
+    ["a deferrable unique constraint away", [".unique()", ""], /users_email_key.*DEFERRABLE/],
+    [
+      "the type of a deferrable unique column",
+      ["email: text()", 'email: integer().convertUsing("1")'],
+      /users_email_key.*DEFERRABLE/,
+    ],
+  ] as const)("stops before changing %s", async (_name, [from, to], error) => {
+    const project = await historyProject(featureHistory);
+    try {
+      const changed = featureSchema.replace(from, to);
+      expect(changed).not.toBe(featureSchema);
+      await project.declare(changed, "users, posts");
+      expect(await project.run("generate")).toBe(1);
+      expect(project.output()).toMatch(error);
+      expect(project.output()).toMatch(/by hand|migration create/);
+      expect(await project.migrations()).toHaveLength(1);
+    } finally {
+      await project.remove();
+    }
+  });
+
+  it("stops before dropping a table that has them or that they reference", async () => {
+    const project = await historyProject(featureHistory);
+    try {
+      await project.declare(
+        'const posts = table("posts", { id: integer().primaryKey(), userId: integer().name("user_id"), title: text() });',
+        "posts",
+      );
+      expect(await project.run("generate")).toBe(1);
+      expect(project.output()).toMatch(/users.*by hand|posts_author.*by hand/);
+      expect(await project.migrations()).toHaveLength(1);
+    } finally {
+      await project.remove();
+    }
+  });
+
+  it("leaves relations it cannot declare alone until a change touches them", async () => {
+    const project = await historyProject(`
+      CREATE TABLE notes (id integer);
+      CREATE TABLE events (id integer) PARTITION BY RANGE (id);
+      CREATE TABLE events_low PARTITION OF events FOR VALUES FROM (0) TO (10);
+      CREATE MATERIALIZED VIEW totals AS SELECT count(*) AS total FROM notes;
+      CREATE TABLE base (id integer);
+      CREATE TABLE derived () INHERITS (base);
+      CREATE VIEW guarded WITH (security_barrier = true) AS SELECT id FROM notes`);
+    const inherited = `const base = table("base", { id: integer() });
+const derived = table("derived", { id: integer() });`;
+    const guarded = 'const guarded = view("guarded", "SELECT id FROM notes");';
+    const notes = 'const notes = table("notes", { id: integer(), body: text() });';
+    try {
+      await project.declare(
+        `${notes}\n${inherited}\n${guarded}`,
+        "notes, base, derived",
+        "guarded",
+      );
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect((await project.migrations()).at(-1)!).toContain('ADD COLUMN "body"');
+      expect(await project.run("validate"), project.output()).toBe(0);
+
+      for (const [body, tables, views, error] of [
+        [
+          `${notes}\n${inherited.replace('"base", { id: integer()', '"base", { id: integer(), extra: text()')}\n${guarded}`,
+          "notes, base, derived",
+          "guarded",
+          /base.*INHERITANCE/,
+        ],
+        [
+          `${notes}\n${inherited}\n${guarded}\nconst events = table("events", { id: integer(), extra: text() });`,
+          "notes, base, derived, events",
+          "guarded",
+          /events.*PARTITIONED/,
+        ],
+        [
+          `${notes}\n${inherited}\n${guarded}\nconst totals = table("totals", { total: integer() });`,
+          "notes, base, derived, totals",
+          "guarded",
+          /totals.*materialized view/i,
+        ],
+        [
+          `${notes}\n${inherited}\n${guarded.replace("SELECT id", "SELECT id, body")}`,
+          "notes, base, derived",
+          "guarded",
+          /guarded.*security_barrier/,
+        ],
+      ] as const) {
+        await project.declare(body, tables, views);
+        expect(await project.run("generate")).toBe(1);
+        expect(project.output()).toMatch(error);
+        expect(await project.migrations()).toHaveLength(2);
+      }
+    } finally {
+      await project.remove();
+    }
+  }, 60_000);
 });
