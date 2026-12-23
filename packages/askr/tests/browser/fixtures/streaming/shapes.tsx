@@ -20,6 +20,16 @@ const body = (text: string) => <tbody>{row(text)}</tbody>;
 const foot = <tfoot>{row('foot')}</tfoot>;
 const col = (name: string) => <col class={name} />;
 const template = <template class="spare" />;
+/** Content the response must not take out of the page once it is in. */
+const probe = (
+  <tbody data-probe="">
+    <tr>
+      <td>
+        <iframe />
+      </td>
+    </tr>
+  </tbody>
+);
 
 /** Stands for one boundary of a shape. */
 export type Slot = (
@@ -28,6 +38,29 @@ export type Slot = (
 ) => ReturnType<typeof row>;
 
 export const SHAPES: Record<string, (slot: Slot) => unknown> = {
+  'probe-for-a-pending-row': (slot) => (
+    <table>
+      {slot(() => probe, row('wait'))}
+      {slot(() => row('b'), row('wait'))}
+    </table>
+  ),
+  'probe-caption-for-a-pending-row': (slot) => (
+    <table>
+      {slot(
+        () => (
+          <caption data-probe="">title</caption>
+        ),
+        row('wait')
+      )}
+      {slot(() => row('b'), row('wait'))}
+    </table>
+  ),
+  'probe-after-rows': (slot) => (
+    <table>
+      {row('static')}
+      {slot(() => probe)}
+    </table>
+  ),
   'thead-after-rows': (slot) => (
     <table>
       {row('static')}

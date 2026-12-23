@@ -24,6 +24,19 @@ const SECTION = /^(?:tbody|thead|tfoot|colgroup)$/;
 /** What closes a `tbody`, `thead` or `tfoot` the parser is in. */
 const ENDS_SECTION = /^(?:caption|col|colgroup|tbody|thead|tfoot)$/;
 
+/** Whether the parser would close `parent` to insert `content`. */
+function closesParent(parent: Element, content: DocumentFragment): boolean {
+  if (!SECTION.test(parent.localName)) return false;
+  let first = content.firstElementChild;
+  while (first && /^(?:template|script|style)$/.test(first.localName)) {
+    first = first.nextElementSibling;
+  }
+  if (!first) return false;
+  return parent.localName === 'colgroup'
+    ? first.localName !== 'col'
+    : ENDS_SECTION.test(first.localName);
+}
+
 /** Move what `section` cannot hold, and all that follows, out after it. */
 function closeSection(section: Element): void {
   const columns = section.localName === 'colgroup';
@@ -198,6 +211,8 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
       }
       // The element the parser made around pending rows or columns.
       let made: Element | null = null;
+      const holder = end.parentElement;
+      const closes = !!holder && closesParent(holder, content);
       if (start.parentNode === end.parentNode) {
         while (start.nextSibling !== end) start.nextSibling!.remove();
       } else {
@@ -205,12 +220,14 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
         range.setEndBefore(end);
         range.deleteContents();
         range.setStart(template.content, 0);
-        const holder = end.parentElement;
         if (holder && /^(tbody|colgroup)$/.test(holder.localName)) {
           made = holder;
         }
       }
-      end.before(content);
+      // Put it where it stays: moving it later reloads frames.
+      if (closes && made) made.before(content);
+      else if (closes && !end.nextSibling) holder!.after(content);
+      else end.before(content);
       made?.before(document.createComment(`askr:${token.split(':')[0]}:rows`));
       start.remove();
       end.remove();

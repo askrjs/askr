@@ -392,6 +392,34 @@ describe('streamed tables', { timeout: 120_000 }, () => {
     expect(contents(shapes(page.page()))).toEqual(contents(settled));
   });
 
+  it('should not move a section or caption once it is in', async () => {
+    const page = await open({ prefix: 'shapes-' });
+    const Observer = (page.view() as unknown as typeof globalThis)
+      .MutationObserver;
+    const observer = new Observer(() => {});
+    observer.observe(page.page(), { childList: true, subtree: true });
+
+    // In document order, so that later boundaries are still pending.
+    for (let index = 0; index < SLOTS; index++) {
+      await page.settle(index);
+      await until(
+        () =>
+          !markers(page.page().querySelector('#root')!).some((data) =>
+            data.endsWith(`:${index}`)
+          ),
+        `patch ${index}`
+      );
+    }
+    await page.finished();
+
+    const removed = observer
+      .takeRecords()
+      .flatMap((record) => Array.from(record.removedNodes))
+      .filter((node) => (node as Element).hasAttribute?.('data-probe'));
+    expect(page.page().querySelectorAll('[data-probe]')).toHaveLength(3);
+    expect(removed).toEqual([]);
+  });
+
   it('should equal the settled page when patch scripts are blocked', async () => {
     const page = await stream('blocked-shapes-', seeds[0]!);
 

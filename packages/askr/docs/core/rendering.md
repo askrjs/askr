@@ -525,7 +525,13 @@ loses focus and typed text. A `tbody` you write avoids both.
 In a `<table>`, give one kind of child from each value: rows, sections
 (`thead`, `tbody`, `tfoot`) or columns (`col`, `colgroup`). The content is
 parsed in a `<template>`, which drops a section that follows a row, or a row
-that follows a column.
+that follows a column. It also drops a `colgroup` that follows a bare `col`:
+write every `col` of one value in a `colgroup`, or none.
+
+The response moves as little as it can, but some content still has to move:
+rows written directly in a `<table>`, and a section after static rows that has
+more rows or a pending boundary after it. A moved frame reloads and a moved custom element
+reconnects. Write the `tbody` yourself around such content.
 
 A patch costs about the same however many came before it. Firefox can still
 take much longer than Chromium to load a very large streamed page. It takes

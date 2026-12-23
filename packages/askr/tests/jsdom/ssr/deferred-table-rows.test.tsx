@@ -282,3 +282,109 @@ describe('a table grouped early for hydration', () => {
     expect(page.querySelectorAll('table > tr')).toHaveLength(0);
   });
 });
+
+/** A section, caption or column group whose removal would reload its content. */
+const probe = (tag: string) => {
+  const Tag = tag as 'tbody';
+  if (tag === 'colgroup') {
+    return (
+      <Tag data-probe="">
+        <col />
+      </Tag>
+    );
+  }
+  if (tag === 'caption') return <Tag data-probe="">title</Tag>;
+  return <Tag data-probe="">{row('a')}</Tag>;
+};
+
+const PLACEMENTS: Record<string, (slot: Slot, tag: string) => unknown> = {
+  'for a pending row': (slot, tag) => (
+    <table>{slot(() => probe(tag), row('wait'))}</table>
+  ),
+  'before a pending boundary': (slot, tag) => (
+    <table>
+      {slot(() => probe(tag), row('wait'))}
+      {slot(() => row('b'), row('wait'))}
+    </table>
+  ),
+  'in a nested table': (slot, tag) => (
+    <table>
+      <tbody>
+        <tr>
+          <td>
+            <table>
+              {slot(() => probe(tag), row('wait'))}
+              {slot(() => row('b'), row('wait'))}
+            </table>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  ),
+  'after text': (slot, tag) => (
+    <table>{slot(() => ['text', probe(tag)], row('wait'))}</table>
+  ),
+  'after a script': (slot, tag) => (
+    <table>
+      {slot(() => [<script type="text/plain" />, probe(tag)], row('wait'))}
+    </table>
+  ),
+  'after a boundary without pending content': (slot, tag) => (
+    <table>
+      {slot(
+        () => [
+          <Resolve value={defer(Promise.resolve(''))}>{() => []}</Resolve>,
+          probe(tag),
+        ],
+        row('wait')
+      )}
+      {slot(() => row('b'), row('wait'))}
+    </table>
+  ),
+  'at the end of static rows': (slot, tag) => (
+    <table>
+      {row('static')}
+      {slot(() => probe(tag))}
+    </table>
+  ),
+};
+
+/** How often a probed element is taken out of the tree it was put in. */
+function moves(root: Node, run: () => void): number {
+  const view = (root.ownerDocument ?? (root as Document)).defaultView!;
+  const observer = new view.MutationObserver(() => {});
+  observer.observe(root, { childList: true, subtree: true });
+  run();
+  return observer
+    .takeRecords()
+    .flatMap((record) => Array.from(record.removedNodes))
+    .filter((node) => (node as Element).hasAttribute?.('data-probe')).length;
+}
+
+describe('a streamed section, caption or column group', () => {
+  it.each(
+    Object.keys(PLACEMENTS).flatMap((name) =>
+      ['tbody', 'thead', 'tfoot', 'caption', 'colgroup'].map(
+        (tag) => [tag, name] as const
+      )
+    )
+  )('should be put where it stays: %s %s', async (tag, name) => {
+    const html = await streamed((slot) => PLACEMENTS[name]!(slot, tag), false);
+
+    const dom = new JSDOM('<div id="root"></div>', {
+      runScripts: 'dangerously',
+    });
+    const page = dom.window.document;
+    page.open();
+    const scripted = moves(page, () =>
+      page.write(`<div id="root">${html}</div>`)
+    );
+    page.close();
+    const blocked = document.createElement('div');
+    blocked.innerHTML = html;
+
+    expect(page.querySelector('[data-probe]')).not.toBeNull();
+    expect(scripted).toBe(0);
+    expect(moves(blocked, () => applyDeferredStreamPatches(blocked))).toBe(0);
+  });
+});
