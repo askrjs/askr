@@ -229,41 +229,57 @@ test.describe('dynamic children context contract', () => {
     await render('menubarIdentity');
     await parkPointer(page);
 
-    const initialControls = await run<Controls>('triggers');
-    expect(initialControls.alpha).not.toBe(initialControls.beta);
-    expect(initialControls.alpha).toBeTruthy();
-    expect(initialControls.beta).toBeTruthy();
-    const alphaControls = initialControls.alpha!;
-    const betaControls = initialControls.beta!;
+    const ids = await run<Controls>('triggers');
+    expect(ids.alpha).toBeTruthy();
+    expect(ids.beta).toBeTruthy();
+    expect(ids.alpha).not.toBe(ids.beta);
+
+    // Only an open trigger has `aria-controls`, so open each menu in turn.
+    await run('clickAlpha');
+    const alphaControls = (await run<Controls>('controls')).alpha!;
+    expect(alphaControls).toBeTruthy();
+    expect(await run<boolean>('controlsItsMenu', 'Alpha')).toBe(true);
 
     await run('clickBeta');
-
+    const betaControls = (await run<Controls>('controls')).beta!;
+    expect(betaControls).toBeTruthy();
+    expect(betaControls).not.toBe(alphaControls);
+    expect(await run<Controls>('controls')).toEqual({
+      alpha: null,
+      beta: betaControls,
+    });
     expect(await run<string>('bodyText')).not.toContain('Alpha action');
-    expect(await run<number>('menuContentCount', betaControls)).toBe(1);
-    expect(await run<boolean>('betaControlsItsMenu')).toBe(true);
+    expect(await run<number>('menuContentCount', ids.beta)).toBe(1);
+    expect(await run<boolean>('controlsItsMenu', 'Beta')).toBe(true);
 
     await run('reorder');
 
     expect(await run<string>('bodyText')).not.toContain('Alpha action');
-    expect(await run<Controls>('triggers')).toEqual({
-      alpha: alphaControls,
+    expect(await run<Controls>('triggers')).toEqual(ids);
+    expect(await run<Controls>('controls')).toEqual({
+      alpha: null,
       beta: betaControls,
     });
+    expect(await run<boolean>('controlsItsMenu', 'Beta')).toBe(true);
 
     await run('removeBeta');
 
-    expect((await run<Controls>('triggers')).alpha).toBe(alphaControls);
+    expect((await run<Controls>('triggers')).alpha).toBe(ids.alpha);
+    expect((await run<Controls>('controls')).alpha).toBeNull();
     const afterRemoval = await run<string>('bodyText');
     expect(afterRemoval).not.toContain('Alpha action');
     expect(afterRemoval).not.toContain('Beta action');
-    expect(await run<number>('menuContentCount', betaControls)).toBe(0);
+    expect(await run<number>('menuContentCount', ids.beta)).toBe(0);
 
     await run('restore');
 
-    expect(await run<Controls>('triggers')).toEqual({
+    expect(await run<Controls>('triggers')).toEqual(ids);
+    await run('clickAlpha');
+    expect(await run<Controls>('controls')).toEqual({
       alpha: alphaControls,
-      beta: betaControls,
+      beta: null,
     });
+    expect(await run<boolean>('controlsItsMenu', 'Alpha')).toBe(true);
   });
 
   test('should reject duplicate dynamic Menubar values', async ({

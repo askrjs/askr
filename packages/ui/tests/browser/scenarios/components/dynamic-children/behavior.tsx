@@ -474,20 +474,29 @@ export async function menubarIdentity(root: HTMLElement) {
   };
 
   return {
-    // A closed trigger has no `aria-controls`, so identity is its own ID.
     triggers: () => ({
       alpha: getTrigger('Alpha')?.id ?? null,
       beta: getTrigger('Beta')?.id ?? null,
+    }),
+    controls: () => ({
+      alpha: getTrigger('Alpha')?.getAttribute('aria-controls') ?? null,
+      beta: getTrigger('Beta')?.getAttribute('aria-controls') ?? null,
     }),
     menuContentCount: (triggerId: string) =>
       Array.from(document.body.querySelectorAll('[role="menu"]')).filter(
         (node) => node.getAttribute('aria-labelledby') === triggerId
       ).length,
-    betaControlsItsMenu: () => {
-      const id = getTrigger('Beta')?.getAttribute('aria-controls');
-      return Boolean(id && document.getElementById(id));
+    controlsItsMenu: (label: string) => {
+      const trigger = getTrigger(label);
+      const id = trigger?.getAttribute('aria-controls');
+      const menu = id ? document.getElementById(id) : null;
+      return menu?.getAttribute('aria-labelledby') === trigger?.id;
     },
     bodyText: () => document.body.textContent ?? '',
+    clickAlpha: async () => {
+      getTrigger('Alpha')?.click();
+      await flushTimes(3);
+    },
     clickBeta: async () => {
       getTrigger('Beta')?.click();
       await flushTimes(3);
