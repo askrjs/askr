@@ -28,6 +28,17 @@ import {
   type OwnedModels,
 } from './owned-models';
 
+/** The props a load or an editor creation depends on. */
+type Attempt = {
+  monaco: MonacoNamespace | undefined;
+  loader: MonacoLoader;
+  path: string | undefined;
+  model: MonacoTextModel | null | undefined;
+  value: string | undefined;
+  defaultValue: string | undefined;
+  language: string | undefined;
+};
+
 type MonacoController = {
   host: HTMLDivElement | null;
   editor: MonacoEditorInstance | null;
@@ -45,6 +56,8 @@ type MonacoController = {
   loadingLoader: MonacoLoader;
   /** `beforeMount` calls that no editor has been created after yet. */
   beforeMounts: WeakMap<MonacoNamespace, Promise<void>>;
+  /** What last failed. It is not tried again until one of these changes. */
+  failed: Attempt | null;
   fallbackLoader: NonNullable<MonacoLoader>;
   monacoSource: 'provided' | 'loaded' | null;
   lastHostRef: Ref<HTMLDivElement>;
@@ -71,6 +84,7 @@ function createController(
     ref: (node) => {
       const attached = updateImperativeHost(controller, node, () => {
         controller.applyGeneration += 1;
+        controller.failed = null;
         disposeEditor(controller, true);
         syncHostRef(controller);
         syncEditorRef(controller);
@@ -90,6 +104,7 @@ function createController(
     loadingPromise: null,
     loadingLoader: undefined,
     beforeMounts: new WeakMap(),
+    failed: null,
     fallbackLoader,
     monacoSource: null,
     lastHostRef: undefined,
@@ -465,6 +480,32 @@ function isSameLoader(first: MonacoLoader, second: MonacoLoader) {
   return first === second || String(first) === String(second);
 }
 
+function readAttempt(props: MonacoEditorProps): Attempt {
+  return {
+    monaco: props.monaco,
+    loader: props.loadMonaco,
+    path: props.path?.toString(),
+    model: props.model,
+    value: props.value,
+    defaultValue: props.defaultValue,
+    language: props.language,
+  };
+}
+
+function hasFailed(controller: MonacoController, next: Attempt) {
+  const failed = controller.failed;
+  return (
+    failed !== null &&
+    failed.monaco === next.monaco &&
+    isSameLoader(failed.loader, next.loader) &&
+    failed.path === next.path &&
+    failed.model === next.model &&
+    failed.value === next.value &&
+    failed.defaultValue === next.defaultValue &&
+    failed.language === next.language
+  );
+}
+
 function startLoadingMonaco(
   controller: MonacoController,
   loader: MonacoLoader
@@ -475,6 +516,10 @@ function startLoadingMonaco(
     controller.loadingPromise &&
     isSameLoader(controller.loadingLoader, load)
   ) {
+    return;
+  }
+
+  if (hasFailed(controller, readAttempt(controller.currentProps))) {
     return;
   }
 
@@ -493,6 +538,7 @@ function startLoadingMonaco(
         }
 
         controller.loadingPromise = null;
+        controller.failed = null;
         controller.monaco = monaco;
         controller.monacoSource = 'loaded';
         syncMonacoRef(controller);
@@ -501,6 +547,7 @@ function startLoadingMonaco(
       (error) => {
         if (!controller.disposed && controller.loadGeneration === generation) {
           controller.loadingPromise = null;
+          controller.failed = readAttempt(controller.currentProps);
           notifyError(controller.currentProps.onError, error);
         }
       }
@@ -543,8 +590,22 @@ async function applyController(controller: MonacoController) {
     return;
   }
 
+  const attempt = readAttempt(controller.currentProps);
+
   try {
-    await ensureEditor(controller, monaco, generation);
+    if (!hasFailed(controller, attempt)) {
+      try {
+        await ensureEditor(controller, monaco, generation);
+      } catch (error) {
+        if (isApplyCurrent(controller, monaco, generation)) {
+          controller.failed = attempt;
+        }
+        throw error;
+      }
+      if (isApplyCurrent(controller, monaco, generation)) {
+        controller.failed = null;
+      }
+    }
 
     if (!isApplyCurrent(controller, monaco, generation)) {
       return;

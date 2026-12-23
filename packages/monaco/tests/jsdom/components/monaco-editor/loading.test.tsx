@@ -176,3 +176,118 @@ describe('MonacoEditor inline loadMonaco', () => {
     }
   );
 });
+
+describe('MonacoEditor after a failure', () => {
+  /** An `onError` that rerenders, as storing the error in state does. */
+  function rerenderingOnError(view: () => { rerender(): Promise<void> }) {
+    let errors = 0;
+    return vi.fn(() => {
+      errors += 1;
+      // The limit keeps an endless retry from hanging the test.
+      if (errors < 5) void view().rerender();
+    });
+  }
+
+  it('does not retry a failed load until the path changes', async () => {
+    const fake = createFakeMonaco();
+    const calls = vi.fn();
+    let path = 'file:///a.ts';
+    const onError = rerenderingOnError(() => view);
+    const view = editorWith(() => ({
+      loadMonaco: async () => {
+        calls();
+        if (calls.mock.calls.length === 1) throw new Error('offline');
+        return fake.monaco;
+      },
+      onError,
+      path,
+    }));
+    await settle();
+    await view.rerender();
+
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    path = 'file:///b.ts';
+    await view.rerender();
+    await settle();
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(fake.editors).toHaveLength(1);
+  });
+
+  it('leaves the other editor alone when one load fails', async () => {
+    const fake = createFakeMonaco();
+    const onError = vi.fn();
+    editorWith(() => ({
+      loadMonaco: () => Promise.reject(new Error('offline')),
+      onError,
+    }));
+    editorWith(() => ({ loadMonaco: async () => fake.monaco, onError }));
+    await settle();
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(fake.editors).toHaveLength(1);
+  });
+
+  it.each(['editor.create', 'beforeMount'] as const)(
+    'does not retry a failed %s until the model changes',
+    async (step) => {
+      const fake = createFakeMonaco();
+      const attempts = vi.fn(() => {
+        if (attempts.mock.calls.length === 1) throw new Error('failed');
+      });
+      if (step === 'editor.create') {
+        const create = fake.monaco.editor.create;
+        vi.spyOn(fake.monaco.editor, 'create').mockImplementation((...args) => {
+          attempts();
+          return create(...args);
+        });
+      }
+      let model = fake.monaco.editor.createModel('first');
+      const onError = rerenderingOnError(() => view);
+      const view = editorWith(() => ({
+        monaco: fake.monaco,
+        beforeMount:
+          step === 'beforeMount' ? async () => attempts() : undefined,
+        model,
+        onError,
+      }));
+      await settle();
+      await view.rerender();
+
+      expect(attempts).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledTimes(1);
+      model = fake.monaco.editor.createModel('second');
+      await view.rerender();
+      expect(attempts).toHaveBeenCalledTimes(2);
+      expect(fake.editors).toHaveLength(1);
+    }
+  );
+
+  it('reports a path held by the application once, and keeps applying options', async () => {
+    const fake = createFakeMonaco();
+    fake.monaco.editor.createModel(
+      'theirs',
+      undefined,
+      fake.monaco.Uri.parse('file:///theirs.ts')
+    );
+    let path = 'file:///mine.ts';
+    let options = { readOnly: false };
+    const onError = rerenderingOnError(() => view);
+    const view = editorWith(() => ({
+      monaco: fake.monaco,
+      path,
+      options,
+      onError,
+    }));
+    await settle();
+    path = 'file:///theirs.ts';
+    await view.rerender();
+    options = { readOnly: true };
+    await view.rerender();
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(fake.editors[0].updateOptionsCalls.at(-1)).toEqual({
+      readOnly: true,
+    });
+  });
+});

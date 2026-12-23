@@ -29,6 +29,11 @@ between them.
 `beforeMount` is called once for each editor that is created. Re-renders while it
 is pending wait for that call.
 
+A failed load or editor creation is reported to `onError` once. It is tried again
+when `monaco`, `loadMonaco` (as compared above), `path`, `model`, `value`,
+`defaultValue` or `language` changes. A re-render alone does not retry; to retry
+with all of these unchanged, give the editor a new `key`.
+
 ## Switching files with `path`
 
 Without a `model` prop, the editor keeps one model for each `path` it has shown,

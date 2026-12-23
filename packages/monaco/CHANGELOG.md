@@ -10,6 +10,11 @@
   pending, instead of once per render.
 - An inline `loadMonaco` function no longer restarts the load on every render.
   While a load is pending, a new loader replaces it only if its source differs.
+- A failed load or editor creation is no longer retried on every re-render, so
+  an `onError` that stores the error cannot loop. It is tried again when
+  `monaco`, `loadMonaco`, `path`, `model`, `value`, `defaultValue` or
+  `language` changes. To retry with all of these unchanged, for example from a
+  retry button, give the editor a new `key`.
 - Changing `path` shows the new file's `value` or `defaultValue` instead of the
   previous file's text. Each path now keeps its own model, so returning to it
   restores unsaved text, undo history and view state. These models are disposed
