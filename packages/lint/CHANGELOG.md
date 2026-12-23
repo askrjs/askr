@@ -24,6 +24,10 @@
   no earlier exit can skip. In `try`, that also requires that nothing before the
   call or in its arguments calls, constructs, awaits, reads a property,
   destructures, iterates, spreads or tests with `in` or `instanceof`.
+- `askr/render-scope-required` now reports `.then`, `.catch` and `.finally`
+  callbacks on `fetch()`, async functions, `new Promise()`, `import()` and
+  values annotated `Promise`, not only on `Promise.resolve()`. Existing code may
+  get new errors; read the value during render and use it in the callback.
 
 ### Changed
 

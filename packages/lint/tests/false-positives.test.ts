@@ -454,3 +454,55 @@ test("a client module may import SSR helpers without becoming a server entry", a
     }),
   ).toEqual([expect.objectContaining({ file: "client.tsx", line: 4 })]);
 });
+
+const renderScopeImports = `import { getSignal } from "@askrjs/askr";`;
+
+test.each([
+  ["global fetch", 'fetch("/a").then(() => getSignal());'],
+  ["chained continuations", 'fetch("/a").then((r) => r).catch(() => getSignal());'],
+  ["async declaration", "async function load() {} load().finally(() => getSignal());"],
+  ["async arrow", "const load = async () => 1; load().then(() => getSignal());"],
+  ["stored promise", 'const request = fetch("/a"); request.then(() => getSignal());'],
+  ["constructed promise", "new Promise((done) => done(1)).then(() => getSignal());"],
+  ["dynamic import", 'import("./other").then(() => getSignal());'],
+  ["annotated parameter", "(p: Promise<number>) => p.then(() => getSignal());"],
+  [
+    "declared return type",
+    "declare function load(): Promise<number>; load().then(() => getSignal());",
+  ],
+])("render scope reports a continuation of %s", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.ts": `${renderScopeImports}\nexport function Page() { ${body} }`,
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test("render scope follows an imported async function", async () => {
+  const actual = await findings("render-scope-required", {
+    "src/load.ts": "export async function load() {}",
+    "src/page.ts": `${renderScopeImports}
+      import { load } from "./load";
+      export function Page() { load().then(() => getSignal()); }`,
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test.each([
+  ["unknown thenable", "declare const chain: any; chain.load().then(() => getSignal());"],
+  ["local fetch", "const fetch = (url: string) => builder; fetch('/a').then(() => getSignal());"],
+  [
+    "reassignable binding",
+    "let load = async () => {}; load = other; load().then(() => getSignal());",
+  ],
+  ["async generator", "async function* load() {} load().then(() => getSignal());"],
+  [
+    "local Promise type",
+    "type Promise<T> = Builder<T>; (p: Promise<number>) => p.then(() => getSignal());",
+  ],
+  ["synchronous function", "const load = () => builder; load().then(() => getSignal());"],
+])("render scope accepts a then callback on a %s", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.ts": `${renderScopeImports}\nexport function Page() { ${body} }`,
+  });
+  expect(actual).toEqual([]);
+});

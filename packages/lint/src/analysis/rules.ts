@@ -4423,6 +4423,82 @@ const NON_RENDER_SCHEDULERS = new Set([
 ]);
 const PROMISE_CONTINUATIONS = new Set(["then", "catch", "finally"]);
 
+const PROMISE_FACTORIES = new Set(["all", "allSettled", "any", "race", "reject", "resolve", "try"]);
+
+// The analysis program loads no lib files, so promises have no type to inspect.
+// Recognize only what the source itself shows to be one.
+function isPromiseTypeNode(type: ts.TypeNode | undefined, checker: ts.TypeChecker): boolean {
+  if (!type || !ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
+  // An undeclared name resolves to no declarations; any declaration means a local type.
+  return (
+    (type.typeName.text === "Promise" || type.typeName.text === "PromiseLike") &&
+    !checker.getSymbolAtLocation(type.typeName)?.declarations?.length
+  );
+}
+
+function returnsPromise(callee: ts.Identifier, checker: ts.TypeChecker): boolean {
+  let symbol = checker.getSymbolAtLocation(callee);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration) return false;
+  let callable: ts.FunctionLikeDeclaration;
+  if (ts.isFunctionDeclaration(declaration)) {
+    callable = declaration;
+  } else {
+    if (
+      !ts.isVariableDeclaration(declaration) ||
+      !declaration.initializer ||
+      !(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const)
+    )
+      return false;
+    const initializer = unwrapStaticExpression(declaration.initializer);
+    if (!ts.isArrowFunction(initializer) && !ts.isFunctionExpression(initializer)) return false;
+    callable = initializer;
+  }
+  if (callable.asteriskToken) return false;
+  return (
+    Boolean(ts.getCombinedModifierFlags(callable) & ts.ModifierFlags.Async) ||
+    isPromiseTypeNode(callable.type, checker)
+  );
+}
+
+function isPromiseValue(expression: ts.Expression, checker: ts.TypeChecker, depth = 0): boolean {
+  if (depth > 8) return false;
+  const value = unwrapStaticExpression(expression);
+  if (ts.isNewExpression(value)) return isGlobalIdentifier(value.expression, "Promise", checker);
+  if (ts.isCallExpression(value)) {
+    if (value.expression.kind === ts.SyntaxKind.ImportKeyword) return true;
+    const callee = unwrapStaticExpression(value.expression);
+    if (ts.isPropertyAccessExpression(callee)) {
+      if (PROMISE_CONTINUATIONS.has(callee.name.text))
+        return isPromiseValue(callee.expression, checker, depth + 1);
+      return (
+        PROMISE_FACTORIES.has(callee.name.text) &&
+        isGlobalIdentifier(callee.expression, "Promise", checker)
+      );
+    }
+    return (
+      isGlobalIdentifier(callee, "fetch", checker) ||
+      (ts.isIdentifier(callee) && returnsPromise(callee, checker))
+    );
+  }
+  if (!ts.isIdentifier(value)) return false;
+  const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+  if (
+    !declaration ||
+    !(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration)) ||
+    !ts.isIdentifier(declaration.name)
+  )
+    return false;
+  if (declaration.type) return isPromiseTypeNode(declaration.type, checker);
+  return (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer !== undefined &&
+    Boolean(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) &&
+    isPromiseValue(declaration.initializer, checker, depth + 1)
+  );
+}
+
 function nonRenderCallbackOwner(
   callback: ts.SignatureDeclaration,
   bindings: SourceBindings,
@@ -4452,15 +4528,7 @@ function nonRenderCallbackOwner(
     if (ts.isPropertyAccessExpression(parent.expression)) {
       if (!PROMISE_CONTINUATIONS.has(parent.expression.name.text) || !bindings.checker)
         return false;
-      const receiver = parent.expression.expression;
-      const name = bindings.checker.getTypeAtLocation(receiver).getSymbol()?.name;
-      return (
-        name === "Promise" ||
-        name === "PromiseLike" ||
-        (ts.isCallExpression(receiver) &&
-          ts.isPropertyAccessExpression(receiver.expression) &&
-          isGlobalIdentifier(receiver.expression.expression, "Promise", bindings.checker))
-      );
+      return isPromiseValue(parent.expression.expression, bindings.checker);
     }
   }
   if (ts.isPropertyAssignment(parent) && parent.name.getText() === "body") {
