@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Passing an unusable key, such as a public key, to `createJwtSigner` or
+  `createJwtIssuer` no longer crashes the process with an unhandled rejection.
+  Signing rejects with the error instead.
 - A JWKS endpoint that is failing is now asked at most once per
   `jwksRefreshCooldownSeconds` (30 by default). Until then, a token that needs a
   refresh is rejected with the last fetch error, including right after startup.

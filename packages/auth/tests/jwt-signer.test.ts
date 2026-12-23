@@ -61,6 +61,28 @@ describe("JWT signer", () => {
     ).resolves.toBe(false);
   });
 
+  it("should report an unusable signing key from sign, not as an unhandled rejection", async () => {
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+      "sign",
+      "verify",
+    ]);
+    const publicKey = await crypto.subtle.exportKey("jwk", (pair as CryptoKeyPair).publicKey);
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    const others = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    process.on("unhandledRejection", record);
+    try {
+      const signer = createJwtSigner({ privateKey: publicKey, kid: "key" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(unhandled).toEqual([]);
+      await expect(signer.sign({ claims: {} })).rejects.toThrow(/usage/i);
+    } finally {
+      process.off("unhandledRejection", record);
+      for (const listener of others) process.on("unhandledRejection", listener);
+    }
+  });
+
   it.each(["alg", "kid", "crit", "b64"])("should reject protected header %s", async (name) => {
     const pair = await keyPair("ES256");
     const signer = createJwtSigner({ privateKey: pair.privateKey, kid: "key" });
