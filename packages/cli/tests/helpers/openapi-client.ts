@@ -42,7 +42,10 @@ export async function generateFromDocuments(documents: Record<string, Json>): Pr
  * Type-checks every client in one program, in strict mode, with and without
  * `exactOptionalPropertyTypes`. A consumer is an extra module beside the client.
  */
-export async function expectClientsToTypecheck(clients: { files: Files; consumer?: string }[]) {
+export async function expectClientsToTypecheck(
+  clients: { files: Files; consumer?: string }[],
+  exactSettings = [false, true],
+) {
   const root = await mkdtemp(join(tmpdir(), "askr-generated-types-"));
   try {
     const rootNames: string[] = [];
@@ -55,7 +58,7 @@ export async function expectClientsToTypecheck(clients: { files: Files; consumer
       }
     }
     await symlink(join(process.cwd(), "../../node_modules"), join(root, "node_modules"), "dir");
-    for (const exactOptionalPropertyTypes of [false, true]) {
+    for (const exactOptionalPropertyTypes of exactSettings) {
       const program = ts.createProgram({
         rootNames,
         options: {

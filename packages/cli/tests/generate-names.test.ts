@@ -165,13 +165,18 @@ describe("index signatures TypeScript accepts as written", () => {
     ]);
   }, 30_000);
 
-  it("compiles types that lead back to themselves through two maps", async () => {
-    const map = (of: Json) => ({ type: "object", additionalProperties: of });
-    const tree = object(
-      { child: ref("Tree") },
-      { required: ["child"], additionalProperties: map(ref("Tree")) },
+  it("reads a member of a recursive schema that a property does not declare", async () => {
+    const menu = object(
+      { submenu: ref("Menu"), more: object({ submenu: ref("Menu") }) },
+      { additionalProperties: ref("Menu") },
     );
-    await expectClientsToTypecheck([{ files: generateFiles(spec({ Tree: tree })) }]);
+    const consumer =
+      'import type { Menu } from "./schemas";\nexport const more = (m: Menu) => m["k"]!.more;\n';
+    // Only with `exactOptionalPropertyTypes` does this compile without the property types.
+    await expectClientsToTypecheck(
+      [{ files: generateFiles(spec({ Menu: menu })), consumer }],
+      [true],
+    );
   }, 30_000);
 
   it("accepts literals and variables whose types are similar objects", async () => {

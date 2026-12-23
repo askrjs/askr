@@ -43,10 +43,9 @@ and `undefined` for an optional property without `exactOptionalPropertyTypes`.
 The validator still checks each declared property with its own schema and every
 other property with `additionalProperties`.
 
-A recursive schema whose types lead back to it always lists the property types,
-so reading an unknown key there can give a wider type than
-`additionalProperties`. A long object type that would be written twice is
-declared once, under a name that starts with `Shared$`.
+Some recursive schemas with `additionalProperties` still do not type-check, as
+before. A long object type that would be written twice is declared once, under a
+name that starts with `Shared$`.
 
 Types are named after component schemas in PascalCase. Operation types are named
 after the `operationId`, such as `CreateUserBody`; one that would repeat a schema

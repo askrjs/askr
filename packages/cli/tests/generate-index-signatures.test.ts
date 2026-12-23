@@ -431,6 +431,9 @@ describe("index signatures of random schemas", () => {
           for (const { seed, schemas, valid } of cases) {
             const what = `seed ${seed}, exact ${exact}: ${JSON.stringify(schemas)}`;
             const of = (name: string) => result.get(`${name}${seed}.ts`) ?? new Map();
+            // TypeScript cannot resolve every recursive type. Those that compile
+            // with the `additionalProperties` type alone have to compile.
+            if (of("generated").size && of("plain").size && recursive(schemas)) continue;
             expect([...of("generated")], what).toEqual([]);
             const before = of("before");
             const rejected = [...of("after")].filter(([line]) => !before.has(line));
@@ -444,8 +447,6 @@ describe("index signatures of random schemas", () => {
             compared++;
             expect([...of("write")], what).toEqual([]);
             expect(rejected, what).toEqual([]);
-            // A recursive schema can have the wider index, which reads differently.
-            if (recursive(schemas)) continue;
             expect([...of("read")], what).toEqual([]);
             expect(codes.get(`members-after${seed}.ts`), what).toEqual(
               codes.get(`members-before${seed}.ts`),
