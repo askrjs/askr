@@ -35,6 +35,14 @@ export interface Schema<T = unknown> {
   readonly __type?: T;
   /** Validates `value`, returning either the parsed data or a list of issues. */
   safeParse(value: unknown, options?: ParseOptions): SafeParseResult<T>;
+  /**
+   * The schema that this one is a reference to, when `jsonSchema` is only a
+   * `$ref`. `createApi().schema()` of `@askrjs/server` sets it. `schema.allOf`
+   * reads it to write a member that is closed on its own open, so that the
+   * whole can be closed instead. Builders such as `optional` and `nullable` do
+   * not copy it.
+   */
+  readonly target?: Schema;
 }
 
 /** An executable schema whose successful value is always a plain object. */
@@ -541,12 +549,6 @@ function childSchemas<T extends readonly Schema[]>(values: T, builder: string): 
 }
 
 /**
- * A reference to a component keeps the component's projection under this key, so
- * that `allOf` can see through it. `createApi().schema()` sets it.
- */
-const referenceTarget = Symbol.for("@askrjs/schema.referenceTarget");
-
-/**
  * The built projections that reject the keys they do not declare: strict objects
  * and `allOf`s of them. A hand-written schema is not one, because its parser
  * decides for itself what it accepts.
@@ -558,10 +560,19 @@ const closedProjections = new WeakSet<object>();
  * undefined if the member is not closed on its own. A union stays as it is,
  * because it does not report the keys that its branches reject.
  */
-function openMember(projection: JsonSchema): Record<string, unknown> | undefined {
-  const target = (projection as { [referenceTarget]?: JsonSchema })[referenceTarget];
-  if (target) return openMember(target);
-  if (!closedProjections.has(projection)) return undefined;
+function openMember(member: Schema): Record<string, unknown> | undefined {
+  let named = member;
+  const seen = new Set<Schema>();
+  while (named.target && !seen.has(named)) {
+    seen.add(named);
+    named = named.target;
+  }
+  const projection = named.jsonSchema;
+  // The parser also tells for an object built by another copy of this package.
+  const closed =
+    closedProjections.has(projection) ||
+    (projection.additionalProperties === false && strictObjectOf(named) !== undefined);
+  if (!closed) return undefined;
   const {
     additionalProperties: _additionalProperties,
     unevaluatedProperties: _unevaluatedProperties,
@@ -572,13 +583,10 @@ function openMember(projection: JsonSchema): Record<string, unknown> | undefined
   return open;
 }
 
-function allOfSchema<T>(
-  values: readonly Schema[],
-  parse: Parser<T>,
-): Schema<T> {
+function allOfSchema<T>(values: readonly Schema[], parse: Parser<T>): Schema<T> {
   let closes = false;
   const projections = values.map((value) => {
-    const open = openMember(value.jsonSchema);
+    const open = openMember(value);
     if (!open) return value.jsonSchema;
     closes = true;
     return open;

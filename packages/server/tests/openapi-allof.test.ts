@@ -67,6 +67,26 @@ describe("allOf with a closed component as a member", () => {
     expect(result.components.Pair.unevaluatedProperties).toBe(false);
   });
 
+  it("accepts a component that refers to itself through an allOf", () => {
+    const result = published((api) => {
+      const next = schema.raw({ $ref: "#/components/schemas/Node" }, (input) => ({
+        success: true,
+        data: input,
+      }));
+      const node = api.schema(
+        "Node",
+        schema.allOf(user(), schema.object({ next: schema.optional(next) })),
+      );
+      return schema.allOf(node, role());
+    });
+
+    expect(result.schema.unevaluatedProperties).toBe(false);
+    expect(result.schema.allOf[0].allOf[1].properties.next).toEqual({
+      $ref: "#/components/schemas/Node",
+    });
+    expect(result.value.safeParse({ id: 1, role: "x", next: {} }).success).toBe(true);
+  });
+
   it("keeps the reference to a component that is open or closed only inside a union", () => {
     const result = published((api) =>
       schema.allOf(

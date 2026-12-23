@@ -20,6 +20,8 @@
 
 ### Added
 
+- Add an optional `target` property to `Schema`: the schema that a reference
+  stands for. `createApi().schema()` sets it, and `schema.allOf` reads it.
 - Accept the `uri-reference` string format, which checks an RFC 3986 URI or a
   relative reference such as `about:blank` or `/problems/1`.
 - Add `safeParse(value, { maxIssues })` to stop parsing once enough issues are

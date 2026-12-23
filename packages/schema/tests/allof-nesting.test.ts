@@ -13,6 +13,42 @@ const inputs = [
   { a: "a" },
 ];
 
+// A reference as `createApi().schema()` makes one.
+const reference = (name: string, target: Schema): Schema => ({
+  jsonSchema: { $ref: `#/components/schemas/${name}` },
+  safeParse: (value) => target.safeParse(value),
+  target,
+});
+
+describe("allOf members that name their target", () => {
+  const open = schema.allOf(a()).jsonSchema.allOf;
+
+  it("are written open, through further references", () => {
+    const value = schema.allOf(reference("B", reference("A", a())));
+
+    expect(value.jsonSchema.allOf).toEqual(open);
+    expect(value.jsonSchema.unevaluatedProperties).toBe(false);
+  });
+
+  it("stay a reference when they are wrapped or name no closed schema", () => {
+    const named = reference("A", a());
+
+    expect(schema.optional(named).target).toBeUndefined();
+    expect(schema.nullable(named).target).toBeUndefined();
+    expect(
+      schema.allOf(reference("R", schema.record(schema.string()))).jsonSchema,
+    ).not.toHaveProperty("unevaluatedProperties");
+  });
+
+  it("do not make it run forever when references name each other", () => {
+    const first = { ...reference("A", a()) };
+    const second = reference("B", first);
+    Object.assign(first, { target: second });
+
+    expect(schema.allOf(second).jsonSchema.allOf).toEqual([second.jsonSchema]);
+  });
+});
+
 describe("allOf members that are closed only on their own", () => {
   const cases: [string, Schema][] = [
     ["a nested allOf", schema.allOf(schema.allOf(a(), b()), c())],

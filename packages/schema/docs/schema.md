@@ -22,7 +22,8 @@ rejects keys recognized by none of them. Its draft 2020-12 projection uses
 `unevaluatedProperties: false` so standards-compliant validators enforce the
 same contract as `safeParse()`. A member that is closed on its own, including a
 nested `allOf` and a component registered with `createApi().schema()`, is
-written open inside the `allOf`; the component itself stays closed. One case
+written open inside the `allOf`; the component itself stays closed. `allOf`
+finds what a component reference names in its `target` property. One case
 remains stricter in the document than in `safeParse()`: beside a
 `schema.nullable` member, a validator rejects keys that the nullable object does
 not declare. A `$ref` written with `schema.raw` is left as it is. When multiple members produce the same parsed
