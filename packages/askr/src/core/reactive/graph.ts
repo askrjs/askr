@@ -168,6 +168,8 @@ export class Computation<T = unknown> extends Owner implements Source {
   _dropped = false;
   /** The run in progress failed and reported the error itself. */
   private _failureReported = false;
+  /** Since a run failed: what the last run that completed read. */
+  private _completedSources: ReadonlySet<Source> | null = null;
   readonly _equals: Equals<T> | null;
   readonly _failedRunSources: 'union' | 'previous';
   /** How this computation reacts to going stale; null for lazily read values. */
@@ -262,11 +264,16 @@ export class Computation<T = unknown> extends Owner implements Source {
     }
     this._state = this._invalidatedWhileRunning ? DIRTY : CLEAN;
     const incomplete = failed || this._failureReported;
+    // Not what earlier failed runs read: that would grow with each of them.
+    this._completedSources =
+      incomplete && this._failedRunSources === 'union'
+        ? (this._completedSources ?? this._sources ?? EMPTY)
+        : null;
     this.setSources(
       failed && this._failedRunSources === 'previous'
         ? new Set(this._sources ?? EMPTY)
         : nextSources,
-      incomplete && this._failedRunSources === 'union',
+      this._completedSources,
       nextSources
     );
     // The run kept subscriptions to values it may not have read.
@@ -313,7 +320,7 @@ export class Computation<T = unknown> extends Owner implements Source {
 
   /** Restore subscriptions captured before a discarded component pass. */
   restoreSources(sources: ReadonlySet<Source>): void {
-    this.setSources(new Set(sources), false, null);
+    this.setSources(new Set(sources), null, null);
     passOnNextChange(sources);
   }
 
@@ -357,17 +364,14 @@ export class Computation<T = unknown> extends Owner implements Source {
    */
   private setSources(
     next: Set<Source>,
-    keepPrevious: boolean,
+    kept: ReadonlySet<Source> | null,
     tracked: ReadonlySet<Source> | null
   ): void {
+    if (kept) for (const source of kept) next.add(source);
     const previous = this._sources;
     if (previous) {
       for (const source of previous) {
-        if (keepPrevious) {
-          next.add(source);
-        } else if (!next.has(source)) {
-          unobserve(source, this as Computation);
-        }
+        if (!next.has(source)) unobserve(source, this as Computation);
       }
     }
     if (tracked) {
@@ -450,6 +454,7 @@ export class Computation<T = unknown> extends Owner implements Source {
       unobserve(source, this as Computation);
     }
     this._sources = null;
+    this._completedSources = null;
     this._observers = null;
   }
 }

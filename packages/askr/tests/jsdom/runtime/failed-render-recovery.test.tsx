@@ -6,9 +6,10 @@ import {
   it,
   vi,
 } from 'vite-plus/test';
-import { batch, derive, state, type State } from '../../../src';
+import { batch, derive, selector, state, type State } from '../../../src';
 import { cleanupApp, createIsland } from '../../../src/boot';
 import { logger } from '../../../src/common/logger';
+import { selectorCandidateCount } from '../../../src/core/api/state';
 import { ErrorBoundary } from '../../../src/components';
 import { For } from '../../../src/control';
 import { definePortal } from '../../../src/foundations/structures/portal';
@@ -341,5 +342,41 @@ describe('updates after a failed render', () => {
     await Promise.resolve();
     expect(seen).toEqual(['0:0', '1:20']);
     expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not collect what each failed call of a watch() source read', async () => {
+    vi.stubGlobal('reportError', vi.fn());
+    const seen: number[] = [];
+    let isSelected!: (value: number) => boolean;
+    function App() {
+      source = state(0);
+      other = state(0);
+      isSelected = selector(() => source());
+      watch(
+        () => {
+          const value = source();
+          isSelected(value);
+          if (value > 0 && value < 100) throw new Error('source failed');
+          return value + other();
+        },
+        (value) => {
+          seen.push(value);
+        }
+      );
+      return <p />;
+    }
+    mount(App);
+
+    for (let value = 1; value < 100; value++) write(value);
+    await Promise.resolve();
+    // What the last complete call read, and what the last call read.
+    expect(selectorCandidateCount(isSelected)).toBeLessThanOrEqual(2);
+
+    write(100);
+    await Promise.resolve();
+    expect(selectorCandidateCount(isSelected)).toBe(1);
+    other.set(1);
+    await Promise.resolve();
+    expect(seen).toEqual([0, 100, 101]);
   });
 });
