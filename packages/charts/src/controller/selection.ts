@@ -5,6 +5,7 @@ import type {
   PlotRowKey,
   PlotSelection,
 } from "../model";
+import { shapeIntersectsRect, transformShape } from "../hit-index";
 import type { HitRegion } from "../scene-model";
 import { pointInPlot } from "../compiler/shared";
 import { paintBase, paintOverlay } from "../controller";
@@ -17,6 +18,51 @@ export function setSelection<Row>(state: ControllerState<Row>, keys: Set<PlotKey
   if (state.config.props.selection === undefined) state.internalSelection = keys;
   paintBase(state);
   paintOverlay(state);
+}
+
+/** The source keys of every mark, and every merged row, inside the brushed rectangle. */
+export function brushedKeys<Row>(
+  state: ControllerState<Row>,
+  bounds: { x0: number; y0: number; x1: number; y1: number },
+): Set<PlotKey> {
+  const keys = new Set<PlotKey>();
+  const add = (key: PlotKey) => {
+    for (const sourceKey of recordSourceKeys(state.scene, key)) keys.add(sourceKey);
+  };
+  const visible = (series: string | null) => !series || !state.hiddenSeries.has(series);
+  const layers = state.scene.brushRows ?? [];
+  const merged = new Set(layers.map((layer) => layer.markOrdinal));
+  const rect = {
+    x0: Math.min(bounds.x0, bounds.x1),
+    y0: Math.min(bounds.y0, bounds.y1),
+    x1: Math.max(bounds.x0, bounds.x1),
+    y1: Math.max(bounds.y0, bounds.y1),
+  };
+  let next = 0;
+  // Keys keep the order of the marks, whichever way a layer's rows are found.
+  const addLayersBefore = (order: number) => {
+    for (; next < layers.length && layers[next]!.order < order; next += 1) {
+      const layer = layers[next]!;
+      for (let index = 0; index < layer.keys.length; index += 1) {
+        if (!visible(layer.series[layer.seriesIndex[index]!]!)) continue;
+        const circle = {
+          kind: "circle" as const,
+          x: layer.x[index]!,
+          y: layer.y[index]!,
+          radius: layer.radius,
+        };
+        const shape = state.hitTransform ? transformShape(circle, state.hitTransform) : circle;
+        if (shapeIntersectsRect(shape, rect)) add(layer.keys[index]!);
+      }
+    }
+  };
+  for (const hit of state.hitIndex.queryRect(bounds.x0, bounds.y0, bounds.x1, bounds.y1)) {
+    if (merged.has(hit.markOrdinal!) || !visible(hit.series)) continue;
+    addLayersBefore(hit.order);
+    add(hit.key);
+  }
+  addLayersBefore(Infinity);
+  return keys;
 }
 
 export function selectionKeys<Row>(state: ControllerState<Row>): ReadonlySet<PlotKey> {

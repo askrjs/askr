@@ -179,6 +179,7 @@ export function createPlotController<Row>(
     tooltipHideTimer: null,
     config,
     scene: initialScene,
+    hitTransform: null,
     hitIndex: createHitIndex([], {
       width: initialScene.width,
       height: initialScene.height,

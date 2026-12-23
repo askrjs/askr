@@ -306,6 +306,8 @@ Tooltip channels can name plotted channels or source fields. A plotted channel t
 
 Wheel and pinch zoom the enabled axes. Primary drag pans when enabled. Shift-drag brushing avoids taking ordinary drag gestures from the page. Arrow keys inspect marks; Enter or Space activates the focused mark; plus and minus zoom; Home resets the view; and Shift plus an arrow pans. With brushing enabled, Shift+Space toggles the focused row in the selection. Keyboard inspection reads the same hit records as pointer inspection.
 
+A brush selects every row whose point it touches. Above 10,000 rows, opaque points of one series that share a pixel are drawn once: hover, click and keyboard inspection report the first of those rows, while a brush still selects all of them.
+
 `Select` makes pointer and keyboard activation update selection before `onActivate`. Aggregated marks select all contributing source keys. Tooltip `mode="x"` inspects the nearest aligned Cartesian cohort; `mode="mark"` stays on one mark; `auto` chooses by family.
 
 Use `onActivate` for product drill-down:

@@ -3,7 +3,7 @@ import { isChannelExpression, isRowTransform } from "../expressions";
 import type { PlotKey, PlotRowKey, StackOptions } from "../model";
 import { readRowKey } from "../rows";
 import type { ResolvedScale, ScaleInput } from "../scales";
-import type { HitRegion, SceneMark } from "../scene-model";
+import type { HitRegion, SceneBrushRows, SceneMark } from "../scene-model";
 import {
   applyRowTransforms,
   createBins,
@@ -851,10 +851,12 @@ export function compileMark<Row>(
   startOrder: number,
   measure: MeasureText,
   placeLabel?: PlaceLabel,
+  brushable = false,
 ): {
   marks: SceneMark<Row>[];
   hits: HitRegion<Row>[];
   visibleKeys?: readonly PlotKey[];
+  brushRows?: SceneBrushRows;
 } {
   switch (mark.kind) {
     case "Bar":
@@ -864,7 +866,7 @@ export function compileMark<Row>(
     case "Area":
       return compileAreas(mark, scales, plotArea, startOrder);
     case "Point":
-      return compilePoints(mark, scales, plotArea, startOrder);
+      return compilePoints(mark, scales, plotArea, startOrder, brushable);
     case "Arc":
       return compileArcs(mark, scales, plotArea, startOrder);
     case "Cell":

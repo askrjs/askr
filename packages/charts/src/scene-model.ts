@@ -166,6 +166,24 @@ export interface HitRegion<Row> {
   readonly order: number;
 }
 
+/**
+ * Every row of a point layer whose shared pixels have one hit region. The brush
+ * tests these rows one by one. Positions follow the layer's compile order.
+ */
+export interface SceneBrushRows {
+  readonly markOrdinal: number;
+  /** The order of the layer's first hit region. */
+  readonly order: number;
+  /** Hit radius, the same for every row of a layer that shares pixels. */
+  readonly radius: number;
+  /** One key per row. The arrays below may be longer; only these entries are used. */
+  readonly keys: readonly PlotKey[];
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly seriesIndex: Uint32Array;
+  readonly series: readonly (string | null)[];
+}
+
 export interface SceneTick {
   readonly value: ScaleValue;
   readonly position: number;
@@ -270,6 +288,8 @@ export interface PlotScene<Row> {
   readonly meterLabel?: Readonly<{ x: number; y: number; text: string; font: string }>;
   readonly marks: readonly SceneMark<Row>[];
   readonly hits: readonly HitRegion<Row>[];
+  /** Present for a brushable plot whose hit regions do not cover every row. */
+  readonly brushRows?: readonly SceneBrushRows[];
   readonly legends: readonly SceneLegend[];
   readonly interactions: SceneInteractions;
   readonly sourceRows: readonly Row[];
