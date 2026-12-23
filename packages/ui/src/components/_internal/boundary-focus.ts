@@ -21,6 +21,8 @@ const searches = new WeakMap<HTMLElement, Search>();
 const VIEWPORT = '[data-slot="virtual-list"], [data-slot="virtual-table"]';
 const LIST_ROW_HEIGHT = 'data-askr-virtual-list-row-height';
 const TABLE_ROW_HEIGHT = 'data-askr-virtual-table-row-height';
+const ROWS =
+  '[data-slot="virtual-list-row"][data-index], [data-slot="virtual-table-row"][data-row-index]';
 
 /** Inputs that have no use of their own for Home and End. */
 const BUTTON_INPUTS = new Set([
@@ -53,12 +55,32 @@ function mountedItems(collection: BoundaryOptions['collection']) {
   );
 }
 
+/** Rows of the list that are mounted without an item, such as headers. */
+function emptyRows(viewport: HTMLElement) {
+  const empty = new Set<number>();
+  for (const row of viewport.querySelectorAll<HTMLElement>(ROWS)) {
+    if (
+      row.closest(VIEWPORT) === viewport &&
+      !row.querySelector('[data-roving-index]')
+    ) {
+      empty.add(Number(row.dataset.index ?? row.dataset.rowIndex));
+    }
+  }
+  return empty;
+}
+
 /**
  * The first enabled index at or beyond `from`. Rows that are not mounted have
  * not said whether they are disabled, so they count as enabled.
  */
-function pickIndex(options: BoundaryOptions, from: number, step: 1 | -1) {
+function pickIndex(
+  options: BoundaryOptions,
+  from: number,
+  step: 1 | -1,
+  viewport?: HTMLElement
+) {
   const mounted = mountedItems(options.collection);
+  const empty = viewport && emptyRows(viewport);
   const index = findEnabledIndex(
     from - step,
     step,
@@ -66,10 +88,9 @@ function pickIndex(options: BoundaryOptions, from: number, step: 1 | -1) {
     false,
     (candidate) => {
       const item = mounted.get(candidate);
-      return (
-        item !== undefined &&
-        (item.metadata.disabled || isDisabledByFieldset(item.node))
-      );
+      return item === undefined
+        ? empty?.has(candidate) === true
+        : item.metadata.disabled || isDisabledByFieldset(item.node);
     }
   );
   return { index, mounted: index !== undefined && mounted.has(index) };
@@ -128,12 +149,13 @@ function searchRows(
   let index = first;
   let returning = false;
   let waited = 0;
+  let held = 0;
   let sliceStart = ownerWindow.performance.now();
 
   // Rows mount within microtasks. A long disabled run yields a frame between
-  // slices so the page stays responsive.
+  // slices, so another key can end the search.
   const later = (frame: boolean) => {
-    if (!frame && ownerWindow.performance.now() - sliceStart < 8) {
+    if (!frame && ownerWindow.performance.now() - sliceStart < 50) {
       queueMicrotask(tick);
       return;
     }
@@ -150,20 +172,22 @@ function searchRows(
       return;
     }
 
-    if (returning) {
-      if (mountedItems(options.collection).has(index)) {
-        searches.delete(viewport);
-        options.onNavigate(index);
-      } else if (++waited < 10) later(true);
-      return;
-    }
-
-    const next = pickIndex(options, index, step);
+    const next = returning
+      ? { index, mounted: mountedItems(options.collection).has(index) }
+      : pickIndex(options, index, step, viewport);
     if (next.index !== undefined && next.mounted) {
+      // WebKit can still apply an earlier scroll position a frame later, which
+      // would unmount the row. Take focus there once the list has kept it.
+      index = next.index;
+      if (++held < 3) {
+        later(true);
+        return;
+      }
       searches.delete(viewport);
-      options.onNavigate(next.index);
+      options.onNavigate(index);
       return;
     }
+    held = 0;
 
     if (next.index !== undefined && next.index !== index) {
       index = next.index;
@@ -174,9 +198,14 @@ function searchRows(
     }
 
     if (next.index !== undefined && ++waited < 10) {
+      // The list can write an earlier position back after a late render.
+      reveal(index);
       later(true);
       return;
     }
+
+    // The row focus came from did not mount again.
+    if (returning) return;
 
     // Nothing enabled that way: put focus back where it was.
     scroll(origin.scrollTop);

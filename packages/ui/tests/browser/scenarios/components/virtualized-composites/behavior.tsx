@@ -357,9 +357,9 @@ const many = Array.from({ length: 10_000 }, (_, index) => index);
 /** A virtualized list whose items between `from` and `to` are disabled. */
 export async function disabledBoundary(
   root: HTMLElement,
-  options: { name: string; from: number; to: number }
+  options: { name: string; from: number; to: number; header?: number }
 ) {
-  const { name, from, to } = options;
+  const { name, from, to, header } = options;
   const off = (index: number) => index >= from && index <= to;
   const list = (row: (index: number) => JSX.Element) => (
     <VirtualList
@@ -367,7 +367,9 @@ export async function disabledBoundary(
       items={many}
       rowHeight={20}
       getKey={(index) => String(index)}
-      rowComponent={({ item }) => row(item)}
+      rowComponent={({ item }) =>
+        item === header ? <div>Section</div> : row(item)
+      }
     />
   );
   const menubarItems = () =>

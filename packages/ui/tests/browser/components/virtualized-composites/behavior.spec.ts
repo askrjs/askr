@@ -87,14 +87,18 @@ test.describe('virtualized composite navigation', () => {
       { key: 'Home', from: 0, to: 299, start: 9999, end: 300 },
       // Nothing else is enabled.
       { key: 'End', from: 3, to: 9999, start: 2, end: 2 },
+      // A row without an item, such as a section header. `from > to` is empty.
+      { key: 'End', from: 1, to: 0, header: 9999, start: 2, end: 9998 },
+      { key: 'Home', from: 1, to: 0, header: 0, start: 9999, end: 1 },
+      { key: 'End', from: 9700, to: 9999, header: 9800, start: 2, end: 9699 },
     ];
-    for (const { key, from, to, start, end } of cases) {
-      test(`should step ${name} past disabled rows on ${key} (${from}-${to})`, async ({
+    for (const { key, from, to, header, start, end } of cases) {
+      test(`should step ${name} past disabled rows on ${key} (${from}-${to}, header ${header})`, async ({
         page,
         render,
         run,
       }) => {
-        await render('disabledBoundary', { name, from, to });
+        await render('disabledBoundary', { name, from, to, header });
         expect(await run('start', start)).toBe(`Item ${start}`);
 
         await page.keyboard.press(key);
