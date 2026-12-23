@@ -9,6 +9,8 @@ export interface OidcIdTokenOptions extends JwtValidatorOptions {
   audience: string;
   /** Expected OIDC nonce claim. */
   nonce: string;
+  /** Accepted difference from the provider's clock, in seconds. Default 60. */
+  clockSkewSeconds?: number;
 }
 /** Validate an OIDC ID token, including its nonce claim. @param token Compact serialized ID token. @param options OIDC validation policy. @returns Validated principal claims. */
 export async function validateOidcIdToken(
@@ -35,7 +37,10 @@ async function validateIdentityToken(
   requireNonce: boolean,
 ): Promise<Principal> {
   const { nonce, ...jwtOptions } = options;
-  const principal = await createJwtValidator(jwtOptions).validate(token);
+  const principal = await createJwtValidator({
+    ...jwtOptions,
+    clockSkewSeconds: jwtOptions.clockSkewSeconds ?? 60,
+  }).validate(token);
   if ((requireNonce || principal.nonce !== undefined) && principal.nonce !== nonce)
     throw new JwtValidationError("invalid_claim", "OIDC ID token nonce is invalid.");
   const payload = principal as Record<string, unknown>;

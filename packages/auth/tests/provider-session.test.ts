@@ -45,6 +45,7 @@ async function fixture(
   configure: {
     provider?: Partial<OidcProviderOptions>;
     session?: Partial<ProviderSessionOptions["session"]>;
+    clockSkewSeconds?: number;
     onSignIn?: ProviderSessionOptions["onSignIn"];
     ignoreCancellation?: boolean;
   } = {},
@@ -199,6 +200,7 @@ async function fixture(
     session: { secrets: [key], ...configure.session },
     fetch: providerFetch,
     clock: () => now,
+    clockSkewSeconds: configure.clockSkewSeconds,
     onSignIn: configure.onSignIn,
   };
   const engine = createProviderSession(options);
@@ -472,7 +474,7 @@ it("rejects a slow exchange after its original transaction expiry", async () => 
 });
 
 it("rejects an ID token that expires during awaited JWKS verification", async () => {
-  const f = await fixture();
+  const f = await fixture("query", { clockSkewSeconds: 0 });
   const started = await f.start();
   f.claims({ exp: 1_800_000_001 });
   let release!: () => void;
@@ -498,6 +500,42 @@ it("rejects an ID token that expires during awaited JWKS verification", async ()
     (await f.engine.resolve(new Request(origin, { headers: { cookie: started.cookie } })))
       .authenticated,
   ).toBe(false);
+});
+
+describe("ID token clock skew", () => {
+  const at = 1_800_000_000;
+  async function signInWith(claims: Record<string, unknown>, clockSkewSeconds?: number) {
+    const f = await fixture("query", { clockSkewSeconds });
+    f.claims(claims);
+    return f.signIn();
+  }
+
+  it.each([{ iat: at + 60 }, { nbf: at + 60 }, { exp: at - 59 }])(
+    "accepts %o by default",
+    async (claims) => {
+      await expect(signInWith(claims)).resolves.toMatchObject({ response: { status: 303 } });
+    },
+  );
+
+  it.each([{ iat: at + 61 }, { nbf: at + 61 }, { exp: at - 60 }])(
+    "rejects %o by default",
+    async (claims) => {
+      await expect(signInWith(claims)).rejects.toMatchObject({ code: "invalid-callback" });
+    },
+  );
+
+  it("applies a configured skew", async () => {
+    await expect(signInWith({ iat: at + 1 }, 0)).rejects.toMatchObject({
+      code: "invalid-callback",
+    });
+    await expect(signInWith({ iat: at + 120 }, 120)).resolves.toBeDefined();
+  });
+
+  it.each([-1, 301, 1.5])("refuses a skew of %s at setup", async (clockSkewSeconds) => {
+    await expect(fixture("query", { clockSkewSeconds })).rejects.toMatchObject({
+      code: "configuration",
+    });
+  });
 });
 
 it("rejects an invalid signed issuer without exposing token/provider canaries", async () => {

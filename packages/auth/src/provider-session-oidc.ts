@@ -299,6 +299,7 @@ export async function validateProviderIdentity(
   clock: () => number,
   previousSubject?: string,
   signal?: AbortSignal,
+  clockSkewSeconds?: number,
 ): Promise<ValidatedProviderIdentity> {
   try {
     if (!idToken) throw new Error();
@@ -311,7 +312,7 @@ export async function validateProviderIdentity(
       audience: provider.clientId,
       nonce,
       clock: () => clock() / 1000,
-      clockSkewSeconds: 0,
+      clockSkewSeconds,
       jwks: async () => {
         const response = await request(jwksUri);
         if (!response.ok) {

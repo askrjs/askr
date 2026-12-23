@@ -232,6 +232,62 @@ describe("OIDC client", () => {
     ).rejects.toMatchObject({ code: "invalid_claim" });
   });
 
+  it("should allow 60 seconds of clock skew on ID tokens unless configured", async () => {
+    const validate = (claims: Record<string, number>, clockSkewSeconds?: number) =>
+      validateOidcIdToken(token({ ...validPayload, nonce: "nonce-1", ...claims }), {
+        issuer: validPayload.iss,
+        audience: validPayload.aud,
+        nonce: "nonce-1",
+        jwks,
+        clock: () => now,
+        clockSkewSeconds,
+      });
+    for (const claims of [{ iat: now + 60 }, { nbf: now + 60 }, { exp: now - 59 }])
+      await expect(validate(claims)).resolves.toMatchObject({ id: "user-1" });
+    for (const claims of [{ iat: now + 61 }, { nbf: now + 61 }, { exp: now - 60 }])
+      await expect(validate(claims)).rejects.toMatchObject({ code: "invalid_claim" });
+    await expect(validate({ iat: now + 1 }, 0)).rejects.toMatchObject({ code: "invalid_claim" });
+  });
+
+  it("should pass the client clock skew to ID-token validation", async () => {
+    const exchange = async (clockSkewSeconds?: number) => {
+      const issued = Math.floor(Date.now() / 1000);
+      const client = createOidcClient({
+        issuer: oidcMetadata.issuer,
+        clientId: "askr-client",
+        redirectUri: "https://app.example.test/callback",
+        clockSkewSeconds,
+        fetch: async (input) => {
+          if (String(input).endsWith("openid-configuration"))
+            return new Response(JSON.stringify(oidcMetadata));
+          if (String(input) === oidcMetadata.jwks_uri) return new Response(JSON.stringify(jwks));
+          return new Response(
+            JSON.stringify({
+              access_token: "access",
+              token_type: "Bearer",
+              id_token: token({
+                ...validPayload,
+                iss: oidcMetadata.issuer,
+                aud: "askr-client",
+                nonce: "nonce",
+                iat: issued + 30,
+                nbf: issued,
+                exp: issued + 300,
+              }),
+            }),
+          );
+        },
+      });
+      return client.exchangeCode({
+        code: "code",
+        state: "state",
+        request: { state: "state", nonce: "nonce", codeVerifier: "verifier" },
+      });
+    };
+    await expect(exchange()).resolves.toMatchObject({ principal: { id: "user-1" } });
+    await expect(exchange(0)).rejects.toMatchObject({ code: "invalid-id-token" });
+  });
+
   it("should authenticate a confidential client at the token endpoint", async () => {
     let tokenInit: RequestInit | undefined;
     const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {

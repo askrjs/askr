@@ -82,6 +82,7 @@ export function createOidcClient(options: OidcClientOptions): OidcClient {
           audience: options.clientId,
           nonce: input.request.nonce,
           jwks,
+          clockSkewSeconds: options.clockSkewSeconds,
         });
         return { tokens, principal };
       } catch (cause) {

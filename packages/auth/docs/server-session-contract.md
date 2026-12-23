@@ -565,6 +565,7 @@ export interface ProviderSessionOptions {
   readonly transactionTtlSeconds?: number; // Default 300, maximum 600.
   readonly fetch?: typeof fetch;
   readonly clock?: () => number; // Unix milliseconds.
+  readonly clockSkewSeconds?: number; // ID tokens only. Integer 0..300, default 60.
 }
 export interface ProviderSession extends AuthResolver {
   resolve(request: Request, options?: { signal?: AbortSignal }): Promise<AuthContext>;

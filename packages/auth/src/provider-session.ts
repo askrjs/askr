@@ -164,6 +164,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
   const maxAge = boundedInteger(options.session.maxAgeSeconds, 28_800, 1, 2_592_000);
   const leeway = boundedInteger(options.session.leewaySeconds, 30, 0, 300);
   const transactionTtl = boundedInteger(options.transactionTtlSeconds, 300, 1, 600);
+  const clockSkew = boundedInteger(options.clockSkewSeconds, 60, 0, 300);
   const maxEntries = boundedInteger(options.session.maxEntries, 10_000, 1, 1_000_000);
   if (
     (options.clock !== undefined && typeof options.clock !== "function") ||
@@ -740,6 +741,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                     now,
                     latest.value.principal!.subject!,
                     signal,
+                    clockSkew,
                   ),
                   signal,
                 );
@@ -1126,6 +1128,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
             now,
             undefined,
             signal,
+            clockSkew,
           ),
           signal,
         );
@@ -1367,6 +1370,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                       now,
                       latest.value.principal!.subject!,
                       signal,
+                      clockSkew,
                     ),
                     signal,
                   );

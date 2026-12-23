@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Sign-in no longer fails when the provider's clock is slightly ahead of yours.
+  ID tokens now allow 60 seconds of clock skew, and you can set
+  `clockSkewSeconds` on `createOidcClient`, `validateOidcIdToken` or
+  `createProviderSession`; 0 restores the previous strict check. Other JWT
+  validation is unchanged.
 - Sign-in and token refresh without a session store no longer fail with
   `session-oversize` when the provider's tokens are long. The session cookie no
   longer carries the session contents, only an encrypted reference to them, so
