@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- Reuse prepared SQLite statements, up to 100 per connection, instead of preparing one for every query.
 - Reject `client.queries.*` calls with `DatabaseError`, like the table methods. They rejected with the driver's error, which stays on `cause`.
 - Treat `or()` with no predicates as false, and run `offset()` without `limit()` on SQLite. Both produced SQL that the database rejected. An empty `and()` is still rejected, so that a lost filter cannot match every row.
 - Split wide `insertMany` and `upsertMany` batches to SQLite's limit of 32,766 parameters. Batches of 1,000 rows with more than 32 columns failed with `too many SQL variables`.

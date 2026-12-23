@@ -74,3 +74,24 @@ describe("registered query errors", () => {
     await db.close();
   });
 });
+
+describe("SQLite statement reuse", () => {
+  it("sees schema changes and reuses a statement while a stream reads the same text", async () => {
+    const { adapter, run } = await memory();
+    await run("CREATE TABLE items (id integer primary key)");
+    await run("INSERT INTO items VALUES (1), (2)");
+    const select = { text: "SELECT * FROM items WHERE id > $1 ORDER BY id", values: [0] };
+    const seen: unknown[] = [];
+    for await (const row of adapter.stream!(select)) {
+      seen.push(row);
+      expect((await adapter.execute(select)).rows).toHaveLength(2);
+    }
+    expect(seen).toHaveLength(2);
+    await run("ALTER TABLE items ADD COLUMN label text DEFAULT 'x'");
+    expect((await adapter.execute(select)).rows).toEqual([
+      { id: 1, label: "x" },
+      { id: 2, label: "x" },
+    ]);
+    await adapter.close!();
+  });
+});
