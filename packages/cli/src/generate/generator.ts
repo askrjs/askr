@@ -1550,7 +1550,14 @@ export function generateFiles(
   });
   files[".askr-generated.json"] =
     `${JSON.stringify({ version: 1, files: [...OWNED, ...groupFiles] }, null, 2)}\n`;
-  return refersToItself(schemas) ? repairIndexSignatures(files) : files;
+  if (!refersToItself(schemas)) return files;
+  const repaired = repairIndexSignatures(files);
+  if (repaired.broken.length)
+    fail(
+      "TypeScript cannot resolve the index signatures of these recursive schemas",
+      "#/components/schemas",
+    );
+  return repaired.files;
 }
 async function outputEntries(directory: string) {
   try {

@@ -77,9 +77,13 @@ and `undefined` for an optional property without `exactOptionalPropertyTypes`.
 The validator still checks each declared property with its own schema and every
 other property with `additionalProperties`.
 
-Some recursive schemas with `additionalProperties` still do not type-check, as
-before, or type-check but reject a valid value. A long object type that would be
-written twice is declared once, under a name that starts with `Shared$`.
+In a recursive schema TypeScript may not be able to work that out, so `askr
+generate` type-checks the types of a document that refers to itself and writes
+such a signature as the union of the `additionalProperties` type and the
+property types. Where the problem is only there with
+`exactOptionalPropertyTypes`, the type without it stays the same. A long object
+type that would be written twice is declared once, under a name that starts with
+`Shared$`.
 
 Types are named after component schemas in PascalCase. Operation types are named
 after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
