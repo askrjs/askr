@@ -456,7 +456,8 @@ encoded separator (`%252F`) is captured as written for the same reason. Malforme
 percent encodings are compared and captured as written.
 
 A splat or `/*` value may contain `/`; `to()` drops its leading slashes, so the
-link never names another host. In any other parameter or `*`, `/` is written as
+link never names another host. One slash that ends the value ends the URL and is
+not captured back. In any other parameter or `*`, `/` is written as
 `%2F`. `to()` throws, naming the parameter, for a value that is not a path
 segment: an empty parameter, a `.` or `..` segment, or a lone surrogate.
 Static generation writes params by the same rules.
@@ -1079,7 +1080,8 @@ keys in order.
 A query update is the newest location: a navigation that is still resolving is
 superseded and cannot publish over it, and `navigationState().pending` clears.
 The exception is a back or forward navigation: the URL is already the entry's
-but the page is not, so `updateRouteQuery()` does nothing until it renders.
+but the page is not, so `updateRouteQuery()` does nothing until it renders. In a
+page's own `ref`, `task()` or `watch()` it applies to that page's URL.
 Loaders do not re-run for a query update; read the query through
 `currentRoute().search` or `query` and navigate with `navigate()` when the data
 must reload.

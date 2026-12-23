@@ -78,6 +78,15 @@ function visit(href: string) {
   return url.pathname;
 }
 
+/** What is captured from a link to a splat value: a slash that ends it is not. */
+function capturedSplat(pattern: string, value: string): string {
+  const rest = value.replace(/^\/+/, '').replace(/\/$/, '');
+  // `/*` captures a leading slash with everything but a single segment.
+  return pattern === '/*' && (rest === '' || rest.includes('/'))
+    ? `/${rest}`
+    : rest;
+}
+
 describe('route destinations build back what the router captured', () => {
   beforeEach(() => {
     clearRouteState();
@@ -103,6 +112,7 @@ describe('route destinations build back what the router captured', () => {
     const next = random(7);
     const { ref, capture } = registered(pattern);
     const segments = [...PIECES.filter((piece) => piece !== '/'), ''];
+    const splat = pattern === '/*' ? '*' : /\{\*(\w+)\}$/.exec(pattern)?.[1];
     let matched = 0;
 
     for (let run = 0; run < 2000; run++) {
@@ -131,7 +141,12 @@ describe('route destinations build back what the router captured', () => {
       if (pattern === '/*' && params['*'].startsWith('//')) continue;
       matched++;
 
-      expect([url, capture(to(ref, params).href)]).toEqual([url, params]);
+      expect([url, capture(to(ref, params).href)]).toEqual([
+        url,
+        splat
+          ? { ...params, [splat]: capturedSplat(pattern, params[splat]!) }
+          : params,
+      ]);
     }
 
     expect(matched).toBeGreaterThan(50);
@@ -165,15 +180,11 @@ describe('route destinations build back what the router captured', () => {
             rejected ??= name;
           }
           // Separators inside one segment are captured percent-encoded.
-          let captured = (spans ? rest : value.replaceAll('/', '%2F'))
+          expected[name] = (
+            spans ? capturedSplat(pattern, value) : value.replaceAll('/', '%2F')
+          )
             .replaceAll('\\', '%5C')
             .replace(/%(?:25)*(?:2f|5c)/gi, (found) => found.toUpperCase());
-          if (pattern === '/*') {
-            captured = captured.includes('/')
-              ? `/${captured}`
-              : captured || '/';
-          }
-          expected[name] = captured;
         });
 
         if (rejected !== undefined) {
@@ -199,6 +210,17 @@ describe('route destinations build back what the router captured', () => {
     expect(to(ref, capture('/docs/intro')!).href).toBe('/docs/intro');
     expect(to(ref, { '*': '//evil.example' }).href).toBe('/evil.example');
     expect(to(ref, { '*': '/' }).href).toBe('/');
+  });
+
+  it('should not double the slash that ends a splat value', () => {
+    const { ref, capture } = registered('/files/{*path}');
+
+    const { href } = to(ref, { path: 'docs/' });
+    expect(href).toBe('/files/docs/');
+    expect(capture(href)).toEqual({ path: 'docs' });
+    expect(interpolateRoutePath('/files/{*path}', { path: 'docs/' })).toBe(
+      '/files/docs/'
+    );
   });
 
   it('should name the parameter for a value that cannot be written', () => {

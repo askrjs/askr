@@ -34,7 +34,7 @@ function writeSegment(
 /**
  * Build a path from a route template. `resolve` returns the text to keep for a
  * segment, or the parameter whose value replaces it. A splat loses its leading
- * slashes, as matching does.
+ * slashes, as matching does; a slash that ends the URL is not captured back.
  */
 export function buildRoutePath(
   routePath: string,
@@ -42,7 +42,6 @@ export function buildRoutePath(
   encode: (segment: string) => string = encodePathSegment
 ): string {
   const parts: string[] = [];
-  let trailingSlash = '';
   for (const segment of routePath.split('/')) {
     const parameter = resolve(segment);
     if (typeof parameter === 'string') {
@@ -64,9 +63,6 @@ export function buildRoutePath(
         .map((piece) => writeSegment(name, piece, encode))
         .join('/')
     );
-    // Matching ignores one trailing slash, so a value that ends in one needs
-    // another to be captured again.
-    if (rest.endsWith('/')) trailingSlash = '/';
   }
-  return parts.join('/') + trailingSlash || '/';
+  return parts.join('/') || '/';
 }

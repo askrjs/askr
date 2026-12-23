@@ -33,6 +33,7 @@ function prepare(root: object, input: RootUpdateInput): PreparedRootUpdate {
   const replaceLifetime =
     input.replaceLifetime || isSessionRootInvalidated(app);
   const runtime = createAppRenderRuntime({
+    owner: current?.owner,
     framework: withoutRouteHydrationMetadata(current?.framework),
     dataRuntime: current?.dataRuntime,
     routeRegistry: current?.routeRegistry,

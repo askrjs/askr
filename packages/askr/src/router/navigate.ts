@@ -54,6 +54,7 @@ import {
   commitHistoryIndex,
   consumeHistoryReturn,
   initializeHistoryIndex,
+  isTraversalUnrendered,
   landOnHistoryEntry,
   returnToRenderedHistoryEntry,
 } from './history-index';
@@ -227,6 +228,16 @@ export function navigateToPublicHref(
   navigateWithRedirectState(href, options, redirectState);
 }
 
+/**
+ * A navigation failed. If it replaced a back or forward navigation that had
+ * not rendered, the URL still names that entry: go back to the rendered one.
+ */
+function leaveUnrenderedEntry(): void {
+  if (isTraversalUnrendered() && !returnToRenderedHistoryEntry()) {
+    reloadDocument();
+  }
+}
+
 function navigateWithRedirectState(
   path: string,
   options: NavigateOptions,
@@ -271,11 +282,17 @@ function navigateWithRedirectState(
     // stacking a duplicate the user would have to step back through.
     options = { ...options, history: 'replace' };
   }
-  const resolvedTargets = resolveNavigationTargetsForApps(
-    pathname,
-    href,
-    request.signal
-  );
+  let resolvedTargets: ReturnType<typeof resolveNavigationTargetsForApps>;
+  try {
+    resolvedTargets = resolveNavigationTargetsForApps(
+      pathname,
+      href,
+      request.signal
+    );
+  } catch (error) {
+    if (!isStaleRouteRequest(request.id)) leaveUnrenderedEntry();
+    throw error;
+  }
 
   if (isPromiseLike(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
@@ -300,6 +317,7 @@ function navigateWithRedirectState(
           );
         } catch (error) {
           logger.error('[Askr] navigation failed:', error);
+          if (!isStaleRouteRequest(request.id)) leaveUnrenderedEntry();
         }
       },
       (error) => {
@@ -308,27 +326,36 @@ function navigateWithRedirectState(
           return;
         }
         logger.error('[Askr] navigation failed:', error);
-        reloadForStaleDeployment(
-          error,
-          parseTargetUrl(href).href,
-          getNavigationHistoryMode(options)
-        );
+        if (
+          !reloadForStaleDeployment(
+            error,
+            parseTargetUrl(href).href,
+            getNavigationHistoryMode(options)
+          )
+        ) {
+          leaveUnrenderedEntry();
+        }
       }
     );
     if (webMcpReady) void resolving.then(webMcpReady, webMcpReady);
     return;
   }
 
-  applyNavigationTargets(
-    request.id,
-    path,
-    options,
-    redirectState,
-    pathname,
-    href,
-    resolvedTargets,
-    navigateWithRedirectState
-  );
+  try {
+    applyNavigationTargets(
+      request.id,
+      path,
+      options,
+      redirectState,
+      pathname,
+      href,
+      resolvedTargets,
+      navigateWithRedirectState
+    );
+  } catch (error) {
+    if (!isStaleRouteRequest(request.id)) leaveUnrenderedEntry();
+    throw error;
+  }
 }
 
 function handlePopState(event: PopStateEvent): void {

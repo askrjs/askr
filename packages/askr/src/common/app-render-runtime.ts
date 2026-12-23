@@ -1,6 +1,11 @@
 import type { RouteAuthOptions, RouteRegistry } from './router';
 
 export interface AppRenderRuntime {
+  /**
+   * Shared by the runtimes of one data owner. Rendering a route or refreshing
+   * it keeps the owner; replacing the data runtime does not.
+   */
+  owner: object;
   /** Resource values retained for deferred hydration work. */
   hydrationResources?: Readonly<Record<string, unknown>>;
   framework: Readonly<Record<string, unknown>>;
@@ -33,6 +38,7 @@ export function createAppRenderRuntime(
   input: Partial<AppRenderRuntime> = {}
 ): AppRenderRuntime {
   return {
+    owner: input.owner ?? {},
     hydrationResources: input.hydrationResources,
     framework: Object.freeze({ ...input.framework }),
     route: input.route,

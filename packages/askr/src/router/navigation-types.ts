@@ -46,6 +46,19 @@ export type AppNavigationTarget = {
   metadata?: Readonly<RouteMeta>;
 };
 
+/**
+ * Whether `app` still has the owner it had with `runtime`. A refresh of the
+ * page renews the runtime object and keeps the owner, so a navigation that is
+ * resolving meanwhile stays valid.
+ */
+export function isNavigationOwner(
+  app: AppRegistration,
+  runtime: AppRenderRuntime | undefined
+): boolean {
+  const current = app.instance.appRuntime;
+  return current === runtime || (!!current && current.owner === runtime?.owner);
+}
+
 export function hasCurrentNavigationOwners(
   targets: readonly AppNavigationTarget[]
 ): boolean {
@@ -53,7 +66,7 @@ export function hasCurrentNavigationOwners(
     (target) =>
       target.resolved === null ||
       (isCurrentAppRegistration(target.app) &&
-        target.app.instance.appRuntime === target.runtime)
+        isNavigationOwner(target.app, target.runtime))
   );
 }
 

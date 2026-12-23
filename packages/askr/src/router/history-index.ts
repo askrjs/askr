@@ -122,6 +122,11 @@ export function isTraversalUnrendered(): boolean {
   return traversalUnrendered;
 }
 
+/** The page of the traversed entry is in the document, or was taken out again. */
+export function setTraversalUnrendered(unrendered: boolean): void {
+  traversalUnrendered = unrendered;
+}
+
 /**
  * Traverse back to the entry whose page is rendered. Returns false when the
  * positions are unknown, leaving history untouched.

@@ -16,6 +16,7 @@ import { flushSync } from '../core/reactive/scheduler';
 import {
   getCurrentPathname,
   getCurrentHref,
+  getWindowHref,
   setCurrentRouteLocation,
   syncAppRegistrationLocation,
   syncRegisteredRouteSnapshot,
@@ -37,6 +38,7 @@ import {
 } from './route-error';
 export { createDeniedStatusNode } from './route-error';
 import { isStaleRouteRequest } from './navigation-request';
+import { isTraversalUnrendered, setTraversalUnrendered } from './history-index';
 import {
   hasCurrentNavigationOwners,
   isRenderResult,
@@ -47,6 +49,19 @@ const EMPTY_ROUTE_META: Readonly<RouteMeta> = Object.freeze({});
 let navigationApplyDepth = 0;
 let navigationRollbackDepth = 0;
 const deferredNavigations: Array<() => void> = [];
+
+/** Location updates of a page that is published before its URL is written. */
+let pendingLocationUpdates: Array<() => void> | null = null;
+
+/**
+ * Keep an update of the current location until the page that asked for it has
+ * its URL. Refs, tasks and watches of a pushed page run before that.
+ */
+export function deferUntilLocationCommits(update: () => void): boolean {
+  if (!pendingLocationUpdates) return false;
+  pendingLocationUpdates.push(update);
+  return true;
+}
 
 const renderedRevisions = new WeakMap<object, number>();
 
@@ -224,8 +239,10 @@ export function commitNavigationRoots(
 
   try {
     const previousAuth = readClientAuth();
+    const traversalUnrendered = isTraversalUnrendered();
     const rollback = () => {
       const errors: unknown[] = [];
+      setTraversalUnrendered(traversalUnrendered);
       navigationRollbackDepth += 1;
       try {
         for (let index = roots.length - 1; index >= 0; index--) {
@@ -277,46 +294,61 @@ export function commitNavigationRoots(
       return;
     }
 
-    // Publish every root. A commit undone by a failed DOM write aborts the
-    // navigation: roots not yet published are rolled back and the location
-    // stays. Failures after a commit applied (a throwing ref) are reported, and
-    // the navigation completes because the page did change.
-    const committedFailures: unknown[] = [];
-    for (const root of roots) {
-      const result = root.prepared.publish();
-      if (result.aborted) {
-        rollback();
-        const failure = result.errors[0];
-        logger.error('[Askr] navigation failed:', failure);
-        throw failure;
-      }
-      committedFailures.push(...result.errors);
-      setRootRendersRouteError(
-        root.target.app.instance,
-        isRenderResult(root.target.resolved) &&
-          isRouteErrorResult(root.target.resolved)
-      );
-      syncAppRegistrationLocation(root.target.app, pathname, href);
-      const app = root.target.app;
-      renderedRevisions.set(app, getRenderedRevision(app) + 1);
-    }
-    for (const failure of committedFailures) reportUncaughtErrorLater(failure);
-    const retired: unknown[] = [];
-    for (const root of roots) retired.push(...root.prepared.retire());
-    if (retired.length) {
-      reportUncaughtErrorLater(
-        retired.length === 1
-          ? retired[0]
-          : new AggregateError(retired, 'Route cleanup failed')
-      );
-    }
-
-    // The pages changed, so work that fails here is reported like a failing
-    // ref and the navigation still completes.
+    // The page on screen is the destination's from here on, so its own refs,
+    // tasks and watches may change the location. A traversal is there already;
+    // any other navigation writes it below. A refresh of the page that a
+    // pending traversal is leaving changes neither.
+    const isLocated = getWindowHref() === href;
+    const moves = href !== previousHref;
+    if (isLocated || moves) setTraversalUnrendered(false);
+    const locationUpdates: Array<() => void> = [];
+    const outerLocationUpdates = pendingLocationUpdates;
+    pendingLocationUpdates = moves && !isLocated ? locationUpdates : null;
     try {
-      flushSync();
-    } catch (error) {
-      reportUncaughtErrorLater(error);
+      // Publish every root. A commit undone by a failed DOM write aborts the
+      // navigation: roots not yet published are rolled back and the location
+      // stays. Failures after a commit applied (a throwing ref) are reported, and
+      // the navigation completes because the page did change.
+      const committedFailures: unknown[] = [];
+      for (const root of roots) {
+        const result = root.prepared.publish();
+        if (result.aborted) {
+          rollback();
+          const failure = result.errors[0];
+          logger.error('[Askr] navigation failed:', failure);
+          throw failure;
+        }
+        committedFailures.push(...result.errors);
+        setRootRendersRouteError(
+          root.target.app.instance,
+          isRenderResult(root.target.resolved) &&
+            isRouteErrorResult(root.target.resolved)
+        );
+        syncAppRegistrationLocation(root.target.app, pathname, href);
+        const app = root.target.app;
+        renderedRevisions.set(app, getRenderedRevision(app) + 1);
+      }
+      for (const failure of committedFailures)
+        reportUncaughtErrorLater(failure);
+      const retired: unknown[] = [];
+      for (const root of roots) retired.push(...root.prepared.retire());
+      if (retired.length) {
+        reportUncaughtErrorLater(
+          retired.length === 1
+            ? retired[0]
+            : new AggregateError(retired, 'Route cleanup failed')
+        );
+      }
+
+      // The pages changed, so work that fails here is reported like a failing
+      // ref and the navigation still completes.
+      try {
+        flushSync();
+      } catch (error) {
+        reportUncaughtErrorLater(error);
+      }
+    } finally {
+      pendingLocationUpdates = outerLocationUpdates;
     }
     if (isStaleRouteRequest(requestId)) return;
     try {
@@ -338,6 +370,7 @@ export function commitNavigationRoots(
         settleNavigationChunks();
       }
       updateScroll();
+      for (const update of locationUpdates) update();
     } catch (error) {
       logger.error('[Askr] navigation failed:', error);
       throw error;

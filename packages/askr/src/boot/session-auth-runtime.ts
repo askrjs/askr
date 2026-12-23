@@ -67,9 +67,10 @@ export function attachSessionAuthRoot(
     const old = runtime!;
     runtime = createDataRuntime();
     owned.add(runtime);
-    // Changing exact appRuntime identity also fences old route continuations.
+    // A new owner also fences old route continuations.
     app.appRuntime = {
       ...app.appRuntime!,
+      owner: {},
       dataRuntime: runtime,
       hydrationResources: undefined,
       framework: Object.freeze({}),

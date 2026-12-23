@@ -8,7 +8,11 @@ import {
 import { resolveOwnedRouteRequest, getRouteMetaContext } from './resolution';
 import { resolveOwnedRouteMeta } from './metadata';
 import { isRouteErrorResult } from './route-error';
-import { isRenderResult, type AppNavigationTarget } from './navigation-types';
+import {
+  isNavigationOwner,
+  isRenderResult,
+  type AppNavigationTarget,
+} from './navigation-types';
 
 export function createNavigationTarget(
   app: AppRegistration,
@@ -18,7 +22,7 @@ export function createNavigationTarget(
 ): AppNavigationTarget | Promise<AppNavigationTarget> {
   if (
     skipMetadata ||
-    app.instance.appRuntime !== runtime ||
+    !isNavigationOwner(app, runtime) ||
     !isRenderResult(resolved) ||
     !resolved.record ||
     isRouteErrorResult(resolved)
@@ -33,7 +37,7 @@ export function createNavigationTarget(
   const context = getRouteMetaContext(resolved);
   if (!context) return { app, resolved, runtime };
   return resolveOwnedRouteMeta(resolved.record, context, () => {
-    if (app.instance.appRuntime !== runtime) {
+    if (!isNavigationOwner(app, runtime)) {
       throw new DOMException(
         'The app runtime no longer owns this metadata.',
         'AbortError'
@@ -61,7 +65,7 @@ function resolveAppRouteRequest(
       ...(prefetch ? { prefetch: true } : {}),
     },
     () => {
-      if (app.instance.appRuntime !== runtime) {
+      if (!isNavigationOwner(app, runtime)) {
         throw new DOMException(
           'The app runtime no longer owns this navigation.',
           'AbortError'

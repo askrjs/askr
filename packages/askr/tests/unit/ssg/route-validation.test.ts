@@ -3,6 +3,7 @@ import { validateRoutes } from '../../../src/ssg/resolve-ssg-data';
 import {
   interpolateRoutePath,
   interpolateRouteUrl,
+  resolveRouteDescriptor,
   validateOutputPathCollisions,
 } from '../../../src/ssg/route-utils';
 
@@ -87,6 +88,21 @@ describe('SSG portable output path collisions', () => {
   ])('should reject a route that overlaps generated file %s', (path) => {
     expect(() => validateOutputPathCollisions([descriptor(path)])).toThrow(
       /output path collision.*generated file/i
+    );
+  });
+
+  it('should see that a splat ending in a slash writes the file of the route without it', () => {
+    const outputs = [
+      { path: '/f/{*path}', params: { path: 'a/' } },
+      { path: '/f/a' },
+    ].map((entry) => resolveRouteDescriptor({ ...entry, handler: () => null }));
+
+    expect(outputs.map((output) => output.filePath)).toEqual([
+      'f/a/index.html',
+      'f/a/index.html',
+    ]);
+    expect(() => validateOutputPathCollisions(outputs)).toThrow(
+      'SSG output path collision'
     );
   });
 
