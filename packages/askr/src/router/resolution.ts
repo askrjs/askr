@@ -81,18 +81,27 @@ function isAbortLikeError(error: unknown): boolean {
   return isAbortError(error);
 }
 
-/** Reaching anything but a redirect ends the recovery that led there. */
+/** Tell session recovery where a resolution of `owner` ended up. */
 function settleSessionRecovery(
   result: RouteRequestResult | PromiseLike<RouteRequestResult>,
-  auth: RouteAuthOptions | undefined
+  auth: RouteAuthOptions | undefined,
+  owner: object,
+  target: string,
+  basePath: string
 ): void {
+  const state = getSessionAuthState(auth);
+  if (!state) return;
   if (isPromiseLike(result)) {
     void Promise.resolve(result).then(
-      (settled) => settleSessionRecovery(settled, auth),
+      (next) => settleSessionRecovery(next, auth, owner, target, basePath),
       () => undefined
     );
-  } else if (result?.kind !== 'redirect') {
-    getSessionAuthState(auth)?.settled();
+  } else if (result) {
+    state.settled(
+      owner,
+      result.kind === 'redirect' ? target : undefined,
+      basePath
+    );
   }
 }
 
@@ -826,16 +835,7 @@ function resolveRouteRequestInternal(
       return basePath ? exposeRedirectDecision(canonical, basePath) : canonical;
     }
     const match = getMatchingRouteRecord(logicalTarget, records);
-    if (!match) {
-      if (!options.prefetch)
-        settleSessionRecovery(
-          null,
-          getActiveRouteAuthOptions(
-            options.auth ?? options.registry.manifest.auth
-          )
-        );
-      return null;
-    }
+    if (!match) return null;
     assertCurrent?.();
     const mode = options.mode ?? getDefaultRouteMode();
     const signal =
@@ -892,7 +892,13 @@ function resolveRouteRequestInternal(
       const marked = markDenial(result);
       if (mode === 'spa') rememberResolvedAuth(marked, authContext);
       if (mode === 'spa' && !options.prefetch)
-        settleSessionRecovery(marked, authOptions);
+        settleSessionRecovery(
+          marked,
+          authOptions,
+          options.registry.manifest,
+          logicalTarget,
+          basePath
+        );
       if (!basePath) return marked;
       return isPromiseLike(marked)
         ? Promise.resolve(marked).then(exposeRedirect)
@@ -975,7 +981,8 @@ function resolveRouteRequestInternal(
         recovery = state?.recover(
           error instanceof RouteDataLoadError ? error.cause : error,
           targetHref(),
-          basePath
+          basePath,
+          options.registry.manifest
         );
       } catch (stopped) {
         return showError(stopped);

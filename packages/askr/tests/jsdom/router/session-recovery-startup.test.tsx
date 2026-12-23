@@ -620,3 +620,207 @@ it.each(['/login', '/site/login', '/site/login/'])(
     expect(load).toHaveBeenCalledTimes(2);
   }
 );
+
+/** A loader that keeps failing well past the number of calls a loop may make. */
+function endless() {
+  const loader = vi.fn(async (): Promise<never> => {
+    if (loader.mock.calls.length > 40) throw new Error('loader cap reached');
+    throw failure();
+  });
+  return loader;
+}
+
+const atLoginPage = async (next = '/orders') => {
+  await vi.waitFor(() => {
+    flushScheduler();
+    expect(view.container.textContent).toBe('login');
+    expect(path()).toBe(loginAt(next));
+  });
+};
+
+it.each(['matches nothing', 'resolves'] as const)(
+  'should stop a circle while a second app sharing the auth %s',
+  async (other) => {
+    const second = createTestContainer();
+    const load = endless();
+    const auth = sessionAuth();
+    window.history.replaceState({}, '', '/home');
+    await createSPA({
+      root: view.container,
+      registry: createRouteRegistry(
+        () => {
+          route('/home', Home);
+          route('/orders', Orders, {
+            loader: load,
+            error: () => <main>orders failed</main>,
+          });
+          route('/login', Login, { policies: [() => redirect('/orders')] });
+        },
+        { auth }
+      ),
+    });
+    await createSPA({
+      root: second.container,
+      registry: createRouteRegistry(
+        () => {
+          route('/home', Home);
+          route('/login', Login);
+          if (other === 'resolves') route('/orders', Orders);
+        },
+        { auth }
+      ),
+    });
+
+    try {
+      navigate('/orders');
+      await settle();
+
+      expect(load.mock.calls.length).toBeLessThanOrEqual(3);
+    } finally {
+      cleanupApp(second.container);
+      second.cleanup();
+    }
+  }
+);
+
+const bouncing = (state: { on: boolean }) => () => {
+  if (state.on) setTimeout(() => navigate('/orders'), 0);
+  return <main>login</main>;
+};
+
+it('should stop a login page that keeps navigating back, until the identity changes', async () => {
+  const load = endless();
+  const bounce = { on: true };
+  const transport = vi.fn(async () => Response.json(signedIn));
+  await atHome(
+    () => {
+      route('/orders', Orders, {
+        loader: load,
+        error: () => <main>orders failed</main>,
+      });
+      route('/login', bouncing(bounce));
+    },
+    createSessionAuth({ fetch: transport })
+  );
+
+  navigate('/orders');
+  await vi.waitFor(() => {
+    flushScheduler();
+    expect(view.container.textContent).toBe('orders failed');
+  });
+  await settle();
+  expect(load.mock.calls.length).toBeLessThanOrEqual(10);
+  const stopped = load.mock.calls.length;
+
+  bounce.on = false;
+  transport.mockImplementation(async () =>
+    Response.json({ ...signedIn, principal: { id: 'b', subject: 'b' } })
+  );
+  window.dispatchEvent(
+    new StorageEvent('storage', {
+      key: '__askr_provider_session_1',
+      newValue: JSON.stringify({ protocol: 1, kind: 'changed' }),
+    })
+  );
+  await settle();
+  navigate('/home');
+  await settle();
+  navigate('/orders');
+
+  await atLoginPage();
+  expect(load.mock.calls.length).toBeGreaterThan(stopped);
+});
+
+it('should reject start-up when the login page redirects to a new path each time', async () => {
+  const load = endless();
+  let visit = 0;
+  const registry = createRouteRegistry(
+    () => {
+      route('/orders', Orders, { loader: load });
+      route('/orders/{id}', Orders, { loader: load });
+      route('/login', Login, {
+        policies: [() => redirect(`/orders/${++visit}`)],
+      });
+    },
+    { auth: sessionAuth() }
+  );
+
+  await expect(createSPA({ root: view.container, registry })).rejects.toThrow(
+    /Session recovery stopped/
+  );
+  await settle();
+
+  expect(load.mock.calls.length).toBeLessThanOrEqual(10);
+});
+
+it.each([
+  ['clicking each time', 0, true],
+  ['a few seconds apart', 5_000, false],
+] as const)(
+  'should keep recovering for a visitor who tries again and again, %s',
+  async (_name, pause, clicks) => {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const load = endless();
+    await atHome(() => {
+      route('/orders', Orders, { loader: load });
+      route('/login', Login);
+    });
+
+    for (let attempt = 1; attempt <= 15; attempt++) {
+      now += pause;
+      if (clicks) view.container.click();
+      navigate('/orders');
+      await atLoginPage();
+      expect(load).toHaveBeenCalledTimes(attempt);
+      navigate('/home');
+      await vi.waitFor(() => {
+        flushScheduler();
+        expect(path()).toBe('/home');
+      });
+    }
+  }
+);
+
+it('should end on the login page when the visitor asks again while it loads', async () => {
+  const load = endless();
+  let open!: (value: string) => void;
+  const opened = new Promise<string>((resolve) => {
+    open = resolve;
+  });
+  const loginLoad = vi.fn(() => opened);
+  await atHome(() => {
+    route('/orders', Orders, { loader: load });
+    route('/login', Login, { loader: loginLoad });
+  });
+
+  navigate('/orders');
+  await vi.waitFor(() => expect(loginLoad).toHaveBeenCalled());
+  navigate('/orders');
+  await settle();
+  open('ready');
+
+  await atLoginPage();
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('should treat late reports of one page as one failure', async () => {
+  let open!: (value: string) => void;
+  const opened = new Promise<string>((resolve) => {
+    open = resolve;
+  });
+  const auth = sessionAuth();
+  const uncaught = vi.fn();
+  window.addEventListener('error', uncaught);
+  await atHome(() => route('/login', Login, { loader: () => opened }), auth);
+
+  for (let report = 0; report < 15; report++) {
+    expect(auth.handleAuthFailure(problem())).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  open('ready');
+
+  await atLoginPage('/home');
+  expect(uncaught).not.toHaveBeenCalled();
+  window.removeEventListener('error', uncaught);
+});

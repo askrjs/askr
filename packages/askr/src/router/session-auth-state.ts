@@ -19,13 +19,14 @@ export interface SessionAuthState {
   hasMountedRoots(): boolean;
   /** The recovery chosen since the identity last changed. */
   recovery(): SessionRecovery | undefined;
-  /** A route resolved without being sent elsewhere. */
-  settled(): void;
+  /** A route of `owner` resolved: to a page, or to a redirect from `from`. */
+  settled(owner: object, from?: string, basePath?: string): void;
   /** Throws when another recovery would only repeat an earlier one. */
   recover(
     failure: unknown,
     returnTo: string,
-    basePath?: string
+    basePath?: string,
+    owner?: object
   ): SessionRecovery | undefined;
 }
 
