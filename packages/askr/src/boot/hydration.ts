@@ -79,6 +79,41 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
     return first;
   }
 
+  // Tables that gained bare rows, with the comment that marks their parser-made
+  // bodies.
+  const tables = new Map<Element, string>();
+  function groupRows(rowsMarker: string, table: Element) {
+    let body: Element | null = null;
+    let parserMade = false;
+    let next: ChildNode | null;
+    for (let node = table.firstChild; node; node = next) {
+      next = node.nextSibling;
+      if (node.nodeType !== 1) {
+        if ((node as Comment).data === rowsMarker) {
+          parserMade = true;
+          node.remove();
+        } else body?.append(node);
+        continue;
+      }
+      const element = node as Element;
+      if (element.localName === 'tr') {
+        if (!body) element.before((body = document.createElement('tbody')));
+        body.append(element);
+      } else if (element.localName === 'tbody' && parserMade) {
+        if (!element.firstElementChild) {
+          // Its pending rows gave way to something that is not a row.
+          next = element.firstChild ?? next;
+          while (element.firstChild) element.before(element.firstChild);
+          element.remove();
+        } else if (body) {
+          while (element.firstChild) body.append(element.firstChild);
+          element.remove();
+        } else body = element;
+      } else body = null;
+      parserMade = false;
+    }
+  }
+
   /** A patch of a page streamed by 0.7.0, whose boundary is an element. */
   function applyElementBoundary(template: HTMLTemplateElement, id: string) {
     rootElement
@@ -108,6 +143,14 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
         outer.remove();
       }
       indexMarkers(content);
+      const parent = start.parentElement;
+      if (parent?.localName === 'table') {
+        tables.set(parent, `askr:${token.split(':')[0]}:rows`);
+      }
+      const rows = content.firstElementChild?.localName ?? 'tr';
+      let before: ChildNode = end;
+      // The body the parser made around pending rows.
+      let madeBody: Element | null = null;
       if (start.parentNode === end.parentNode) {
         while (start.nextSibling !== end) start.nextSibling!.remove();
       } else {
@@ -115,17 +158,16 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
         range.setEndBefore(end);
         range.deleteContents();
         range.setStart(template.content, 0);
+        const holder = end.parentElement;
+        if (holder?.localName === 'tbody') {
+          madeBody = holder;
+          if (rows !== 'tr') before = holder;
+        }
       }
-      const next = end.nextSibling as Element | null;
-      if (
-        content.firstElementChild?.localName === 'tr' &&
-        next?.localName === 'tbody' &&
-        end.parentElement?.localName === 'table'
-      ) {
-        next.prepend(content);
-      } else {
-        end.before(content);
-      }
+      before.before(content);
+      madeBody?.before(
+        document.createComment(`askr:${token.split(':')[0]}:rows`)
+      );
       start.remove();
       end.remove();
     } else if (elementBoundary) {
@@ -136,6 +178,7 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
     applied.add(id);
     applied.add(token);
   }
+  tables.forEach(groupRows);
   for (const id of applied) {
     for (const script of scripts.get(id) ?? []) script.remove();
   }

@@ -69,6 +69,7 @@ import {
   type RawTextElement,
 } from './escape';
 import { serializeHydrationRenderData } from './hydration-data';
+import { tableRowsMarker } from './deferred-patch';
 import {
   getChildNamespace,
   getElementNamespace,
@@ -104,6 +105,8 @@ interface ServerRender {
   openTags: string[] | null;
   /** Set while writing the direct children of an xmp, iframe, noembed or noframes. */
   rawParent: { tailLt: boolean } | null;
+  /** Set while writing the direct children of a `table`. */
+  table: { boundary: boolean } | null;
 }
 
 let current: ServerRender | null = null;
@@ -363,6 +366,8 @@ function renderDeferredBoundary(
   // in a text-only element as text.
   const marked =
     state().ctx.boundaryToken !== undefined && namespace !== 'text';
+  const table = state().table;
+  if (table && marked) table.boundary = true;
   if (marked) sink.write(`<!--askr:${boundary.id}-->`);
   renderValue(pending, sink);
   if (marked) sink.write(`<!--/askr:${boundary.id}-->`);
@@ -453,6 +458,9 @@ function renderElement(tag: string, props: Props, sink: SinkTarget): void {
   }
 
   const render = state();
+  if (tag === 'tr' && render.table?.boundary) {
+    sink.write(tableRowsMarker(render.ctx.boundaryToken!));
+  }
   const childrenBeforeAttrs =
     (props as Props & { [CHILDREN_BEFORE_ATTRS]?: unknown })[
       CHILDREN_BEFORE_ATTRS
@@ -559,6 +567,9 @@ function renderElement(tag: string, props: Props, sink: SinkTarget): void {
     namespace === 'html' && isParserRawTextElement(lower)
       ? { tailLt: false }
       : null;
+  const previousTable = render.table;
+  render.table =
+    namespace === 'html' && lower === 'table' ? { boundary: false } : null;
   try {
     withNamespace(
       getChildNamespace(parentNamespace, namespace, lower, elementProps),
@@ -576,6 +587,7 @@ function renderElement(tag: string, props: Props, sink: SinkTarget): void {
     );
   } finally {
     render.rawParent = previousRawParent;
+    render.table = previousTable;
     openTags?.pop();
     if (nextSelection) render.selectSelections.pop();
   }
@@ -925,6 +937,7 @@ function withServerRender<T>(ctx: RenderContext, fn: () => T): T {
     attributeRoots: new WeakSet(),
     openTags: isDevelopmentEnvironment() ? [] : null,
     rawParent: null,
+    table: null,
     referenceAttributes: new ReferenceAttributes(),
   };
   let result: T;

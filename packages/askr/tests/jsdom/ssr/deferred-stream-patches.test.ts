@@ -83,7 +83,7 @@ it('should apply a page streamed by 0.7.0, nested boundaries included', () => {
 it('should put rows into the tbody the parser made beside them', () => {
   const root = document.createElement('div');
   root.innerHTML =
-    '<table><!--askr:x:0--><!--/askr:x:0--><tbody><tr><td>static</td></tr></tbody></table>' +
+    '<table><!--askr:x:0--><!--/askr:x:0--><!--askr:x:rows--><tbody><tr><td>static</td></tr></tbody></table>' +
     '<template data-askr-deferred-patch="x:0"><tr><td>late</td></tr></template>';
   applyDeferredStreamPatches(root);
   expect(
