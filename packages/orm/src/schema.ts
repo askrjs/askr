@@ -1,6 +1,9 @@
 import { quoteIdentifier, toSnakeCase } from "./naming";
 
-/** Bidirectional converter between a column's stored (database) and application-facing value. */
+/**
+ * Bidirectional converter between a column's stored (database) and application-facing value.
+ * SQL NULL bypasses it: neither method receives `null`.
+ */
 export interface Codec<Database, Application> {
   readonly name: string;
   encode(value: Application): Database;

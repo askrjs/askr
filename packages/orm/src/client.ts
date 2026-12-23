@@ -6,6 +6,7 @@ import type {
   TelemetryOptions,
   TransactionOptions,
 } from "./adapter";
+import { decodeValue, encodeValue } from "./column-values";
 import { normalizeDatabaseError } from "./errors";
 import type { AnyTable, ColumnValue, InferInsert, InferKey, InferPatch, InferRow } from "./schema";
 import { quoteIdentifier } from "./naming";
@@ -95,16 +96,16 @@ function qualifiedTable(table: AnyTable): string {
   return `${quoteIdentifier(table.$schema)}.${quoteIdentifier(table.$name)}`;
 }
 
-function encode(column: AnyTable["$columns"][string], value: unknown): unknown {
-  return column.ast.codec ? column.ast.codec.encode(value) : value;
-}
-
-function decodeRow<T extends AnyTable>(table: T, row: Record<string, unknown>): InferRow<T> {
+function decodeRow<T extends AnyTable>(
+  table: T,
+  row: Record<string, unknown>,
+  sqlite: boolean,
+): InferRow<T> {
   return Object.freeze(
     Object.fromEntries(
       Object.entries(table.$columns).map(([property, column]) => [
         property,
-        column.ast.codec ? column.ast.codec.decode(row[column.ast.name]) : row[column.ast.name],
+        decodeValue(column, row[column.ast.name], sqlite),
       ]),
     ),
   ) as InferRow<T>;
@@ -132,6 +133,7 @@ function whereKey<T extends AnyTable>(
   table: T,
   key: PrimaryKeyInput<T>,
   start: number,
+  sqlite: boolean,
 ): { readonly text: string; readonly values: readonly unknown[] } {
   const entries = keyEntries(table, key);
   return {
@@ -141,7 +143,9 @@ function whereKey<T extends AnyTable>(
         return `${quoteIdentifier(column?.ast.name ?? property)} = $${start + index}`;
       })
       .join(" AND "),
-    values: entries.map(([property, value]) => encode(table.$columns[property]!, value)),
+    values: entries.map(([property, value]) =>
+      encodeValue(table.$columns[property]!, value, sqlite),
+    ),
   };
 }
 
@@ -200,6 +204,10 @@ export class TableClient<T extends AnyTable> {
     this.definition = definition;
   }
 
+  private get sqlite(): boolean {
+    return this.adapter.dialect === "sqlite";
+  }
+
   private query(): SelectQuery<InferRow<T>, References<T, T["$name"]>> {
     return tableQuery(this.adapter, this.definition);
   }
@@ -249,7 +257,7 @@ export class TableClient<T extends AnyTable> {
 
   /** Fetches a single row by primary key, or `null` if no row matches. */
   async get(key: PrimaryKeyInput<T>, options: QueryOptions = {}): Promise<InferRow<T> | null> {
-    const where = whereKey(this.definition, key, 1);
+    const where = whereKey(this.definition, key, 1, this.sqlite);
     const query = {
       text: `SELECT * FROM ${qualifiedTable(this.definition)} WHERE ${where.text} LIMIT 1`,
       values: where.values,
@@ -262,7 +270,7 @@ export class TableClient<T extends AnyTable> {
       `${this.definition.$name}.get`,
     );
     const row = result.rows[0];
-    return row ? decodeRow(this.definition, row) : null;
+    return row ? decodeRow(this.definition, row, this.sqlite) : null;
   }
 
   /** Inserts a single row. Pass `{ returning: "row" }` to get the inserted row back. */
@@ -288,7 +296,7 @@ export class TableClient<T extends AnyTable> {
       quoteIdentifier(this.definition.$columns[property]!.ast.name),
     );
     const values = entries.map(([property, value]) =>
-      encode(this.definition.$columns[property]!, value),
+      encodeValue(this.definition.$columns[property]!, value, this.sqlite),
     );
     const returning = options.returning === "row";
     const query = {
@@ -307,7 +315,7 @@ export class TableClient<T extends AnyTable> {
     if (!returning) return { rowsAffected: result.rowCount };
     const row = result.rows[0];
     if (!row) throw new Error("INSERT RETURNING did not return a row.");
-    return decodeRow(this.definition, row);
+    return decodeRow(this.definition, row, this.sqlite);
   }
 
   /**
@@ -349,13 +357,13 @@ export class TableClient<T extends AnyTable> {
     const entries = providedEntries(this.definition, patch);
     if (entries.length === 0) throw new Error("update requires a non-empty patch.");
     const values = entries.map(([property, value]) =>
-      encode(this.definition.$columns[property]!, value),
+      encodeValue(this.definition.$columns[property]!, value, this.sqlite),
     );
     const assignments = entries.map(([property], index) => {
       const column = this.definition.$columns[property]!;
       return `${quoteIdentifier(column.ast.name)} = $${index + 1}`;
     });
-    const where = whereKey(this.definition, key, values.length + 1);
+    const where = whereKey(this.definition, key, values.length + 1, this.sqlite);
     values.push(...where.values);
     const returning = options.returning === "row";
     const query = {
@@ -371,12 +379,12 @@ export class TableClient<T extends AnyTable> {
     );
     if (!returning) return { rowsAffected: result.rowCount };
     const row = result.rows[0];
-    return row ? decodeRow(this.definition, row) : null;
+    return row ? decodeRow(this.definition, row, this.sqlite) : null;
   }
 
   /** Deletes the row matching the primary key. */
   async delete(key: PrimaryKeyInput<T>, options: QueryOptions = {}): Promise<WriteResult> {
-    const where = whereKey(this.definition, key, 1);
+    const where = whereKey(this.definition, key, 1, this.sqlite);
     const result = await execute(
       this.adapter,
       {
@@ -439,7 +447,7 @@ export class TableClient<T extends AnyTable> {
     const effectiveChunkSize = effectiveBatchChunkSize(chunkSize, allProperties.length, operation);
     let rowsAffected = 0;
     const rows: InferRow<T>[] = [];
-    const sqlite = this.adapter.dialect === "sqlite";
+    const sqlite = this.sqlite;
     const write = async (
       connection: DatabaseAdapter,
       { rows: group, columns: properties }: ColumnRun,
@@ -469,7 +477,7 @@ export class TableClient<T extends AnyTable> {
         return `(${written
           .map((property) => {
             if (!Object.hasOwn(record, property)) return "DEFAULT";
-            values.push(encode(columnsByProperty[property]!, record[property]));
+            values.push(encodeValue(columnsByProperty[property]!, record[property], sqlite));
             return `$${values.length}`;
           })
           .join(", ")})`;
@@ -505,7 +513,7 @@ export class TableClient<T extends AnyTable> {
       rowsAffected += result.rowCount;
       if (!returning) return;
       if (!keyOnly || result.rows.length === group.length) {
-        rows.push(...result.rows.map((row) => decodeRow(this.definition, row)));
+        rows.push(...result.rows.map((row) => decodeRow(this.definition, row, sqlite)));
         return;
       }
       // Some rows were already stored. Read them instead of issuing an update that

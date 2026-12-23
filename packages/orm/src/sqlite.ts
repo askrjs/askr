@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setMaxListeners } from "node:events";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import type {
@@ -11,6 +12,7 @@ import type {
 import type { DatabaseToolingAdapter } from "./definition";
 import type { SqlQuery } from "./sql";
 import { rewritePlaceholders, sqliteSql } from "./placeholders";
+import { expectedOnAbort, SerialQueue } from "./serial-queue";
 
 /** Options accepted by {@link sqlite}. */
 export interface SqliteOptions {
@@ -19,13 +21,16 @@ export interface SqliteOptions {
 
 interface QueueContext {
   active: boolean;
+  /** Aborted when this level or an enclosing one is abandoned: its callback failed. */
+  readonly ended: AbortSignal;
+  readonly end: AbortController;
   readonly parent?: QueueContext | undefined;
   readonly adapter: SqliteAdapter;
-  readonly nestedQueue: SqliteQueue;
+  readonly nestedQueue: SerialQueue;
 }
 const context = new AsyncLocalStorage<QueueContext>();
 
-const sharedQueues = new Map<string, { queue: SqliteQueue; users: number }>();
+const sharedQueues = new Map<string, { queue: SerialQueue; users: number }>();
 
 function sqliteQuery(query: SqlQuery): SqlQuery {
   return rewritePlaceholders(query.text, query.values, { sqlite: true });
@@ -36,47 +41,40 @@ function bindings(query: SqlQuery): never[] {
   return [{}, ...query.values] as never[];
 }
 
-class SqliteQueue {
-  tail: Promise<void> = Promise.resolve();
-
-  async acquire(): Promise<() => void> {
-    let release!: () => void;
-    const next = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const previous = this.tail;
-    this.tail = previous.then(() => next);
-    await previous;
-    return release;
-  }
-
-  async run<T>(operation: () => Promise<T>): Promise<T> {
-    const release = await this.acquire();
-    try {
-      return await operation();
-    } finally {
-      release();
-    }
-  }
-}
-
 class SqliteAdapter implements DatabaseAdapter {
   readonly dialect = "sqlite";
   readonly identity: string;
-  private readonly queue: SqliteQueue;
+  private readonly queue: SerialQueue;
   private savepoint = 0;
   private closed = false;
   private databaseClosed = false;
+  /** Each entry reads one open stream to its end. */
+  private readonly streams = new Set<() => void>();
 
   constructor(
     private readonly database: DatabaseSync,
     identity: string,
-    queue = new SqliteQueue(),
+    queue = new SerialQueue(),
     private readonly releaseQueue = () => undefined,
   ) {
     this.identity = identity;
     this.queue = queue;
     database.exec("PRAGMA foreign_keys = ON");
+  }
+
+  /**
+   * The reason to refuse a call from a callback that is still running although its transaction
+   * was abandoned. Work left behind by a finished callback still runs on its own.
+   */
+  private abandoned(): { readonly reason: unknown } | undefined {
+    const owner = context.getStore();
+    if (owner?.adapter !== this || !owner.active || !owner.ended.aborted) return undefined;
+    return { reason: owner.ended.reason };
+  }
+
+  private assertNotAbandoned(): void {
+    const abandoned = this.abandoned();
+    if (abandoned) throw abandoned.reason;
   }
 
   private currentOwner(): QueueContext | undefined {
@@ -88,26 +86,26 @@ class SqliteAdapter implements DatabaseAdapter {
     return owner;
   }
 
-  private withOwner<T>(operation: () => Promise<T>, sharedQueue?: SqliteQueue): Promise<T> {
-    const nestedQueue = sharedQueue ?? new SqliteQueue();
-    const owner = {
-      adapter: this,
-      nestedQueue,
-      active: true,
-      parent: sharedQueue ? this.currentOwner() : undefined,
-    };
+  private withOwner<T>(operation: () => Promise<T>, sharedQueue?: SerialQueue): Promise<T> {
+    const nestedQueue = sharedQueue ?? new SerialQueue();
+    const parent = this.currentOwner();
+    const end = new AbortController();
+    const ended = parent ? AbortSignal.any([parent.ended, end.signal]) : end.signal;
+    setMaxListeners(0, ended);
+    const owner = { adapter: this, nestedQueue, active: true, parent, ended, end };
     return context.run(owner, async () => {
       try {
-        return await operation();
-      } finally {
+        const result = await operation();
         // A started savepoint must finish before its parent releases the connection.
-        if (!sharedQueue) {
-          let tail;
-          do {
-            tail = nestedQueue.tail;
-            await tail;
-          } while (tail !== nestedQueue.tail);
-        }
+        if (!sharedQueue) await nestedQueue.drained();
+        return result;
+      } catch (error) {
+        // A failed callback does not wait: whatever it started is refused from here on.
+        if (!sharedQueue)
+          end.abort(new Error("The transaction has ended because its callback failed."));
+        throw error;
+      } finally {
+        this.settleStreams();
         owner.active = false;
       }
     });
@@ -117,8 +115,17 @@ class SqliteAdapter implements DatabaseAdapter {
     if (this.closed) throw new Error("SQLite database is closed.");
   }
 
+  /**
+   * Reads every open stream into memory before the connection is used again. SQLite leaves the
+   * rows of a query undefined when the same connection writes while it is being read.
+   */
+  private settleStreams(): void {
+    for (const settle of this.streams) settle();
+  }
+
   private closeDatabase(): void {
     if (this.databaseClosed) return;
+    this.settleStreams();
     this.database.close();
     this.databaseClosed = true;
     this.releaseQueue();
@@ -142,6 +149,7 @@ class SqliteAdapter implements DatabaseAdapter {
 
   private perform<Row>(query: SqlQuery): ExecutionResult<Row> {
     this.assertOpen();
+    this.settleStreams();
     const compiled = sqliteQuery(query);
     const statement = this.database.prepare(compiled.text);
     if (statement.columns().length > 0) {
@@ -154,6 +162,8 @@ class SqliteAdapter implements DatabaseAdapter {
 
   execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) return Promise.reject(options.signal.reason);
+    const abandoned = this.abandoned();
+    if (abandoned) return Promise.reject(abandoned.reason);
     if (this.currentOwner()) return Promise.resolve(this.perform<Row>(query));
     return this.queue.run(async () => {
       if (options.signal?.aborted) throw options.signal.reason;
@@ -162,9 +172,11 @@ class SqliteAdapter implements DatabaseAdapter {
   }
 
   async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
+    this.assertNotAbandoned();
     const perform = () => {
       this.assertOpen();
       if (options.signal?.aborted) throw options.signal.reason;
+      this.settleStreams();
       this.database.exec(sqliteSql(sql));
     };
     if (this.currentOwner()) perform();
@@ -172,33 +184,84 @@ class SqliteAdapter implements DatabaseAdapter {
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
-    let release = this.currentOwner() ? undefined : await this.queue.acquire();
+    this.assertNotAbandoned();
+    const owner = this.currentOwner();
+    const release = owner ? undefined : await this.queue.acquire();
+    let cursor: Iterator<unknown> | undefined;
+    let rows: unknown[] = [];
+    let position = 0;
+    let ended = false;
+    let failure: { readonly error: unknown } | undefined;
+    const end = () => {
+      ended = true;
+      this.streams.delete(settle);
+      release?.();
+    };
+    const pull = () => {
+      try {
+        const part = cursor!.next();
+        if (part.done) end();
+        else rows.push(part.value);
+      } catch (error) {
+        failure = { error };
+        end();
+      }
+    };
+    const settle = () => {
+      while (!ended && !options.signal?.aborted) pull();
+      if (ended) return;
+      failure = { error: options.signal?.reason };
+      cursor?.return?.();
+      end();
+    };
     try {
       this.assertOpen();
       const compiled = sqliteQuery(query);
       const statement = this.database.prepare(compiled.text);
-      for (const row of statement.iterate(...bindings(compiled))) {
+      cursor = statement.iterate(...bindings(compiled));
+      this.streams.add(settle);
+      if (release) this.queue.onWaiter(settle);
+      while (true) {
+        if (position === rows.length) {
+          rows = [];
+          position = 0;
+          if (!ended) pull();
+        }
+        if (position === rows.length) {
+          if (failure) throw failure.error;
+          return;
+        }
         if (options.signal?.aborted) throw options.signal.reason;
-        yield row as Row;
-        // A root iterator can be resumed after the transaction that opened it.
-        if (!release && !this.currentOwner()) release = await this.queue.acquire();
+        owner?.ended.throwIfAborted();
+        yield rows[position++] as Row;
       }
     } finally {
-      release?.();
+      if (!ended) {
+        cursor?.return?.();
+        end();
+      }
     }
   }
 
   transaction<T>(
     callback: (adapter: DatabaseAdapter) => Promise<T>,
-    _options?: TransactionOptions,
+    options?: TransactionOptions,
   ): Promise<T> {
+    const abandoned = this.abandoned();
+    if (abandoned) return Promise.reject(abandoned.reason);
     const current = this.currentOwner();
     if (current) {
-      return current.nestedQueue
-        .run(async () =>
-          this.currentOwner() ? { result: await this.nested(callback) } : undefined,
-        )
-        .then((completed) => (completed ? completed.result : this.transaction(callback)));
+      const signal = options?.signal
+        ? AbortSignal.any([options.signal, current.ended])
+        : current.ended;
+      return expectedOnAbort(current.ended, () =>
+        current.nestedQueue
+          .run(async () => {
+            current.ended.throwIfAborted();
+            return this.currentOwner() ? { result: await this.nested(callback) } : undefined;
+          }, signal)
+          .then((completed) => (completed ? completed.result : this.transaction(callback))),
+      );
     }
     return this.queue.run(async () => {
       this.assertOpen();
@@ -233,15 +296,21 @@ class SqliteAdapter implements DatabaseAdapter {
 
   private async nested<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {
     this.assertOpen();
+    this.settleStreams();
     const name = `askr_${++this.savepoint}`;
+    const parent = this.currentOwner();
     this.database.exec(`SAVEPOINT ${name}`);
     try {
       const result = await this.withOwner(() => callback(this));
+      parent?.ended.throwIfAborted();
       this.database.exec(`RELEASE SAVEPOINT ${name}`);
       return result;
     } catch (error) {
-      this.bestEffortExec(`ROLLBACK TO SAVEPOINT ${name}`);
-      this.bestEffortExec(`RELEASE SAVEPOINT ${name}`);
+      // An abandoned level was already rolled back with its parent.
+      if (!parent?.ended.aborted) {
+        this.bestEffortExec(`ROLLBACK TO SAVEPOINT ${name}`);
+        this.bestEffortExec(`RELEASE SAVEPOINT ${name}`);
+      }
       throw error;
     }
   }
@@ -363,7 +432,7 @@ export function sqlite(options: SqliteOptions = {}): DatabaseDriver {
     async open() {
       const database = new DatabaseSync(filename);
       if (identity === ":memory:") return new SqliteAdapter(database, identity);
-      const shared = sharedQueues.get(identity) ?? { queue: new SqliteQueue(), users: 0 };
+      const shared = sharedQueues.get(identity) ?? { queue: new SerialQueue(), users: 0 };
       shared.users += 1;
       sharedQueues.set(identity, shared);
       let released = false;

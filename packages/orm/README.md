@@ -68,6 +68,28 @@ const search = `%${escapeLikePattern(userInput)}%`;
 const matches = await db.users.where(({ users }) => like(users.email, search)).execute();
 ```
 
+A column codec never receives `null`: NULL is written and read as `null`.
+
+A `json` or `jsonb` column takes any JSON value on both databases: the ORM
+serializes it, so a string is stored as a JSON string, not parsed as JSON text,
+and `null` writes SQL NULL. A `bigint` is written as a JSON number with all its
+digits, and reads back as a `number`. A `NaN` or infinity as the whole value is
+rejected; inside an object or array it is written as `null`, as `JSON.stringify`
+does.
+SQLite stores the text and the ORM parses it when the
+column is read; text that is not JSON is returned as it is.
+
+A codec on a JSON column exchanges different database values with each driver.
+On PostgreSQL `decode` receives the parsed value, and `encode` may return a JSON
+value or text it serialized itself (a returned string is read as JSON text). On
+SQLite `decode` receives the stored text and `encode` must return that text. To
+use one codec with both, encode with `JSON.stringify` and parse in `decode` only
+when the value is a string.
+
+Values in predicates, `sql` templates and registered queries are bound as given
+and their results are not parsed, so pass `JSON.stringify(value)` when comparing
+a JSON column.
+
 Writes treat `undefined` as omitted; pass `null` to write NULL. An upsert that
 finds an existing row leaves its omitted columns unchanged. `upsertMany()` groups
 neighboring rows that set the same columns into one statement, so order mixed
@@ -77,7 +99,21 @@ Composite primary keys accept only key objects; single-column keys also accept
 their scalar value. Writes return status by default. Ordinary promises are the
 non-atomic coordination mechanism; use `db.transaction(...)` when operations
 must be atomic. Nested transactions use savepoints, and a transaction client
-throws after its callback completes. PostgreSQL aborts a transaction when a
+throws after its callback completes. Sibling nested transactions run one after
+the other, so one that waits for a later sibling to do something never finishes.
+Statements and streams do not queue: inside a nested callback use the nested
+client, because a statement on the outer client belongs to the open savepoint and
+is rolled back with it. A nested transaction still waiting for its turn rejects
+when its `signal` aborts.
+
+A callback that resolves commits or releases only after the nested transactions
+it started have finished, so their writes stay inside; one that never settles
+keeps the transaction open. A callback that rejects does not wait: it rolls back
+at once and rejects with its own error, and later statements from nested
+callbacks that are still running, and nested transactions still queued, reject
+because the transaction has ended.
+
+PostgreSQL aborts a transaction when a
 statement in it fails, so catching that error does not save the transaction:
 `transaction()` rejects with the statement error as its `cause`. Run a statement
 that may fail in a nested transaction to continue after it. If rollback cleanup itself fails, the
@@ -94,6 +130,23 @@ Read builders are immutable and parameterized, support typed projections and
 joins, and expose preparation, streaming, and `toSQL()`. Dynamic identifiers
 must use the identifier API; arbitrary SQL requires the explicit unsafe
 boundary.
+
+### Queries while a stream is open
+
+You can query, write and open transactions inside `for await` over `stream()`.
+A stream reads rows as you consume them only while nothing else needs its
+connection. When something does, the ORM first reads all remaining rows into
+memory, then runs the other operation. The stream still yields the rows it
+selected, and does not see the later writes.
+
+A connection is needed by any statement in the same PostgreSQL transaction or
+session, by any statement on a SQLite connection (also from unrelated callers),
+and, outside a transaction on PostgreSQL, by a request that finds the pool
+exhausted. In these cases memory grows with the number of unread rows, as it does
+with `execute()`. To keep memory bounded for a large result, read it in pages
+with `limit()` and a key predicate. As a guide, one query at the start of a
+200,000-row stream of short rows holds about 60 MiB on SQLite and 25 MiB on
+PostgreSQL, against under 1 MiB without the query.
 
 ## Tooling and migrations
 

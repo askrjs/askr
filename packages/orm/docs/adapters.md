@@ -13,12 +13,16 @@ The runtime and tooling adapters are deliberately separate.
   a migration boundary; ordinary execute still returns one query result.
 - `transaction` owns `BEGIN`, isolation/read-only settings, commit, and
   rollback. It must reject when the database rolls back instead of committing;
-  PostgreSQL answers `COMMIT` with `ROLLBACK` after a failed statement.
+  PostgreSQL answers `COMMIT` with `ROLLBACK` after a failed statement. Sibling
+  nested transactions on one connection must not overlap: a savepoint rollback
+  would remove a sibling's work.
 - `session` pins a physical database session.
 - `migrationLock` holds the dialect lock for the full plan and apply operation:
   PostgreSQL uses an advisory lock and SQLite uses its serialized connection.
 - `stream` is optional. Calling `.stream()` fails clearly when the adapter does
-  not provide a cursor-backed implementation.
+  not provide a cursor-backed implementation. A query issued while a stream is
+  open must not wait for the stream's consumer. The built-in adapters read the
+  remaining rows into memory first.
 - `close` is optional and idempotent.
 
 An adapter must pass values to the driver separately from SQL text and never

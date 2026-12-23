@@ -8,12 +8,26 @@
 
 ### Behavior changes
 
+- Read the rest of a stream into memory when a query needs its connection. This includes a read inside a SQLite transaction, which previously did not buffer the stream.
+- Reject `NaN` and infinity as the value of a SQLite `json` column. They were stored as NULL and as text.
+- Roll back at once when a transaction callback rejects, on both databases: nested callbacks still running can no longer use their transaction (the root client still works), and queued nested transactions reject.
+- Run sibling nested PostgreSQL transactions one after the other, as SQLite already did, and wait for nested transactions before committing the outer one. A nested transaction that waits for a later sibling to do something no longer finishes.
+- Read SQLite `json` text that an earlier version stored as a string, such as `"123"`, `"true"` or `"null"`, as the number, boolean or `null` it spells. When upgrading, rewrite rows that must stay strings, for example with `UPDATE t SET c = json_quote(c) WHERE ...`.
+- Parse SQLite `json` columns without a codec when reading them, and serialize what you write to them. Code that stringified or parsed these values itself should stop. A codec on such a column still receives the stored text.
+- Serialize what you write to a PostgreSQL `json` or `jsonb` column without a codec. A string that already holds JSON is now stored as a JSON string; pass the value itself instead.
 - Treat `undefined` as omitted in `insert`, `insertMany`, `update`, `upsert` and `upsertMany`. It previously wrote NULL. Pass `null` to write NULL.
 - Keep the columns an `upsertMany` row leaves out. Rows with different columns previously reset them to their defaults. Such a chunk now runs one statement per run of matching rows, in a transaction.
 
 ### Fixed
 
+- Keep the process running when PostgreSQL ends a new connection at once, and reject the call that was waiting for it.
+- Reject work waiting on a PostgreSQL connection that is lost while a stream is open, and return the pool to service. It waited for ever.
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.
+- Run a query issued while a stream is open, such as one inside `for await`, instead of hanging. The stream first reads its remaining rows into memory when the connection is needed.
+- Keep the rows of a nested transaction when a sibling nested transaction fails on PostgreSQL. A nested transaction waiting for its turn now honors its abort signal on both databases.
+- Store arrays, strings and every other JSON value in PostgreSQL `json` and `jsonb` columns. An empty array was stored as `{}`.
+- Store and read JSON values in SQLite `json` columns. Objects and arrays could not be written, and reads returned the stored text.
+- Stop passing `null` to column codecs. `get()` and `returning` no longer decode a NULL column, and writing `null` no longer calls `encode`.
 - Keep the process running when an idle pooled PostgreSQL connection fails.
 - Reject an object value that SQLite cannot bind. As the first value of a statement it was read as named parameters, which could shift the other values into the wrong columns.
 - Accept `preparedName` for a bulk write that needs several statements, by running those without a name.
