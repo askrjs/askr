@@ -174,3 +174,19 @@ await stats.getKvStats();
 The main generated entry still exports `api` and `createApiClient` with every
 operation. Regenerate after renaming or removing groups to update the owned
 output tree.
+
+## Extra keys on open objects
+
+For an object that accepts keys it does not declare, through
+`additionalProperties: true` or by leaving it out, the generated type has no
+index signature, because one would turn a misspelled property name into
+`unknown` instead of an error. TypeScript therefore refuses an object literal
+with an extra key, although the schema and the server accept it. To send one,
+put the object in a variable first, which TypeScript does not check for extra
+keys, or set `additionalProperties` to a schema so that the type gets an index
+signature.
+
+```ts
+const body = { name: "Ada", nickname: "A" };
+await client.createUser({ body });
+```
