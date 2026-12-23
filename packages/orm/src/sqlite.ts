@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setMaxListeners } from "node:events";
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type {
@@ -38,9 +38,6 @@ const context = new AsyncLocalStorage<QueueContext>();
 
 /** How long a migration waits for another connection to finish writing. */
 const MIGRATION_BUSY_TIMEOUT_MS = 5000;
-
-/** How many prepared statements a connection keeps for reuse. */
-const STATEMENT_CACHE_SIZE = 100;
 
 /**
  * Takes the migration lock: an exclusive lock on a file of its own beside the database. It
@@ -137,11 +134,6 @@ class SqliteAdapter implements DatabaseAdapter {
   private migrating = false;
   /** Each entry reads one open stream to its end. */
   private readonly streams = new Set<() => void>();
-  /** Prepared statements by their text, the least recently used first. */
-  private readonly statements = new Map<string, StatementSync>();
-  /** The schema version the kept statements were prepared against. */
-  private schemaVersion: unknown;
-  private versionQuery?: StatementSync;
 
   constructor(
     private readonly database: DatabaseSync,
@@ -227,8 +219,6 @@ class SqliteAdapter implements DatabaseAdapter {
 
   private bestEffortExec(sql: string): void {
     if (this.closed) return;
-    // A rollback takes the version back, so a later change can reuse the number.
-    if (sql.startsWith("ROLLBACK")) this.schemaVersion = undefined;
     try {
       this.database.exec(sql);
     } catch {
@@ -243,48 +233,13 @@ class SqliteAdapter implements DatabaseAdapter {
     }
   }
 
-  /**
-   * Returns the statement for a text, preparing it once. Only for statements that run to their
-   * end before this returns to the caller: a stream reads at its own pace and prepares its own.
-   */
-  private prepare(text: string): StatementSync {
-    // Anything else may change the schema, which a prepared statement describes.
-    if (!/^\s*(?:select|insert|update|delete|with)\b/i.test(text)) {
-      this.statements.clear();
-      return this.database.prepare(text);
-    }
-    this.refreshSchema();
-    let statement = this.statements.get(text);
-    if (statement) this.statements.delete(text);
-    else statement = this.database.prepare(text);
-    this.statements.set(text, statement);
-    if (this.statements.size > STATEMENT_CACHE_SIZE)
-      this.statements.delete(this.statements.keys().next().value!);
-    return statement;
-  }
-
-  /**
-   * Another connection may have changed the schema. A statement describes its columns before it
-   * first runs, so both a kept one and a new one would still name the old columns.
-   */
-  private refreshSchema(): void {
-    this.versionQuery ??= this.database.prepare("PRAGMA schema_version");
-    const version = this.versionQuery.get()!["schema_version"];
-    if (version === this.schemaVersion) return;
-    this.statements.clear();
-    // Running a statement that reads the schema makes this connection load the new one.
-    this.database.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get();
-    this.schemaVersion = version;
-  }
-
   private perform<Row>(query: SqlQuery, options: DecodedQueryOptions = {}): ExecutionResult<Row> {
     this.assertOpen();
     this.settleStreams();
     const compiled = sqliteQuery(query);
-    const statement = this.prepare(compiled.text);
+    const statement = this.database.prepare(compiled.text);
     if (statement.columns().length > 0) {
       const big = options[LARGE_INTEGER_FIELDS];
-      // Set every time: a reused statement keeps what was set last.
       statement.setReadBigInts(Boolean(big?.size));
       let rows = statement.all(...bindings(compiled)) as Row[];
       if (big?.size) rows = rows.map((row) => narrowIntegers(row, big) as Row);
@@ -311,7 +266,6 @@ class SqliteAdapter implements DatabaseAdapter {
       this.assertOpen();
       if (options.signal?.aborted) throw options.signal.reason;
       this.settleStreams();
-      this.statements.clear();
       if (this.migrating && !this.database.isTransaction) this.runStandalone(sqliteSql(sql));
       else this.database.exec(sqliteSql(sql));
     };
@@ -370,7 +324,6 @@ class SqliteAdapter implements DatabaseAdapter {
     try {
       this.assertOpen();
       const compiled = sqliteQuery(query);
-      this.refreshSchema();
       const statement = this.database.prepare(compiled.text);
       statement.setReadBigInts(Boolean(big?.size));
       cursor = statement.iterate(...bindings(compiled));

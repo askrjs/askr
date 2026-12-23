@@ -183,6 +183,44 @@ describe("SQLite migration runners", { timeout: 120_000 }, () => {
     expect(count(file)).toBe(2);
   });
 
+  it.each(["delete", "wal"] as const)(
+    "waits for another process's write in a transaction and a migration (%s journal)",
+    async (journal) => {
+      const file = createDatabase(`waits-${journal}.sqlite`, journal);
+      const migrating = await runner(file, manifest([INCREMENT, true]));
+      const { adapter } = migrating;
+      await adapter.execute({ text: "PRAGMA busy_timeout = 5000", values: [] });
+      const writing = async () => {
+        const writer = fork(
+          path.join(import.meta.dirname, "fixtures/sqlite-writer.fixture.ts"),
+          [file],
+          {
+            execArgv: ["--import", "tsx"],
+            stdio: ["ignore", "inherit", "inherit", "ipc"],
+          },
+        );
+        children.push(writer);
+        await next(writer, "writing");
+      };
+      const increment = (tx: DatabaseAdapter) => tx.execute({ text: INCREMENT, values: [] });
+      const writes: (() => Promise<unknown>)[] = [
+        () => adapter.transaction(increment),
+        () =>
+          adapter.transaction(async (tx) => {
+            await tx.transaction(async () => undefined, { readOnly: true });
+            await increment(tx);
+          }),
+        () => migrating.apply(),
+      ];
+      for (const write of writes) {
+        await writing();
+        await settlesWithin(write(), 15_000);
+      }
+      // Each of the three writers and each of the three writes added one.
+      expect(count(file)).toBe(6);
+    },
+  );
+
   it("never runs a migration that is already recorded as applied", async () => {
     const file = createDatabase("recorded.sqlite");
     const migrations = manifest([INCREMENT, true], [INCREMENT, false]);

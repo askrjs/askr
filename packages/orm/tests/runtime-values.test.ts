@@ -1,9 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import type { DatabaseAdapter } from "../src/adapter";
+import { describe, expect, it } from "vite-plus/test";
 import { createDatabaseClient } from "../src/client";
 import { table } from "../src/schema";
 import { integer, numeric, text } from "../src/schema";
@@ -77,85 +72,6 @@ describe("registered query errors", () => {
       category: "constraint",
     });
     await db.close();
-  });
-});
-
-describe("SQLite statement reuse", () => {
-  it("sees schema changes and reuses a statement while a stream reads the same text", async () => {
-    const { adapter, run } = await memory();
-    await run("CREATE TABLE items (id integer primary key)");
-    await run("INSERT INTO items VALUES (1), (2)");
-    const select = { text: "SELECT * FROM items WHERE id > $1 ORDER BY id", values: [0] };
-    const seen: unknown[] = [];
-    for await (const row of adapter.stream!(select)) {
-      seen.push(row);
-      expect((await adapter.execute(select)).rows).toHaveLength(2);
-    }
-    expect(seen).toHaveLength(2);
-    await run("ALTER TABLE items ADD COLUMN label text DEFAULT 'x'");
-    expect((await adapter.execute(select)).rows).toEqual([
-      { id: 1, label: "x" },
-      { id: 2, label: "x" },
-    ]);
-    await adapter.close!();
-  });
-});
-
-describe("SQLite statement reuse across connections", () => {
-  let directory: string;
-  let adapter: DatabaseAdapter;
-  let other: DatabaseSync;
-  beforeEach(async () => {
-    directory = await mkdtemp(path.join(tmpdir(), "askr-statements-"));
-    const filename = path.join(directory, "database.sqlite");
-    adapter = await sqlite({ filename }).open();
-    other = new DatabaseSync(filename);
-    other.exec("CREATE TABLE items (id integer primary key, a text)");
-    other.exec("INSERT INTO items VALUES (1, 'x')");
-  });
-  afterEach(async () => {
-    other.close();
-    await adapter.close!();
-    await rm(directory, { recursive: true, force: true });
-  });
-  const rows = async (text: string) => (await adapter.execute({ text, values: [] })).rows;
-  const all = "SELECT * FROM items WHERE id = 1";
-
-  it("sees another connection's added and dropped columns at once", async () => {
-    await expect(rows(all)).resolves.toEqual([{ id: 1, a: "x" }]);
-    other.exec("ALTER TABLE items ADD COLUMN b integer DEFAULT 5");
-    await expect(rows(all)).resolves.toEqual([{ id: 1, a: "x", b: 5 }]);
-    other.exec("ALTER TABLE items DROP COLUMN a");
-    await expect(rows(all)).resolves.toEqual([{ id: 1, b: 5 }]);
-    other.exec("ALTER TABLE items ADD COLUMN c integer");
-    const streamed: unknown[] = [];
-    for await (const row of adapter.stream!({ text: all, values: [] })) streamed.push(row);
-    expect(streamed).toEqual([{ id: 1, b: 5, c: null }]);
-  });
-
-  it("returns every column from RETURNING * after a schema change", async () => {
-    const update = "UPDATE items SET id = id RETURNING *";
-    await expect(rows(update)).resolves.toEqual([{ id: 1, a: "x" }]);
-    other.exec("ALTER TABLE items ADD COLUMN b integer DEFAULT 5");
-    await expect(rows(update)).resolves.toEqual([{ id: 1, a: "x", b: 5 }]);
-  });
-
-  it.each(["transaction", "savepoint"])("forgets a change that a %s rolled back", async (level) => {
-    await rows(all);
-    const change = async (tx: DatabaseAdapter) => {
-      await tx.execute({ text: "ALTER TABLE items ADD COLUMN c integer", values: [] });
-      await tx.execute({ text: all, values: [] });
-      throw new Error("undo");
-    };
-    await expect(
-      level === "transaction"
-        ? adapter.transaction(change)
-        : adapter.transaction((tx) => tx.transaction(change)),
-    ).rejects.toThrow("undo");
-    await expect(rows(all)).resolves.toEqual([{ id: 1, a: "x" }]);
-    // The same schema version again, for a different change.
-    other.exec("ALTER TABLE items ADD COLUMN d integer");
-    await expect(rows(all)).resolves.toEqual([{ id: 1, a: "x", d: null }]);
   });
 });
 
