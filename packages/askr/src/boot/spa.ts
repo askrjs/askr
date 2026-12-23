@@ -166,12 +166,13 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
         cspNonce: config.cspNonce,
       }
     );
+    // A session change during the mount restarts the boot, app or no app.
+    boot.assertCurrent();
     // `cleanupApp` took the app down while it was mounting.
     if (getAppRoot(rootElement) !== app) {
       releaseSessionDataRuntime(dataRuntime);
       return;
     }
-    boot.assertCurrent();
     if (resolved?.kind === 'render' && isRouteErrorResult(resolved))
       setRootRendersRouteError(app, true);
     await registerAppNavigation(rootElement, path, {

@@ -309,8 +309,11 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
         })
       );
     };
+    // A session change restarts the boot instead, app or no app.
     const cleanedUp = () =>
-      mounted !== undefined && getAppRoot(rootElement) !== mounted;
+      mounted !== undefined &&
+      !boot.stale() &&
+      getAppRoot(rootElement) !== mounted;
     const abandonCleanedUpApp = () => {
       interactionReplay.abort();
       releaseSessionDataRuntime(dataRuntime);
@@ -355,6 +358,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
         verifyClientMarkup = async () => {
           // Let the work the hydration commit scheduled settle first.
           await Promise.resolve();
+          if (cleanedUp()) return;
           // A renderer divergence differs from the server markup both when the
           // hydration commit finishes and after the work it scheduled (error
           // boundary fallbacks, portal retirement) settles. Matching at either
@@ -411,6 +415,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
         if (cleanedUp()) return abandonCleanedUpApp();
         if (!rootElement.querySelector('[data-skip-hydrate]')) {
           await verifyClientMarkup?.();
+          if (cleanedUp()) return abandonCleanedUpApp();
         }
         boot.assertCurrent();
         interactionReplay.complete();
@@ -435,6 +440,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
     finishCommit(flushSync);
     if (cleanedUp()) return abandonCleanedUpApp();
     await verifyClientMarkup?.();
+    if (cleanedUp()) return abandonCleanedUpApp();
     boot.assertCurrent();
     interactionReplay.complete();
     boot.assertCurrent();

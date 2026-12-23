@@ -1,10 +1,29 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
 import { getSignal } from '../../../src';
-import { cleanupApp, createSPA, hasApp, hydrateSPA } from '../../../src/boot';
+import {
+  cleanupApp,
+  createIsland,
+  createSPA,
+  hasApp,
+  hydrateSPA,
+} from '../../../src/boot';
 import { task } from '../../../src/resources';
 import { renderToString } from '../../../src/ssr';
 import { createTestContainer } from '../../../test-utils/render/test-renderer';
 import { routeRegistryFromTable } from '../../router-test-utils';
+
+const EXECUTION_MODEL_KEY = Symbol.for('__ASKR_EXECUTION_MODEL__');
+
+function resetExecutionModel(): void {
+  delete (globalThis as Record<symbol, unknown>)[EXECUTION_MODEL_KEY];
+}
 
 let target: Element;
 
@@ -29,6 +48,13 @@ const fromConnected = () => (
     <x-app-leaver />
     <p>after</p>
   </div>
+);
+const fromMicrotask = () => (
+  <p
+    ref={(el: Element | null) => el && queueMicrotask(() => cleanupApp(target))}
+  >
+    a
+  </p>
 );
 const fromTask = () => {
   task(() => cleanupApp(target));
@@ -91,6 +117,7 @@ describe('cleanupApp while an app mounts', () => {
     ['a focus handler', fromFocus, {}],
     ['a task', fromTask, {}],
     ['a ref, verifying markup', fromRef, { verifyMarkup: true }],
+    ['a microtask, verifying markup', fromMicrotask, { verifyMarkup: true }],
     ['a ref, hydrating when idle', fromRef, { deferUntilIdle: true }],
     ['a ref, deferring below the fold', fromRef, { deferBelowFold: true }],
   ])(
@@ -117,5 +144,51 @@ describe('cleanupApp while an app mounts', () => {
     });
 
     expect(container.textContent).toBe('again');
+  });
+
+  it('should resolve hydrateSPA when called from onMismatch', async () => {
+    // Only the server serializer sees this: a ref changes what the client left.
+    const registry = app(() => (
+      <p
+        ref={(el: Element | null) => {
+          el?.replaceChildren('client');
+        }}
+      >
+        server
+      </p>
+    ));
+    container.innerHTML = renderToString({ url: '/', registry });
+    log = [];
+    const onMismatch = vi.fn(() => {
+      cleanupApp(container);
+      return 'continue' as const;
+    });
+
+    await hydrateSPA({
+      root: container,
+      registry,
+      hydrate: { verifyMarkup: true, onMismatch },
+    });
+
+    expect(onMismatch).toHaveBeenCalled();
+    expectNothingLeft();
+  });
+
+  it('should release the routes when the first render cleans up and fails', async () => {
+    await createSPA({
+      root: container,
+      registry: app(() => {
+        cleanupApp(container);
+        throw new Error('render failed');
+      }),
+    }).catch(() => {});
+    await createSPA({ root: container, registry: app(() => <p>a</p>) });
+    cleanupApp(container);
+
+    // An island may only mount when no route table is left.
+    resetExecutionModel();
+    createIsland({ root: container, component: () => <p>island</p> });
+    expect(container.textContent).toBe('island');
+    cleanupApp(container);
   });
 });

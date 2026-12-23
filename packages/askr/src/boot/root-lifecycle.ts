@@ -143,7 +143,7 @@ function whileCommitting(
     work();
   } finally {
     app.committing = nested;
-    if (!nested && app.disposeRequested) {
+    if (!nested && app.disposeRequested && appRoots.get(app.element) === app) {
       // Route state is released with the last routed app, mounted or not yet.
       if (routed && !app.routed) {
         app.routed = true;
