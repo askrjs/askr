@@ -30,7 +30,6 @@ import {
 } from './collection-invalidation';
 import {
   createReadableSource,
-  isAbortError,
   isCurrentAsyncOperation,
   normalizeAsyncDataError,
   notifySource,
@@ -463,7 +462,9 @@ export class QueryCell<T> {
         return;
       }
 
-      if (isAbortError(error, controller.signal)) {
+      // Only this cell's own cancellation is not a failure: a fetch can reject
+      // with an AbortError of its own, such as from a timeout.
+      if (controller.signal.aborted) {
         this.setState(
           hasData
             ? staleQueryState(this.state.data, 'aborted')

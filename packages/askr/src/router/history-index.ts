@@ -11,6 +11,7 @@ let landedIndex: number | undefined;
 let renderedIndex: number | undefined;
 let pendingReturnIndex: number | undefined;
 let historyIndexInitialized = false;
+let traversalUnrendered = false;
 let browserHistoryPosition: number | undefined;
 
 function currentBrowserHistoryPosition(): number | undefined {
@@ -53,6 +54,7 @@ export function nextHistoryIndex(mode: 'push' | 'replace'): number | undefined {
 /** Record that the entry at `index` is active and its page rendered. */
 export function commitHistoryIndex(index: number | undefined): void {
   landedIndex = renderedIndex = index;
+  traversalUnrendered = false;
   browserHistoryPosition = currentBrowserHistoryPosition();
 }
 
@@ -80,6 +82,7 @@ export function landOnHistoryEntry(
     stampActiveEntry(state, index);
   }
   landedIndex = index;
+  traversalUnrendered = true;
   browserHistoryPosition = position;
   return index;
 }
@@ -111,6 +114,17 @@ export function resetHistoryIndex(): void {
   landedIndex = renderedIndex = pendingReturnIndex = undefined;
   browserHistoryPosition = undefined;
   historyIndexInitialized = false;
+  traversalUnrendered = false;
+}
+
+/** Whether the browser is on a traversed entry whose page is not rendered yet. */
+export function isTraversalUnrendered(): boolean {
+  return traversalUnrendered;
+}
+
+/** The page of the traversed entry is in the document, or was taken out again. */
+export function setTraversalUnrendered(unrendered: boolean): void {
+  traversalUnrendered = unrendered;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   saveScrollPosition,
 } from './navigation-scroll';
 import { publishLocation } from './route-query';
+import { currentRouteLocationState } from './activity';
 import {
   runNavigationCommit,
   shouldUseViewTransition,
@@ -29,11 +30,18 @@ import {
 import { loadDocument, reloadDocument } from './document-navigation';
 import {
   commitHistoryIndex,
+  isTraversalUnrendered,
   nextHistoryIndex,
   returnToRenderedHistoryEntry,
 } from './history-index';
-import { isStaleRouteRequest } from './navigation-request';
-import { commitNavigationRoots } from './navigation-commit';
+import {
+  getCurrentRouteRequestId,
+  isStaleRouteRequest,
+} from './navigation-request';
+import {
+  commitNavigationRoots,
+  getRenderedRevision,
+} from './navigation-commit';
 import { createNavigationTarget } from './navigation-resolution';
 import { requestsReplace } from './policy';
 import {
@@ -62,16 +70,14 @@ export { resolveNavigationTargetsForApps } from './navigation-resolution';
 
 /**
  * A committed route that rendered cached loader data refreshes in place once
- * the background request settles. Any newer navigation request, or a replaced
- * app owner, makes the refresh obsolete; the cache is already up to date for
- * the next visit.
+ * the background request settles. Another render of the app's route, or a
+ * replaced app owner, makes the refresh obsolete; the cache is already up to
+ * date for the next visit. A query or fragment change keeps the page, so the
+ * refresh applies to it, and so does a navigation that is still resolving.
  */
 function scheduleRevalidationRefresh(
-  requestId: number,
-  pathname: string,
   href: string,
-  targets: readonly AppNavigationTarget[],
-  locationState: { hasState: boolean; state: unknown }
+  targets: readonly AppNavigationTarget[]
 ): void {
   for (const target of targets) {
     const resolved = target.resolved;
@@ -82,11 +88,14 @@ function scheduleRevalidationRefresh(
     if (getCurrentHref() !== href) continue;
     // The committed root's runtime owns the refresh; a replaced one does not.
     const committed = target.app.instance.appRuntime;
+    const revision = getRenderedRevision(target.app);
+    const isObsolete = () =>
+      target.app.instance.appRuntime !== committed ||
+      getRenderedRevision(target.app) !== revision ||
+      !isRouteRevalidationCurrent(resolved);
     void revalidation.then(
       async (values) => {
-        if (isStaleRouteRequest(requestId)) return;
-        if (target.app.instance.appRuntime !== committed) return;
-        if (!isRouteRevalidationCurrent(resolved)) return;
+        if (isObsolete()) return;
         const refreshed = refreshRouteRenderResult(resolved, values);
         if (!refreshed) return;
         const next = await createNavigationTarget(
@@ -94,16 +103,14 @@ function scheduleRevalidationRefresh(
           refreshed,
           committed
         );
-        if (isStaleRouteRequest(requestId)) return;
-        if (target.app.instance.appRuntime !== committed) return;
-        if (!isRouteRevalidationCurrent(resolved)) return;
+        if (isObsolete()) return;
         try {
           commitNavigationRoots(
-            requestId,
-            pathname,
-            href,
+            getCurrentRouteRequestId(),
+            getCurrentPathname(),
+            getCurrentHref(),
             [next],
-            locationState,
+            currentRouteLocationState(),
             () => undefined,
             () => undefined,
             undefined,
@@ -128,6 +135,17 @@ export function getNavigationHistoryMode(
   }
 
   return options.replace ? 'replace' : 'push';
+}
+
+/**
+ * A navigation ended without rendering. If it replaced a back or forward
+ * navigation that had not rendered, the URL still names that entry: go back to
+ * the rendered one.
+ */
+export function leaveUnrenderedEntry(): void {
+  if (isTraversalUnrendered() && !returnToRenderedHistoryEntry()) {
+    reloadDocument();
+  }
 }
 
 export function applyNavigationTargets(
@@ -167,6 +185,7 @@ export function applyNavigationTargets(
           `Navigation guard redirected to the same path: ${redirectHref}`
         );
       }
+      leaveUnrenderedEntry();
       return;
     }
 
@@ -189,6 +208,7 @@ export function applyNavigationTargets(
       !allowNavigationLeave(redirectState.confirmed)
     ) {
       reportBlockedNavigation(redirectHref);
+      leaveUnrenderedEntry();
       return;
     }
 
@@ -284,14 +304,9 @@ export function applyNavigationTargets(
           }
         }
       );
-      scheduleRevalidationRefresh(
-        requestId,
-        pathname,
-        href,
-        matchedTargets,
-        locationState
-      );
-    }
+      scheduleRevalidationRefresh(href, matchedTargets);
+    },
+    leaveUnrenderedEntry
   );
 }
 
@@ -384,10 +399,7 @@ export function applyPopStateNavigationTargets(
           if (!returnToRenderedHistoryEntry()) reloadDocument();
         }
       );
-      scheduleRevalidationRefresh(requestId, pathname, href, matchedTargets, {
-        hasState,
-        state: hasState ? historyState?.askrState : undefined,
-      });
+      scheduleRevalidationRefresh(href, matchedTargets);
     }
   );
 }

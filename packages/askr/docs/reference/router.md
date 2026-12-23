@@ -451,8 +451,16 @@ capture of wildcards, catch-alls and fallbacks (`/files/*` on
 `%2F` and `%5C` are kept as upper-case `%2F`/`%5C` inside a capture, so
 `/files/..%2F..%2Fetc` captures `..%2F..%2Fetc`, never `../../etc`, and a
 capture never gains a `/` the URL did not have. `to()` passes kept `%2F`/`%5C`
-through unchanged, so a capture builds back the URL it came from. Malformed
+through unchanged, so a capture builds back the URL it came from. A doubly
+encoded separator (`%252F`) is captured as written for the same reason. Malformed
 percent encodings are compared and captured as written.
+
+A splat or `/*` value may contain `/`; `to()` drops its leading slashes, so the
+link never names another host. One slash that ends the value ends the URL and is
+not captured back. In any other parameter or `*`, `/` is written as
+`%2F`. `to()` throws, naming the parameter, for a value that is not a path
+segment: an empty parameter, a `.` or `..` segment, or a lone surrogate.
+Static generation writes params by the same rules.
 
 Auth requirements, auth resolvers, access policies, and redirect path resolvers
 may return native promises or compatible promise-like values. Decisions are
@@ -1071,6 +1079,11 @@ keys in order.
 
 A query update is the newest location: a navigation that is still resolving is
 superseded and cannot publish over it, and `navigationState().pending` clears.
+The exception is a back or forward navigation: the URL is already the entry's
+but the page is not, so `updateRouteQuery()` does nothing until it renders. In a
+page's own `ref`, `task()` or `watch()` it applies to that page's URL. Once a
+navigation starts to replace a page, calls from that page, such as from a
+cleanup, do nothing.
 Loaders do not re-run for a query update; read the query through
 `currentRoute().search` or `query` and navigate with `navigate()` when the data
 must reload.

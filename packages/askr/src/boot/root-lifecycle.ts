@@ -438,7 +438,7 @@ export function replaceDataRuntime(
   const previous = app.appRuntime;
   if (previous?.dataRuntime === next) return;
   app.appRuntime = previous
-    ? { ...previous, dataRuntime: next }
+    ? { ...previous, owner: {}, dataRuntime: next }
     : createAppRenderRuntime({ dataRuntime: next });
   let prepared: ReturnType<Root['prepare']> | undefined;
   try {

@@ -16,6 +16,7 @@ import { flushSync } from '../core/reactive/scheduler';
 import {
   getCurrentPathname,
   getCurrentHref,
+  getWindowHref,
   setCurrentRouteLocation,
   syncAppRegistrationLocation,
   syncRegisteredRouteSnapshot,
@@ -37,6 +38,7 @@ import {
 } from './route-error';
 export { createDeniedStatusNode } from './route-error';
 import { isStaleRouteRequest } from './navigation-request';
+import { isTraversalUnrendered, setTraversalUnrendered } from './history-index';
 import {
   hasCurrentNavigationOwners,
   isRenderResult,
@@ -47,6 +49,27 @@ const EMPTY_ROUTE_META: Readonly<RouteMeta> = Object.freeze({});
 let navigationApplyDepth = 0;
 let navigationRollbackDepth = 0;
 const deferredNavigations: Array<() => void> = [];
+
+/**
+ * What becomes of a location update made while a navigation commits. The page
+ * being left has no say any more ('dropped'). The arriving page's updates wait
+ * for its URL, or apply at once (null) when the browser is there already.
+ */
+let locationUpdates: Array<() => void> | 'dropped' | null = null;
+
+/** Whether an update of the location was kept for later, or dropped. */
+export function interceptLocationUpdate(update: () => void): boolean {
+  if (!locationUpdates) return false;
+  if (locationUpdates !== 'dropped') locationUpdates.push(update);
+  return true;
+}
+
+const renderedRevisions = new WeakMap<object, number>();
+
+/** Changes each time a navigation or refresh renders `app`'s route again. */
+export function getRenderedRevision(app: object): number {
+  return renderedRevisions.get(app) ?? 0;
+}
 
 /** Keep user navigation callbacks outside a partially applied root batch. */
 export function deferNavigationUntilCommitSettles(
@@ -215,10 +238,24 @@ export function commitNavigationRoots(
     };
   });
 
+  // A traversal is at its URL already; any other navigation writes it after
+  // the page is published. A refresh of the page that a pending traversal is
+  // leaving does neither.
+  const isLocated = getWindowHref() === href;
+  const moves = href !== previousHref;
+  const arrivals: Array<() => void> = [];
+  const outerLocationUpdates = locationUpdates;
+  const arrive = () => {
+    if (isLocated || moves) setTraversalUnrendered(false);
+    locationUpdates = moves && !isLocated ? arrivals : null;
+  };
   try {
+    if (moves) locationUpdates = 'dropped';
     const previousAuth = readClientAuth();
+    const traversalUnrendered = isTraversalUnrendered();
     const rollback = () => {
       const errors: unknown[] = [];
+      setTraversalUnrendered(traversalUnrendered);
       navigationRollbackDepth += 1;
       try {
         for (let index = roots.length - 1; index >= 0; index--) {
@@ -276,7 +313,10 @@ export function commitNavigationRoots(
     // the navigation completes because the page did change.
     const committedFailures: unknown[] = [];
     for (const root of roots) {
-      const result = root.prepared.publish();
+      if (moves) locationUpdates = 'dropped';
+      // The page on screen is the destination's from here on, so its own refs,
+      // tasks and watches may change the location.
+      const result = root.prepared.publish(arrive);
       if (result.aborted) {
         rollback();
         const failure = result.errors[0];
@@ -290,6 +330,8 @@ export function commitNavigationRoots(
           isRouteErrorResult(root.target.resolved)
       );
       syncAppRegistrationLocation(root.target.app, pathname, href);
+      const app = root.target.app;
+      renderedRevisions.set(app, getRenderedRevision(app) + 1);
     }
     for (const failure of committedFailures) reportUncaughtErrorLater(failure);
     const retired: unknown[] = [];
@@ -329,11 +371,15 @@ export function commitNavigationRoots(
         settleNavigationChunks();
       }
       updateScroll();
+      // A navigation from a ref of an outer commit ends here before that one.
+      locationUpdates = null;
+      for (const update of arrivals) update();
     } catch (error) {
       logger.error('[Askr] navigation failed:', error);
       throw error;
     }
   } finally {
+    locationUpdates = outerLocationUpdates;
     for (const root of roots) root.prepared.complete();
   }
 }

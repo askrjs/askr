@@ -1,5 +1,6 @@
 import type { RouteConfig } from './types';
 import { encodePathSegment } from '../router/match';
+import { buildRoutePath } from '../router/route-path';
 import { foldPortablePathCase } from './unicode-case-fold';
 import { PathIndex } from './path-index';
 
@@ -102,14 +103,39 @@ export function readRouteParameter(
   return { name, splat, value };
 }
 
+function interpolate(
+  routePath: string,
+  params: Record<string, string>,
+  encode: (segment: string) => string
+): string {
+  return buildRoutePath(
+    routePath,
+    (segment) => {
+      const whole = segment === '*' ? '*' : /^\{([^{}]+)\}$/.exec(segment)?.[1];
+      if (whole !== undefined) {
+        const parameter = readRouteParameter(params, whole);
+        if (parameter.value !== undefined) {
+          return whole === '*'
+            ? { ...parameter, splat: routePath === '/*' }
+            : parameter;
+        }
+        if (whole === '*') return segment;
+      }
+      // Parameters written inside a segment, and missing values.
+      return segment.replace(/\{([^}]+)\}/g, (_, key: string) =>
+        encode(readRouteParameter(params, key).value ?? '')
+      );
+    },
+    encode
+  );
+}
+
 export function interpolateRoutePath(
   routePath: string,
   params?: Record<string, string>
 ): string {
   if (!params) return routePath;
-  return routePath.replace(/\{([^}]+)\}/g, (_, key: string) => {
-    return readRouteParameter(params, key).value ?? '';
-  });
+  return interpolate(routePath, params, (segment) => segment);
 }
 
 /** Encode the render URL while retaining the existing concrete output path. */
@@ -122,13 +148,7 @@ export function interpolateRouteUrl(
   // Otherwise encoding could disguise a formerly rejected dot segment.
   assertSafeRoutePath(rawPath);
   if (!params) return routePath;
-  return routePath.replace(/\{([^}]+)\}/g, (_, key: string) => {
-    const { splat, value: parameterValue } = readRouteParameter(params, key);
-    const value = parameterValue ?? '';
-    return splat
-      ? value.split('/').map(encodePathSegment).join('/')
-      : encodePathSegment(value);
-  });
+  return interpolate(routePath, params, encodePathSegment);
 }
 
 export function resolveRouteDescriptor(

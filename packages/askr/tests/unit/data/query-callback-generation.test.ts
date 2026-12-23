@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { createDataRuntime, createQuery, invalidate } from '../../../src/data';
+import {
+  createDataRuntime,
+  createMutation,
+  createQuery,
+  invalidate,
+} from '../../../src/data';
 import {
   clearScheduler,
   flushSync,
@@ -31,6 +36,35 @@ describe('query generation authority across user callbacks', () => {
     expect(query.error).toMatchObject({ message: 'Unknown query error' });
     expect(query.loading).toBe(false);
     expect(query.refreshing).toBe(false);
+  });
+
+  it('should report an AbortError that the query did not cause', async () => {
+    const runtime = createDataRuntime();
+    const failure = new DOMException('timed out', 'AbortError');
+    const query = createQuery({
+      key: 'own-abort-query',
+      runtime,
+      fetch: () => Promise.reject(failure),
+    });
+
+    const pending = query.refresh();
+    flushSync();
+    await pending;
+
+    expect(query.error).toBe(failure);
+    expect(query.loading).toBe(false);
+  });
+
+  it('should report an AbortError that the mutation did not cause', async () => {
+    const failure = new DOMException('timed out', 'AbortError');
+    const mutation = createMutation({
+      action: () => Promise.reject(failure),
+    });
+
+    await expect(mutation.execute(undefined)).rejects.toBe(failure);
+
+    expect(mutation.status).toBe('error');
+    expect(mutation.error).toBe(failure);
   });
 
   it('should publish a query option getter failure without rejecting scheduled work', async () => {

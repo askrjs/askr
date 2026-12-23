@@ -300,7 +300,7 @@ if (user.staleReason === 'inconsistent') {
 }
 
 if (user.staleReason === 'aborted') {
-  // A refresh was canceled with an abort-like error, so the last value stays visible.
+  // Askr canceled a refresh, so the last value stays visible.
   user.data.id;
 }
 
