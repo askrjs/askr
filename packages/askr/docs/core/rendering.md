@@ -524,7 +524,8 @@ markup, such as `dangerouslySetInnerHTML`, are never taken for a boundary. A
 streamed response with pending boundaries therefore differs on every request,
 `renderRouteRequestToString()` included; do not derive an `ETag` from its body.
 A test that compares that markup can fix the token by stubbing
-`crypto.getRandomValues`. Renders that never stream, such as `renderToString()`
+`crypto.getRandomValues`. The token needs Web Crypto: without it, a response with
+a pending boundary fails with an error saying so. Renders that never stream, such as `renderToString()`
 and static generation, write no comments.
 
 The `pending` content is ordinary markup, so it must be valid where it is

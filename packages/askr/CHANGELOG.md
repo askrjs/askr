@@ -19,7 +19,8 @@
 - Keep a streamed `Resolve` where it is written inside tables, `<select>`, `<svg>` and `<math>`. Rows no longer land before their table, and SVG and MathML elements keep their namespace. Options in a streamed `<select>` are selected from its `value`, and verification in `hydrateSPA` no longer reports a mismatch for a boundary that is still pending.
   - Pending content is now written between two comments, not inside an `<askr-resolve>` element, and `renderToString()` writes the pending content alone. Change CSS or scripts that select `askr-resolve` to select your `pending` content. Its elements are now direct children of the parent, so they take part in its layout and selectors such as `ul > li`.
   - A pending boundary inside `<textarea>` or `<title>` shows only its pending text, not the wrapper's tags. It still cannot be streamed into.
-  - The comments and patches carry a random token for each response, so a streamed page with pending boundaries differs on every request. Tests can fix it by stubbing `crypto.getRandomValues`.
+  - The comments and patches carry a random token for each response, so a streamed page with pending boundaries differs on every request. Tests can fix it by stubbing `crypto.getRandomValues`. A runtime without Web Crypto cannot stream a pending boundary.
+  - Streamed rows written directly in a `<table>` end in the same `tbody` elements as on a page with settled data.
   - `hydrateSPA` still applies the unapplied patches of a page streamed by 0.7.0, such as a cached one.
   - Each patch now takes about 200 bytes besides its content, down from about 650, plus 1.4 kB once per response, and applying patches no longer slows down with the size of the page.
 - Check static generation output paths for collisions in linear time. A build with thousands of routes or copied assets no longer spends seconds or minutes comparing every pair.
