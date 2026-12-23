@@ -283,6 +283,38 @@ describe("page actions", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
+  it.each(["/..//other.test/path", "/.//other.test/path", "/%2e%2e//other.test/path"])(
+    "should reject a redirect that normalizes to a protocol-relative path: %s",
+    async (target) => {
+      const actions = defineServerActions(
+        { dependencies: { store: "store-1" }, csrf: false },
+        handleAction(save, () => ({
+          redirect: target,
+          cookies: [{ name: "session", value: "must-not-leak" }],
+        })),
+      );
+      for (const accept of ["text/html", "application/vnd.askr.action+json;v=1"]) {
+        const response = await actionApp(actions, { staticPath: "/*" }).fetch(
+          new Request("http://example.test/items/42", {
+            method: "POST",
+            headers: {
+              accept,
+              "content-type": "application/x-www-form-urlencoded",
+              "x-askr-action": save.id,
+            },
+            body: new URLSearchParams({ _askr_action: save.id, name: "Ada" }),
+          }),
+        );
+        expect(response.status).toBe(500);
+        expect(response.headers.get("location")).toBeNull();
+        expect(response.headers.get("set-cookie")).toBeNull();
+        expect(await response.json()).toMatchObject({
+          detail: "Action returned an invalid route redirect.",
+        });
+      }
+    },
+  );
+
   it("should allow redirects to percent-encoded static route paths", async () => {
     const actions = defineServerActions(
       { dependencies: { store: "store-1" }, csrf: false },

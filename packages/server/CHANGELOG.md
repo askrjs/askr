@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request that carries `Host`.
 - `safeRedirect` now returns the fallback for a path whose normalized pathname
   starts with `//`, including the provider login `returnTo`.
+- A page action redirect whose normalized pathname starts with `//` now fails
+  with `500 Action returned an invalid route redirect.`
 
 ### Changed
 

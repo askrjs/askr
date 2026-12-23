@@ -105,9 +105,13 @@ export function negotiateActionOutcome(
     : enhanced
       ? undefined
       : new URL(`${context.url.pathname}${context.url.search}`, context.url);
+  // The response sends the location as a path, and a path that starts with `//`
+  // names another host.
   if (
     location &&
-    (location.origin !== context.url.origin || !options.allowsRedirect(location, descriptor.id))
+    (location.origin !== context.url.origin ||
+      location.pathname.startsWith("//") ||
+      !options.allowsRedirect(location, descriptor.id))
   ) {
     return {
       kind: "response",

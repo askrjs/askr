@@ -516,6 +516,7 @@ action and target path, in case the target is a typo:
 
 Production neither logs nor checks for these. A redirect that matches no route,
 fallback included, still fails with `500 Action returned an invalid route redirect.`
+So does a target whose normalized pathname starts with `//`.
 
 `ActionForm` is the native, server-driven primitive. `action().submit()` is the
 explicit client-driven primitive; forms are never intercepted automatically.
