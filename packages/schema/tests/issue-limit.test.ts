@@ -128,3 +128,54 @@ describe("safeParse with maxIssues", () => {
     });
   });
 });
+
+describe("allOf of strict objects", () => {
+  const fields = Array.from({ length: 200 }, (_, index) => `field${index}`);
+  const left = schema.object({ a: schema.string() });
+  const right = schema.object(
+    Object.fromEntries(fields.map((key) => [key, schema.string()])),
+  ) as Schema;
+  const both = schema.allOf(left, right);
+  const known = { a: "a", ...Object.fromEntries(fields.map((key) => [key, "b"])) };
+  const extra = Object.fromEntries(
+    Array.from({ length: 5_000 }, (_, index) => [`extra${index}`, 0]),
+  );
+
+  it("reports the same unknown keys in the same order with and without a limit", () => {
+    const input = { ...known, ...extra };
+    const full = issuesOf(both.safeParse(input));
+
+    expect(full.map((entry) => entry.path[0])).toEqual(Object.keys(extra));
+    expect(issuesOf(both.safeParse(input, { maxIssues: 100 }))).toEqual(full.slice(0, 100));
+  });
+
+  it("builds the unknown-key issues it reports, not one for every unknown key", () => {
+    const input = { ...known, ...extra };
+    const freeze = vi.spyOn(Object, "freeze");
+    try {
+      both.safeParse(input, { maxIssues: 100 });
+      // Every issue and its path are frozen.
+      expect(freeze.mock.calls.length).toBeLessThan(1_000);
+    } finally {
+      freeze.mockRestore();
+    }
+  });
+
+  it("parses each property of a valid value once", () => {
+    const { parse, value } = counted();
+    const combined = schema.allOf(schema.object({ a: value }), schema.record(schema.string()));
+
+    expect(combined.safeParse(known, { maxIssues: 1 }).success).toBe(true);
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a replaced safeParse run", () => {
+    const refused = { path: [], code: "custom", message: "No." };
+    const replaced = {
+      ...schema.object({ a: schema.string() }),
+      safeParse: () => ({ success: false as const, issues: [refused] }),
+    };
+
+    expect(issuesOf(schema.allOf(replaced).safeParse({ a: "a" }))).toEqual([refused]);
+  });
+});

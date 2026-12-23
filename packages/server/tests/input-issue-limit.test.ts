@@ -225,3 +225,32 @@ describe("parsing request input", () => {
     expect(body.fieldErrors.name).toEqual(["Required."]);
   });
 });
+
+describe("named components inside allOf", () => {
+  it("should parse each member of a valid and an invalid body once", async () => {
+    const parse = vi.fn((value: unknown) => schema.string().safeParse(value));
+    const fields = Array.from({ length: 300 }, (_, index) => `field${index}`);
+    const api = createApi({ info: { title: "Inputs", version: "1" } });
+    const combined = schema.allOf(
+      api.schema("A", schema.object({ a: schema.raw<string>({ type: "string" }, parse) })),
+      api.schema(
+        "B",
+        schema.object(Object.fromEntries(fields.map((key) => [key, schema.string()]))),
+      ),
+    );
+    api.post("/items", {
+      input: { body: { schema: combined, mediaTypes: ["application/json"] } },
+      handler: (context) => context.noContent(),
+    });
+    const response = await createServerApp(api.createRouter()).fetch(
+      new Request("https://example.test/items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ a: "a", ...Object.fromEntries(fields.map((key) => [key, "b"])) }),
+      }),
+    );
+
+    expect(response.status).toBe(204);
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
+});
