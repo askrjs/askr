@@ -24,6 +24,10 @@ Validation failures contain stable path arrays, codes, and messages. Objects
 reject undeclared keys by default; opt into additional keys with
 `additionalProperties: true` or validate them with another schema.
 
+Pass `safeParse(value, { maxIssues })` for untrusted input. Parsing stops once it
+has that many issues instead of building one for every bad item or unknown key.
+Success and data are the same with or without it.
+
 `schema.object()` and `schema.record()` return `ObjectSchema`, the transport-safe
 schema subtype used by action inputs, route search, and server operation inputs.
 String formats are limited to the formats the runtime implements. Use

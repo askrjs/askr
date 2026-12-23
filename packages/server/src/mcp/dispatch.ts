@@ -5,7 +5,7 @@ import type {
   McpRequestEnvironment,
   McpToolResult,
 } from "./types";
-import { limitClientIssues } from "../client-issues";
+import { clientParseOptions, limitClientIssues } from "../client-issues";
 import {
   errorCode,
   failure,
@@ -43,7 +43,7 @@ async function dispatchTool<Dependencies>(
   const value = typeof params.name === "string" ? tools.get(params.name) : undefined;
   if (!value || !(await visible(value, environment.auth)))
     return failure(id, errorCode.params, "Tool not found");
-  const parsed = value.input.safeParse(params.arguments ?? {});
+  const parsed = value.input.safeParse(params.arguments ?? {}, clientParseOptions);
   if (!parsed.success)
     return failure(id, errorCode.params, "Invalid tool arguments", {
       issues: limitClientIssues(parsed.issues),
@@ -55,7 +55,7 @@ async function dispatchTool<Dependencies>(
     ) => McpToolResult | Promise<McpToolResult>;
     const result = await handler(context, parsed.data);
     if (value.output && result.structuredContent !== undefined) {
-      const output = value.output.safeParse(result.structuredContent);
+      const output = value.output.safeParse(result.structuredContent, clientParseOptions);
       if (!output.success)
         return failure(id, errorCode.internal, "Tool returned invalid structured content", {
           issues: limitClientIssues(output.issues),
@@ -175,7 +175,7 @@ async function dispatchPrompts<Dependencies>(
   const value = typeof params.name === "string" ? prompts.get(params.name) : undefined;
   if (!value || !(await visible(value, environment.auth)))
     return failure(id, errorCode.params, "Prompt not found");
-  const parsed = value.arguments.safeParse(params.arguments ?? {});
+  const parsed = value.arguments.safeParse(params.arguments ?? {}, clientParseOptions);
   const handler = value.handler as (
     context: McpContext<Dependencies>,
     input: unknown,

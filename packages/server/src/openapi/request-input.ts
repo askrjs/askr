@@ -1,5 +1,5 @@
 import type { Issue } from "@askrjs/schema";
-import { limitClientIssues } from "../client-issues";
+import { clientParseOptions, limitClientIssues } from "../client-issues";
 import type { ServerContext } from "../contracts";
 import { hasBufferedRequestBody, readRequestFormData, readRequestText } from "../body-limit";
 import { contentType } from "../http/media-types";
@@ -118,7 +118,7 @@ export async function readOperationInput<Input extends ApiInput>(
     if (!value) continue;
     const received = sources[source] as Record<string, unknown>;
     let result;
-    if (source === "body") result = value.safeParse(sources.body);
+    if (source === "body") result = value.safeParse(sources.body, clientParseOptions);
     else if (source === "headers") {
       const declared = () => declaredHeaders(context.headers, value.jsonSchema);
       result = parseSource(value, received, components, "header", declared);

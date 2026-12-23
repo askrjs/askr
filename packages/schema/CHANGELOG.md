@@ -6,6 +6,11 @@
 
 - Reject an object property, array item, record value or `allOf` member whose schema fails
   without issues. The parent previously succeeded and dropped or kept the value.
+- Add `safeParse(value, { maxIssues })` to stop parsing once enough issues are
+  found, bounding the work spent on invalid input. Without the option every issue
+  is still returned. A `schema.raw()` parser receives the option.
+- `anyOf` and `oneOf` now ask their members for one issue, which is all they
+  need, so invalid members stop early.
 - Limit `email` strings to 254 characters by default. Longer addresses now fail
   wherever the schema runs, including response validation of stored accounts.
   The JSON Schema and OpenAPI projection gains `maxLength: 254`, so committed

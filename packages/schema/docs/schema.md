@@ -3,6 +3,12 @@
 Every declaration has two inseparable surfaces:
 
 - `safeParse(value)` returns typed data or immutable, path-addressable issues.
+- `safeParse(value, { maxIssues })` returns at most that many issues and stops
+  looking for more. Whether it succeeds, and its data, do not change. An object
+  keeps room for each later declared property, so the limited list is not always
+  the start of the full one. A `schema.raw()` parser receives the options and can
+  forward them to the schemas it uses; a parser that ignores them does its full
+  work and has its issues cut to the limit.
 - `jsonSchema` is a deeply frozen, deterministically ordered JSON Schema object.
 
 Built-ins include strings and common formats, finite numbers and integers,

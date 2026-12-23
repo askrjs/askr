@@ -74,7 +74,7 @@ export function successfulAuthSchema(principal: Schema): Schema {
       },
       additionalProperties: false,
     },
-    safeParse(value) {
+    safeParse(value, options) {
       if (!value || typeof value !== "object" || Array.isArray(value)) {
         return {
           success: false,
@@ -84,7 +84,7 @@ export function successfulAuthSchema(principal: Schema): Schema {
         };
       }
       const record = value as Record<string, unknown>;
-      const parsed = principal.safeParse(record.principal);
+      const parsed = principal.safeParse(record.principal, options);
       if (!parsed.success) {
         return {
           success: false,

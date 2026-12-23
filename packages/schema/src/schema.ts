@@ -16,6 +16,17 @@ export type SafeParseResult<T> =
   | { readonly success: true; readonly data: T }
   | { readonly success: false; readonly issues: readonly Issue[] };
 
+/** Options for {@link Schema.safeParse}. */
+export interface ParseOptions {
+  /**
+   * The most issues a failed parse returns. Parsing stops looking for more once
+   * it has this many, so use it to bound the work spent on untrusted input.
+   * Whether the parse succeeds, and its data, do not change. Without it every
+   * issue is returned.
+   */
+  readonly maxIssues?: number;
+}
+
 /** An executable schema: carries its JSON Schema projection and a runtime parser. */
 export interface Schema<T = unknown> {
   /** The deterministic JSON Schema (draft 2020-12) projection of this schema. */
@@ -23,7 +34,7 @@ export interface Schema<T = unknown> {
   /** Phantom type marker only; never set at runtime. */
   readonly __type?: T;
   /** Validates `value`, returning either the parsed data or a list of issues. */
-  safeParse(value: unknown): SafeParseResult<T>;
+  safeParse(value: unknown, options?: ParseOptions): SafeParseResult<T>;
 }
 
 /** An executable schema whose successful value is always a plain object. */
@@ -168,32 +179,58 @@ function appendIssues(
   target: Issue[],
   source: readonly Issue[],
   prefix: readonly (string | number)[],
+  limit: number,
 ): void {
-  for (const entry of childIssues(source))
+  for (const entry of childIssues(source)) {
+    if (target.length >= limit) return;
     target.push(issue([...prefix, ...entry.path], entry.code, entry.message));
+  }
+}
+
+// Failures that stopped at their limit, so may not list every issue.
+const truncatedResults = new WeakSet<object>();
+
+function issueLimit(options: ParseOptions | undefined): number {
+  return Math.max(1, options?.maxIssues ?? Infinity);
+}
+
+function within(limit: number): ParseOptions | undefined {
+  return limit === Infinity ? undefined : { maxIssues: limit };
+}
+
+// A union only needs to know whether a member matched.
+const firstIssueOnly: ParseOptions = Object.freeze({ maxIssues: 1 });
+
+function failed<T>(issues: readonly Issue[], limit: number): SafeParseResult<T> {
+  const result = bad<T>(issues.length > limit ? issues.slice(0, limit) : issues);
+  if (issues.length >= limit) truncatedResults.add(result);
+  return result;
 }
 
 function ok<T>(data: T): SafeParseResult<T> {
   return Object.freeze({ success: true, data });
 }
 
-function make<T>(
-  jsonSchema: Record<string, unknown>,
-  parse: (value: unknown, path: readonly (string | number)[]) => SafeParseResult<T>,
-): Schema<T> {
+type Parser<T> = (
+  value: unknown,
+  path: readonly (string | number)[],
+  options?: ParseOptions,
+) => SafeParseResult<T>;
+
+function make<T>(jsonSchema: Record<string, unknown>, parse: Parser<T>): Schema<T> {
   const result = {
     jsonSchema: immutableProjection({
       $schema: "https://json-schema.org/draft/2020-12/schema",
       ...jsonSchema,
     }) as JsonSchema,
-    safeParse: (value: unknown) => parse(value, []),
+    safeParse: (value: unknown, options?: ParseOptions) => parse(value, [], options),
   } satisfies Schema<T>;
   return Object.freeze(result);
 }
 
 function makeObject<T extends Record<string, unknown>>(
   jsonSchema: Record<string, unknown>,
-  parse: (value: unknown, path: readonly (string | number)[]) => SafeParseResult<T>,
+  parse: Parser<T>,
 ): ObjectSchema<T> {
   const value = make(jsonSchema, parse);
   return Object.freeze({ ...value, kind: "object" as const });
@@ -548,10 +585,11 @@ function object<T extends Record<string, Schema>>(
             ? additional
             : additional.jsonSchema,
     },
-    (value, path) => {
+    (value, path, parseOptions) => {
       if (!value || typeof value !== "object" || Array.isArray(value)) {
         return bad([issue(path, "invalid_type", "Expected object.")]);
       }
+      const limit = issueLimit(parseOptions);
       const input = value as Record<string, unknown>;
       const keys = Object.keys(input);
       const output: Record<string, unknown> = {};
@@ -576,26 +614,31 @@ function object<T extends Record<string, Schema>>(
           issue(path, "too_big", `Expected at most ${options.maxProperties} properties.`),
         ]);
       }
-      for (const [key, child] of propertyEntries) {
+      for (const [index, [key, child]] of propertyEntries.entries()) {
+        if (issues.length >= limit) break;
         if (!hasOwn(input, key)) {
           if (!optionalSchemas.has(child))
             issues.push(issue([...path, key], "required", "Required."));
           continue;
         }
-        const result = child.safeParse(input[key]);
+        // Leave room for an issue from each later property, so one property
+        // with many issues does not hide the others.
+        const room = Math.max(1, limit - issues.length - (propertyEntries.length - index - 1));
+        const result = child.safeParse(input[key], within(room));
         if (result.success) {
           if (result.data !== undefined) defineOutput(key, result.data);
         } else {
-          appendIssues(issues, result.issues, [...path, key]);
+          appendIssues(issues, result.issues, [...path, key], issues.length + room);
         }
       }
       for (const key of keys) {
+        if (issues.length >= limit) break;
         if (hasOwn(properties, key)) continue;
         if (additional === true) defineOutput(key, input[key]);
         else if (additional && typeof additional !== "boolean") {
-          const result = additional.safeParse(input[key]);
+          const result = additional.safeParse(input[key], within(limit - issues.length));
           if (result.success) defineOutput(key, result.data);
-          else appendIssues(issues, result.issues, [...path, key]);
+          else appendIssues(issues, result.issues, [...path, key], limit);
         } else {
           const suggestion = suggestedObjectKey(key, declaredKeys);
           issues.push(
@@ -609,7 +652,7 @@ function object<T extends Record<string, Schema>>(
           );
         }
       }
-      return issues.length ? bad(issues) : ok(output as ObjectValue<T>);
+      return issues.length ? failed(issues, limit) : ok(output as ObjectValue<T>);
     },
   );
 }
@@ -618,8 +661,9 @@ function array<T>(items: Schema<T>, options: ArrayOptions = {}): Schema<T[]> {
   options = { ...options };
   finiteConstraints(options, ["minItems", "maxItems"], "schema.array", true);
   const itemSchema = childSchema(items, "schema.array(items)") as Schema<T>;
-  return make({ type: "array", ...options, items: itemSchema.jsonSchema }, (value, path) => {
+  const parse: Parser<T[]> = (value, path, parseOptions) => {
     if (!Array.isArray(value)) return bad([issue(path, "invalid_type", "Expected array.")]);
+    const limit = issueLimit(parseOptions);
     const output: T[] = [];
     const issues: Issue[] = [];
     if (options.minItems !== undefined && value.length < options.minItems) {
@@ -645,14 +689,15 @@ function array<T>(items: Schema<T>, options: ArrayOptions = {}): Schema<T[]> {
       }
     }
     const length = value.length;
-    for (let index = 0; index < length; index++) {
+    for (let index = 0; index < length && issues.length < limit; index++) {
       const entry = Object.prototype.hasOwnProperty.call(value, index) ? value[index] : undefined;
-      const result = itemSchema.safeParse(entry);
+      const result = itemSchema.safeParse(entry, within(limit - issues.length));
       if (result.success) output.push(result.data);
-      else appendIssues(issues, result.issues, [...path, index]);
+      else appendIssues(issues, result.issues, [...path, index], limit);
     }
-    return issues.length ? bad(issues) : ok(output);
-  });
+    return issues.length ? failed(issues, limit) : ok(output);
+  };
+  return make({ type: "array", ...options, items: itemSchema.jsonSchema }, parse);
 }
 
 /**
@@ -706,14 +751,16 @@ export const schema = Object.freeze({
     const valueSchema = childSchema(values, "schema.record(values)") as Schema<T>;
     return makeObject<Record<string, T>>(
       { type: "object", ...options, additionalProperties: valueSchema.jsonSchema },
-      (value, path) => {
+      (value, path, parseOptions) => {
         if (!value || typeof value !== "object" || Array.isArray(value)) {
           return bad([issue(path, "invalid_type", "Expected object.")]);
         }
+        const limit = issueLimit(parseOptions);
         const output: Record<string, T> = {};
         const issues: Issue[] = [];
         for (const [key, entry] of Object.entries(value)) {
-          const result = valueSchema.safeParse(entry);
+          if (issues.length >= limit) break;
+          const result = valueSchema.safeParse(entry, within(limit - issues.length));
           if (result.success) {
             Object.defineProperty(output, key, {
               configurable: true,
@@ -721,9 +768,9 @@ export const schema = Object.freeze({
               value: result.data,
               writable: true,
             });
-          } else appendIssues(issues, result.issues, [...path, key]);
+          } else appendIssues(issues, result.issues, [...path, key], limit);
         }
-        return issues.length ? bad(issues) : ok(output);
+        return issues.length ? failed(issues, limit) : ok(output);
       },
     );
   },
@@ -759,7 +806,8 @@ export const schema = Object.freeze({
     const result = Object.freeze({
       jsonSchema: child.jsonSchema,
       __optional: true as const,
-      safeParse: (input: unknown) => (input === undefined ? ok(undefined) : child.safeParse(input)),
+      safeParse: (input: unknown, options?: ParseOptions) =>
+        input === undefined ? ok(undefined) : child.safeParse(input, options),
     });
     optionalSchemas.add(result);
     return result;
@@ -769,8 +817,10 @@ export const schema = Object.freeze({
     const child = childSchema(value, "schema.nullable(value)") as T;
     const result = make<InferSchema<T> | null>(
       { anyOf: [child.jsonSchema, { type: "null" }] },
-      (input) =>
-        input === null ? ok(null) : (child.safeParse(input) as SafeParseResult<InferSchema<T>>),
+      (input, _path, options) =>
+        input === null
+          ? ok(null)
+          : (child.safeParse(input, options) as SafeParseResult<InferSchema<T>>),
     );
     if (!optionalSchemas.has(child)) return result as NullableSchema<T>;
     const optionalResult = Object.freeze({ ...result, __optional: true as const });
@@ -784,7 +834,7 @@ export const schema = Object.freeze({
       { oneOf: canonicalProjectionArray(children.map((value) => value.jsonSchema)) },
       (input, path) => {
         const matches = children
-          .map((value) => value.safeParse(input))
+          .map((value) => value.safeParse(input, firstIssueOnly))
           .filter((result) => result.success);
         return matches.length === 1
           ? ok(matches[0]!.data as InferSchema<T[number]>)
@@ -807,7 +857,7 @@ export const schema = Object.freeze({
       { anyOf: canonicalProjectionArray(children.map((value) => value.jsonSchema)) },
       (input, path) => {
         for (const value of children) {
-          const result = value.safeParse(input);
+          const result = value.safeParse(input, firstIssueOnly);
           if (result.success) return ok(result.data as InferSchema<T[number]>);
         }
         return bad([issue(path, "invalid_union", "No union member matched.")]);
@@ -824,15 +874,24 @@ export const schema = Object.freeze({
    */
   allOf: <const T extends readonly Schema[]>(...values: T) => {
     const children = childSchemas(values, "allOf");
-    return make<UnionToIntersection<InferSchema<T[number]>>>(allOfProjection(children), (input) => {
+    const parse: Parser<UnionToIntersection<InferSchema<T[number]>>> = (
+      input,
+      path,
+      parseOptions,
+    ) => {
+      const limit = issueLimit(parseOptions);
+      // Members list keys that other members recognize, so they get some slack.
+      const memberLimit = limit + 100;
+      let truncated = false;
       let output: unknown = input;
       const issues: Issue[] = [];
       const unknownCounts = new Map<string, { issue: Issue; count: number }>();
       const parsedValues = new Map<string, unknown>();
       const conflictingKeys = new Set<string>();
       for (const value of children) {
-        const result = value.safeParse(input);
+        const result = value.safeParse(input, within(memberLimit));
         if (!result.success) {
+          truncated ||= truncatedResults.has(result) || result.issues.length === memberLimit;
           for (const entry of childIssues(result.issues)) {
             if (entry.code !== "unrecognized_key" || entry.path.length !== 1) {
               issues.push(entry);
@@ -872,9 +931,17 @@ export const schema = Object.freeze({
       for (const entry of unknownCounts.values()) {
         if (entry.count === children.length) issues.push(entry.issue);
       }
-      if (issues.length) return bad(issues);
+      if (issues.length) {
+        const result = failed<UnionToIntersection<InferSchema<T[number]>>>(issues, limit);
+        if (truncated) truncatedResults.add(result);
+        return result;
+      }
+      // A member that stopped early may not have reached a key every member
+      // rejects, so only a complete parse can succeed.
+      if (truncated) return parse(input, path);
       return ok(output as UnionToIntersection<InferSchema<T[number]>>);
-    });
+    };
+    return make(allOfProjection(children), parse);
   },
   /**
    * Creates a schema from a hand-written JSON Schema and parser, for cases the built-in
@@ -884,12 +951,19 @@ export const schema = Object.freeze({
    */
   raw: <T>(
     jsonSchema: JsonSchema,
-    safeParse: (value: unknown) => SafeParseResult<T>,
+    safeParse: (value: unknown, options?: ParseOptions) => SafeParseResult<T>,
   ): Schema<T> => {
     const dialect = jsonSchema.$schema;
     if (dialect !== undefined && dialect !== "https://json-schema.org/draft/2020-12/schema") {
       throw new Error(`Unsupported JSON Schema dialect: ${String(dialect)}.`);
     }
-    return make(jsonSchema as Record<string, unknown>, (value) => safeParse(value));
+    return make<T>(jsonSchema as Record<string, unknown>, (value, _path, options) => {
+      if (!options) return safeParse(value);
+      const result = safeParse(value, options);
+      const limit = issueLimit(options);
+      return result.success || result.issues.length <= limit
+        ? result
+        : failed(result.issues, limit);
+    });
   },
 });

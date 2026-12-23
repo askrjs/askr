@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   handler without it.
 - Ignore undeclared headers for a strict `headers` input instead of rejecting every
   request that carries `Host`.
+- Stop parsing request input, MCP arguments and output, action values and
+  validated responses once 100 schema issues are found, instead of building them
+  all first. This needs `@askrjs/schema` with `safeParse(value, { maxIssues })`;
+  older versions behave as before. Path segments longer than 256 characters are
+  shortened in issues sent to clients, and a long action field no longer hides
+  the errors of later fields.
 - Match MCP resource templates in time linear in the URI length. Templates with
   several variables in one path segment no longer slow down sharply on long URIs;
   what matches, and the variables a handler receives, are unchanged.

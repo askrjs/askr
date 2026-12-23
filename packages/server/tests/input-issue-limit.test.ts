@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { schema, type Schema } from "@askrjs/schema";
 import { createRouteRegistry, route } from "@askrjs/askr/router";
 import { defineServerActions, handleAction } from "../src/askr/actions";
@@ -116,5 +116,112 @@ describe("issues sent to clients", () => {
 
     expect(response.status).toBe(500);
     expect(((await response.json()) as { issues: unknown[] }).issues).toHaveLength(100);
+  });
+});
+
+/** An array schema that records how many items it parsed. */
+function countedItems() {
+  const parse = vi.fn((value: unknown) => schema.number().safeParse(value));
+  return {
+    parse,
+    many: schema.object({ items: schema.array(schema.raw<number>({ type: "number" }, parse)) }),
+  };
+}
+
+describe("parsing request input", () => {
+  it("should stop parsing a body once it has enough issues", async () => {
+    const { many: value, parse } = countedItems();
+    const response = await post(value, invalid);
+
+    expect(response.status).toBe(422);
+    expect(parse).toHaveBeenCalledTimes(100);
+  });
+
+  it("should stop parsing a named component body once it has enough issues", async () => {
+    const { many: value, parse } = countedItems();
+    const api = createApi({ info: { title: "Inputs", version: "1" } });
+    api.post("/items", {
+      input: { body: { schema: api.schema("Many", value), mediaTypes: ["application/json"] } },
+      handler: (context) => context.noContent(),
+    });
+    const response = await createServerApp(api.createRouter()).fetch(
+      new Request("https://example.test/items", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(invalid),
+      }),
+    );
+
+    expect(response.status).toBe(422);
+    expect(parse).toHaveBeenCalledTimes(100);
+  });
+
+  it("should stop parsing MCP tool arguments once it has enough issues", async () => {
+    const { many: value, parse } = countedItems();
+    const server = createMcpServer({ name: "test", version: "1" }).tool(
+      "input",
+      { input: value },
+      () => ({ content: [] }),
+    );
+    await server.handle(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "input", arguments: invalid },
+      },
+      {
+        dependencies: undefined,
+        auth: { authenticated: false, principal: null, session: null, tenant: null },
+        transport: "stdio",
+      },
+    );
+
+    expect(parse).toHaveBeenCalledTimes(100);
+  });
+
+  it("should shorten long keys repeated in issue paths", async () => {
+    const key = "k".repeat(100_000);
+    const response = await post(schema.record(schema.array(schema.number())), { [key]: items });
+    const text = await response.text();
+
+    expect(response.status).toBe(422);
+    expect(text.length).toBeLessThan(50_000);
+    expect((JSON.parse(text) as { issues: { path: unknown[] }[] }).issues[0]!.path).toEqual([
+      "body",
+      `${"k".repeat(256)}...`,
+      0,
+    ]);
+  });
+
+  it("should report a later action field after one with many issues", async () => {
+    const descriptor = Object.freeze({
+      id: "save",
+      input: schema.object({ items: schema.array(schema.number()), name: schema.string() }),
+      invalidates: Object.freeze([]),
+    });
+    const actions = defineServerActions(
+      { dependencies: {}, csrf: false },
+      handleAction(descriptor, () => ({ result: true })),
+    );
+    const registry = createRouteRegistry(() =>
+      route("/items", () => "items", { actions: [descriptor] }),
+    );
+    const response = await createServerApp({
+      fallback: createAskrPageHandler({ registry, actions }),
+    }).fetch(
+      new Request("https://example.test/items", {
+        method: "POST",
+        headers: {
+          accept: "application/vnd.askr.action+json;v=1",
+          "content-type": "application/json",
+          "x-askr-action": descriptor.id,
+        },
+        body: JSON.stringify(invalid),
+      }),
+    );
+    const body = (await response.json()) as { fieldErrors: Record<string, string[]> };
+
+    expect(body.fieldErrors.name).toEqual(["Required."]);
   });
 });
