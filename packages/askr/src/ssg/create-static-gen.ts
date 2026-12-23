@@ -20,6 +20,7 @@ import {
   replaceOutputDirectory,
   validateAssetOutputCollisions,
 } from './output-publication';
+import { assertReplaceableOutputDirectory } from './output-ownership';
 export { replaceOutputDirectory } from './output-publication';
 import {
   resolveSsgRouteData,
@@ -317,6 +318,7 @@ export function createStaticGen(options: SSGOptions) {
       generateOptions: SSGGenerateOptions = {}
     ): Promise<SSGResult> {
       return withOutputDirectoryLock(options.outputDir, async () => {
+        await assertReplaceableOutputDirectory(options.outputDir);
         const splitRoutes = await splitStaticRoutes(configuredRoutes);
         const routes = splitRoutes.routes;
         validateRoutes(routes);

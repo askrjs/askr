@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- Stop static generation from replacing a directory it did not create. `createStaticGen().generate()` now rejects, changing nothing, when `outputDir` is a file or a directory that is not empty and holds no earlier generated site. A folder holding only `.gitkeep`, `.keep` or `.DS_Store` counts as empty. To reuse any other folder, empty it first.
+
 - Keep typed text and checked state when the `value` or `checked` prop of an input or textarea stays `null` or `undefined` across a render. A checkbox or radio without a value now submits `on` instead of an empty string, including after a written value is removed.
   - `value={false}` over an absent value no longer clears the control.
   - Removing the value of a submit, reset or button input removes its attribute, restoring the browser's default label.

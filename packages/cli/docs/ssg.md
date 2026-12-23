@@ -29,6 +29,20 @@ retrying. Caller-owned abandoned stages are retained after abrupt termination.
 This covers tested process termination at the rename checkpoints, not power-loss
 durability or uncooperative concurrent filesystem changes.
 
+## Output directory
+
+A build replaces the whole `--output` directory, so the command only writes to a
+directory that is missing, empty (`.gitkeep`, `.keep` and `.DS_Store` are
+ignored) or holds an earlier static generation, including one made by 0.7.0. It
+recognizes that by `metadata.json` or `.askr/ssg-manifest.json` and the pages
+they list. Anything else, such as a source folder or a client build, is refused
+before anything changes. Choose another directory, or delete that one yourself.
+
+Build client assets into a separate directory, such as `.askr/client`, and copy
+them with `assets`. A later client build into the output directory removes the
+generated files, and the next `askr ssg` then refuses it. Files you add to a
+generated directory are removed by the next full build.
+
 ## Sitemap ownership
 
 Unless `sitemap: false` is explicit, config must provide an absolute HTTP(S)

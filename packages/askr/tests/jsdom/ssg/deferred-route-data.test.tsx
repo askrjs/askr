@@ -20,6 +20,15 @@ afterEach(() => {
   }
 });
 
+/** Mark hand-written files as the output of an earlier generation. */
+function markAsGenerated(outputDir: string): void {
+  fs.mkdirSync(path.join(outputDir, '.askr'), { recursive: true });
+  fs.writeFileSync(
+    path.join(outputDir, '.askr', 'ssg-manifest.json'),
+    JSON.stringify({ schemaVersion: 1, seed: 12345, routes: [] })
+  );
+}
+
 function outputDirectory(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'askr-deferred-ssg-'));
   directories.push(root);
@@ -82,6 +91,7 @@ describe('SSG deferred route data', () => {
     const outputDir = outputDirectory();
     fs.mkdirSync(outputDir, { recursive: true });
     fs.writeFileSync(path.join(outputDir, 'index.html'), 'previous');
+    markAsGenerated(outputDir);
 
     const result = await createStaticGen({ registry, outputDir }).generate();
 
@@ -129,6 +139,7 @@ describe('SSG deferred route data', () => {
     const outputDir = outputDirectory();
     fs.mkdirSync(outputDir, { recursive: true });
     fs.writeFileSync(path.join(outputDir, 'index.html'), 'previous');
+    markAsGenerated(outputDir);
 
     const result = await createStaticGen({ registry, outputDir }).generate();
 

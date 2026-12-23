@@ -15,6 +15,7 @@ import {
   type DirectoryTargetSnapshot,
 } from "../directory-swap";
 import { inspectSsgDocuments } from "../ssg/documents";
+import { assertReplaceableOutputDirectory } from "../ssg/output-ownership";
 import {
   removeSsgOutputReport,
   writeSsgOutputReport,
@@ -280,11 +281,6 @@ export async function runSsgCli(
   const resolvedDeps = { ...defaultDeps, ...deps };
   const resolvedConfigPath = resolve(resolvedDeps.cwd(), parsed.configPath);
   const resolvedOutputDir = resolve(resolvedDeps.cwd(), parsed.outputDir);
-  const outputStat = await fs.stat(resolvedOutputDir).catch(() => null);
-  if (outputStat && !outputStat.isDirectory()) {
-    io.error(`Error: SSG output exists and is not a directory: ${resolvedOutputDir}`);
-    return 1;
-  }
   const configWithinOutput = path.relative(resolvedOutputDir, resolvedConfigPath);
   if (
     resolvedOutputDir === path.resolve(resolvedDeps.cwd()) ||
@@ -296,6 +292,13 @@ export async function runSsgCli(
 
   if (!resolvedDeps.existsSync(resolvedConfigPath)) {
     io.error(`Error: Config file not found: ${resolvedConfigPath}`);
+    return 1;
+  }
+
+  try {
+    await assertReplaceableOutputDirectory(resolvedOutputDir);
+  } catch (error) {
+    io.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
 
