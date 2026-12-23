@@ -4,7 +4,10 @@ import { task, watch } from '@askrjs/askr/resources';
 import { nativeRef } from '../_internal/native-ref';
 import { Slot } from '@askrjs/askr/foundations/structures';
 import { focusable } from '@askrjs/askr/foundations/interactions';
-import { mergeProps } from '@askrjs/askr/foundations/utilities';
+import {
+  composeHandlers,
+  mergeProps,
+} from '@askrjs/askr/foundations/utilities';
 import type { Ref } from '@askrjs/askr/foundations/utilities';
 import { resolveAsChildRef } from '../_internal/slot-ref';
 import type {
@@ -146,10 +149,8 @@ export function DebouncedInput(props: DebouncedInputProps) {
 
   task(() => cancelPending);
 
-  const handleInput = (event: Event) => {
+  const emitSettled = (event: Event) => {
     const inputEvent = event as InputEvent;
-    onInput?.(inputEvent);
-
     // onInput can synchronously unmount this component and run cleanup.
     if (isDisabled || signal.aborted) {
       cancelPending();
@@ -158,6 +159,13 @@ export function DebouncedInput(props: DebouncedInputProps) {
 
     emit(inputEvent);
   };
+  // Composed, not called from a closure, so a debounced or throttled `onInput`
+  // keeps its timer across renders.
+  const handleInput = composeHandlers<[Event]>(
+    onInput as ((event: Event) => void) | undefined,
+    emitSettled,
+    { checkDefaultPrevented: false }
+  );
 
   return (
     <Input {...rest} disabled={isDisabled} type={type} onInput={handleInput} />

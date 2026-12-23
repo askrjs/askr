@@ -16,7 +16,8 @@ const CLOCK_START = new Date('2026-01-01T00:00:00Z');
  */
 async function installClock(page: Page): Promise<void> {
   await page.clock.install({ time: CLOCK_START });
-  await page.clock.pauseAt(CLOCK_START);
+  // The installed clock runs until paused, so pause ahead of it.
+  await page.clock.pauseAt(CLOCK_START.getTime() + 1_000);
 }
 
 test.describe('HoverCard - Behavior', () => {
@@ -204,7 +205,7 @@ test.describe('HoverCard - Behavior', () => {
       await render('immediateLeave', { openDelay });
       // Pause the loaded realm too: navigation replays the clock log but can
       // leave its initial raw timer armed, which may run a due 0ms callback.
-      await page.clock.pauseAt(CLOCK_START);
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
 
       await root.locator(TRIGGER).hover();
       await root.locator(EXIT).hover();

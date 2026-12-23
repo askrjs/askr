@@ -64,20 +64,27 @@ wrappers start fresh. One case is
 not detected: if a wrapper of yours goes away in the same render that adds a
 component's own in its place, the new one takes over that timer.
 
+These components call your handler themselves and keep the timer in the same
+way:
+
+- `onClick` and `onPress` of `<Link>`.
+- `onClick` and `onPress` of `NavLink`, `Tab`, `Pill`, and `CommandPaletteLink`
+  from `@askrjs/themes`.
+- `onInput` of `DebouncedInput`, and `onScroll` of `VirtualList` and
+  `VirtualTable` without `asChild`, from `@askrjs/ui`.
+
 These do not take over, so a wrapper created on every render restarts its window
 on every render:
 
 - A wrapper called inside your own closure, such as
   `onInput={(event) => { save(event); ... }}`.
-- `onClick` and `onPress` of `<Link>`, and `onClick` of `NavLink` from
-  `@askrjs/themes`, which call your handler from a closure.
-- `onInput` of `DebouncedInput`, and `onScroll` of `VirtualList` and
-  `VirtualTable`, from `@askrjs/ui`, likewise.
+- `onScroll` of `VirtualList` and `VirtualTable` with `asChild`.
 - A prop that is `undefined` on some render: the listener is removed, so the
   next wrapper starts fresh.
-- Component props that are not DOM event props, such as `onPress`, `onSelect`,
-  `onValueChange`, `onCheckedChange`, `onOpenChange`, `onDismiss`,
-  `onPointerDownOutside`, and `onRowClick`.
+- Component props that are not DOM event props: `onPress` of `Button`,
+  `ThemeToggle` and `AlertDialogTrigger`, and `onSelect`, `onValueChange`,
+  `onCheckedChange`, `onOpenChange`, `onDismiss`, `onPointerDownOutside`, and
+  `onRowClick`.
 
 In those cases create the wrapper once instead, and read current values through
 state getters inside it:
