@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- TOTP provisioning URIs now write spaces in the issuer as `%20`, so
+  authenticator apps no longer show "Acme+Co". Accounts enrolled with the old
+  URI keep producing the same codes.
 - Passing an unusable key, such as a public key, to `createJwtSigner` or
   `createJwtIssuer` no longer crashes the process with an unhandled rejection.
   Signing rejects with the error instead.

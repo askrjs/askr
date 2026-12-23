@@ -147,15 +147,19 @@ export function createTotpProvisioningUri(
   const { algorithm, digits, period } = parameters(input);
   if (!input.issuer || !input.account)
     throw new MfaValidationError("malformed-input", "TOTP issuer and account are required.");
-  const url = new URL(
-    `otpauth://totp/${encodeURIComponent(input.issuer)}:${encodeURIComponent(input.account)}`,
-  );
-  url.searchParams.set("secret", normalized);
-  url.searchParams.set("issuer", input.issuer);
-  url.searchParams.set("algorithm", algorithm.replace("-", ""));
-  url.searchParams.set("digits", String(digits));
-  url.searchParams.set("period", String(period));
-  return url.toString();
+  // The Key URI format is percent-encoded: URLSearchParams would write spaces as "+".
+  const query = Object.entries({
+    secret: normalized,
+    issuer: input.issuer,
+    algorithm: algorithm.replace("-", ""),
+    digits: String(digits),
+    period: String(period),
+  })
+    .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+    .join("&");
+  return new URL(
+    `otpauth://totp/${encodeURIComponent(input.issuer)}:${encodeURIComponent(input.account)}?${query}`,
+  ).toString();
 }
 
 /**
