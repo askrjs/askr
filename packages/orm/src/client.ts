@@ -7,10 +7,10 @@ import type {
   TransactionOptions,
 } from "./adapter";
 import {
-  BIGINT_FIELDS,
+  LARGE_INTEGER_FIELDS,
   decodeValue,
   encodeValue,
-  isBigInt,
+  holdsLargeIntegers,
   type DecodedQueryOptions,
 } from "./column-values";
 import { normalizeDatabaseError } from "./errors";
@@ -125,8 +125,8 @@ function decodeRow<T extends AnyTable>(
 
 /** Marks a statement whose returned rows are decoded as the table's. */
 function decoded(table: AnyTable, options: QueryOptions): DecodedQueryOptions {
-  const big = Object.values(table.$columns).filter(isBigInt);
-  return { ...options, [BIGINT_FIELDS]: new Set(big.map((column) => column.ast.name)) };
+  const big = Object.values(table.$columns).filter(holdsLargeIntegers);
+  return { ...options, [LARGE_INTEGER_FIELDS]: new Set(big.map((column) => column.ast.name)) };
 }
 
 function keyEntries<T extends AnyTable>(

@@ -18,7 +18,7 @@ import { expectedOnAbort, SerialQueue } from "./serial-queue";
 import { readSqliteSchema } from "./sqlite-structure";
 import { assertLockTimeout, UNQUEUED_READ } from "./migration-options";
 import { waitForMigrationLock } from "./migration-lock";
-import { BIGINT_FIELDS, type DecodedQueryOptions } from "./column-values";
+import { LARGE_INTEGER_FIELDS, type DecodedQueryOptions } from "./column-values";
 
 /** Options accepted by {@link sqlite}. */
 export interface SqliteOptions {
@@ -113,7 +113,7 @@ function bindings(query: SqlQuery): never[] {
 
 /**
  * Turns the integers of a row read with `setReadBigInts` back into numbers, except in the fields
- * of `bigint` columns, which hold any 64-bit value.
+ * of `bigint` and `numeric` columns, which hold any 64-bit value.
  */
 function narrowIntegers(row: unknown, bigFields: ReadonlySet<string>): unknown {
   const record = row as Record<string, unknown>;
@@ -283,7 +283,7 @@ class SqliteAdapter implements DatabaseAdapter {
     const compiled = sqliteQuery(query);
     const statement = this.prepare(compiled.text);
     if (statement.columns().length > 0) {
-      const big = options[BIGINT_FIELDS];
+      const big = options[LARGE_INTEGER_FIELDS];
       // Set every time: a reused statement keeps what was set last.
       statement.setReadBigInts(Boolean(big?.size));
       let rows = statement.all(...bindings(compiled)) as Row[];
@@ -336,7 +336,7 @@ class SqliteAdapter implements DatabaseAdapter {
   }
 
   async *stream<Row>(query: SqlQuery, options: DecodedQueryOptions = {}): AsyncIterable<Row> {
-    const big = options[BIGINT_FIELDS];
+    const big = options[LARGE_INTEGER_FIELDS];
     this.assertNotAbandoned();
     const owner = this.currentOwner();
     const release = owner ? undefined : await this.queue.acquire();

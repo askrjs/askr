@@ -17,7 +17,7 @@ import { createPostgresTooling } from "./postgres-tooling";
 import { assertLockTimeout } from "./migration-options";
 import { waitForMigrationLock } from "./migration-lock";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
-import { BIGINT_FIELDS, DateTimeValue, type DecodedQueryOptions } from "./column-values";
+import { LARGE_INTEGER_FIELDS, DateTimeValue, type DecodedQueryOptions } from "./column-values";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
 
 const MIGRATION_LOCK_KEY = "4707438161740729";
@@ -114,7 +114,7 @@ class PgAdapter implements DatabaseAdapter {
 
   private typesFor(options: DecodedQueryOptions) {
     const pool = this.pool ?? this.client?.pool;
-    return options[BIGINT_FIELDS] && pool ? { types: withDateTimeText(pool) } : {};
+    return options[LARGE_INTEGER_FIELDS] && pool ? { types: withDateTimeText(pool) } : {};
   }
 
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {

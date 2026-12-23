@@ -3,17 +3,17 @@ import type { AnyColumn } from "./schema";
 
 /**
  * Set on the options of a query whose rows the ORM decodes, naming the result fields of `bigint`
- * columns. The built-in adapters then keep what a column's declared type needs: a `bigint` past
- * 2^53 on SQLite, and a date or time as PostgreSQL writes it.
+ * and `numeric` columns. The built-in adapters then keep what a column's declared type needs: an
+ * integer past 2^53 in those fields on SQLite, and a date or time as PostgreSQL writes it.
  */
-export const BIGINT_FIELDS = Symbol("askr.orm.bigintFields");
+export const LARGE_INTEGER_FIELDS = Symbol("askr.orm.largeIntegerFields");
 
 export interface DecodedQueryOptions extends QueryOptions {
-  readonly [BIGINT_FIELDS]?: ReadonlySet<string>;
+  readonly [LARGE_INTEGER_FIELDS]?: ReadonlySet<string>;
 }
 
-export function isBigInt(column: AnyColumn | undefined): boolean {
-  return column?.ast.dataType === "bigint";
+export function holdsLargeIntegers(column: AnyColumn | undefined): boolean {
+  return /^(?:bigint$|numeric)/.test(column?.ast.dataType ?? "");
 }
 
 /** A PostgreSQL date or time, before it is known whether a column declares it. */
@@ -73,14 +73,14 @@ export function encodeValue(column: AnyColumn, value: unknown, sqlite: boolean):
 function declaredValue(column: AnyColumn, value: unknown, sqlite: boolean): unknown {
   const type = column.ast.dataType;
   if (value instanceof DateTimeValue) return DATE_TIME.test(type) ? value.text : value.parsed;
-  if (isBigInt(column)) {
+  if (type === "bigint") {
     const integral =
       typeof value === "number" ? Number.isInteger(value) : /^-?\d+$/.test(String(value));
     return integral ? BigInt(value as number | string) : value;
   }
   // SQLite has no boolean or exact numeric storage.
-  if (!sqlite || typeof value !== "number") return value;
-  if (type === "boolean") return value !== 0;
+  if (!sqlite || (typeof value !== "number" && typeof value !== "bigint")) return value;
+  if (type === "boolean") return Boolean(value);
   return type.startsWith("numeric") ? String(value) : value;
 }
 

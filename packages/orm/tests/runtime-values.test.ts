@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { DatabaseAdapter } from "../src/adapter";
 import { createDatabaseClient } from "../src/client";
 import { table } from "../src/schema";
-import { integer, text } from "../src/schema";
+import { integer, numeric, text } from "../src/schema";
 import { defineQuery } from "../src/registered-query";
 import { not, or } from "../src/sql";
 import { sqlite } from "../src/sqlite";
@@ -156,5 +156,21 @@ describe("SQLite statement reuse across connections", () => {
     // The same schema version again, for a different change.
     other.exec("ALTER TABLE items ADD COLUMN d integer");
     await expect(rows(all)).resolves.toEqual([{ id: 1, a: "x", d: null }]);
+  });
+});
+
+describe("SQLite numeric integers", () => {
+  it("reads one past 2^53 exactly", async () => {
+    const { adapter, run } = await memory();
+    await run("CREATE TABLE sums (id integer primary key, amount numeric(20,0))");
+    const sums = table("sums", { id: integer().primaryKey(), amount: numeric(20, 0) });
+    const db = createDatabaseClient({ sums }, adapter);
+    const row = { id: 1, amount: "9007199254740993" };
+    await expect(db.sums.insert(row, { returning: "row" })).resolves.toEqual(row);
+    await expect(db.sums.all()).resolves.toEqual([row]);
+    const streamed: unknown[] = [];
+    for await (const entry of db.sums.stream()) streamed.push(entry);
+    expect(streamed).toEqual([row]);
+    await db.close();
   });
 });

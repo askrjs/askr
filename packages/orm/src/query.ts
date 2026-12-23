@@ -1,8 +1,8 @@
 import type { DatabaseAdapter, QueryOptions } from "./adapter";
 import {
-  BIGINT_FIELDS,
+  LARGE_INTEGER_FIELDS,
   decodeValue,
-  isBigInt,
+  holdsLargeIntegers,
   undeclaredValue,
   type DecodedQueryOptions,
 } from "./column-values";
@@ -180,8 +180,8 @@ interface ProjectedField {
 
 /** Marks a query whose rows are decoded by these fields. */
 function decoded(fields: readonly ProjectedField[], options: QueryOptions): DecodedQueryOptions {
-  const big = fields.filter((field) => isBigInt(field.column));
-  return { ...options, [BIGINT_FIELDS]: new Set(big.map((field) => field.alias)) };
+  const big = fields.filter((field) => holdsLargeIntegers(field.column));
+  return { ...options, [LARGE_INTEGER_FIELDS]: new Set(big.map((field) => field.alias)) };
 }
 
 function mapRow<Row>(
