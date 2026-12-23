@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- Hydrate long lists of elements in time proportional to their length. Each item copied the list of remaining server nodes, which took seconds for tens of thousands of rows.
 - Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
 - Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
 - Insert components that start rendering after being empty without scanning every empty sibling that follows. Filling a long list of such components, as when a filter is cleared, took time growing with the square of its length.
