@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-## 0.8.0 - 2026-12-23
-
 ### Fixed
 
 - An async `beforeMount` is called once when the editor re-renders while it is
@@ -18,6 +16,11 @@
   next render, but `onError` is not called again for the same step with an error
   of the same name and message, until that step has worked or `path`, `model` or
   `monaco` has changed.
+
+## 0.8.0 - 2026-12-23
+
+### Fixed
+
 - Changing `path` shows the new file's `value` or `defaultValue` instead of the
   previous file's text. Each path now keeps its own model, so returning to it
   restores unsaved text, undo history and view state. These models are disposed
