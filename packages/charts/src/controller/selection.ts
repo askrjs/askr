@@ -5,7 +5,6 @@ import type {
   PlotRowKey,
   PlotSelection,
 } from "../model";
-import { shapeIntersectsRect, transformShape } from "../hit-index";
 import type { HitRegion } from "../scene-model";
 import { pointInPlot } from "../compiler/shared";
 import { paintBase, paintOverlay } from "../controller";
@@ -20,7 +19,10 @@ export function setSelection<Row>(state: ControllerState<Row>, keys: Set<PlotKey
   paintOverlay(state);
 }
 
-/** The source keys of every mark, and every merged row, inside the brushed rectangle. */
+/**
+ * The source keys inside the brushed rectangle: of every mark's hit region, and
+ * of every row of the layers that list their rows for the brush.
+ */
 export function brushedKeys<Row>(
   state: ControllerState<Row>,
   bounds: { x0: number; y0: number; x1: number; y1: number },
@@ -38,21 +40,28 @@ export function brushedKeys<Row>(
     x1: Math.max(bounds.x0, bounds.x1),
     y1: Math.max(bounds.y0, bounds.y1),
   };
+  const { scaleX, scaleY, translateX, translateY } = state.hitTransform ?? {
+    scaleX: 1,
+    scaleY: 1,
+    translateX: 0,
+    translateY: 0,
+  };
+  const zoom = Math.max(Math.abs(scaleX), Math.abs(scaleY));
   let next = 0;
   // Keys keep the order of the marks, whichever way a layer's rows are found.
   const addLayersBefore = (order: number) => {
     for (; next < layers.length && layers[next]!.order < order; next += 1) {
       const layer = layers[next]!;
+      const radius = layer.radius * zoom;
       for (let index = 0; index < layer.keys.length; index += 1) {
-        if (!visible(layer.series[layer.seriesIndex[index]!]!)) continue;
-        const circle = {
-          kind: "circle" as const,
-          x: layer.x[index]!,
-          y: layer.y[index]!,
-          radius: layer.radius,
-        };
-        const shape = state.hitTransform ? transformShape(circle, state.hitTransform) : circle;
-        if (shapeIntersectsRect(shape, rect)) add(layer.keys[index]!);
+        if (!visible(layer.series[layer.seriesIndex?.[index] ?? 0]!)) continue;
+        // A row is a circle around its point or, on an area, around its column.
+        const x = layer.x[index]! * scaleX + translateX;
+        const y = layer.y[index]! * scaleY + translateY;
+        const base = layer.base ? layer.base[index]! * scaleY + translateY : y;
+        const dx = Math.max(rect.x0 - x, 0, x - rect.x1);
+        const dy = Math.max(rect.y0 - Math.max(y, base), 0, Math.min(y, base) - rect.y1);
+        if (dx * dx + dy * dy <= radius * radius) add(layer.keys[index]!);
       }
     }
   };

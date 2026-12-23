@@ -119,5 +119,5 @@ export function compilePoints<Row>(
         ...brush,
       })
     : undefined;
-  return { marks, hits, visibleKeys, brushRows };
+  return { marks, hits, visibleKeys, brushRows: brushRows && [brushRows] };
 }

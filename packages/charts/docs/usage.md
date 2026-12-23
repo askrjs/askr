@@ -306,9 +306,16 @@ Tooltip channels can name plotted channels or source fields. A plotted channel t
 
 Wheel and pinch zoom the enabled axes. Primary drag pans when enabled. Shift-drag brushing avoids taking ordinary drag gestures from the page. Arrow keys inspect marks; Enter or Space activates the focused mark; plus and minus zoom; Home resets the view; and Shift plus an arrow pans. With brushing enabled, Shift+Space toggles the focused row in the selection. Keyboard inspection reads the same hit records as pointer inspection.
 
-On a point chart, a brush selects every row whose point it touches. Above 10,000 rows, opaque points of one series that share a pixel are drawn once. Hover, click and keyboard inspection report the first of those rows, and the pixel is highlighted when that row is selected. A brush still selects all of them.
+A brush selects rows by what each row has inside the rectangle. An `x` brush tests only the horizontal range and a `y` brush only the vertical one. The edge of the rectangle is inside.
 
-Lines and areas with more than about two rows per pixel of width are thinned before drawing. A brush over them selects only rows that were kept.
+- Point: the brush touches the row's point, taken as at least 5 pixels in radius.
+- Line: the row's plotted point is inside. A segment that crosses the brush does not select the rows at its ends.
+- Area: the brush touches the filled column at the row's position, from its base to its top. In a stacked area that is the row's own band.
+- Bar: the brush touches the row's bar.
+
+The rule does not depend on the number of rows, the curve or the size of the plot. Rows without a plotted point, such as those with a missing value, and rows outside the view are not selected.
+
+Dense charts draw less than they select. Above 10,000 rows, opaque points of one series that share a pixel are drawn once. Hover, click and keyboard inspection report the first of those rows, and the pixel is highlighted when that row is selected. Lines and areas with more than about two rows per pixel of width are thinned before drawing. Hover, click and keyboard inspection report only the rows that were kept, and a line or an area is highlighted when one of those is selected. A brush still selects the rows that were not drawn.
 
 `Select` makes pointer and keyboard activation update selection before `onActivate`. Aggregated marks select all contributing source keys. Tooltip `mode="x"` inspects the nearest aligned Cartesian cohort; `mode="mark"` stays on one mark; `auto` chooses by family.
 

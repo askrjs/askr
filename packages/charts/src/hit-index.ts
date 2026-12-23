@@ -104,8 +104,7 @@ export function createHitIndex<Row>(
   });
 }
 
-/** Whether the brush takes a region, as `queryRect` decides it for normalized bounds. */
-export function shapeIntersectsRect(
+function shapeIntersectsRect(
   shape: HitShape,
   rect: { x0: number; y0: number; x1: number; y1: number },
 ): boolean {

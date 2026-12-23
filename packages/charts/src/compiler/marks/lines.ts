@@ -2,7 +2,7 @@ import { lineHitShape } from "../../hit-index";
 import { curveWindow, downsamplePixelEnvelope } from "../../paths";
 import type { ResolvedScale } from "../../scales";
 import type { PlotKey } from "../../model";
-import type { HitRegion, SceneMark, ScenePoint } from "../../scene-model";
+import type { HitRegion, SceneBrushRows, SceneMark, ScenePoint } from "../../scene-model";
 import {
   SERIES_LINE_DASHES,
   emptyCompiled,
@@ -24,6 +24,7 @@ export function compileLines<Row>(
   scales: Readonly<Record<string, ResolvedScale>>,
   plotArea: { x: number; y: number; width: number; height: number },
   startOrder: number,
+  brushable: boolean,
 ) {
   const xScale = scales[String(mark.props.xScale ?? "x")];
   const yScale = scales[String(mark.props.yScale ?? "y")];
@@ -33,6 +34,7 @@ export function compileLines<Row>(
   const marks: SceneMark<Row>[] = [];
   const hits: HitRegion<Row>[] = [];
   const visibleKeys: PlotKey[] = [];
+  const brushRows: SceneBrushRows[] = [];
   let groupIndex = 0;
   for (const data of groups.values()) {
     const seriesIndex = groupIndex;
@@ -79,6 +81,31 @@ export function compileLines<Row>(
         })
         .filter((segment) => segment.length > 0),
     );
+    // Thinned rows have no hit region, so the brush needs their positions.
+    if (brushable) {
+      const x = new Float64Array(data.length);
+      const y = new Float64Array(data.length);
+      const keys: PlotKey[] = [];
+      for (const segment of rawSegments) {
+        for (const point of segment) {
+          if (!pointInPlot(point.x, point.y, plotArea)) continue;
+          x[keys.length] = point.x;
+          y[keys.length] = point.y;
+          keys.push(point.key);
+        }
+      }
+      brushRows.push(
+        Object.freeze({
+          markOrdinal: mark.ordinal,
+          order: startOrder + hits.length,
+          radius: 0,
+          keys,
+          x,
+          y,
+          series: [data[0]!.series],
+        }),
+      );
+    }
     const points = Object.freeze(segments.flat());
     if (points.length === 0) continue;
     const observations = points.filter((point) => dataByKey.has(point.key));
@@ -125,7 +152,7 @@ export function compileLines<Row>(
       }
     }
   }
-  return { marks, hits, visibleKeys: Object.freeze(visibleKeys) };
+  return { marks, hits, visibleKeys: Object.freeze(visibleKeys), brushRows };
 }
 
 export function clipPointsToPlotX(

@@ -167,20 +167,24 @@ export interface HitRegion<Row> {
 }
 
 /**
- * Every row of a point layer whose shared pixels have one hit region. The brush
- * tests these rows one by one. Positions follow the layer's compile order.
+ * Rows of a layer whose hit regions do not cover every row: points that share
+ * pixels, and the rows of a line or an area, whose paths are thinned. The brush
+ * tests these rows one by one instead of the layer's hit regions.
  */
 export interface SceneBrushRows {
   readonly markOrdinal: number;
-  /** The order of the layer's first hit region. */
+  /** The order of the first hit region of these rows. */
   readonly order: number;
-  /** Hit radius, the same for every row of a layer that shares pixels. */
+  /** Hit radius, the same for every row. Zero for lines and areas. */
   readonly radius: number;
   /** One key per row. The arrays below may be longer; only these entries are used. */
   readonly keys: readonly PlotKey[];
   readonly x: Float64Array;
   readonly y: Float64Array;
-  readonly seriesIndex: Uint32Array;
+  /** The far end of each area row's column. A point or line row has none. */
+  readonly base?: Float64Array;
+  /** Index into `series` for each row. Without it every row is in the first series. */
+  readonly seriesIndex?: Uint32Array;
   readonly series: readonly (string | null)[];
 }
 
@@ -288,7 +292,7 @@ export interface PlotScene<Row> {
   readonly meterLabel?: Readonly<{ x: number; y: number; text: string; font: string }>;
   readonly marks: readonly SceneMark<Row>[];
   readonly hits: readonly HitRegion<Row>[];
-  /** Present for a brushable plot whose hit regions do not cover every row. */
+  /** Present for a brushable plot with layers whose hit regions do not cover every row. */
   readonly brushRows?: readonly SceneBrushRows[];
   readonly legends: readonly SceneLegend[];
   readonly interactions: SceneInteractions;

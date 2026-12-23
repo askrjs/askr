@@ -176,7 +176,7 @@ export function compilePlotScene<Row>(options: CompilePlotOptions<Row>): PlotSce
   for (const prepared of layers) {
     if (automatic(prepared)) placeLabel ??= createLabelLayout(plotArea, hits, preparedMarks);
     const rendered = compileMark(prepared, scales, plotArea, order, measure, placeLabel, brushable);
-    if (rendered.brushRows) brushRows.push(rendered.brushRows);
+    for (const rows of rendered.brushRows ?? []) brushRows.push(rows);
     if (prepared.kind === "Line" || prepared.kind === "Point") {
       const name = String(prepared.props.colorScale ?? "color");
       const symbols = legendSymbols.get(name) ?? new Map<string, LegendSymbol>();

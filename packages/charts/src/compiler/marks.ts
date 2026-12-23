@@ -856,15 +856,15 @@ export function compileMark<Row>(
   marks: SceneMark<Row>[];
   hits: HitRegion<Row>[];
   visibleKeys?: readonly PlotKey[];
-  brushRows?: SceneBrushRows;
+  brushRows?: readonly SceneBrushRows[];
 } {
   switch (mark.kind) {
     case "Bar":
       return compileBars(mark, scales, plotArea, startOrder);
     case "Line":
-      return compileLines(mark, scales, plotArea, startOrder);
+      return compileLines(mark, scales, plotArea, startOrder, brushable);
     case "Area":
-      return compileAreas(mark, scales, plotArea, startOrder);
+      return compileAreas(mark, scales, plotArea, startOrder, brushable);
     case "Point":
       return compilePoints(mark, scales, plotArea, startOrder, brushable);
     case "Arc":
