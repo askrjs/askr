@@ -161,37 +161,31 @@ function exhaustive(entries: Fixture[], mode: "update" | "upgrade") {
       .map(({ version }) => version);
     return [...new Set([...versions, now])].sort(semver.rcompare);
   });
-  const valid = (versions: string[], withDependencies: boolean): boolean => {
+  const valid = (versions: string[]): boolean => {
     const installed = new Map(entries.map((entry, index) => [entry.name, versions[index]]));
     return entries.every((entry, index) => {
       const release = entry.releases.find((item) => item.version === versions[index])!;
-      const holds = (peer: boolean) => (requirement: [string, string]) => {
-        const [name, range] = requirement;
+      return Object.entries(release.peerDependencies ?? {}).every(([name, range]) => {
         const version = installed.get(name);
         const moved =
           versions[index] !== current.get(entry.name) ||
           (version !== undefined && version !== current.get(name));
         if (!moved) return true;
-        if (version === undefined)
-          return !peer || release.peerDependenciesMeta?.[name]?.optional === true;
+        if (version === undefined) return release.peerDependenciesMeta?.[name]?.optional === true;
         return semver.satisfies(version, range);
-      };
-      return (
-        Object.entries(release.peerDependencies ?? {}).every(holds(true)) &&
-        (!withDependencies || Object.entries(release.dependencies ?? {}).every(holds(false)))
-      );
+      });
     });
   };
   const advances = (versions: string[], index: number): boolean =>
     semver.gt(versions[index], current.get(entries[index].name)!);
-  const solveAll = (withDependencies: boolean): string[] => {
+  const solveAll = (): string[] => {
     let best: { count: number; ranks: number[]; versions: string[] } | undefined;
     const visit = (versions: string[]): void => {
       if (versions.length < entries.length) {
         for (const version of domains[versions.length]) visit([...versions, version]);
         return;
       }
-      if (!valid(versions, withDependencies)) return;
+      if (!valid(versions)) return;
       const ranks = versions.map((version, index) => domains[index].indexOf(version));
       const count = versions.filter((_, index) => advances(versions, index)).length;
       const differs = best ? ranks.findIndex((rank, index) => rank !== best!.ranks[index]) : -1;
@@ -205,53 +199,52 @@ function exhaustive(entries: Fixture[], mode: "update" | "upgrade") {
     visit([]);
     return best!.versions;
   };
-  const full = solveAll(true);
-  const free = solveAll(false);
-
-  // Groups of selected packages in which some combination breaks a range.
-  const group = entries.map((_, index) => index);
-  entries.forEach((left, x) => {
-    entries.forEach((right, y) => {
-      if (x === y || !left.selected || !right.selected) return;
-      const linked = domains[x].some((version) => {
-        const release = left.releases.find((item) => item.version === version)!;
-        return [release.peerDependencies, release.dependencies].some((section) => {
-          const range = section?.[right.name];
-          return (
-            range !== undefined &&
-            domains[y].some(
-              (other) =>
-                (version !== current.get(left.name) || other !== current.get(right.name)) &&
-                !semver.satisfies(other, range),
-            )
-          );
-        });
-      });
-      if (!linked) return;
-      const from = group[y];
-      group.forEach((value, index) => {
-        if (value === from) group[index] = group[x];
-      });
-    });
-  });
-  const costly = new Set(
-    group.filter((_, index) => advances(free, index) && !advances(full, index)),
-  );
-  const pick = (versions: (index: number) => string): Record<string, string> =>
-    Object.fromEntries(
-      entries.flatMap((entry, index) =>
-        entry.selected ? [[entry.name, versions(index)] as const] : [],
-      ),
-    );
+  const free = solveAll();
   return {
-    plan: pick((index) => (costly.has(group[index]) ? free : full)[index]),
-    /** Packages that peer ranges and npm's own choice allow to move. */
-    movable: entries.flatMap((entry, index) =>
-      entry.selected && advances(free, index)
-        ? [{ name: entry.name, from: current.get(entry.name)! }]
-        : [],
-    ),
+    free: Object.fromEntries(entries.map((entry, index) => [entry.name, free[index]])),
+    domains: new Map(entries.map((entry, index) => [entry.name, domains[index]])),
+    current,
+    valid: (versions: Record<string, string>) =>
+      valid(entries.map((entry) => versions[entry.name] ?? current.get(entry.name)!)),
   };
+}
+
+const isPin = (entry: Fixture): boolean => semver.valid(entry.spec) !== null;
+
+/**
+ * Ranged packages follow peers alone. An exact pin takes the newest version that
+ * the chosen dependencies on it allow, unless peers rule every such version out.
+ */
+function checkAgainstOracle(entries: Fixture[], mode: "update" | "upgrade", seed: number): void {
+  const oracle = exhaustive(entries, mode);
+  const result = plan(entries, mode);
+  const selected = chosen(result) as Record<string, string>;
+  const all = Object.fromEntries(
+    entries.map((entry) => [entry.name, selected[entry.name] ?? oracle.current.get(entry.name)!]),
+  );
+  expect(brokenPeers(entries, result), `seed ${seed}`).toEqual([]);
+  for (const entry of entries) {
+    if (!entry.selected) continue;
+    if (!isPin(entry)) {
+      expect(all[entry.name], `seed ${seed} ${entry.name}`).toBe(oracle.free[entry.name]);
+      continue;
+    }
+    const ranges = entries.flatMap((provider) => {
+      const range = provider.releases.find((item) => item.version === all[provider.name])
+        ?.dependencies?.[entry.name];
+      return range ? [range] : [];
+    });
+    const fitting = oracle.domains
+      .get(entry.name)!
+      .filter((version) => ranges.every((range) => semver.satisfies(version, range)));
+    if (ranges.length === 0 || fitting.length === 0) continue;
+    const better = fitting.find(
+      (version) =>
+        (!fitting.includes(all[entry.name]) || semver.gt(version, all[entry.name])) &&
+        oracle.valid({ ...all, [entry.name]: version }),
+    );
+    expect(better, `seed ${seed} ${entry.name}@${all[entry.name]}`).toBeUndefined();
+  }
 }
 
 /** Installs every range the plan leaves behind and looks for a newly broken peer. */
@@ -284,13 +277,7 @@ describe("update peer solver", () => {
     (mode) => {
       for (let seed = 1; seed <= 3000; seed += 1) {
         const entries = fixtures(seed);
-        if (!entries.some((entry) => entry.selected)) continue;
-        const result = plan(entries, mode);
-        const expected = exhaustive(entries, mode);
-        expect(chosen(result), `seed ${seed}`).toEqual(expected.plan);
-        for (const { name, from } of expected.movable)
-          expect(semver.gt(chosen(result)[name]!, from), `seed ${seed} holds ${name}`).toBe(true);
-        expect(brokenPeers(entries, result), `seed ${seed}`).toEqual([]);
+        if (entries.some((entry) => entry.selected)) checkAgainstOracle(entries, mode, seed);
       }
     },
     60_000,
@@ -637,5 +624,91 @@ describe("versions npm would install", () => {
 
     expect(result.decisions[0].reason).toContain(`skipped ${description}`);
     expect(result.decisions[0].occurrences[0].proposedSpecification).toBe("^1.4.0");
+  });
+});
+
+describe("exact pins beside a package that depends on them", () => {
+  const provider = (name: string, pinned: Record<string, string>): Fixture => ({
+    name,
+    spec: "1.0.0",
+    selected: true,
+    target: Object.keys(pinned).at(-1)!,
+    releases: Object.entries(pinned).map(([version, range]) => ({
+      version,
+      dependencies: { vitest: range },
+    })),
+  });
+  const vitest = (spec: string): Fixture => ({
+    name: "vitest",
+    spec,
+    selected: true,
+    target: "4.1.11",
+    releases: ["4.1.9", "4.1.10", "4.1.11"].map((version) => ({ version })),
+  });
+  const vitePlus = provider("vite-plus", { "1.0.0": "4.1.10", "1.1.0": "4.1.10" });
+  const occurrenceOf = (result: ReturnType<typeof planUpdates>, name: string) =>
+    result.decisions.find((decision) => decision.package === name)!.occurrences[0];
+
+  test.each([
+    ["4.1.10", "4.1.10", "current", null],
+    ["4.1.9", "4.1.10", "safe", "4.1.10"],
+    ["4.1.11", "4.1.11", "current", null],
+  ])("a pin at %s ends at %s", (pin, selectedVersion, status, proposedSpecification) => {
+    for (const mode of ["update", "upgrade"] as const) {
+      const result = plan([vitePlus, vitest(pin)], mode);
+
+      expect(occurrenceOf(result, "vitest")).toMatchObject({
+        selectedVersion,
+        status,
+        proposedSpecification,
+      });
+      expect(occurrenceOf(result, "vite-plus").selectedVersion).toBe("1.1.0");
+      if (pin !== "4.1.11")
+        expect(occurrenceOf(result, "vitest").reason).toContain("vite-plus@1.1.0 requires");
+    }
+  });
+
+  test("follows the version the provider moves to", () => {
+    const moving = provider("vite-plus", { "1.0.0": "4.1.10", "1.1.0": "4.1.11" });
+
+    expect(chosen(plan([moving, vitest("4.1.10")], "upgrade")).vitest).toBe("4.1.11");
+  });
+
+  test("ignores two packages that disagree", () => {
+    const other = provider("other", { "1.0.0": "4.1.9" });
+    const result = plan([vitePlus, other, vitest("4.1.10")], "upgrade");
+
+    expect(chosen(result).vitest).toBe("4.1.11");
+  });
+
+  test("puts a peer range on the pin first", () => {
+    const plugin: Fixture = {
+      name: "plugin",
+      spec: "^1.0.0",
+      selected: true,
+      target: "1.0.0",
+      releases: [{ version: "1.0.0", peerDependencies: { vitest: ">=4.1.11" } }],
+    };
+    const result = plan([vitePlus, plugin, vitest("4.1.9")], "upgrade");
+
+    expect(chosen(result).vitest).toBe("4.1.11");
+    expect(chosen(result)["vite-plus"]).toBe("1.1.0");
+  });
+
+  test("moves pins that peers tie together", () => {
+    const coverage: Fixture = {
+      name: "coverage",
+      spec: "4.1.10",
+      selected: true,
+      target: "4.1.11",
+      releases: ["4.1.10", "4.1.11"].map((version) => ({
+        version,
+        peerDependencies: { vitest: version },
+      })),
+    };
+    const result = plan([vitePlus, coverage, vitest("4.1.10")], "upgrade");
+
+    expect(chosen(result)).toEqual({ coverage: "4.1.10", "vite-plus": "1.1.0", vitest: "4.1.10" });
+    expect(result.decisions.map((decision) => decision.status)).not.toContain("manual");
   });
 });

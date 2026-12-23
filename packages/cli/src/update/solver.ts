@@ -4,14 +4,15 @@
  *
  * Among assignments that satisfy every constraint, the solver prefers the one
  * that advances the most variables, then the one with the lowest value for the
- * first variable, then for the second, and so on.
+ * first variable, then for the second, and so on. Keeping every value is the
+ * starting answer whenever that is valid.
  */
 export interface SolverVariable {
   /** Which values may be chosen, before looking at other variables. */
   allowed: boolean[];
   /** Values below this index advance the dependency. */
   advancing: number;
-  /** The value that changes nothing. Choosing it everywhere is always valid. */
+  /** The value that changes nothing. */
   keep: number;
 }
 
@@ -23,7 +24,8 @@ export interface SolverConstraint {
 }
 
 export interface Solution {
-  values: number[];
+  /** Null when no assignment satisfies every constraint. */
+  values: number[] | null;
   /** False when the budget ran out, so a better assignment may exist. */
   complete: boolean;
 }
@@ -149,8 +151,13 @@ export function solve(
     return count === 1;
   };
 
-  let best = variables.map((variable) => variable.keep);
-  let bestAdvances = 0;
+  const keep = variables.map((variable) => variable.keep);
+  const keepIsValid =
+    variables.every((variable) => variable.allowed[variable.keep]) &&
+    constraints.every(({ left, right, pairs }) => pairs[keep[left]][keep[right]]);
+  let best = keep;
+  // Below zero until some valid assignment is known.
+  let bestAdvances = keepIsValid ? 0 : -1;
 
   /**
    * An optimistic count of advancing variables. Two neighbours that cannot both
@@ -253,12 +260,13 @@ export function solve(
     }
   };
 
-  // Keeping everything satisfies every constraint, so the root never empties.
-  propagate(
+  const consistent = propagate(
     root,
     variables.map((_, index) => index),
   );
-  seed(root);
-  search(root);
-  return { values: best, complete: !stopped };
+  if (consistent && variables.every((_, index) => first(root, index) !== -1)) {
+    seed(root);
+    search(root);
+  }
+  return { values: bestAdvances < 0 ? null : best, complete: !stopped };
 }

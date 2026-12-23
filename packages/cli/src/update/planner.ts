@@ -263,6 +263,7 @@ function planOne(
   blocker?: string,
   unproven?: boolean,
   declaredOnly = false,
+  note?: string,
 ): { occurrence: PlannedOccurrence; targetVersion: string | null } {
   const base = baseOccurrence(occurrence);
   if (occurrence.kind === "local")
@@ -396,6 +397,7 @@ function planOne(
   )
     return unchanged("the selected version remains supported by the declared peer range");
   if (!semver.gt(selected, declared)) {
+    if (note) return unchanged(note);
     return kept(
       selected === target
         ? "the declared version is current"
@@ -437,9 +439,10 @@ function planOne(
       status: breaking ? "breaking" : "safe",
       reason: withBreaking(
         `${
-          selected === target
+          note ??
+          (selected === target
             ? "selected tag target is eligible"
-            : `compatible version ${selected} selected below ${tag}@${target}`
+            : `compatible version ${selected} selected below ${tag}@${target}`)
         }${differs ? `; npm would install ${differs} for ${proposedSpecification}` : ""}`,
       ),
     },
@@ -503,6 +506,8 @@ const INSTALL_PRECEDENCE: readonly DependencySection[] = [
 interface Solved {
   choices: Map<string, string>;
   blockers: Map<string, string>;
+  /** Why a dependency's version was decided by what another depends on. */
+  notes: Map<string, string>;
   unproven: Set<string>;
 }
 
@@ -612,89 +617,90 @@ function solveWorkspace(
   const domainOf = (name: string): string[] => states.get(name)!.domain;
   const moves = (name: string, version: string): boolean => version !== states.get(name)!.current;
 
-  /**
-   * The search problem, under peer ranges alone or with the ordinary dependency
-   * ranges as well. `linedUp` names the variables a dependency range restricts.
-   */
-  const model = (withDependencies: boolean) => {
-    const solverVariables: SolverVariable[] = variables.map((name) => {
-      const state = states.get(name)!;
-      return {
-        allowed: state.domain.map(() => true),
-        advancing: state.advancing,
-        keep: state.domain.indexOf(state.current!),
-      };
-    });
-    const constraints = new Map<string, SolverConstraint>();
-    const linedUp = new Set<number>();
-    const forbid = (provider: number, value: number, dependency: number, other: number): void => {
-      const left = Math.min(provider, dependency);
-      const right = Math.max(provider, dependency);
-      const key = `${left} ${right}`;
-      let constraint = constraints.get(key);
-      if (!constraint) {
-        const width = solverVariables[right].allowed.length;
-        const pairs = solverVariables[left].allowed.map(() =>
-          Array.from({ length: width }, () => true),
-        );
-        constraint = { left, right, pairs };
-        constraints.set(key, constraint);
-      }
-      if (provider === left) constraint.pairs[value][other] = false;
-      else constraint.pairs[other][value] = false;
+  const solverVariables: SolverVariable[] = variables.map((name) => {
+    const state = states.get(name)!;
+    return {
+      allowed: state.domain.map(() => true),
+      advancing: state.advancing,
+      keep: state.domain.indexOf(state.current!),
     };
-    const applicable = (name: string, version: string | null): Requirement[] =>
-      required(name, version).filter((requirement) => requirement.peer || withDependencies);
-
-    variables.forEach((name, index) => {
-      domainOf(name).forEach((version, value) => {
-        const providerMoves = moves(name, version);
-        for (const requirement of applicable(name, version)) {
-          const { dependency, peer } = requirement;
-          const other = indexOf.get(dependency);
-          if (other !== undefined && other !== index) {
-            domainOf(dependency).forEach((candidate, otherValue) => {
-              if (violates(requirement, providerMoves, candidate, moves(dependency, candidate))) {
-                forbid(index, value, other, otherValue);
-                if (!peer) linedUp.add(index).add(other);
-              }
-            });
-            continue;
-          }
-          const installed = other === index ? version : fixed.get(dependency);
-          if (violates(requirement, providerMoves, installed, false)) {
-            solverVariables[index].allowed[value] = false;
-            if (!peer) linedUp.add(index);
-          }
-        }
-      });
-    });
-    for (const [name, version] of fixed) {
-      for (const requirement of applicable(name, version)) {
-        const index = indexOf.get(requirement.dependency);
-        if (index === undefined) continue;
-        domainOf(requirement.dependency).forEach((candidate, value) => {
-          if (violates(requirement, false, candidate, moves(requirement.dependency, candidate))) {
-            solverVariables[index].allowed[value] = false;
-            if (!requirement.peer) linedUp.add(index);
-          }
-        });
-      }
+  });
+  const constraints = new Map<string, SolverConstraint>();
+  const forbid = (provider: number, value: number, dependency: number, other: number): void => {
+    const left = Math.min(provider, dependency);
+    const right = Math.max(provider, dependency);
+    const key = `${left} ${right}`;
+    let constraint = constraints.get(key);
+    if (!constraint) {
+      const width = solverVariables[right].allowed.length;
+      const pairs = solverVariables[left].allowed.map(() =>
+        Array.from({ length: width }, () => true),
+      );
+      constraint = { left, right, pairs };
+      constraints.set(key, constraint);
     }
-    return { solverVariables, constraints, linedUp };
+    if (provider === left) constraint.pairs[value][other] = false;
+    else constraint.pairs[other][value] = false;
   };
-  const full = model(true);
-  const peersOnly = full.linedUp.size > 0 ? model(false) : full;
+  // Only peers constrain the search. npm can install a second copy for an
+  // ordinary dependency, so those never hold a package back.
+  const peersOf = (name: string, version: string | null): Requirement[] =>
+    required(name, version).filter(({ peer }) => peer);
+
+  variables.forEach((name, index) => {
+    domainOf(name).forEach((version, value) => {
+      const providerMoves = moves(name, version);
+      for (const requirement of peersOf(name, version)) {
+        const { dependency } = requirement;
+        const other = indexOf.get(dependency);
+        if (other !== undefined && other !== index) {
+          domainOf(dependency).forEach((candidate, otherValue) => {
+            if (violates(requirement, providerMoves, candidate, moves(dependency, candidate)))
+              forbid(index, value, other, otherValue);
+          });
+          continue;
+        }
+        const installed = other === index ? version : fixed.get(dependency);
+        if (violates(requirement, providerMoves, installed, false))
+          solverVariables[index].allowed[value] = false;
+      }
+    });
+  });
+  for (const [name, version] of fixed) {
+    for (const requirement of peersOf(name, version)) {
+      const index = indexOf.get(requirement.dependency);
+      if (index === undefined) continue;
+      domainOf(requirement.dependency).forEach((candidate, value) => {
+        if (violates(requirement, false, candidate, moves(requirement.dependency, candidate)))
+          solverVariables[index].allowed[value] = false;
+      });
+    }
+  }
 
   // Search only packages that constrain one another together, so independent
   // groups neither share a budget nor multiply each other's search space.
   const neighbors = variables.map(() => new Set<number>());
-  for (const { left, right } of full.constraints.values()) {
+  for (const { left, right } of constraints.values()) {
     neighbors[left].add(right);
     neighbors[right].add(left);
   }
   const choices = new Map<string, string>();
   const unproven = new Set<string>();
+  const search = (members: number[], from: SolverVariable[]) => {
+    const position = new Map(members.map((member, index) => [member, index]));
+    return solve(
+      members.map((member) => from[member]),
+      [...constraints.values()]
+        .filter(({ left, right }) => position.has(left) && position.has(right))
+        .sort((a, b) => a.left - b.left || a.right - b.right)
+        .map(({ left, right, pairs }) => ({
+          left: position.get(left)!,
+          right: position.get(right)!,
+          pairs,
+        })),
+      options.searchBudget ?? SEARCH_BUDGET,
+    );
+  };
   const seen = new Set<number>();
   variables.forEach((_, start) => {
     if (seen.has(start)) return;
@@ -708,33 +714,11 @@ function solveWorkspace(
       }
     }
     component.sort((left, right) => left - right);
-    const position = new Map(component.map((member, index) => [member, index]));
-    const search = ({ solverVariables, constraints }: typeof full) =>
-      solve(
-        component.map((member) => solverVariables[member]),
-        [...constraints.values()]
-          .filter(({ left }) => position.has(left))
-          .sort((a, b) => a.left - b.left || a.right - b.right)
-          .map(({ left, right, pairs }) => ({
-            left: position.get(left)!,
-            right: position.get(right)!,
-            pairs,
-          })),
-        options.searchBudget ?? SEARCH_BUDGET,
-      );
-    const advances = (values: number[], index: number): boolean =>
-      values[index] < full.solverVariables[component[index]].advancing;
-    let solution = search(full);
-    // npm can install a second copy for an ordinary dependency, so lining
-    // versions up with those ranges must not cost any dependency its update.
-    if (component.some((member) => full.linedUp.has(member))) {
-      const free = search(peersOnly);
-      if (component.some((_, i) => advances(free.values, i) && !advances(solution.values, i)))
-        solution = free;
-    }
+    const solution = search(component, solverVariables);
     component.forEach((member, index) => {
       const name = variables[member];
-      choices.set(name, domainOf(name)[solution.values[index]]);
+      // Keeping everything is valid here, so there is always an answer.
+      choices.set(name, domainOf(name)[solution.values![index]]);
       if (!solution.complete) unproven.add(name);
     });
   });
@@ -758,17 +742,106 @@ function solveWorkspace(
     return null;
   };
 
+  // Exact pins are then lined up with what the chosen packages depend on.
+  const pins = variables.filter(
+    (name) =>
+      parseDependencySpecification(byName.get(name)!.currentSpecification).type === "version",
+  );
+  /** The chosen packages that depend on a pin, with the range each one asks for. */
+  const dependents = (pin: string): { name: string; version: string; range: string }[] =>
+    [...new Map([...fixed, ...choices])]
+      .sort(([left], [right]) => byCodeUnit(left, right))
+      .flatMap(([name, version]) =>
+        name === pin || !version
+          ? []
+          : required(name, version)
+              .filter(({ peer, dependency }) => !peer && dependency === pin)
+              .map(({ range }) => ({ name, version, range })),
+      );
+  /** The versions of a pin that every dependent accepts; none if they disagree. */
+  const fitting = (pin: string): string[] => {
+    const asked = dependents(pin);
+    if (asked.length === 0) return [];
+    return domainOf(pin).filter((version) => asked.every(({ range }) => satisfies(version, range)));
+  };
+  /**
+   * Re-solves one pin, restricted to what its dependents accept. Other exact
+   * pins tied to it by peers may follow; everything else stays as chosen.
+   */
+  const lineUp = (pin: string, restricted: ReadonlyMap<string, string[]>): boolean => {
+    const declaring = new Set(
+      [...restricted.keys()].flatMap((name) => dependents(name).map((entry) => entry.name)),
+    );
+    const free = new Set([indexOf.get(pin)!]);
+    for (const member of free)
+      for (const neighbor of neighbors[member]) {
+        const name = variables[neighbor];
+        if (pins.includes(name) && !declaring.has(name)) free.add(neighbor);
+      }
+    const members = [...free].sort((left, right) => left - right);
+    const limited = solverVariables.map((variable, index) => {
+      if (!free.has(index)) return variable;
+      const name = variables[index];
+      const accepted = restricted.get(name);
+      const allowed = domainOf(name).map((version, value) => {
+        if (!variable.allowed[value] || (accepted && !accepted.includes(version))) return false;
+        // Whatever does not move with this pin limits it as a fixed choice.
+        return [...neighbors[index]].every((neighbor) => {
+          if (free.has(neighbor)) return true;
+          const constraint = constraints.get(
+            `${Math.min(index, neighbor)} ${Math.max(index, neighbor)}`,
+          )!;
+          const other = domainOf(variables[neighbor]).indexOf(choices.get(variables[neighbor])!);
+          return index < neighbor ? constraint.pairs[value][other] : constraint.pairs[other][value];
+        });
+      });
+      return { ...variable, allowed };
+    });
+    const solution = search(members, limited);
+    if (!solution.values) return false;
+    members.forEach((member, index) => {
+      const name = variables[member];
+      choices.set(name, domainOf(name)[solution.values![index]]);
+      if (!solution.complete) unproven.add(name);
+    });
+    return true;
+  };
+  const unaligned = new Map(choices);
+  const lined = new Map<string, string[]>();
+  // A pin that moves may change what another is asked for, so repeat until still.
+  for (let pass = 0; pass <= pins.length; pass += 1) {
+    const before = variables.map((name) => choices.get(name)).join(" ");
+    for (const pin of pins) {
+      const accepted = fitting(pin);
+      lined.delete(pin);
+      if (accepted.length > 0 && lineUp(pin, new Map([...lined, [pin, accepted]])))
+        lined.set(pin, accepted);
+    }
+    if (variables.map((name) => choices.get(name)).join(" ") === before) break;
+  }
+
+  const notes = new Map<string, string>();
+  for (const name of pins) {
+    const version = choices.get(name)!;
+    const verb = version === states.get(name)!.current ? "kept at" : "moved to";
+    const asking = dependents(name).find(({ range }) => satisfies(version, range));
+    if (lined.has(name) && asking)
+      notes.set(name, `${verb} ${version}, which ${asking.name}@${asking.version} requires`);
+    else if (version !== unaligned.get(name))
+      notes.set(name, `${verb} ${version} to keep peer ranges with lined-up dependencies`);
+  }
+
   const blockers = new Map<string, string>();
   for (const name of variables) {
     const state = states.get(name)!;
-    if (state.advancing === 0 || choices.get(name) !== state.current) continue;
+    if (state.advancing === 0 || choices.get(name) !== state.current || notes.has(name)) continue;
     const attempted = new Map(choices).set(name, state.domain[0]);
     blockers.set(
       name,
       explain(attempted) ?? "no jointly peer-compatible update advances this dependency",
     );
   }
-  return { choices, blockers, unproven };
+  return { choices, blockers, notes, unproven };
 }
 
 /** Workspaces that others depend on come first, so their new ranges are known. */
@@ -859,6 +932,7 @@ export function planUpdates(options: PlannerOptions): UpdatePlan {
               entry.package === name &&
               entry.section !== "peerDependencies",
           ),
+        solution?.notes.get(name),
       );
       if (solution?.unproven.has(name)) result.occurrence.searchIncomplete = true;
       results.set(occurrence, result);

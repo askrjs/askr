@@ -128,12 +128,14 @@ Local workspaces count: their versions satisfy ranges, and the
 `peerDependencies` of a workspace the project depends on constrain that project.
 Its `dependencies` do not, because npm can install a second copy.
 
-Neither do the ordinary `dependencies` of a registry package: they never hold an
-update back. Where one direct dependency depends on another, the command lines
-their versions up if every dependency that could move under the peer rules alone
-still moves. Otherwise it uses the peer rules alone.
-When the same run rewrites one of those peer ranges, the new range applies.
-`overrides` and `resolutions` are not read.
+The ordinary `dependencies` of a registry package never hold it back either. For
+a dependency declared with a range, npm's choice decides and they are ignored.
+They can decide the version of an exactly pinned dependency. After peers are
+solved, a pin takes the newest eligible version that every chosen package
+depending on it accepts, even when that leaves it where it is, and the output says
+which package asked. Other exact pins tied to it by peer ranges move with it. If
+those packages disagree, or a peer range rules the version out, the pin takes the
+newest version that peers allow.
 
 Among the sets that satisfy these rules, the command prefers, in order:
 
