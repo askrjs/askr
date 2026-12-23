@@ -56,7 +56,15 @@ type CommonOptions = {
   writeOnly?: boolean;
 };
 /** Supported `format` values for {@link schema.string} and its format-specific shorthands. */
-export type StringFormat = "uuid" | "email" | "uri" | "date" | "date-time" | "byte" | "binary";
+export type StringFormat =
+  | "uuid"
+  | "email"
+  | "uri"
+  | "uri-reference"
+  | "date"
+  | "date-time"
+  | "byte"
+  | "binary";
 type StringOptions = CommonOptions & {
   minLength?: number;
   maxLength?: number;
@@ -215,6 +223,30 @@ function isDateTime(value: string): boolean {
   );
 }
 
+// RFC 3986 `pchar`, without its "@" and ":" so that each component can add them.
+const uriText = "[A-Za-z0-9._~!$&'()*+,;=-]|%[0-9A-Fa-f]{2}";
+
+/** RFC 3986 section 4.1: a URI, or a reference relative to one. */
+function isUriReference(value: string): boolean {
+  // The component split of RFC 3986 appendix B, which matches any single line.
+  const match = /^(?:([^:/?#]+):)?(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(value);
+  if (!match) return false;
+  const [, scheme, authority, path = "", query = "", fragment = ""] = match;
+  const only = (extra: string, part: string) =>
+    new RegExp(`^(?:${uriText}|[${extra}])*$`).test(part);
+  if (scheme !== undefined && !/^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme)) return false;
+  // Without a scheme, a colon in the first segment would read as one.
+  if (scheme === undefined && authority === undefined && /^[^/]*:/.test(path)) return false;
+  if (!only(":@/", path) || !only(":@/?", query) || !only(":@/?", fragment)) return false;
+  if (authority === undefined) return true;
+  const host = /^(?:([^@]*)@)?(\[[^\]]*\]|[^:@[\]]*)(?::\d*)?$/.exec(authority);
+  if (!host || !only(":", host[1] ?? "")) return false;
+  if (!host[2]!.startsWith("[")) return only("", host[2]!);
+  const literal = host[2]!.slice(1, -1);
+  if (/^v[0-9A-F]+\.[A-Za-z0-9._~!$&'()*+,;=:-]+$/i.test(literal)) return true;
+  return /^[0-9A-Fa-f:.]+$/.test(literal) && URL.canParse(`http://${host[2]}`);
+}
+
 function stringFormat(format: string | undefined, value: string): boolean {
   if (!format || format === "binary") return true;
   if (format === "uuid") {
@@ -234,6 +266,7 @@ function stringFormat(format: string | undefined, value: string): boolean {
       return false;
     }
   }
+  if (format === "uri-reference") return isUriReference(value);
   if (format === "date") {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
     if (!match) return false;
@@ -254,6 +287,7 @@ function string(options: StringOptions = {}): Schema<string> {
     "uuid",
     "email",
     "uri",
+    "uri-reference",
     "date",
     "date-time",
     "byte",

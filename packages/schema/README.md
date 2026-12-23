@@ -26,7 +26,9 @@ reject undeclared keys by default; opt into additional keys with
 
 `schema.object()` and `schema.record()` return `ObjectSchema`, the transport-safe
 schema subtype used by action inputs, route search, and server operation inputs.
-String formats are limited to the formats the runtime implements. Use
+String formats are limited to the formats the runtime implements: `uuid`,
+`email`, `uri`, `uri-reference` (RFC 3986), `date`, `date-time`, `byte` and
+`binary`. Use
 `schema.raw()` when an integration intentionally owns a custom format.
 
 `schema.raw(projection, safeParse)` is the explicit extension seam. It requires an
