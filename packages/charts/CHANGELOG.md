@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix unreadable tooltips with Askr themes. Tooltip text now uses `--ak-color-popover-ink`, the colour that pairs with `--ak-color-popover`, and the tooltip border follows `--ak-color-border`.
 - Preserve missing measurements as gaps in lines, areas and heatmaps. Keep reversed histogram bins and outer bars visible.
 - Measure axis labels, adapt timestamp precision, align grids with ticks and show color ramps and series symbols in legends.
 - Keep pointer, keyboard and crosshair inspection synchronized, support named tooltip fields and preserve axes and backgrounds in PNG exports.
