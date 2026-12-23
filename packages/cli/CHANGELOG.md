@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr generate` no longer deletes files that you added to the output
+  directory. It now stops and names them; move them elsewhere and run it again.
 - `askr generate` no longer reports a name collision for a schema whose name has
   no Latin letters; its type keeps those letters. Types for schemas and
   operations named like this may be renamed.

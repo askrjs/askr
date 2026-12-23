@@ -10,6 +10,9 @@ Generation accepts OpenAPI 3.0.x and 3.1.x JSON or YAML, bundles local and HTTPS
 references, and publishes complete trees only to missing/empty directories or
 directories carrying the CLI ownership manifest. `--check` performs no writes and fails for missing, extra, or stale
 generated files.
+A new run removes only files that the manifest of an earlier run lists. It stops,
+naming them, when the directory holds other files or folders, so keep your own
+code outside it. `.DS_Store` is kept and ignored.
 `--json` emits a single machine-readable success or error object.
 
 Normal generation recovers an interrupted publication before checking output

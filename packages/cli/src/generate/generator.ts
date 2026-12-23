@@ -1,4 +1,13 @@
-import { mkdir, lstat, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  lstat,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
@@ -1578,6 +1587,14 @@ async function outputEntries(directory: string) {
   }
 }
 
+// Finder writes this into any folder it shows. It is carried over as it is.
+const SYSTEM_FILE = ".DS_Store";
+
+async function holdsOnlySystemFiles(directory: string) {
+  const entries = await outputEntries(directory);
+  return entries.length > 0 && entries.every((entry) => entry.name === SYSTEM_FILE);
+}
+
 async function checkGenerated(
   output: string,
   files: Record<string, string>,
@@ -1597,15 +1614,66 @@ async function checkGenerated(
   }
   for (const entry of entries) {
     const path = prefix + entry.name;
+    if (entry.name === SYSTEM_FILE && entry.isFile()) continue;
     if (entry.isDirectory() && directories.has(path)) {
       await checkGenerated(output, files, directories, path + "/");
-    } else {
+    } else if (!(entry.isDirectory() && (await holdsOnlySystemFiles(join(output, path))))) {
       if (!entry.isFile() || !Object.hasOwn(files, path)) mismatch(path, "unexpected");
       if ((await readFile(join(output, path), "utf8")) !== files[path])
         throw new GenerationError(`Generated file is stale: ${path}`);
     }
   }
 }
+/** What an earlier run says it wrote. Every version of the manifest has listed it. */
+async function previouslyWritten(output: string): Promise<string[]> {
+  try {
+    const manifest = JSON.parse(await readFile(join(output, ".askr-generated.json"), "utf8"));
+    return Array.isArray(manifest.files)
+      ? manifest.files.filter((file: unknown) => typeof file === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The system files to carry over to the new output. Publishing replaces the whole
+ * directory, so anything else that no run wrote stops it.
+ */
+async function assertOnlyGenerated(
+  output: string,
+  files: Record<string, string>,
+): Promise<string[]> {
+  const owned = new Set<string>([...OWNED, ...(await previouslyWritten(output))]);
+  const system: string[] = [];
+  const foreign: string[] = [];
+  const visit = async (prefix: string) => {
+    for (const entry of await outputEntries(join(output, prefix))) {
+      const path = prefix + entry.name;
+      if (entry.name === SYSTEM_FILE && entry.isFile()) system.push(path);
+      else if (entry.isDirectory() && [...owned].some((file) => file.startsWith(`${path}/`)))
+        await visit(`${path}/`);
+      // What would be written anyway loses nothing.
+      else if (
+        entry.isDirectory() ||
+        (!owned.has(path) &&
+          !(
+            entry.isFile() &&
+            Object.hasOwn(files, path) &&
+            (await readFile(join(output, path), "utf8")) === files[path]
+          ))
+      )
+        foreign.push(path);
+    }
+  };
+  await visit("");
+  if (foreign.length)
+    throw new GenerationError(
+      `Refusing to remove what askr generate did not write: ${foreign.sort().join(", ")}. Move it out of ${output} and run again`,
+    );
+  return system;
+}
+
 export async function writeGenerated(
   directory: string,
   files: Record<string, string>,
@@ -1647,11 +1715,16 @@ async function writeGeneratedUnlocked(
   const entries = await outputEntries(output);
   if (entries.length && !entries.some((entry) => entry.name === ".askr-generated.json"))
     throw new GenerationError(`Refusing to overwrite non-generated directory: ${output}`);
+  const system = await assertOnlyGenerated(output, files);
   const stage = await createSiblingStage(output, "askr-generated");
   try {
     for (const directory of directories) await mkdir(join(stage, directory), { recursive: true });
     for (const [name, content] of Object.entries(files))
       await writeFile(join(stage, name), content);
+    for (const name of system) {
+      await mkdir(dirname(join(stage, name)), { recursive: true });
+      await copyFile(join(output, name), join(stage, name));
+    }
     await swapStagedDirectoryLocked(stage, output);
   } catch (error) {
     try {
