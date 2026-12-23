@@ -1078,6 +1078,8 @@ keys in order.
 
 A query update is the newest location: a navigation that is still resolving is
 superseded and cannot publish over it, and `navigationState().pending` clears.
+The exception is a back or forward navigation: the URL is already the entry's
+but the page is not, so `updateRouteQuery()` does nothing until it renders.
 Loaders do not re-run for a query update; read the query through
 `currentRoute().search` or `query` and navigate with `navigate()` when the data
 must reload.

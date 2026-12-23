@@ -1,7 +1,11 @@
 import { saveScrollPosition } from './navigation-scroll';
 import { beginRouteRequest } from './navigation-request';
 import { clearPendingNavigation } from './navigation-state';
-import { commitHistoryIndex, nextHistoryIndex } from './history-index';
+import {
+  commitHistoryIndex,
+  isTraversalUnrendered,
+  nextHistoryIndex,
+} from './history-index';
 import {
   getCurrentHref,
   getRegisteredAppsSnapshot,
@@ -89,6 +93,10 @@ export function updateRouteQuery(
   if (typeof window === 'undefined') {
     return;
   }
+
+  // Back or forward is still resolving: the URL is already that entry's, but
+  // the page is not. The update was meant for the page being left.
+  if (isTraversalUnrendered()) return;
 
   // Parse the current URL itself: its root-relative form can start with `//`
   // (a `//x` pathname), which would parse as another host. An empty relative

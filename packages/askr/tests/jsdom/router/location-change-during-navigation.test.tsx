@@ -53,4 +53,38 @@ describe('location changes while the router is busy', () => {
       expect(pathname + search + hash).toBe(expected);
     }
   );
+
+  it('should not let a query update take over a pending back traversal', async () => {
+    let release!: () => void;
+    let gate: Promise<void> | undefined;
+    const registry = createRouteRegistry(() => {
+      route('/', () => <p>root</p>);
+      route('/a', () => <p>page-a</p>, {
+        policies: [
+          async () => {
+            await gate;
+            return { kind: 'allow' };
+          },
+        ],
+      });
+      route('/b', () => <p>page-b</p>);
+    });
+    await createSPA({ root: container, registry });
+    navigate('/a');
+    await expect.poll(() => container.textContent).toBe('page-a');
+    navigate('/b');
+    await expect.poll(() => container.textContent).toBe('page-b');
+    gate = new Promise<void>((resolve) => (release = resolve));
+    window.history.back();
+    await expect.poll(() => window.location.pathname).toBe('/a');
+
+    updateRouteQuery({ q: '1' });
+    release();
+
+    await expect.poll(() => container.textContent).toBe('page-a');
+    expect(window.location.pathname + window.location.search).toBe('/a');
+
+    updateRouteQuery({ q: '2' });
+    expect(window.location.pathname + window.location.search).toBe('/a?q=2');
+  });
 });
