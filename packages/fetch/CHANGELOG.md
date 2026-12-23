@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Fail with a `request` result, before sending, when a path parameter is empty, `null`, or turns a
+  path segment into `.` or `..`. Such values previously sent the request to a different address.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

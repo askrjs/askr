@@ -193,8 +193,12 @@ const failure = (
 const entries = (value: unknown): [string, unknown][] =>
   value && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : [];
 const values = (value: unknown): unknown[] => (Array.isArray(value) ? value : [value]);
-const encoded = (value: unknown) => encodeURIComponent(String(value));
+const missingPathParameter = (name: string) => new TypeError(`Missing path parameter: ${name}`);
 function pathParameter(name: string, value: unknown, spec: ParameterSpec = {}): string {
+  const encoded = (item: unknown) => {
+    if (item === undefined || item === null) throw missingPathParameter(name);
+    return encodeURIComponent(String(item));
+  };
   const style = spec.style ?? "simple";
   const explode = spec.explode ?? false;
   const object = entries(value);
@@ -269,6 +273,26 @@ function headerParameter(value: unknown, spec: ParameterSpec = {}): string {
       .flatMap(([key, item]) => (spec.explode ? [`${key}=${String(item)}`] : [key, item]))
       .join(",");
   return values(value).join(",");
+}
+/**
+ * URL normalization removes or climbs out of `.` and `..` segments, which would send
+ * the request to a different address than the template describes.
+ */
+function assertPathSegments(template: string, rendered: ReadonlyMap<string, string>): void {
+  // The URL parser also splits on backslashes and ignores tabs and newlines.
+  for (const segment of template.split(/[?#]/, 1)[0]!.split(/[/\\]/)) {
+    const names: string[] = [];
+    const filled = segment
+      .replace(/\{([^}]+)\}/g, (_, name: string) => {
+        names.push(name);
+        return rendered.get(name)!;
+      })
+      .replace(/[\t\n\r]/g, "");
+    if (names.length && /^(?:\.|%2e){0,2}$/i.test(filled))
+      throw new TypeError(
+        `Path parameter ${names.join(", ")} must not make the path segment "${filled}"`,
+      );
+  }
 }
 const parameterSpec = (map: ParameterMap | undefined, name: string): ParameterSpec => {
   const value = map?.[name];
@@ -585,20 +609,21 @@ export function createClient<A extends ApiDefinition>(
       async (input: Record<string, any> = {}) => {
         let path = endpoint.path;
         try {
+          const rendered = new Map<string, string>();
           for (const name of path.matchAll(/\{([^}]+)\}/g)) {
             const key = name[1]!;
             const value = input.params?.[key];
-            if (value === undefined)
-              return failure("request", new TypeError(`Missing path parameter: ${key}`), path);
-            path = path.replace(
-              name[0],
-              pathParameter(
-                key,
-                parameterValue(endpoint.params, key, value),
-                parameterSpec(endpoint.params, key),
-              ),
+            if (value === undefined) throw missingPathParameter(key);
+            const parameter = pathParameter(
+              key,
+              parameterValue(endpoint.params, key, value),
+              parameterSpec(endpoint.params, key),
             );
+            if (!parameter) throw new TypeError(`Path parameter ${key} must not be empty`);
+            rendered.set(key, parameter);
+            path = path.replace(name[0], parameter);
           }
+          assertPathSegments(endpoint.path, rendered);
         } catch (error) {
           return failure("request", error, path);
         }
