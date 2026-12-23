@@ -130,3 +130,42 @@ test.each([
     successful: 2,
   });
 });
+
+// Windows needs privileges to create these links.
+test.skipIf(process.platform === 'win32').each(['built', 'missing'])(
+  'publishes through a symlinked output directory whose target is %s',
+  async (state) => {
+    const target = path.join(root, 'releases', 'current');
+    const outputDir = path.join(root, 'site');
+    if (state === 'built') await generate(target);
+    await fs.symlink(path.join('releases', 'current'), outputDir);
+
+    for (const mode of ['full', 'full'] as const) {
+      await expect(generate(outputDir, mode)).resolves.toMatchObject({
+        successful: 2,
+      });
+    }
+
+    expect((await fs.lstat(outputDir)).isSymbolicLink()).toBe(true);
+    await expect(
+      fs.readFile(path.join(target, 'index.html'), 'utf8')
+    ).resolves.toContain('Home');
+    expect(await fs.readdir(path.join(root, 'releases'))).toEqual(['current']);
+    expect((await fs.readdir(root)).sort()).toEqual(['releases', 'site']);
+  }
+);
+
+test('refuses a link to files it did not write and leaves both alone', async () => {
+  await write('source/app.tsx', 'export {}');
+  await fs.symlink(
+    path.join(root, 'source'),
+    path.join(root, 'site'),
+    'junction'
+  );
+  const before = await snapshot(path.join(root, 'source'));
+
+  await expect(generate(path.join(root, 'site'))).rejects.toThrow(refusal);
+
+  expect(await snapshot(path.join(root, 'source'))).toEqual(before);
+  expect((await fs.lstat(path.join(root, 'site'))).isSymbolicLink()).toBe(true);
+});

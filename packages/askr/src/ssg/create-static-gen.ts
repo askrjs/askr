@@ -16,6 +16,7 @@ import { resolveParallelism } from './parallelism';
 import {
   withOutputDirectoryLock,
   createStagingDirectory,
+  followOutputLink,
   keepDirectoryAccess,
   copyStaticAssets,
   replaceOutputDirectory,
@@ -239,9 +240,11 @@ async function publishGeneration({
     '.askr/ssg-manifest.json',
   ]);
 
+  const publishDir =
+    effectiveMode === 'full' ? await followOutputLink(outputDir) : outputDir;
   const targetOutputDir =
     effectiveMode === 'full'
-      ? await createStagingDirectory(outputDir)
+      ? await createStagingDirectory(publishDir)
       : outputDir;
 
   try {
@@ -275,9 +278,9 @@ async function publishGeneration({
 
     if (effectiveMode === 'full') {
       // Rendering takes time: something else may have filled the directory.
-      await assertReplaceableOutputDirectory(outputDir);
-      await keepDirectoryAccess(outputDir, targetOutputDir);
-      await replaceOutputDirectory(targetOutputDir, outputDir);
+      await assertReplaceableOutputDirectory(publishDir);
+      await keepDirectoryAccess(publishDir, targetOutputDir);
+      await replaceOutputDirectory(targetOutputDir, publishDir);
     }
   } catch (error) {
     if (effectiveMode === 'full') {

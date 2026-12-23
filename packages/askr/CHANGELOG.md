@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.
 - Stop losing keys and submissions while `hydrateSPA` is loading. Tab, arrow keys, Home, End, Page Up, Page Down, Escape and input method keys were canceled; they now act natively, and Tab is no longer replayed to handlers. Enter and Space now activate the button, link, checkbox or form once handlers are ready, unless a handler cancels them, and a queued form submission now submits the form.
 - Finish a streamed response when the content of one `Resolve` throws after the shell was sent. The stream previously errored, so later boundaries and the hydration data never arrived. The boundary now shows its `rejected` state, with the reason redacted unless the error has `expose: true`, and the error is logged.
 - Hydrate long lists of elements in time proportional to their length. Each item copied the list of remaining server nodes, which took seconds for tens of thousands of rows.

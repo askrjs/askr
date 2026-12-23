@@ -77,6 +77,32 @@ export async function withOutputDirectoryLock<T>(
   }
 }
 
+/**
+ * The directory that `outputDir` names. Publication replaces a directory by
+ * renaming, which would turn a symlink into a real directory and leave what it
+ * points to behind, so it works on the target, existing or not.
+ */
+export async function followOutputLink(outputDir: string): Promise<string> {
+  let current = outputDir;
+  // As many links as the usual systems follow.
+  for (let hops = 0; hops < 40; hops++) {
+    let link: string;
+    try {
+      link = await fs.readlink(current);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      // Not a link, or nothing there yet.
+      if (code === 'EINVAL' || code === 'ENOENT') return current;
+      throw error;
+    }
+    current = pathModule.resolve(
+      await fs.realpath(pathModule.dirname(current)),
+      link
+    );
+  }
+  throw new Error(`SSG outputDir is a symlink loop: ${outputDir}`);
+}
+
 async function statDirectory(directory: string): Promise<Stats | null> {
   try {
     return await fs.stat(directory);

@@ -91,7 +91,8 @@ anything, unless that directory is missing, empty (`.gitkeep`, `.keep` and
 `.DS_Store` are ignored) or holds an earlier static generation. Point it at a
 directory used for nothing else, and build client assets elsewhere and copy them
 with `assets`. An existing directory keeps its group and permissions; a new one
-follows the umask.
+follows the umask. A symlinked `outputDir` stays a link: the build replaces the
+directory it points to.
 
 An earlier generation is recognized by `metadata.json` or
 `.askr/ssg-manifest.json` when more than half of the pages listed there still
