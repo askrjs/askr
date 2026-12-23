@@ -2,8 +2,24 @@
 
 ## Unreleased
 
+### Added
+
+- The `shutdownTimeout` option for `serve()` and `listen()`.
+
 ### Fixed
 
+- Give a POST, PUT, PATCH or DELETE that carries no body a `null` request body, as
+  `app.fetch` does. Optional declared bodies and body-less provider logout no longer answer 400.
+- Finish `server.close()`, `serve().close()` and SIGTERM while an event stream is open. The
+  signal of a `text/event-stream` answer to a GET now aborts as soon as shutdown starts. Other
+  in-flight requests, including streamed answers to a POST, have `shutdownTimeout` milliseconds (default 5 000) before their signals
+  abort, and are then cut off; connections still open one second after an abort are destroyed.
+- Keep draining when the first OS signal arrives during a programmatic `close()`.
+- Deliver WebSocket messages and close events that arrive before the handler subscribes. A
+  socket that sends more than 256 messages or 1 MiB (or `maxPayload`, if larger) before
+  `onMessage` is subscribed now closes with code 1008.
+  A close is delivered after the held messages, and waits for them at most 30 seconds. Once a
+  handler has returned without subscribing to messages, they are discarded instead.
 - Close the socket with 1011 when an asynchronous WebSocket listener rejects. The unhandled rejection previously ended the process.
 
 ### Changed

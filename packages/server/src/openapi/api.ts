@@ -55,6 +55,7 @@ function createGroup<Dependencies, Prefix extends string>(
   state: GroupState,
   routes: RouteState<Dependencies>[],
   validateResponses: boolean | undefined,
+  components: ReadonlyMap<string, JsonSchema>,
 ): ApiGroup<Dependencies, Prefix> {
   let group: ApiGroup<Dependencies, Prefix>;
   const parameter = (
@@ -84,6 +85,7 @@ function createGroup<Dependencies, Prefix extends string>(
               context,
               handler.input ?? {},
               handler.documentation?.body?.required === true,
+              components,
             );
             if (!result.success) {
               return result.status === 400
@@ -159,6 +161,7 @@ function createGroup<Dependencies, Prefix extends string>(
         cloneGroup(state, prefix),
         routes,
         validateResponses,
+        components,
       ),
     ...routeMethods,
   };
@@ -189,6 +192,7 @@ export function createApi<Dependencies = undefined>(
     },
     routes,
     options.validateResponses,
+    schemas,
   );
   return Object.assign(root, {
     schema<const Value extends Schema>(name: string, value: Value): Value {

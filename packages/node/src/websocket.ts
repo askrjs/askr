@@ -1,66 +1,11 @@
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
-import type { ServerApp, ServerContext, WebSocketHandler, WebSocketLike } from "@askrjs/server";
+import type { ServerApp, ServerContext, WebSocketHandler } from "@askrjs/server";
 import { WebSocket, WebSocketServer } from "ws";
 import type { NodeHandlerOptions, NodeWebSocketOptions } from "./contracts.js";
 import { prepareNodeHandlerOptions, requestFromNode } from "./request.js";
 import { readRejectionBody } from "./websocket-rejection.js";
-
-function subscribe<T extends unknown[]>(
-  socket: WebSocket,
-  event: string,
-  listener: (...values: T) => void,
-): () => void {
-  socket.on(event, listener);
-  return () => socket.off(event, listener);
-}
-
-/** Contains a listener failure, including the rejection of an async listener. */
-async function notify<T extends unknown[]>(
-  socket: WebSocket,
-  listener: (...values: T) => void | Promise<void>,
-  ...values: T
-): Promise<void> {
-  try {
-    await listener(...values);
-  } catch {
-    if (socket.readyState === WebSocket.OPEN) socket.close(1011, "WebSocket listener failed");
-  }
-}
-
-function socketLike(socket: WebSocket): WebSocketLike {
-  return {
-    send: (data) => socket.send(data),
-    close: (code, reason) => socket.close(code, reason),
-    onMessage: (listener) =>
-      subscribe(socket, "message", (data: WebSocket.RawData, binary: boolean) => {
-        if (!binary) void notify(socket, listener, data.toString());
-        else {
-          const buffer = Array.isArray(data)
-            ? Buffer.concat(data)
-            : Buffer.from(data as ArrayBuffer);
-          void notify(
-            socket,
-            listener,
-            new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength),
-          );
-        }
-      }),
-    onClose: (listener) =>
-      subscribe(
-        socket,
-        "close",
-        (code: number, reason: Buffer) =>
-          void notify(socket, listener, {
-            code,
-            reason: reason.toString(),
-            wasClean: code !== 1006,
-          }),
-      ),
-    onError: (listener) =>
-      subscribe(socket, "error", (error: Error) => void notify(socket, listener, error)),
-  };
-}
+import { socketLike } from "./websocket-socket.js";
 
 function normalizeHttpOrigin(value: string): string {
   const parsed = new URL(value);
@@ -203,9 +148,11 @@ export function installWebSockets(
           cleanupPending();
           webSocket.on("error", () => undefined);
           webSocket.once("close", () => controller.abort());
+          const adapted = socketLike(webSocket, maxPayload);
           void Promise.resolve()
-            .then(() => accepted!.handler(socketLike(webSocket), accepted!.context))
-            .catch(() => webSocket.close(1011, "WebSocket handler failed"));
+            .then(() => accepted!.handler(adapted.socket, accepted!.context))
+            .catch(() => webSocket.close(1011, "WebSocket handler failed"))
+            .finally(adapted.handlerSettled);
         });
       })
       .catch(() => socket.destroy())
