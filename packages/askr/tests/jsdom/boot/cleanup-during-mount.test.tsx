@@ -15,6 +15,7 @@ import {
   hydrateSPA,
 } from '../../../src/boot';
 import { task } from '../../../src/resources';
+import { navigate } from '../../../src/router';
 import { renderToString } from '../../../src/ssr';
 import { createTestContainer } from '../../../test-utils/render/test-renderer';
 import { routeRegistryFromTable } from '../../router-test-utils';
@@ -172,6 +173,39 @@ describe('cleanupApp while an app mounts', () => {
 
     expect(onMismatch).toHaveBeenCalled();
     expectNothingLeft();
+  });
+
+  it('should keep an app that rejects for a mismatch working', async () => {
+    const registry = routeRegistryFromTable([
+      {
+        path: '/',
+        handler: () => (
+          <p
+            ref={(el: Element | null) => {
+              el?.replaceChildren('client');
+            }}
+          >
+            server
+          </p>
+        ),
+      },
+      { path: '/next', handler: () => <p>next</p> },
+    ]);
+    container.innerHTML = renderToString({ url: '/', registry });
+
+    await expect(
+      hydrateSPA({
+        root: container,
+        registry,
+        hydrate: { verifyMarkup: true },
+      })
+    ).rejects.toThrow(/Hydration mismatch/);
+    expect(hasApp(container)).toBe(true);
+    navigate('/next');
+
+    await expect.poll(() => container.textContent).toBe('next');
+    expect(window.location.pathname).toBe('/next');
+    cleanupApp(container);
   });
 
   it('should release the routes when the first render cleans up and fails', async () => {

@@ -439,7 +439,14 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
     );
     finishCommit(flushSync);
     if (cleanedUp()) return abandonCleanedUpApp();
-    await verifyClientMarkup?.();
+    // The app is mounted by now, so a mismatch rejects once it is complete.
+    let mismatch: { error: unknown } | undefined;
+    try {
+      await verifyClientMarkup?.();
+    } catch (error) {
+      if (cleanedUp()) throw error;
+      mismatch = { error };
+    }
     if (cleanedUp()) return abandonCleanedUpApp();
     boot.assertCurrent();
     interactionReplay.complete();
@@ -448,6 +455,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
     await registerAppNavigation(rootElement, path, {
       ...appRouteSource,
     });
+    if (mismatch) throw mismatch.error;
   } catch (error) {
     interactionReplay.abort();
     const failures: unknown[] = [error];

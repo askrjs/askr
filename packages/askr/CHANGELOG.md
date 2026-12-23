@@ -15,6 +15,7 @@
 ### Fixed
 
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.
+- Keep in-app navigation working after `hydrateSPA` rejects because the client's markup differs from the server's. The app stayed mounted, but links and `navigate()` did not work.
 - End an island that a `ref` or focus handler of its own first render replaces with `createIsland`. Its signals were not aborted and its refs not detached until the root was cleaned up.
 - Leave nothing behind when `cleanupApp` is called while an app mounts, from a `ref`, a focus handler or a custom element's `connectedCallback`. `createSPA` and `hydrateSPA` now resolve instead of rejecting with "app instance missing", and every cleanup runs once.
 - Replace an island whose portal content failed. A second `createIsland` on the same root no longer renders the old island's portal content, so it no longer throws the old error again.
