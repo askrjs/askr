@@ -106,7 +106,7 @@ jobs:
         with:
           name: build
       - run: tar -xf build.tar && npm rebuild "@askrjs/cli"
-      - run: npx playwright install --with-deps ${{ matrix.browsers }}
+      - run: bash tooling/install-browsers.sh ${{ matrix.browsers }}
       - name: Run component shard
         if: matrix.suite == 'playwright'
         # Monaco has two Chromium projects, desktop and mobile.
