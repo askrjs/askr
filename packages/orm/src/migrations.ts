@@ -1,7 +1,7 @@
 import type { SqlQuery } from "./sql";
 import { assertLockTimeout, UNQUEUED_READ, type UnqueuedReader } from "./migration-options";
 import type { DatabaseAdapter, MigrationLockHolder, QueryOptions } from "./adapter";
-import { normalizeDatabaseError } from "./errors";
+import { DatabaseError, normalizeDatabaseError } from "./errors";
 import { splitStatements } from "./sql-statements";
 
 /** A single migration bundled into a {@link MigrationManifest} by codegen. */
@@ -284,8 +284,32 @@ async function executeStandalone(
       statements.some((statement) => TRANSACTION_CONTROL.has(statement.keyword))
     )
       throw error;
-    for (const statement of statements) await executeScript(adapter, statement.sql, options);
+    for (const [index, statement] of statements.entries()) {
+      try {
+        await executeScript(adapter, statement.sql, options);
+      } catch (failure) {
+        if (options.signal?.aborted) throw failure;
+        throw inStatement(failure, index + 1, statements.length);
+      }
+    }
   }
+}
+
+/** Says where a script that was sent one statement at a time stopped. */
+function inStatement(failure: unknown, position: number, count: number): DatabaseError {
+  const { message, category, cause, code, constraint, table, column } =
+    normalizeDatabaseError(failure);
+  return new DatabaseError(
+    `Statement ${position} of ${count} failed: ${message}. The statements before it stay applied.`,
+    {
+      category,
+      cause,
+      ...(code === undefined ? {} : { code }),
+      ...(constraint === undefined ? {} : { constraint }),
+      ...(table === undefined ? {} : { table }),
+      ...(column === undefined ? {} : { column }),
+    },
+  );
 }
 
 async function executeScript(

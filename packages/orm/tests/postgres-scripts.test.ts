@@ -61,4 +61,25 @@ CREATE INDEX CONCURRENTLY items_a ON items (a);`),
     ).rejects.toMatchObject({ code: "25001" });
     await expect(query("SELECT a FROM items")).resolves.toEqual([{ a: 1 }]);
   });
+
+  it("says which statement failed and that the ones before it stay applied", async () => {
+    await query("CREATE TABLE items (a integer)");
+    const failure = await migrate(`CREATE INDEX CONCURRENTLY items_a ON items (a);
+INSERT INTO items VALUES (1);
+INSERT INTO missing VALUES (2);
+INSERT INTO items VALUES (4);
+INSERT INTO items VALUES (5);`).then(
+      () => undefined,
+      (error: unknown) => error as Error,
+    );
+    expect(failure).toMatchObject({ name: "DatabaseError", code: "42P01" });
+    expect(failure!.message).toMatch(/statement 3 of 5.*"missing".*before it stay applied/is);
+    await expect(query("SELECT a FROM items")).resolves.toEqual([{ a: 1 }]);
+    await expect(
+      query("SELECT indexname FROM pg_indexes WHERE tablename = 'items'"),
+    ).resolves.toEqual([{ indexname: "items_a" }]);
+    await expect(query("SELECT state FROM _askr_migrations")).resolves.toEqual([
+      { state: "failed" },
+    ]);
+  });
 });

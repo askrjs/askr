@@ -1,3 +1,4 @@
+import { Client } from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { diffSnapshots } from "../src/tooling-impl";
 import { postgresUrl, scratchDatabases } from "./fixtures/postgres-scratch.fixture";
@@ -118,6 +119,39 @@ const posts = table("posts", { author: integer().references(() => people.key) })
       ),
     );
     expect(await target.last()).not.toContain("FOREIGN KEY");
+  });
+
+  it("applies nothing while existing rows violate a generated foreign key", async () => {
+    const target = await project("postgres");
+    const users = `const users = table("users", { id: integer().primaryKey() });`;
+    await target.migrate(
+      schema(`${users}\nconst posts = table("posts", { author: integer() });`, "users, posts"),
+    );
+    const client = new Client({ connectionString: databases.url });
+    await client.connect();
+    try {
+      await client.query("INSERT INTO posts VALUES (7)");
+      await target.define(
+        schema(
+          `${users}\nconst posts = table("posts", { author: integer().references(() => users.id) });`,
+          "users, posts",
+        ),
+      );
+      expect((await target.run("generate")).code).toBe(0);
+      const failed = await target.apply();
+      expect(failed.code, failed.output).toBe(1);
+      expect(failed.output).toMatch(/violates foreign key constraint/);
+      const count = "SELECT count(*)::integer AS n FROM";
+      await expect(client.query(`${count} _askr_migrations`)).resolves.toMatchObject({
+        rows: [{ n: 1 }],
+      });
+      await expect(client.query(`${count} posts`)).resolves.toMatchObject({ rows: [{ n: 1 }] });
+      await client.query("INSERT INTO users VALUES (7)");
+      const retried = await target.apply();
+      expect(retried.code, retried.output).toBe(0);
+    } finally {
+      await client.end();
+    }
   });
 
   it.each([

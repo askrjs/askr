@@ -44,7 +44,7 @@
 - Do not start a SQLite transaction whose `signal` has already aborted.
 - Generate PostgreSQL migrations that change, drop or add a column default, or add a foreign key to an existing column. A change that cannot be generated now names the table, column and attribute that differ.
 - Generate PostgreSQL views in the order they select from each other. A view that selected from a view with a later name could not be generated.
-- Run a non-transactional PostgreSQL migration that holds several statements which cannot share a transaction, such as two `CREATE INDEX CONCURRENTLY`. Its statements are then sent one at a time.
+- Run a non-transactional PostgreSQL migration that holds several statements which cannot share a transaction, such as two `CREATE INDEX CONCURRENTLY`. Its statements are then sent one at a time, and an error says which one failed.
 - Ignore line endings in migration checksums, so a CRLF checkout of an applied migration no longer reports checksum drift. Checksums already recorded stay valid. If your migration files have CRLF line endings, run `generate` once to refresh `database/generated.ts`.
 - Reuse prepared SQLite statements, up to 100 per connection, instead of preparing one for every query. A query right after another connection changed the schema now returns the new columns.
 - Reject `client.queries.*` calls with `DatabaseError`, like the table methods. They rejected with the driver's error, which stays on `cause`.
