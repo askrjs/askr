@@ -355,6 +355,35 @@ function foreignKeysSql(table: SnapshotTable): string[] {
     });
 }
 
+/** The names a view's query may select from: every identifier in it that is not an alias. */
+function namesIn(query: string): Set<string> {
+  const token =
+    /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"((?:[^"]|"")*)"|([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)/g;
+  const names = new Set<string>();
+  let previous = "";
+  for (const [, quoted, word] of query.matchAll(token)) {
+    const name = (quoted ?? word)?.toLowerCase();
+    if (name !== undefined && previous !== "as") names.add(name);
+    previous = word?.toLowerCase() ?? "";
+  }
+  return names;
+}
+
+/** Orders views so that each comes after those its query names, keeping the order otherwise. */
+function dependencyOrder<V extends SchemaSnapshot["views"][number]>(views: readonly V[]): V[] {
+  const ordered: V[] = [];
+  const visited = new Set<V>();
+  const visit = (view: V) => {
+    if (visited.has(view)) return;
+    visited.add(view);
+    const names = namesIn(view.query);
+    for (const other of views) if (names.has(other.name.toLowerCase())) visit(other);
+    ordered.push(view);
+  };
+  views.forEach(visit);
+  return ordered;
+}
+
 function renderInitialSchema(
   snapshot: SchemaSnapshot,
   dialect: "postgres" | "sqlite" = "postgres",
@@ -382,7 +411,7 @@ function renderInitialSchema(
       statements.push(...foreignKeysSql(table));
     }
   }
-  for (const view of snapshot.views) {
+  for (const view of dependencyOrder(snapshot.views)) {
     statements.push(`CREATE VIEW ${qualified(view.schema, view.name, dialect)} AS\n${view.query};`);
   }
   return statements.length === 0 ? "" : `${statements.join("\n\n")}\n`;
@@ -578,7 +607,7 @@ export function diffSnapshots(
 
   const currentViews = byName(current.views);
   const desiredViews = byName(desired.views);
-  for (const view of desired.views) {
+  for (const view of dependencyOrder(desired.views)) {
     const old = currentViews.get(`${view.schema}.${view.name}`);
     if (!old)
       statements.push(
