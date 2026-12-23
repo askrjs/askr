@@ -411,11 +411,29 @@ function handlePopState(event: PopStateEvent): void {
     }
   };
 
-  const resolvedTargets = resolveNavigationTargetsForApps(
-    pathname,
-    href,
-    request.signal
-  );
+  // Resolution throws for a synchronous policy or loader and rejects for an
+  // asynchronous one; either way nothing rendered this entry.
+  const fail = (error: unknown) => {
+    if (isStaleRouteRequest(request.id)) return;
+    logger.error('[Askr] popstate navigation failed:', error);
+    if (reloadForStaleDeployment(error, window.location.href, 'replace')) {
+      return;
+    }
+    // Send the user back to the entry that is still rendered.
+    if (!returnToRenderedHistoryEntry()) reloadDocument();
+  };
+
+  let resolvedTargets: ReturnType<typeof resolveNavigationTargetsForApps>;
+  try {
+    resolvedTargets = resolveNavigationTargetsForApps(
+      pathname,
+      href,
+      request.signal
+    );
+  } catch (error) {
+    fail(error);
+    return;
+  }
 
   if (isPromiseLike<AppNavigationTarget[]>(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
@@ -427,15 +445,7 @@ function handlePopState(event: PopStateEvent): void {
       },
       (error) => {
         endPendingNavigation(request.id);
-        if (isStaleRouteRequest(request.id)) {
-          return;
-        }
-        logger.error('[Askr] popstate navigation failed:', error);
-        if (reloadForStaleDeployment(error, window.location.href, 'replace')) {
-          return;
-        }
-        // Nothing rendered this entry; send the user back to the one that is.
-        if (!returnToRenderedHistoryEntry()) reloadDocument();
+        fail(error);
       }
     );
     if (webMcpReady) void resolving.then(webMcpReady, webMcpReady);

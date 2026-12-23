@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
 import { createSPA } from '@askrjs/askr/boot';
 import { resetRouteState } from '../../router-test-utils';
 import { navigate, routeData, updateRouteQuery } from '../../../src/router';
@@ -87,4 +94,49 @@ describe('location changes while the router is busy', () => {
     updateRouteQuery({ q: '2' });
     expect(window.location.pathname + window.location.search).toBe('/a?q=2');
   });
+
+  it.each([
+    ['throws', () => boom()],
+    ['rejects', () => Promise.reject(new Error('boom'))],
+  ])(
+    'should return to the rendered entry when a policy %s on back',
+    async (_name, fail) => {
+      let failing = false;
+      const registry = createRouteRegistry(() => {
+        route('/', () => <p>root</p>);
+        route('/a', () => <p>page-a</p>, {
+          policies: [() => (failing ? fail() : { kind: 'allow' })],
+        });
+        route('/b', () => <p>page-b</p>);
+      });
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await createSPA({ root: container, registry });
+      navigate('/a');
+      await expect.poll(() => container.textContent).toBe('page-a');
+      navigate('/b');
+      await expect.poll(() => container.textContent).toBe('page-b');
+      failing = true;
+      const returned = new Promise<void>((resolve) => {
+        let traversals = 0;
+        const listen = () => {
+          if (++traversals < 2) return;
+          window.removeEventListener('popstate', listen);
+          resolve();
+        };
+        window.addEventListener('popstate', listen);
+      });
+
+      window.history.back();
+      await returned;
+
+      expect(window.location.pathname).toBe('/b');
+      expect(container.textContent).toBe('page-b');
+      expect(errors).toHaveBeenCalled();
+      errors.mockRestore();
+    }
+  );
 });
+
+function boom(): never {
+  throw new Error('boom');
+}
