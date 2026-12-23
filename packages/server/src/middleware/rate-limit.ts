@@ -27,6 +27,39 @@ export interface RateLimitOptions {
   readonly now?: () => number;
 }
 
+type Link = { older: Link; newer: Link };
+type Entry = Link & { key: string; count: number; reset: number; at: number };
+
+function unlink(link: Link): void {
+  link.older.newer = link.newer;
+  link.newer.older = link.older;
+}
+
+/** Puts `entry` where it belongs in the binary heap on `reset`, starting at `index`. */
+function settle(heap: Entry[], entry: Entry, index: number): void {
+  while (index > 0) {
+    const parent = (index - 1) >> 1;
+    if (heap[parent]!.reset <= entry.reset) break;
+    heap[index] = heap[parent]!;
+    heap[index]!.at = index;
+    index = parent;
+  }
+  for (let child = 2 * index + 1; child < heap.length; child = 2 * index + 1) {
+    if (child + 1 < heap.length && heap[child + 1]!.reset < heap[child]!.reset) child += 1;
+    if (heap[child]!.reset >= entry.reset) break;
+    heap[index] = heap[child]!;
+    heap[index]!.at = index;
+    index = child;
+  }
+  heap[index] = entry;
+  entry.at = index;
+}
+
+function removeByReset(heap: Entry[], entry: Entry): void {
+  const last = heap.pop()!;
+  if (last !== entry) settle(heap, last, entry.at);
+}
+
 /** Options for {@link createMemoryRateLimitStore}. */
 export interface MemoryRateLimitStoreOptions {
   readonly now?: () => number;
@@ -46,45 +79,43 @@ export interface MemoryRateLimitStoreOptions {
 export function createMemoryRateLimitStore(
   options: MemoryRateLimitStoreOptions = {},
 ): RateLimitStore {
-  type Entry = { count: number; reset: number; created: Set<string> };
-  // Least recently used first.
   const entries = new Map<string, Entry>();
-  // Keys of each window length in the order created, so the first to expire lead.
-  const windows = new Map<number, Set<string>>();
+  // Least recently used after `uses`, and the first to expire at `resets[0]`.
+  // Both cost about the same at any capacity; iterating the map from its start
+  // would pass over every slot that a deletion left behind.
+  const uses = {} as Link;
+  uses.older = uses.newer = uses;
+  const resets: Entry[] = [];
   const now = options.now ?? Date.now;
   const maxEntries = options.maxEntries ?? 10_000;
   if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0)
     throw new TypeError("Memory rate-limit maxEntries must be a positive safe integer.");
-  const remove = (key: string) => {
-    entries.get(key)?.created.delete(key);
-    entries.delete(key);
-  };
-  const makeRoom = (current: number) => {
-    if (entries.size < maxEntries) return;
-    for (const created of windows.values()) {
-      for (const key of created) {
-        if (entries.get(key)!.reset > current) break;
-        remove(key);
-      }
-    }
-    while (entries.size >= maxEntries) remove(entries.keys().next().value!);
+  const remove = (entry: Entry) => {
+    entries.delete(entry.key);
+    unlink(entry);
+    removeByReset(resets, entry);
   };
   return {
     async consume(key, limit, windowMs) {
       const current = now();
       let entry = entries.get(key);
       if (!entry || entry.reset <= current) {
-        remove(key);
-        makeRoom(current);
-        let created = windows.get(windowMs);
-        if (!created) windows.set(windowMs, (created = new Set()));
-        created.add(key);
-        entry = { count: 0, reset: current + windowMs, created };
+        if (entry) remove(entry);
+        while (entries.size >= maxEntries) {
+          const first = resets[0]!;
+          remove(first.reset <= current ? first : (uses.newer as Entry));
+        }
+        entry = { key, count: 0, reset: current + windowMs, at: resets.length } as Entry;
         entries.set(key, entry);
+        resets.push(entry);
+        settle(resets, entry, entry.at);
       } else {
-        entries.delete(key);
-        entries.set(key, entry);
+        unlink(entry);
       }
+      entry.older = uses.older;
+      entry.newer = uses;
+      uses.older.newer = entry;
+      uses.older = entry;
       entry.count += 1;
       return {
         allowed: entry.count <= limit,
