@@ -608,6 +608,27 @@ function inspectSvg(svg: string) {
   };
 }
 
+function PaintExample({
+  paint,
+  onApiChange,
+}: {
+  paint: string;
+  onApiChange: (api: PlotApi<CartesianRow> | null) => void;
+}) {
+  return (
+    <Cartesian.Root
+      data={currentCartesianRows}
+      rowKey="id"
+      label="Paint"
+      width={320}
+      height={200}
+      onApiChange={onApiChange}
+    >
+      <Cartesian.Point x="day" y="value" r={10} fill={constant(paint)} stroke={constant(paint)} />
+    </Cartesian.Root>
+  );
+}
+
 export interface ChartsHarness {
   createIsland: typeof createIsland;
   cleanupApp: typeof cleanupApp;
@@ -633,6 +654,7 @@ export interface ChartsHarness {
     FollowApp: typeof FollowApp;
     TransitionExample: typeof TransitionExample;
     VisualCatalog: typeof VisualCatalog;
+    PaintExample: typeof PaintExample;
   };
 }
 
@@ -668,5 +690,6 @@ function mount(component: () => JSXElement, options: { width?: string } = {}): H
     FollowApp,
     TransitionExample,
     VisualCatalog,
+    PaintExample,
   },
 };

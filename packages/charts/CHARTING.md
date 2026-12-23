@@ -285,7 +285,7 @@ Data export selects:
 - `scope: "all" | "visible" | "selected"`;
 - `format: "csv" | "json"`.
 
-PNG and SVG require a mounted plot with resolved dimensions. SVG references fonts rather than embedding them. Export does not create a visible SVG renderer.
+PNG and SVG require a mounted plot with resolved dimensions. SVG references fonts rather than embedding them. It accepts any paint the canvas accepts and writes it as hex or `rgba()`, so viewers without CSS Color 4 can read it; other colour spaces are converted to sRGB. Export does not create a visible SVG renderer.
 
 CSV export neutralizes string cells that spreadsheet applications could interpret as formulas. JSON export preserves dates as ISO strings and represents non-finite numbers as `null`.
 

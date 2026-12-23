@@ -424,7 +424,7 @@ const csv = api?.exportData({
 });
 ```
 
-PNG and SVG require mounted dimensions. Current/full view and optional backgrounds are supported; pass `background: null` to preserve transparency. Transient overlays are excluded unless `includeOverlays` is true. Data export can choose current/full view, source/transformed rows, and all/visible/selected scope. CSV string cells that look like spreadsheet formulas are neutralized automatically.
+PNG and SVG require mounted dimensions. SVG export accepts any paint the canvas accepts, including CSS Color 4 functions, named colors and `currentColor`, and writes it as hex or `rgba()`. Current/full view and optional backgrounds are supported; pass `background: null` to preserve transparency. Transient overlays are excluded unless `includeOverlays` is true. Data export can choose current/full view, source/transformed rows, and all/visible/selected scope. CSV string cells that look like spreadsheet formulas are neutralized automatically.
 
 ## Empty, missing, signed, and log values
 

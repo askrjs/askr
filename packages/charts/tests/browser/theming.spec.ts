@@ -58,3 +58,105 @@ test("should keep tooltip text readable with and without theme tokens", async ({
   expect(await tooltipContrast(page, light)).toBeGreaterThanOrEqual(4.5);
   expect(await tooltipContrast(page, dark, "dark")).toBeGreaterThanOrEqual(4.5);
 });
+
+/** Exports one point painted with `paint`, and reports how the canvas draws that paint. */
+async function exportPaint(page: Page, paint: string, background?: string) {
+  return page.evaluate(
+    async ([value, backdrop]) => {
+      const h = window.charts;
+      let api: { exportSvg(options?: { background?: string }): string } | undefined;
+      const root = h.mount(() =>
+        h.components.PaintExample({
+          paint: value!,
+          onApiChange: (next) => {
+            if (next) api = next;
+          },
+        }),
+      );
+      root.style.color = "rgb(10, 20, 30)";
+      await h.flushPaint();
+      try {
+        const svg = api!.exportSvg(backdrop == null ? undefined : { background: backdrop });
+        const point = new DOMParser()
+          .parseFromString(svg, "image/svg+xml")
+          .querySelector('[data-mark="point"]')!;
+        const canvas = h.required<HTMLCanvasElement>(root, '[data-slot="plot-canvas-marks"]');
+        const context = document.createElement("canvas").getContext("2d")!;
+        const rendered = (colour: string) => {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = colour;
+          context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data];
+        };
+        // Let the mounted canvas resolve `currentColor` as it does when drawing.
+        const mounted = canvas.getContext("2d")!;
+        mounted.save();
+        mounted.fillStyle = value!;
+        const drawn = String(mounted.fillStyle);
+        mounted.restore();
+        const fill = point.getAttribute("fill")!;
+        return { svg, fill, exported: rendered(fill), expected: rendered(drawn), error: null };
+      } catch (error) {
+        return { svg: "", fill: "", exported: [], expected: [], error: String(error) };
+      } finally {
+        h.cleanupApp(root);
+        root.remove();
+      }
+    },
+    [paint, background ?? null] as const,
+  );
+}
+
+test("should export every paint the canvas accepts as a CSS Color 3 colour", async ({ page }) => {
+  const paints = [
+    "oklch(0.6 0.2 250)",
+    "oklch(0.985 0 0)",
+    "oklab(0.6 0.1 -0.1 / 40%)",
+    "lab(50% 40 59.5)",
+    "color(display-p3 1 0 0)",
+    "color-mix(in oklch, red 50%, blue)",
+    "color-mix(in srgb, #2563eb 16%, transparent)",
+    "red",
+    "rebeccapurple",
+    "currentColor",
+    "rgb(0 0 0 / 50%)",
+    "#12345678",
+    "hsl(120deg 50% 50% / 0.5)",
+  ];
+  for (const paint of paints) {
+    const result = await exportPaint(page, paint);
+    expect(result.error, paint).toBeNull();
+    expect(result.fill, paint).toMatch(
+      /^(?:#[\da-f]{6}|rgba\(\d{1,3}, \d{1,3}, \d{1,3}, [\d.]+\))$/,
+    );
+    expect(result.svg, paint).not.toMatch(/okl|lab\(|lch\(|color\(|color-mix|currentcolor/i);
+    for (const [index, channel] of result.exported.entries())
+      expect(Math.abs(channel - result.expected[index]!), paint).toBeLessThanOrEqual(3);
+  }
+});
+
+test("should export a chart whose theme tokens use CSS Color 4", async ({ page }) => {
+  await page.evaluate(() => {
+    const style = document.documentElement.style;
+    style.setProperty("--ak-color-surface", "oklch(0.985 0 0)");
+    style.setProperty("--ak-color-text", "oklch(0.145 0 0)");
+    style.setProperty("--ak-color-text-muted", "color-mix(in oklch, black 60%, white)");
+    style.setProperty("--ak-color-chart-axis", "oklab(0.5 0 0 / 50%)");
+  });
+  const result = await exportPaint(page, "var(--ak-chart-series-1)");
+  expect(result.error).toBeNull();
+  expect(result.svg).not.toMatch(/okl|color-mix/i);
+});
+
+test("should refuse paint strings the canvas rejects", async ({ page }) => {
+  for (const paint of [
+    '#fff" onload="alert(1)',
+    'red"/><script>alert(1)</script>',
+    "url(#gradient)",
+    "var(--missing)",
+    "not-a-colour",
+  ]) {
+    const result = await exportPaint(page, "red", paint);
+    expect(result.error, paint).toContain("SVG paint must be");
+  }
+});

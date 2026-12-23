@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fix unreadable tooltips with Askr themes. Tooltip text now uses `--ak-color-popover-ink`, the colour that pairs with `--ak-color-popover`, and the tooltip border follows `--ak-color-border`.
+- Fix `exportSvg()` throwing with Askr themes. It now accepts any paint the canvas accepts, including CSS Color 4 functions, named colors and `currentColor`, and writes hex or `rgba()` colors converted to sRGB.
 - Preserve missing measurements as gaps in lines, areas and heatmaps. Keep reversed histogram bins and outer bars visible.
 - Measure axis labels, adapt timestamp precision, align grids with ticks and show color ramps and series symbols in legends.
 - Keep pointer, keyboard and crosshair inspection synchronized, support named tooltip fields and preserve axes and backgrounds in PNG exports.

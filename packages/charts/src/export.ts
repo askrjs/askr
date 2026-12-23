@@ -40,17 +40,66 @@ function isNumericSvgColor(value: string): boolean {
   );
 }
 
-function svgPaint(value: string): string {
-  const paint = value.trim();
-  if (
-    paint === "none" ||
-    paint === "transparent" ||
-    SVG_HEX_COLOR.test(paint) ||
-    isNumericSvgColor(paint)
-  ) {
+/** Turns a paint the canvas accepts into hex or comma-separated rgba, or null if it does not. */
+export type SvgColorResolver = (paint: string) => string | null;
+
+/**
+ * Lets the browser parse paints, so SVG export accepts what drawing accepts. `canvas` supplies
+ * `currentColor`. Returns undefined where no 2D canvas is available.
+ */
+export function createSvgColorResolver(canvas: HTMLCanvasElement): SvgColorResolver | undefined {
+  const parser = canvas.getContext("2d");
+  const probe = canvas.ownerDocument.createElement("canvas");
+  probe.width = 1;
+  probe.height = 1;
+  const sampler = probe.getContext("2d", { willReadFrequently: true });
+  if (!parser || !sampler) return undefined;
+
+  // An invalid colour leaves fillStyle unchanged, so try it over two different values.
+  const parse = (paint: string): string | null => {
+    parser.save();
+    const results = ["#000000", "#ffffff"].map((previous) => {
+      parser.fillStyle = previous;
+      parser.fillStyle = paint;
+      return String(parser.fillStyle);
+    });
+    parser.restore();
+    return results[0] === results[1] ? results[0]! : null;
+  };
+  const toSrgb = (parsed: string): string => {
+    // The canvas writes sRGB colours as hex or rgba(); other colour spaces keep their own form.
+    if (/^(?:#|rgba?\()/.test(parsed)) return parsed;
+    const slash = /\s*\/\s*([^\s/)]+)\)$/.exec(parsed);
+    const alpha = slash ? Number(slash[1]) || 0 : 1;
+    // Sample the opaque colour: pixels lose colour precision under low alpha.
+    sampler.clearRect(0, 0, 1, 1);
+    sampler.fillStyle = slash ? `${parsed.slice(0, slash.index)})` : parsed;
+    sampler.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = sampler.getImageData(0, 0, 1, 1).data;
+    return `rgba(${red}, ${green}, ${blue}, ${Math.min(1, Math.max(0, alpha))})`;
+  };
+
+  const cache = new Map<string, string | null>();
+  return (paint) => {
+    let result = cache.get(paint);
+    if (result === undefined) {
+      const parsed = parse(paint);
+      result = parsed === null ? null : toSrgb(parsed);
+      cache.set(paint, result);
+    }
+    return result;
+  };
+}
+
+function svgPaint(value: string, resolveColor?: SvgColorResolver): string {
+  const trimmed = value.trim();
+  if (trimmed === "none" || trimmed === "transparent") return trimmed;
+  const paint = resolveColor ? resolveColor(trimmed) : trimmed;
+  // Only these forms reach the markup, whatever the input was.
+  if (paint !== null && (SVG_HEX_COLOR.test(paint) || isNumericSvgColor(paint))) {
     return escapeXml(paint);
   }
-  throw new TypeError(`SVG paint must be a hex, rgb, hsl, transparent, or none value: ${value}`);
+  throw new TypeError(`SVG paint must be a CSS color or none: ${value}`);
 }
 
 export function serializePlotSvg<Row>(
@@ -60,8 +109,11 @@ export function serializePlotSvg<Row>(
     hiddenSeries?: ReadonlySet<string>;
     selectedKeys?: ReadonlySet<PlotKey>;
     overlays?: PlotInteractionOverlayState;
+    resolveColor?: SvgColorResolver;
   } = {},
 ): string {
+  const { resolveColor } = options;
+  const paint = (value: string) => svgPaint(value, resolveColor);
   const theme = options.theme ?? defaultPlotTheme;
   const background = options.background === undefined ? theme.surface : options.background;
   const content: string[] = [
@@ -69,11 +121,11 @@ export function serializePlotSvg<Row>(
     `<title>${escapeXml(scene.summary)}</title>`,
   ];
   if (background !== null) {
-    content.push(`<rect width="100%" height="100%" fill="${svgPaint(background)}"/>`);
+    content.push(`<rect width="100%" height="100%" fill="${paint(background)}"/>`);
   }
 
   if (scene.grids.length > 0) {
-    content.push(`<g fill="none" stroke="${svgPaint(theme.grid)}" stroke-width="1">`);
+    content.push(`<g fill="none" stroke="${paint(theme.grid)}" stroke-width="1">`);
     for (const grid of scene.grids) {
       for (const position of grid.positions) {
         content.push(
@@ -95,6 +147,7 @@ export function serializePlotSvg<Row>(
       serializeMark(
         mark,
         theme,
+        paint,
         Boolean(
           options.selectedKeys &&
           (options.selectedKeys.has(mark.key) ||
@@ -106,13 +159,13 @@ export function serializePlotSvg<Row>(
   if (scene.meterLabel) {
     const { x, y, text, font } = scene.meterLabel;
     content.push(
-      `<text x="${formatNumber(x)}" y="${formatNumber(y)}" fill="${svgPaint(theme.text)}" text-anchor="middle" dominant-baseline="middle" style="font:${escapeXml(font)}">${escapeXml(text)}</text>`,
+      `<text x="${formatNumber(x)}" y="${formatNumber(y)}" fill="${paint(theme.text)}" text-anchor="middle" dominant-baseline="middle" style="font:${escapeXml(font)}">${escapeXml(text)}</text>`,
     );
   }
   content.push("</svg>");
 
   content.push(
-    `<g fill="${svgPaint(theme.textMuted)}" stroke="${svgPaint(theme.axis)}" style="font:${escapeXml(theme.smallFont)}">`,
+    `<g fill="${paint(theme.textMuted)}" stroke="${paint(theme.axis)}" style="font:${escapeXml(theme.smallFont)}">`,
   );
   for (const axis of scene.axes) {
     const horizontal = axis.orientation === "top" || axis.orientation === "bottom";
@@ -165,15 +218,22 @@ export function serializePlotSvg<Row>(
   }
   content.push("</g>");
   if (options.includeOverlays && options.overlays) {
-    content.push(serializeInteractionOverlay(scene, theme, options.overlays));
+    content.push(serializeInteractionOverlay(scene, theme, paint, options.overlays));
   }
   content.push("</svg>");
   return content.join("");
 }
 
-function serializeMark<Row>(mark: SceneMark<Row>, theme: PlotTheme, selected: boolean): string {
-  const fill = svgPaint(resolvePaint(mark.fill, theme));
-  const stroke = svgPaint(selected ? theme.selectionBorder : resolvePaint(mark.stroke, theme));
+type Paint = (value: string) => string;
+
+function serializeMark<Row>(
+  mark: SceneMark<Row>,
+  theme: PlotTheme,
+  paint: Paint,
+  selected: boolean,
+): string {
+  const fill = paint(resolvePaint(mark.fill, theme));
+  const stroke = paint(selected ? theme.selectionBorder : resolvePaint(mark.stroke, theme));
   const selection = selected ? ' data-selected="true" stroke-width="2.5"' : "";
   const common = ` fill="${fill}" stroke="${stroke}" opacity="${formatNumber(mark.opacity)}"${selection}`;
   const title = mark.title ? `<title>${escapeXml(mark.title)}</title>` : "";
@@ -212,6 +272,7 @@ function serializeMark<Row>(mark: SceneMark<Row>, theme: PlotTheme, selected: bo
 function serializeInteractionOverlay<Row>(
   scene: PlotScene<Row>,
   theme: PlotTheme,
+  paint: Paint,
   overlays: PlotInteractionOverlayState,
 ): string {
   const content = ['<g data-plot-overlays="true" fill="none">'];
@@ -219,12 +280,12 @@ function serializeInteractionOverlay<Row>(
     const { x, y, axes } = overlays.crosshair;
     if (axes.includes("x")) {
       content.push(
-        `<path d="M${formatNumber(x)},0V${formatNumber(scene.height)}" stroke="${svgPaint(theme.crosshair)}" stroke-dasharray="3 3"/>`,
+        `<path d="M${formatNumber(x)},0V${formatNumber(scene.height)}" stroke="${paint(theme.crosshair)}" stroke-dasharray="3 3"/>`,
       );
     }
     if (axes.includes("y")) {
       content.push(
-        `<path d="M0,${formatNumber(y)}H${formatNumber(scene.width)}" stroke="${svgPaint(theme.crosshair)}" stroke-dasharray="3 3"/>`,
+        `<path d="M0,${formatNumber(y)}H${formatNumber(scene.width)}" stroke="${paint(theme.crosshair)}" stroke-dasharray="3 3"/>`,
       );
     }
   }
@@ -232,12 +293,12 @@ function serializeInteractionOverlay<Row>(
     const x = Math.min(overlays.brush.x0, overlays.brush.x1);
     const y = Math.min(overlays.brush.y0, overlays.brush.y1);
     content.push(
-      `<rect x="${formatNumber(x)}" y="${formatNumber(y)}" width="${formatNumber(Math.abs(overlays.brush.x1 - overlays.brush.x0))}" height="${formatNumber(Math.abs(overlays.brush.y1 - overlays.brush.y0))}" fill="${svgPaint(theme.selection)}" stroke="${svgPaint(theme.selectionBorder)}"/>`,
+      `<rect x="${formatNumber(x)}" y="${formatNumber(y)}" width="${formatNumber(Math.abs(overlays.brush.x1 - overlays.brush.x0))}" height="${formatNumber(Math.abs(overlays.brush.y1 - overlays.brush.y0))}" fill="${paint(theme.selection)}" stroke="${paint(theme.selectionBorder)}"/>`,
     );
   }
   if (overlays.focus) {
     content.push(
-      `<circle cx="${formatNumber(overlays.focus.x)}" cy="${formatNumber(overlays.focus.y)}" r="${formatNumber(overlays.focus.radius ?? 6)}" stroke="${svgPaint(theme.focus)}" stroke-width="2"/>`,
+      `<circle cx="${formatNumber(overlays.focus.x)}" cy="${formatNumber(overlays.focus.y)}" r="${formatNumber(overlays.focus.radius ?? 6)}" stroke="${paint(theme.focus)}" stroke-width="2"/>`,
     );
   }
   content.push("</g>");
