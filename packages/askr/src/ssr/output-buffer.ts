@@ -85,38 +85,25 @@ export class PortalSink {
   constructor(
     private readonly sink: { write(html: string): void },
     private readonly references: ReferenceAttributes,
-    private readonly finalize: (html: string) => string,
-    /** Drop what is written before `hold()`, sent by an earlier pass. */
-    private readonly replay = false
+    private readonly finalize: (html: string) => string
   ) {}
-
-  get held(): boolean {
-    return this.buffered !== null;
-  }
-
-  /** Keep further output back until `flush()`. */
-  hold(): void {
-    this.buffered ??= [];
-  }
 
   write(html: string): void {
     if (!html) return;
     if (this.buffered) this.buffered.push(html);
-    else if (!this.replay) this.sink.write(html);
+    else this.sink.write(html);
   }
 
   writePortalHost(token: string): void {
-    this.hold();
-    this.buffered!.push(token);
+    (this.buffered ??= []).push(token);
   }
 
   beginAttributeRoot(): void {
-    this.hold();
+    this.buffered ??= [];
   }
 
   writeReferenceAttribute(name: string, cell: ReferenceAttributeCell): void {
-    this.hold();
-    this.buffered!.push(this.references.token(name, cell));
+    (this.buffered ??= []).push(this.references.token(name, cell));
   }
 
   flush(): void {

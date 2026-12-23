@@ -25,7 +25,12 @@ import { For } from '../../../src/control';
 import { registerSSRStyle } from '../../../src';
 import { resource } from '../../../src/resources';
 import { createStaticGen } from '../../../src/ssg';
-import { Resolve, defer } from '../../../src/router';
+import {
+  Resolve,
+  createRouteRegistry,
+  defer,
+  route,
+} from '../../../src/router';
 import { logger } from '../../../src/common/logger';
 import {
   renderRouteRequest,
@@ -491,32 +496,122 @@ describe('SSR portal failures across render passes', () => {
     }
   );
 
-  it('should stream past a boundary without portals before the page ends', () => {
-    const chunks: string[] = [];
-    let sentBefore = '';
-    const Probe = () => {
-      sentBefore = chunks.join('');
-      return null;
-    };
-    renderToStream({
-      url: '/',
-      registry: routeRegistryFromTable([
-        {
-          path: '/',
-          handler: () => (
-            <main>
-              <ErrorBoundary fallback="f">
-                <header>top</header>
-              </ErrorBoundary>
-              <Probe />
-            </main>
-          ),
-        },
-      ]),
-      onChunk: (chunk) => chunks.push(chunk),
-      onComplete: () => {},
+  it.each([
+    ['renderToString', routed],
+    ['renderToStream', streamed],
+  ])(
+    'should lose nothing when %s output is placed differently between passes',
+    (_name, render) => {
+      const html = render(() => {
+        const host = DefaultPortal({});
+        return (
+          <main>
+            <Portal>
+              <Fail />
+            </Portal>
+            <ErrorBoundary fallback={<em>f</em>}>
+              <div>before{host}</div>
+            </ErrorBoundary>
+            <footer>end</footer>
+          </main>
+        );
+      });
+      expect(markup(html)).toBe('<main><em>f</em><footer>end</footer></main>');
+    }
+  );
+
+  it.each([
+    ['renderToString', routed],
+    ['renderToStream', streamed],
+  ])('should write %s output from the final pass alone', (_name, render) => {
+    let passes = 0;
+    const html = render(() => {
+      const first = ++passes === 1;
+      return (
+        <main>
+          <p>a</p>
+          <ErrorBoundary fallback={<em>f</em>}>
+            {first ? (
+              <Portal>
+                <Fail />
+              </Portal>
+            ) : (
+              <u>fine</u>
+            )}
+          </ErrorBoundary>
+        </main>
+      );
     });
-    expect(sentBefore).toContain('<header>top</header>');
+    // The failure of the first pass stands: the boundary shows its fallback.
+    expect(markup(html)).toBe('<main><p>a</p><em>f</em></main>');
+  });
+
+  it.each([
+    [
+      'keyed boundaries',
+      (name: string, content: () => unknown) => (
+        <ErrorBoundary key={name} fallback={<em>{name}</em>}>
+          {content() as never}
+        </ErrorBoundary>
+      ),
+    ],
+    [
+      'boundaries in keyed elements',
+      (name: string, content: () => unknown) => (
+        <li key={name}>
+          <ErrorBoundary fallback={<em>{name}</em>}>
+            {content() as never}
+          </ErrorBoundary>
+        </li>
+      ),
+    ],
+  ])(
+    'should keep the result of %s that change order between passes',
+    (_name, row) => {
+      let passes = 0;
+      const html = component(() => {
+        const names = ++passes === 1 ? ['bad', 'good'] : ['good', 'bad'];
+        return (
+          <main>
+            {names.map((name) =>
+              row(name, () =>
+                name === 'bad' ? (
+                  <Portal>
+                    <Fail />
+                  </Portal>
+                ) : (
+                  <u>good</u>
+                )
+              )
+            )}
+          </main>
+        );
+      });
+      expect(markup(html).replace(/<\/?li>/g, '')).toBe(
+        '<main><u>good</u><em>bad</em></main>'
+      );
+    }
+  );
+
+  it('should show the route error component without a writer boundary', async () => {
+    const registry = createRouteRegistry(() => {
+      route(
+        '/',
+        () => (
+          <main>
+            <Portal>
+              <Fail />
+            </Portal>
+          </main>
+        ),
+        { error: () => <p>error page</p> }
+      );
+    });
+    const result = await renderRouteRequest({ url: '/', registry });
+    if (result.kind !== 'render') throw new Error('expected a render');
+    expect(result.status).toBe(500);
+    expect(result.error).toBe(failure);
+    expect(markup(result.html)).toBe('<p>error page</p>');
   });
 
   it('should stop repeating a render that never settles', () => {

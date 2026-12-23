@@ -100,7 +100,7 @@ describe('SSR private children-before-attrs bridge', () => {
         onComplete: () => {},
       })
     ).toThrow(failure);
-    expect(chunks.join('')).toBe('<select value="B">');
+    expect(chunks).toEqual([]);
   });
 
   it('should evaluate a wrapped scoped child once before resolving an opted-in host attribute', () => {
@@ -259,7 +259,7 @@ describe('SSR private children-before-attrs bridge', () => {
         onComplete: () => {},
       })
     ).toThrow(failure);
-    expect(chunks.join('')).toBe('<main><p>Before</p>');
+    expect(chunks).toEqual([]);
   });
 
   it('should preserve boundary fallback and owned cleanup when an opted-in child throws', () => {

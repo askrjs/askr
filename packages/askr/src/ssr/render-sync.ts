@@ -83,8 +83,9 @@ import { BufferedSink, PortalSink, type SinkTarget } from './output-buffer';
 import { ReferenceAttributes } from './output-reference';
 import { capturePortalWrites, resolvePortals } from './output-portals';
 import {
-  captureCollectedData,
+  dropCollectedData,
   renderPasses,
+  type KeyChain,
   type ServerBoundaries,
 } from './server-boundaries';
 import type { VNode } from './types';
@@ -105,8 +106,8 @@ interface ServerRender {
   /** Where each portal host is: its namespace and the component showing it. */
   portalHosts: Map<string, { namespace: SSRNamespace; owner: Owner }>;
   boundaries: ServerBoundaries;
-  /** Stops a streamed response from sending output a later pass may change. */
-  hold: (() => void) | null;
+  /** The keys given since the nearest owner, innermost first. */
+  keys: KeyChain | null;
   selectSelections: SelectSelection[];
   attributeRoots: WeakSet<Owner>;
   referenceAttributes: ReferenceAttributes;
@@ -214,8 +215,13 @@ function renderComponent(
     sink = attributeRoot;
   }
   let owner = render.owner;
+  const { keys } = render;
+  render.keys = null;
   for (;;) {
     const instance = new ComponentInstance(owner, fn, props);
+    if (keys && owner === render.owner) {
+      render.boundaries.keyed(instance, keys);
+    }
     instance.server = true;
     instance.serverContext = render.ctx;
     if (attributeRoot) render.attributeRoots.add(instance);
@@ -276,27 +282,20 @@ function renderProtected(
   subtree: () => void,
   renderFallback: (output: unknown) => void
 ): boolean {
-  const { ctx, boundaries, hold } = state();
-  boundaries.register(instance);
-  const { nextHostId, nextWriteOrder } = ctx.ssrPortals;
+  const { ctx, boundaries } = state();
   const restorePortals = capturePortalWrites(ctx);
-  const restoreCollected = captureCollectedData(ctx);
+  // Numbers and a reference: a boundary that succeeds allocates nothing here.
+  const styles = ctx.ssrStyles.size;
+  const deferred = ctx.deferredBoundaries.length;
+  const { hydrationData } = ctx;
   try {
     subtree();
-    // Portal content renders last and may yet change the output from here on.
-    // Every pass gets here alike, whether this boundary then fails or not.
-    if (
-      ctx.ssrPortals.nextHostId !== nextHostId ||
-      ctx.ssrPortals.nextWriteOrder !== nextWriteOrder
-    ) {
-      hold?.();
-    }
     boundaries.throwRecorded(instance);
     return false;
   } catch (caught) {
     const error = clarifyRenderOverflow(caught);
     restorePortals();
-    restoreCollected();
+    dropCollectedData(ctx, styles, deferred, hydrationData);
     const cleanupErrors = disposeFailedSubtree(instance);
     try {
       if (!boundaries.accept(instance, error)) throw error;
@@ -416,6 +415,14 @@ function renderDeferredBoundary(
 }
 
 function renderChild(child: ChildDescriptor, sink: SinkTarget): void {
+  const render = state();
+  const outer = render.keys;
+  if (child.key !== undefined) render.keys = { key: child.key, outer };
+  renderDescriptor(child, sink);
+  render.keys = outer;
+}
+
+function renderDescriptor(child: ChildDescriptor, sink: SinkTarget): void {
   switch (child.kind) {
     case TEXT: {
       const rawParent = state().rawParent;
@@ -436,8 +443,12 @@ function renderChild(child: ChildDescriptor, sink: SinkTarget): void {
       return;
     case FRAGMENT: {
       const owner = child.owner as Owner | undefined;
-      if (owner) withOwner(owner, () => renderValue(child.children, sink));
-      else renderValue(child.children, sink);
+      if (owner) {
+        const render = state();
+        if (render.keys) render.boundaries.keyed(owner, render.keys);
+        render.keys = null;
+        withOwner(owner, () => renderValue(child.children, sink));
+      } else renderValue(child.children, sink);
       return;
     }
     case FUNCTION:
@@ -985,7 +996,7 @@ function withServerRender<T>(
     namespace: 'html',
     portalHosts: new Map(),
     boundaries,
-    hold: null,
+    keys: null,
     selectSelections: [],
     attributeRoots: new WeakSet(),
     openTags: isDevelopmentEnvironment() ? [] : null,
@@ -1141,16 +1152,16 @@ export function renderSSRRouteAppToSink(input: RouteAppRenderInput): void {
   withRenderContext(ctx, () => {
     startRenderPhase(ctx.renderData);
     try {
-      renderPasses(ctx, (boundaries, replay) =>
+      // Nothing is sent before a pass is final, since what a later one changes
+      // can be anywhere in the page. The writes are then sent as they were made.
+      const chunks = renderPasses(ctx, (boundaries) =>
         withServerRender(ctx, boundaries, () => {
-          // What the first pass sent before it held output is not sent again.
+          const written: string[] = [];
           const appSink = new PortalSink(
-            sink,
+            { write: (html) => written.push(html) },
             state().referenceAttributes,
-            (html) => finalizeOutput(html, ctx),
-            replay
+            (html) => finalizeOutput(html, ctx)
           );
-          state().hold = () => appSink.hold();
           renderValue(
             rootElement(
               ((routeParams: Props) =>
@@ -1160,11 +1171,11 @@ export function renderSSRRouteAppToSink(input: RouteAppRenderInput): void {
             ),
             appSink
           );
-          // A repeat that never reaches that point has nothing to add to it.
-          if (replay && !appSink.held) throw boundaries.failure;
           appSink.flush();
+          return written;
         })
       );
+      for (const chunk of chunks) sink.write(chunk);
       if (ctx.deferredBoundaries.length === 0) {
         sink.write(
           serializeHydrationRenderData(
