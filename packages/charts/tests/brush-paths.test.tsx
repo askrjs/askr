@@ -199,6 +199,8 @@ describe("plot brush over lines and areas", () => {
     container = document.createElement("div");
     document.body.append(container);
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    // Without the entrance animation, a drag meets the marks where they end up.
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
   });
 
   afterEach(() => {
