@@ -24,8 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   function, which it must pass to its element.
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler
   created during a render when it is passed as `onInput` to `DebouncedInput` or
-  `onScroll` to `VirtualList` or `VirtualTable` without `asChild`. It previously restarted on every
-  rerender. This needs the matching `@askrjs/askr` release.
+  `onScroll` to `VirtualList` or `VirtualTable` without `asChild`. It previously
+  restarted on every rerender. This needs the matching `@askrjs/askr` release.
 - Without `asChild`, `onScroll` of `VirtualList` and `VirtualTable` is now an
   ordinary event handler of the viewport element: its state writes apply together
   after it returns, `this` is the element, and an error it throws is reported
