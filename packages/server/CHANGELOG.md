@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Accept declared integer, number, boolean and single-value array params, query
+  and headers. They previously answered 422 to every request.
+- Ignore undeclared headers for a strict `headers` input instead of rejecting every
+  request that carries `Host`.
+
 ## 0.7.0 - 2026-12-12
 
 - Require Node.js 26 or later.

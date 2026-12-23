@@ -2,7 +2,8 @@ import type { Issue } from "@askrjs/schema";
 import type { ServerContext } from "../contracts";
 import { hasBufferedRequestBody, readRequestFormData, readRequestText } from "../body-limit";
 import { contentType } from "../http/media-types";
-import type { ApiBodyInput, ApiInput, InferApiInput } from "./types";
+import { typedHeaders, typedValues } from "./input-types";
+import type { ApiBodyInput, ApiInput, InferApiInput, JsonSchema } from "./types";
 
 export type OperationInputResult<Input extends ApiInput> =
   | { readonly success: true; readonly data: InferApiInput<Input> }
@@ -97,11 +98,17 @@ export async function readOperationInput<Input extends ApiInput>(
   context: ServerContext,
   input: Input,
   bodyRequired = false,
+  components: ReadonlyMap<string, JsonSchema> = new Map(),
 ): Promise<OperationInputResult<Input>> {
   const sources: Partial<Record<keyof ApiInput, unknown>> = {};
-  if (input.params) sources.params = context.params;
-  if (input.query) sources.query = entries(context.query.entries());
-  if (input.headers) sources.headers = Object.fromEntries(context.headers.entries());
+  if (input.params)
+    sources.params = typedValues(context.params, input.params.jsonSchema, components, "path");
+  if (input.query) {
+    const query = entries(context.query.entries());
+    sources.query = typedValues(query, input.query.jsonSchema, components, "query");
+  }
+  if (input.headers)
+    sources.headers = typedHeaders(context.headers, input.headers.jsonSchema, components);
   if (input.body) {
     const body = await readBody(context.request, input.body, bodyRequired);
     if (!body.success) return { success: false, status: 400, detail: body.detail };

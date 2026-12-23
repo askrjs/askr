@@ -443,6 +443,25 @@ api
   .ok(User);
 ```
 
+Path parameters, query parameters and headers arrive as text, so declared
+inputs convert them to the types their JSON Schema advertises:
+
+| Declared type       | Accepted text                                                               |
+| ------------------- | --------------------------------------------------------------------------- |
+| `integer`           | `0`, `-12`; no sign `+`, leading zeros, decimals, exponents or unsafe sizes |
+| `number`            | JSON number syntax, such as `-1.5e2`, with a finite value                   |
+| `boolean`           | exactly `true` or `false`                                                   |
+| `array`             | repeated query keys, or comma-separated headers and path parameters         |
+| `string` or a union | unchanged whenever a string is allowed                                      |
+
+Numeric and boolean `enum` and `literal` values follow the same spellings, and
+`optional`, `nullable`, unions and named schema components are supported. A
+single query value becomes a one-item array. Anything else is passed through
+for the schema to reject with `422`, including `""`, surrounding spaces and a
+repeated scalar query parameter; no text converts to `null`. A strict
+`headers` object reads only the headers it declares. Request bodies are never
+converted, and neither are `ctx.bind()`, `ctx.params` or `ctx.query`.
+
 Malformed declared transport input returns `400`. A body marked
 `documentation.body.required: true` is also required at runtime.
 Executable-schema rejection returns `422` with paths prefixed by `params`,

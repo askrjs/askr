@@ -104,10 +104,7 @@ describe("request body framing", () => {
   it("should reuse a connection after a request without a body", async () => {
     await withApp(echo, async (port) => {
       const first = "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
-      const response = await exchange(
-        port,
-        first + head("POST", ["Content-Length: 2"]) + "hi",
-      );
+      const response = await exchange(port, first + head("POST", ["Content-Length: 2"]) + "hi");
       expect(response.match(/HTTP\/1\.1 200 OK/gu)).toHaveLength(2);
       expect(response).toContain('"body":"hi"');
     });
@@ -125,12 +122,28 @@ describe("request body framing", () => {
       handler: (context) => context.ok({ accepted: true }),
     });
     const app = createServerApp(api.createRouter());
-    expect((await app.fetch(new Request("http://127.0.0.1/", { method: "POST" }))).status).toBe(200);
+    expect((await app.fetch(new Request("http://127.0.0.1/", { method: "POST" }))).status).toBe(
+      200,
+    );
 
     await withApp(app, async (port) => {
       for (const headers of [[], ["Content-Length: 0"]]) {
         expect(await exchange(port, head("POST", headers))).toContain("HTTP/1.1 200 OK");
       }
+    });
+  });
+});
+
+describe("declared inputs over a socket", () => {
+  it("should accept typed headers alongside the headers every client sends", async () => {
+    const api = createApi({ info: { title: "inputs", version: "1" } });
+    api.get("/", {
+      input: { headers: schema.object({ "x-page": schema.integer() }) },
+      handler: (context, input) => context.ok(input.headers),
+    });
+    await withApp(createServerApp(api.createRouter()), async (port) => {
+      const response = await exchange(port, head("GET", ["X-Page: 2", "User-Agent: test"]));
+      expect(payload(response)).toEqual({ "x-page": 2 });
     });
   });
 });
