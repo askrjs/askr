@@ -731,3 +731,35 @@ export function nestedItemFocus(root: HTMLElement): void {
     root
   );
 }
+
+export function triggerPresses(root: HTMLElement, options?: { dir?: string }) {
+  mount(
+    <div dir={options?.dir ?? 'ltr'}>
+      <Menubar>
+        <MenubarMenu value="file">
+          <MenubarTrigger>File</MenubarTrigger>
+          <MenubarPortal>
+            <MenubarContent>
+              <MenubarItem>Open</MenubarItem>
+              <MenubarSub>
+                <MenubarSubTrigger>Share</MenubarSubTrigger>
+                <MenubarSubContent side="right">
+                  <MenubarItem>Copy link</MenubarItem>
+                </MenubarSubContent>
+              </MenubarSub>
+            </MenubarContent>
+          </MenubarPortal>
+        </MenubarMenu>
+        <MenubarMenu value="edit">
+          <MenubarTrigger>Edit</MenubarTrigger>
+          <MenubarPortal>
+            <MenubarContent>
+              <MenubarItem>Undo</MenubarItem>
+            </MenubarContent>
+          </MenubarPortal>
+        </MenubarMenu>
+      </Menubar>
+    </div>,
+    root
+  );
+}

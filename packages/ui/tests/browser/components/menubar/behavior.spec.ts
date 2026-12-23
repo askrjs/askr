@@ -575,3 +575,120 @@ test.describe('Menubar - Behavior', () => {
     await expect(button(page, 'File')).toBeFocused();
   });
 });
+
+test.describe('Menubar - Trigger presses', () => {
+  for (const dir of ['ltr', 'rtl']) {
+    test(`should close an open menu from its trigger (${dir})`, async ({
+      render,
+      page,
+    }) => {
+      await render('triggerPresses', { dir });
+      const file = button(page, 'File');
+
+      for (let round = 0; round < 2; round += 1) {
+        await file.click();
+        await expect(file).toHaveAttribute('aria-expanded', 'true');
+        await file.click();
+        await expect(file).toHaveAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  test('should close an open menu from its trigger with the keyboard', async ({
+    render,
+    page,
+  }) => {
+    await render('triggerPresses');
+    const file = button(page, 'File');
+
+    for (const key of ['Enter', 'Space']) {
+      await file.focus();
+      await page.keyboard.press(key);
+      await expect(file).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByRole('menuitem', { name: 'Open' })).toBeFocused();
+      await file.focus();
+      await page.keyboard.press(key);
+      await expect(file).toHaveAttribute('aria-expanded', 'false');
+    }
+  });
+
+  test('should switch menus with the pointer and keep a clicked one open', async ({
+    render,
+    page,
+  }) => {
+    await render('triggerPresses');
+    const file = button(page, 'File');
+    const edit = button(page, 'Edit');
+
+    await file.click();
+    await edit.hover();
+    await expect(edit).toHaveAttribute('aria-expanded', 'true');
+    await expect(file).toHaveAttribute('aria-expanded', 'false');
+    // The click belongs to the movement that opened the menu.
+    await edit.click();
+    await expect(edit).toHaveAttribute('aria-expanded', 'true');
+    await edit.click();
+    await expect(edit).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('should close a menu and its submenu from the menu trigger', async ({
+    render,
+    page,
+  }) => {
+    await render('triggerPresses');
+    const file = button(page, 'File');
+
+    await file.click();
+    await button(page, 'Share').hover();
+    await expect(
+      page.getByRole('menuitem', { name: 'Copy link' })
+    ).toBeVisible();
+    await file.click();
+    await expect(file).toHaveAttribute('aria-expanded', 'false');
+    await expect(
+      page.getByRole('menuitem', { name: 'Copy link' })
+    ).toBeHidden();
+  });
+
+  test('should toggle a submenu from its trigger after pointer entry', async ({
+    render,
+    page,
+  }) => {
+    await render('triggerPresses');
+    await button(page, 'File').click();
+    const share = button(page, 'Share');
+
+    await share.hover();
+    await expect(share).toHaveAttribute('aria-expanded', 'true');
+    await share.click();
+    await expect(share).toHaveAttribute('aria-expanded', 'true');
+    await share.click();
+    await expect(share).toHaveAttribute('aria-expanded', 'false');
+    await expect(button(page, 'File')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test.describe('touch', () => {
+    test.use({ hasTouch: true });
+
+    test('should open, switch and close menus by tapping', async ({
+      render,
+      page,
+    }) => {
+      await render('triggerPresses');
+      const file = button(page, 'File');
+      const edit = button(page, 'Edit');
+
+      await file.tap();
+      await expect(file).toHaveAttribute('aria-expanded', 'true');
+      await file.tap();
+      await expect(file).toHaveAttribute('aria-expanded', 'false');
+      await file.tap();
+      await expect(file).toHaveAttribute('aria-expanded', 'true');
+      await edit.tap();
+      await expect(edit).toHaveAttribute('aria-expanded', 'true');
+      await expect(file).toHaveAttribute('aria-expanded', 'false');
+      await edit.tap();
+      await expect(edit).toHaveAttribute('aria-expanded', 'false');
+    });
+  });
+});

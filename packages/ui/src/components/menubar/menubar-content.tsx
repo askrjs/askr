@@ -23,6 +23,7 @@ import {
   VirtualCompositeOwnerContext,
 } from '../_internal/virtual-composite';
 import { pathIsOpen } from '../_internal/hierarchical-menu';
+import { keepTriggerPress } from '../_internal/trigger-press';
 import {
   getCompositeCollection,
   observeCompositeCollection,
@@ -376,6 +377,9 @@ function renderMenubarSurfaceContent(
           <VirtualCompositeOwnerContext value>
             <FocusScope inert={!open} autoFocus={false} restoreFocus>
               <DismissableLayer
+                onPointerDownOutside={(event) =>
+                  keepTriggerPress(contentContext.overlayIdentity, event)
+                }
                 disabled={!open}
                 onDismiss={() => {
                   root.setOpenPath(contentContext.path.slice(0, -1));

@@ -20,6 +20,7 @@ import {
   repairFocusForDisabledItem,
 } from '../_internal/focus';
 import { resolvePartId } from '../_internal/id';
+import { createPointerOpenClaim } from '../_internal/trigger-press';
 import { pathIsOpen } from '../_internal/hierarchical-menu';
 import { resolveMenuItemText } from '../_internal/menu';
 import { getPersistentPortal, registerOverlayNode } from '../_internal/overlay';
@@ -173,12 +174,14 @@ export function MenubarTrigger(
   });
   const isOpen = () => pathIsOpen(root.getOpenPath(), menu.path);
   const itemText = resolveMenuItemText(children, textValue);
+  const pointerOpen = createPointerOpenClaim();
   const interactionProps = pressable({
     disabled,
     onPress: (event) => {
       runCancelablePress(event, onPress, () => {
         root.setCurrentTriggerIndex(menu.menuIndex);
-        root.setOpenPath(isOpen() ? [] : menu.path);
+        const keepOpen = pointerOpen.consume(event);
+        root.setOpenPath(isOpen() && !keepOpen ? [] : menu.path);
       });
     },
     isNativeButton: false,
@@ -278,7 +281,9 @@ export function MenubarTrigger(
     },
     onBlur: focusRepairProps.onBlur,
     onPointerEnter: () => {
-      if (!disabled && root.getOpenPath().length > 0) {
+      const switches = !disabled && root.getOpenPath().length > 0;
+      pointerOpen.record(switches && !isOpen());
+      if (switches) {
         root.setCurrentTriggerIndex(menu.menuIndex);
         root.setOpenPath(menu.path);
       }
