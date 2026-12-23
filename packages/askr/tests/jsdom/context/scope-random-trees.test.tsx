@@ -16,6 +16,7 @@ import {
   state,
   type State,
 } from '../../../src/index';
+import type { JSXElement } from '../../../src/common/jsx';
 import {
   createTestContainer,
   flushScheduler,
@@ -36,7 +37,8 @@ const Scopes = [defineScope('x'), defineScope('y')] as const;
 
 type Node =
   | { kind: 'provider'; scope: 0 | 1; value: string; kids: Node[] }
-  | { kind: 'element' | 'component' | 'boundary'; kids: Node[] }
+  | { kind: 'element' | 'component'; kids: Node[] }
+  | { kind: 'boundary'; kids: Node[] }
   | { kind: 'show'; on: boolean; kids: Node[] }
   | { kind: 'for'; all: Row[]; rows: Row[] }
   | { kind: 'reader'; how: number };
@@ -121,7 +123,7 @@ function mountTree(root: Node, container: HTMLElement): Handles {
     }
     return element;
   }
-  const all = (kids: Node[]) => kids.map(build);
+  const all = (kids: Node[]) => kids.map(build) as JSXElement[];
 
   function sync<T>(node: Node, cell: State<T>, current: () => T) {
     handles.set(node, () => cell.set(current() as never));
