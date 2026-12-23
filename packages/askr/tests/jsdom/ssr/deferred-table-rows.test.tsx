@@ -119,7 +119,7 @@ async function streamed(shape: (slot: Slot) => unknown, lastFirst: boolean) {
   const releases: (() => void)[] = [];
   const values: ReturnType<typeof defer<string>>[] = [];
   const registry = createRouteRegistry(() => {
-    route('/', () => {
+    const page = () => {
       let index = 0;
       return shape((content, pending) => {
         const at = index++;
@@ -134,7 +134,8 @@ async function streamed(shape: (slot: Slot) => unknown, lastFirst: boolean) {
           </Resolve>
         );
       });
-    });
+    };
+    route('/', page as never);
   });
   const result = await renderRouteRequest({ url: '/', registry });
   if (result.kind !== 'render' || !result.stream)
