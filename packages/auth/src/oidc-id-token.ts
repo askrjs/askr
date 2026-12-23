@@ -9,8 +9,14 @@ export interface OidcIdTokenOptions extends JwtValidatorOptions {
   audience: string;
   /** Expected OIDC nonce claim. */
   nonce: string;
-  /** Accepted difference from the provider's clock, in seconds. Default 60. */
+  /** Accepted difference from the provider's clock, in seconds, 0..300. Default 60. */
   clockSkewSeconds?: number;
+}
+/** @throws TypeError when the ID-token clock skew would make expiry meaningless. */
+export function checkIdTokenClockSkew(seconds = 60): number {
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 300)
+    throw new TypeError("OIDC clockSkewSeconds must be between 0 and 300.");
+  return seconds;
 }
 /** Validate an OIDC ID token, including its nonce claim. @param token Compact serialized ID token. @param options OIDC validation policy. @returns Validated principal claims. */
 export async function validateOidcIdToken(
@@ -39,7 +45,7 @@ async function validateIdentityToken(
   const { nonce, ...jwtOptions } = options;
   const principal = await createJwtValidator({
     ...jwtOptions,
-    clockSkewSeconds: jwtOptions.clockSkewSeconds ?? 60,
+    clockSkewSeconds: checkIdTokenClockSkew(jwtOptions.clockSkewSeconds),
   }).validate(token);
   if ((requireNonce || principal.nonce !== undefined) && principal.nonce !== nonce)
     throw new JwtValidationError("invalid_claim", "OIDC ID token nonce is invalid.");

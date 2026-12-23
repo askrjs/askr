@@ -44,7 +44,7 @@ returning `{ tokens, principal }`. ID-token audiences must identify only this cl
 `azp` must match the configured client ID. Additional-audience trust is not part of this client profile.
 
 ID-token `exp`, `iat` and `nbf` allow 60 seconds of difference from the provider's clock. Change it
-with `clockSkewSeconds` on `createOidcClient`, `validateOidcIdToken` or `createProviderSession`.
+with `clockSkewSeconds` on `createOidcClient`, `validateOidcIdToken` or `createProviderSession`. All three accept 0 to 300 seconds.
 Other JWT validation still allows none unless configured.
 
 A JWT validator fetches its JWKS at most once per `jwksRefreshCooldownSeconds` (default 30), whether

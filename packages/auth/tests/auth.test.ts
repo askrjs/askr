@@ -247,6 +247,18 @@ describe("OIDC client", () => {
     for (const claims of [{ iat: now + 61 }, { nbf: now + 61 }, { exp: now - 60 }])
       await expect(validate(claims)).rejects.toMatchObject({ code: "invalid_claim" });
     await expect(validate({ iat: now + 1 }, 0)).rejects.toMatchObject({ code: "invalid_claim" });
+    await expect(validate({ iat: now + 300 }, 300)).resolves.toMatchObject({ id: "user-1" });
+    for (const skew of [301, -1, 1e9, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(validate({}, skew)).rejects.toThrow(TypeError);
+      expect(() =>
+        createOidcClient({
+          issuer: oidcMetadata.issuer,
+          clientId: "askr-client",
+          redirectUri: "https://app.example.test/callback",
+          clockSkewSeconds: skew,
+        }),
+      ).toThrow(TypeError);
+    }
   });
 
   it("should pass the client clock skew to ID-token validation", async () => {
