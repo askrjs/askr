@@ -711,3 +711,44 @@ test.each([
   expect(actual).toHaveLength(1);
   expect(actual[0]).not.toHaveProperty("fix");
 });
+
+test.each([
+  "href",
+  "addHref",
+  "url",
+  "shareURL",
+  "link",
+  "NAV_LINK",
+  "anchor",
+  "topAnchor",
+  "fragment",
+  "scrollTarget",
+  "selector",
+  "rowSelector",
+  "id",
+  "panelId",
+  "hash",
+])("theme tokens accept a fragment held by %s", async (name) => {
+  const actual = await findings("no-hardcoded-theme-token", {
+    "src/page.ts": `export const ${name} = "#add";\nexport let other = { ${name}: "" }; { let ${name}; ${name} = "#facade"; }`,
+  });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  "linkColor",
+  "colorId",
+  "backgroundUrl",
+  "borderTarget",
+  "fillSelector",
+  "strokeId",
+  "shadowAnchor",
+  "gradientLink",
+  "valid",
+  "blink",
+])("theme tokens report a colour held by %s", async (name) => {
+  const actual = await findings("no-hardcoded-theme-token", {
+    "src/page.ts": `export const ${name} = "#add";`,
+  });
+  expect(actual).toHaveLength(1);
+});

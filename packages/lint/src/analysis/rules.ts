@@ -5434,9 +5434,11 @@ const FRAGMENT_ATTRIBUTES = new Set([
 ]);
 const FRAGMENT_PROPERTIES = new Set(["hash", "href", "url", "xlink:href", "xlinkHref"]);
 const NAVIGATION_PROPERTIES = new Set(["hash", "href", "params", "replace", "search"]);
-const FRAGMENT_NAMES = new Set(["anchor", "hash", "id", "selector"]);
+const FRAGMENT_NAME_ENDINGS = new Set(
+  "anchor fragment href id link selector target url".split(" "),
+);
 const COLOR_WORDS = new Set(
-  "accent background bg border brand color colour fg fill foreground hex paint palette shade stroke swatch theme tint".split(
+  "accent background bg border brand color colour fg fill foreground gradient hex paint palette shade shadow stroke swatch theme tint".split(
     " ",
   ),
 );
@@ -5453,11 +5455,12 @@ function namesFragment(node: ts.Node, text: string): boolean {
   if (ts.isPropertyAccessExpression(node) && /^(?:hash|href)$/.test(node.name.text)) return true;
   const name = memberName(node);
   if (name === null) return false;
-  if (FRAGMENT_NAMES.has(name.toLowerCase())) return true;
-  // Six or eight digits are a colour unless the name says nothing else.
-  if (text.length > 5) return false;
   const words = name.split(/_|(?<=[a-z0-9])(?=[A-Z])/).map((word) => word.toLowerCase());
-  return words.includes("hash") && !words.some((word) => COLOR_WORDS.has(word));
+  if (name.toLowerCase() === "hash") return true;
+  if (words.some((word) => COLOR_WORDS.has(word))) return false;
+  if (FRAGMENT_NAME_ENDINGS.has(words.at(-1)!)) return true;
+  // Six or eight digits are a colour in anything else named for a hash.
+  return text.length <= 5 && words.includes("hash");
 }
 
 function isLinkAttribute(attribute: ts.JsxAttributeLike): boolean {
