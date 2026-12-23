@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/server",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Transport-neutral HTTP application core built on Web Request and Response",
   "keywords": [
     "askr",
@@ -101,14 +101,14 @@
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:publint && npm run pack:check && npm run test:packed"
   },
   "dependencies": {
-    "@askrjs/auth": ">=0.5.0 <0.6.0 || ^0.7.0",
-    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0"
+    "@askrjs/auth": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
+    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0"
   },
   "devDependencies": {
-    "@askrjs/askr": "^0.5.1 || ^0.7.0"
+    "@askrjs/askr": "^0.5.1 || ^0.7.0 || ^0.8.0"
   },
   "peerDependencies": {
-    "@askrjs/askr": ">=0.5.1 <0.6.0 || ^0.7.0"
+    "@askrjs/askr": ">=0.5.1 <0.6.0 || ^0.7.0 || ^0.8.0"
   },
   "peerDependenciesMeta": {
     "@askrjs/askr": {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Security
 
 - Always bind object values as parameters, and reject an unsupported `sql.literal()` value or `orderBy()` direction. Applications that pass untrusted JSON to query builders should upgrade. Build column references with `columnRef()`; a hand-written object with the same fields is now a bound value.

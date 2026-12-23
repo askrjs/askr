@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
+- Align the package version with the coordinated Askr release.
+
 ## [0.7.0] - 2026-12-12
 
 - Require Node.js 26 or later.

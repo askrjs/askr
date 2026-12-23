@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Fixed
 
 - A `.jsx` or `.tsx` file that imports `jsx`, `jsxs` or `Fragment`, or declares its own, now builds.

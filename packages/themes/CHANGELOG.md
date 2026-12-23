@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Fixed
 
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler

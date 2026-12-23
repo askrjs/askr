@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Added
 
 - Add the 20 icons introduced between Lucide 1.92 and 1.95. No icons were removed.

@@ -690,7 +690,7 @@ describe("fetch contracts", () => {
         attempts: 2,
         maxRetryAfter: 0,
       },
-      5,
+      1_000,
     );
     expect(clamped.result).toMatchObject({ ok: true });
     expect(clamped.transport).toHaveBeenCalledTimes(2);

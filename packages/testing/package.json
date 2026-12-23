@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/testing",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Transport-neutral request injection and HTTP testing utilities for Askr applications.",
   "keywords": [
     "askr",
@@ -63,7 +63,7 @@
     "tough-cookie": "^6.1.1"
   },
   "devDependencies": {
-    "@askrjs/server": "^0.5.0 || ^0.7.0"
+    "@askrjs/server": "^0.5.0 || ^0.7.0 || ^0.8.0"
   },
   "engines": {
     "node": ">=26.0.0"

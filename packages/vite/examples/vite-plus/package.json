@@ -13,7 +13,7 @@
   },
   "devDependencies": {
     "@askrjs/fetch": "0.5.0",
-    "@askrjs/vite": "file:../../askrjs-vite-0.7.0.tgz",
+    "@askrjs/vite": "file:../../askrjs-vite-0.8.0.tgz",
     "msw": "3.0.13",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vite-plus": "1.11.1"

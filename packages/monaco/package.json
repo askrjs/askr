@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/monaco",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Thin Monaco editor wrapper for Askr applications",
   "keywords": [
     "askr",
@@ -67,14 +67,14 @@
     "verify:node": "npm run lint && npm run typecheck && npm run test:node && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
-    "@askrjs/askr": "^0.5.1 || ^0.7.0",
-    "@askrjs/vite": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/askr": "^0.5.1 || ^0.7.0 || ^0.8.0",
+    "@askrjs/vite": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
     "axe-core": "^4.14.1",
     "jsdom": "^31.3.0",
     "monaco-editor": "^0.58.0"
   },
   "peerDependencies": {
-    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0",
+    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
     "monaco-editor": "^0.56.0 || ^0.58.0"
   },
   "engines": {

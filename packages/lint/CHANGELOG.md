@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-23
+
 ### Fixed
 
 - `askr/route-path-syntax` no longer asks for a leading slash on a relative
