@@ -68,8 +68,15 @@ export function normalizeDatabaseError(error: unknown): DatabaseError {
   else if (code === "40001") category = "serialization";
   else if (code === "40P01") category = "deadlock";
   else if (code === "57014" || value.name === "AbortError") category = "cancellation";
-  else if (code === "55P03" || code === "57000") category = "timeout";
-  else if (code && CONNECTION_PREFIXES.some((prefix) => code.startsWith(prefix))) {
+  else if (
+    code === "55P03" ||
+    code === "57000" ||
+    value.name === "TimeoutError" ||
+    // What `pg` reports when `timeoutMs` runs out.
+    message === "Query read timeout"
+  ) {
+    category = "timeout";
+  } else if (code && CONNECTION_PREFIXES.some((prefix) => code.startsWith(prefix))) {
     category = "connection";
   } else if (
     sqlitePrimary === 19 ||

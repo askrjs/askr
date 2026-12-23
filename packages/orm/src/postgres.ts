@@ -95,14 +95,14 @@ class PgAdapter implements DatabaseAdapter {
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) throw options.signal.reason;
     this.scope.ended.throwIfAborted();
-    const result = await this.request(
-      this.executor.query({
+    const result = await this.send(
+      {
         text: query.text,
         values: query.values,
         ...(options.preparedName ? { name: options.preparedName } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
         ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
-      }),
+      },
+      options.signal,
     );
     return { rows: result.rows as Row[], rowCount: result.rowCount ?? result.rows.length };
   }
@@ -110,22 +110,52 @@ class PgAdapter implements DatabaseAdapter {
   async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
     if (options.signal?.aborted) throw options.signal.reason;
     this.scope.ended.throwIfAborted();
-    await this.request(
-      this.executor.query({
-        text: sql,
-        ...(options.signal ? { signal: options.signal } : {}),
-        ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
-      }),
+    await this.send(
+      { text: sql, ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}) },
+      options.signal,
     );
+  }
+
+  private async send(config: unknown, signal: AbortSignal | undefined): Promise<QueryResult> {
+    if (this.client) return this.request(this.client.query(config, signal));
+    if (!signal) return this.request(this.executor.query(config));
+    // Cancelling takes knowing which connection runs the statement.
+    const client = await this.connect(signal);
+    try {
+      return await client.query(config, signal);
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Checks a connection out of the pool, giving up the wait when `signal` aborts. */
+  private async connect(signal?: AbortSignal): Promise<CheckedOutClient> {
+    const pool = this.pool!;
+    const pending = this.request(pool.connect());
+    if (!signal) return new CheckedOutClient(await pending, pool);
+    let abort!: () => void;
+    const aborted = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      return new CheckedOutClient(await Promise.race([pending, aborted]), pool);
+    } catch (error) {
+      void pending.then(
+        (client) => client.release(),
+        () => undefined,
+      );
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
     if (options.signal?.aborted) throw options.signal.reason;
     this.scope.ended.throwIfAborted();
     if (!this.client && !this.pool) throw new Error("PostgreSQL streaming requires a pool.");
-    const owned = this.client
-      ? undefined
-      : new CheckedOutClient(await this.request(this.pool!.connect()));
+    const owned = this.client ? undefined : await this.connect();
     const client = this.client ?? owned;
     if (!client) throw new Error("PostgreSQL streaming requires a pinned client.");
     let abort: (() => void) | undefined;
@@ -195,7 +225,7 @@ class PgAdapter implements DatabaseAdapter {
     options: TransactionOptions,
   ): Promise<T> {
     if (!this.pool) throw new Error("PostgreSQL transactions require a pool.");
-    const owned = new CheckedOutClient(await this.request(this.pool.connect()));
+    const owned = await this.connect();
     try {
       return await this.begin(owned, undefined, callback, options);
     } finally {
@@ -298,7 +328,7 @@ class PgAdapter implements DatabaseAdapter {
   async session<T>(callback: (adapter: PgAdapter) => Promise<T>): Promise<T> {
     if (this.client) return callback(this);
     if (!this.pool) throw new Error("PostgreSQL sessions require a pool.");
-    const client = new CheckedOutClient(await this.request(this.pool.connect()));
+    const client = await this.connect();
     const adapter = new PgAdapter(client, this.identity, undefined, client);
     try {
       const value = await callback(adapter);

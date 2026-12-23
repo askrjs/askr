@@ -10,6 +10,8 @@
 
 ### Behavior changes
 
+- Refuse writes in a SQLite transaction opened with `readOnly: true`. They were committed.
+- Cancel a running PostgreSQL query when its `signal` aborts, over a second connection outside the pool. The query ran to its end before. A query that finishes before the cancellation arrives still resolves.
 - Read PostgreSQL histories that have what a definition cannot declare, such as `ON DELETE CASCADE`, deferrable constraints or column collations, instead of refusing them. Each is reported as a warning. `generate` stops before a change that would drop or alter one.
 - Wait for the PostgreSQL migration lock by asking for it repeatedly instead of blocking on it. `statement_timeout` and `lock_timeout` no longer end the wait; set `lockTimeoutMs`, or `--lock-timeout-ms` in the CLI, or pass `signal`. A limit that is negative or not finite is rejected. `migration apply` also waits for a running apply before it prints its plan.
 - Report a `lock-waiting` event, and print it in the CLI, while another runner holds the migration lock. Code that switches over every `MigrationEvent` type needs the new one.
@@ -30,6 +32,8 @@
 
 ### Fixed
 
+- Give an expired `timeoutMs`, and an `AbortSignal.timeout()`, the `timeout` error category.
+- Do not start a SQLite transaction whose `signal` has already aborted.
 - Generate PostgreSQL migrations that change, drop or add a column default, or add a foreign key to an existing column. A change that cannot be generated now names the table, column and attribute that differ.
 - Generate PostgreSQL views in the order they select from each other. A view that selected from a view with a later name could not be generated.
 - Run a non-transactional PostgreSQL migration that holds several statements which cannot share a transaction, such as two `CREATE INDEX CONCURRENTLY`. Its statements are then sent one at a time.

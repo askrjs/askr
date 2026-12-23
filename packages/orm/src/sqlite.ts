@@ -370,13 +370,18 @@ class SqliteAdapter implements DatabaseAdapter {
             current.ended.throwIfAborted();
             return this.currentOwner() ? { result: await this.nested(callback) } : undefined;
           }, signal)
-          .then((completed) => (completed ? completed.result : this.transaction(callback))),
+          .then((completed) =>
+            completed ? completed.result : this.transaction(callback, options),
+          ),
       );
     }
     return this.queue.run(async () => {
       this.assertOpen();
+      options?.signal?.throwIfAborted();
       this.database.exec("BEGIN");
+      let allowWrites: (() => void) | undefined;
       try {
+        if (options?.readOnly) allowWrites = this.refuseWrites();
         const result = await this.withOwner(() => callback(this));
         this.assertOpen();
         this.database.exec("COMMIT");
@@ -384,8 +389,17 @@ class SqliteAdapter implements DatabaseAdapter {
       } catch (error) {
         this.bestEffortExec("ROLLBACK");
         throw error;
+      } finally {
+        allowWrites?.();
       }
-    });
+    }, options?.signal);
+  }
+
+  /** Makes the connection refuse writes, and returns what restores it. */
+  private refuseWrites(): () => void {
+    const previous = this.database.prepare("PRAGMA query_only").get()?.["query_only"] ?? 0;
+    this.database.exec("PRAGMA query_only = ON");
+    return () => this.bestEffortExec(`PRAGMA query_only = ${Number(previous)}`);
   }
 
   async session<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {

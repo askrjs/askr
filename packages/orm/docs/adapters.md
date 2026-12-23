@@ -16,6 +16,11 @@ The runtime and tooling adapters are deliberately separate.
   PostgreSQL answers `COMMIT` with `ROLLBACK` after a failed statement. Sibling
   nested transactions on one connection must not overlap: a savepoint rollback
   would remove a sibling's work.
+- A query's `signal` cancels it while it runs on PostgreSQL, which takes a
+  second connection outside the pool. A query that finishes before the
+  cancellation arrives still resolves. SQLite runs synchronously, so there the
+  signal is only checked before the query starts, and `timeoutMs` is ignored.
+  `isolation` is ignored on SQLite, whose transactions are serializable.
 - `session` pins a physical database session.
 - `migrationLock` holds the dialect lock for the full plan and apply operation:
   PostgreSQL uses an advisory lock and SQLite uses its serialized connection.

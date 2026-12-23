@@ -246,9 +246,10 @@ async function applyOne(
     await recordState(adapter, migration, "applying", null, options);
     try {
       await executeStandalone(adapter, migration.sql, options);
-      await recordState(adapter, migration, "applied", performance.now() - started, options);
+      // What the script did is recorded even if the signal has aborted since.
+      await recordState(adapter, migration, "applied", performance.now() - started, {});
     } catch (error) {
-      await recordState(adapter, migration, "failed", performance.now() - started, options).catch(
+      await recordState(adapter, migration, "failed", performance.now() - started, {}).catch(
         () => undefined,
       );
       throw error;
