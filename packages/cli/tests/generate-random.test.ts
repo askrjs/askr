@@ -369,9 +369,11 @@ async function checkSeeds(from: number, count: number) {
       }
     }
     // Left out of the type check, not of the checks above: a recursive document
-    // that does not type-check with the `additionalProperties` types alone either.
+    // that does not type-check, and does not with the `additionalProperties`
+    // types alone either.
     const recursive = components.some((component) => unresolvable(components, component));
-    if (recursive && !(await typechecks(indexOnly(generated)))) continue;
+    if (recursive && !(await typechecks(generated)) && !(await typechecks(indexOnly(generated))))
+      continue;
     clients.push({
       files: generated,
       consumer: `import type * as T from "./operations";\ntype Writable<V> = { -readonly [K in keyof V]: Writable<V[K]> };\n${assignments.join("\n")}\nexport type Used = [typeof T, Writable<null>];\n`,
