@@ -56,17 +56,25 @@ function queueSelectUndo(pass: Pass, node: HostNode): void {
   });
 }
 
-// The browser immediately clamps a range value to the limits in effect at
-// the time of assignment. Install its type and constraints before its value.
+// The browser sanitizes a value against the type and limits in effect at the
+// time of assignment. Install the type and constraints before the value.
 function orderedProps(tag: string, props: Props): Props {
-  if (
-    tag !== 'input' ||
-    !('value' in props) ||
-    (props.type !== 'range' && typeof props.type !== 'function')
-  )
+  if (tag !== 'input' || !('value' in props) || !writesValueEarly(props)) {
     return props;
+  }
   const { value, ...rest } = props;
   return { ...rest, value };
+}
+
+/** Whether key order would put `value` on the input before it is ready. */
+function writesValueEarly(props: Props): boolean {
+  // A range's limits and a bound type can follow the value.
+  if (props.type === 'range' || typeof props.type === 'function') return true;
+  for (const key in props) {
+    if (key === 'type') return false;
+    if (key === 'value') return 'type' in props;
+  }
+  return false;
 }
 
 /**
