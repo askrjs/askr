@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { HOSTILE, VALUES, type Name } from './fixtures/streaming/app';
+import { FORGED, HOSTILE, VALUES, type Name } from './fixtures/streaming/app';
 import type { StreamedPageWindow } from './fixtures/streaming/client';
 
 const ALL = Object.keys(VALUES) as Name[];
@@ -71,7 +71,9 @@ function markers(root: Node): string[] {
   const found: string[] = [];
   while (walker.nextNode()) {
     const { data } = walker.currentNode as Comment;
-    if (/^\/?askr:/.test(data)) found.push(data);
+    // The forged ones are the user's own content.
+    const forged = walker.currentNode.parentElement?.id === 'forged';
+    if (!forged && /^\/?askr:/.test(data)) found.push(data);
   }
   return found;
 }
@@ -84,6 +86,7 @@ function expectResolved(page: Page) {
     );
 
   expect(page.page().querySelector('.pending')).toBeNull();
+  expect($('#forged').innerHTML).toBe(FORGED);
   expect(texts('#whole > tbody > tr > td')).toEqual(['body']);
   expect(
     Array.from($('#grid > colgroup').children, (col) => col.className)

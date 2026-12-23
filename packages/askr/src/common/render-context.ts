@@ -78,6 +78,8 @@ export interface ActiveRenderContext {
   /** Group/page loader results by loader function, bound by the route handler. */
   layoutData?: ReadonlyMap<unknown, unknown>;
   deferredBoundaries: DeferredBoundaryRegistration[];
+  /** Set for a response that streams patches; see `ssr/deferred-patch.ts`. */
+  boundaryToken?: string;
   ssrStyles: Map<string, SSRStyleRegistration>;
   ssrPortals: SSRPortalState;
 }
@@ -131,7 +133,10 @@ export function registerDeferredBoundary(
 ): DeferredBoundaryRegistration {
   const parent = deferredBoundaryParents.get(context);
   const index = context.deferredBoundaries.length;
-  const id = parent === undefined ? `d:${index}` : `${parent}.${index}`;
+  const id =
+    parent === undefined
+      ? `${context.boundaryToken ?? 'd'}:${index}`
+      : `${parent}.${index}`;
   const boundary: DeferredBoundaryRegistration = { id, ...registration };
   context.deferredBoundaries.push(boundary);
   return boundary;

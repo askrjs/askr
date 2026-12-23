@@ -59,6 +59,7 @@ import {
 } from './hydration-data';
 import type { PageRenderEnvelope } from '../common/page-render-envelope';
 import { validateCspNonce } from '../csp-nonce';
+import { createBoundaryToken } from './deferred-patch';
 import type { SSRStyleRegistration } from '../common/ssr';
 
 /** Options for {@link renderRouteRequest} and {@link renderRouteRequestToString}. */
@@ -148,6 +149,8 @@ interface BoundaryRenderPass {
   cspNonce: string | undefined;
   authContext: AuthContext | undefined;
   route: RenderRouteState;
+  /** Marks this response's boundaries. */
+  boundaryToken: string;
 }
 
 function renderBoundary(
@@ -178,6 +181,7 @@ function renderBoundary(
       authContext: pass.authContext,
       route: pass.route,
       site: boundary.site,
+      boundaryToken: pass.boundaryToken,
       onContext: (context) => {
         styles.push(...context.ssrStyles.values());
         boundaries.push(...context.deferredBoundaries);
@@ -591,6 +595,8 @@ async function renderRouteRequestInternal(
         [ROUTE_ERROR_OUTCOME]: routeErrorOutcome(input.transportError),
       });
     }
+    const boundaryToken = createBoundaryToken();
+    context.boundaryToken = boundaryToken;
     const sink = new StringSink();
     renderSSRRouteAppToSink({
       route: { path: '', handler: input.handler },
@@ -619,6 +625,7 @@ async function renderRouteRequestInternal(
                 seed: options.seed,
                 data: context.hydrationData,
                 cspNonce,
+                boundaryToken,
                 authContext: context.authContext,
                 route: {
                   url: context.url,

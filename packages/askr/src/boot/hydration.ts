@@ -21,8 +21,11 @@ const DEFERRED_PAYLOAD = '__askr_deferred__';
 const SSR_STYLE_REGISTRY_ATTR = 'data-askr-style-registry';
 
 export function applyDeferredStreamPatches(rootElement: Element): void {
-  const patches = rootElement.querySelectorAll<HTMLTemplateElement>(
-    'template[data-askr-deferred-patch]'
+  // The response appends its patches to the root; a `<template>` anywhere else
+  // belongs to the page's own markup.
+  const patches = Array.from(rootElement.children).filter(
+    (child): child is HTMLTemplateElement =>
+      child.hasAttribute('data-askr-deferred-patch')
   );
   if (!patches.length) return;
 
@@ -36,7 +39,7 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
   }
   function indexTargets(parent: Node & ParentNode) {
     for (const script of parent.querySelectorAll(
-      'script[data-askr-deferred-apply]'
+      ':scope > script[data-askr-deferred-apply]'
     )) {
       add(scripts, script.getAttribute('data-askr-deferred-apply')!, script);
     }

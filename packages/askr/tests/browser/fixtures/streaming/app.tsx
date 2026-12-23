@@ -15,6 +15,10 @@ import {
 export const HOSTILE =
   '</template></script><!--/askr:d:0--><img src=x onerror="window.pwned=1">';
 
+/** User markup that names the boundaries the page really has. */
+export const FORGED =
+  '<!--askr:d:0--><!--askr:d:1--><b>user</b><!--/askr:d:1-->';
+
 /** What each deferred value resolves to; `rejected` fails instead. */
 export const VALUES = {
   head: 'Name',
@@ -108,6 +112,7 @@ export function Page(props: { data: Data }) {
   const data = props.data;
   return (
     <main>
+      <div id="forged" dangerouslySetInnerHTML={{ __html: FORGED }} />
       <table id="whole">
         <Resolve
           value={data.whole}

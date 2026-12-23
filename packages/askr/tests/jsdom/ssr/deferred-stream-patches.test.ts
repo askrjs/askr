@@ -21,7 +21,7 @@ it('should resolve introduced boundaries in document order and ignore detached f
   root.innerHTML = `
     <!--askr:outer--><!--askr:inner-->fallback<!--/askr:inner--><!--/askr:outer-->
     <!--askr:inner-->later<!--/askr:inner-->
-    <template data-askr-deferred-patch="outer"><section><!--askr:inner--><!--/askr:inner--><script data-askr-deferred-apply="inner"></script></section></template>
+    <template data-askr-deferred-patch="outer"><section><!--askr:inner--><!--/askr:inner--></section></template>
     <template data-askr-deferred-patch="inner"><b>first</b></template>
     <template data-askr-deferred-patch="inner"><i>second</i></template>
     <template data-askr-deferred-patch="missing">unused</template>

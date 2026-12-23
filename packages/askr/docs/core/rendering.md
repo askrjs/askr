@@ -519,6 +519,14 @@ so a boundary can sit in any parent, including `table`, `tbody`, `tr`,
 `colgroup`, `select`, `svg` and `math`. Under a content security policy, pass
 `cspNonce` so those scripts run; `hydrateSPA` applies any that did not.
 
+The comments carry a random token made for each response, so comments in other
+markup, such as `dangerouslySetInnerHTML`, are never taken for a boundary. A
+streamed response with pending boundaries therefore differs on every request,
+`renderRouteRequestToString()` included; do not derive an `ETag` from its body.
+A test that compares that markup can fix the token by stubbing
+`crypto.getRandomValues`. Renders that never stream, such as `renderToString()`
+and static generation, write no comments.
+
 The `pending` content is ordinary markup, so it must be valid where it is
 written: use a row in a `tbody`, a cell in a `tr` and an option in a `select`.
 The browser moves a bare string such as `pending="Loading"` out of a table,

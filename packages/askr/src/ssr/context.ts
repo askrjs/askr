@@ -50,6 +50,8 @@ export interface RenderContext {
   hydrationData: PageRenderEnvelope | null;
   layoutData?: ReadonlyMap<unknown, unknown>;
   deferredBoundaries: import('../common/render-context').DeferredBoundaryRegistration[];
+  /** Set for a response that streams patches; see `deferred-patch.ts`. */
+  boundaryToken?: string;
   ssrStyles: Map<string, SSRStyleRegistration>;
   ssrPortals: import('../common/render-context').SSRPortalState;
   cspNonce?: string;

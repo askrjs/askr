@@ -359,8 +359,10 @@ function renderDeferredBoundary(
   // The placeholder gives way to the content, so an option in it must not use
   // up the select's value.
   const matched = selection?.matched;
-  // The parser reads a comment here as text; no patch can find such a place.
-  const marked = namespace !== 'text';
+  // Only a streamed response is ever patched, and the parser reads a comment
+  // in a text-only element as text.
+  const marked =
+    state().ctx.boundaryToken !== undefined && namespace !== 'text';
   if (marked) sink.write(`<!--askr:${boundary.id}-->`);
   renderValue(pending, sink);
   if (marked) sink.write(`<!--/askr:${boundary.id}-->`);
@@ -1010,6 +1012,8 @@ export function renderToStringSync(
     onContext?: (ctx: RenderContext) => void;
     /** @internal Where a deferred pass's markup goes in the document. */
     site?: DeferredBoundarySite;
+    /** @internal Marks the boundaries a deferred pass leaves pending. */
+    boundaryToken?: string;
   }
 ): string {
   const nonce = validateCspNonce(options?.cspNonce);
@@ -1020,6 +1024,8 @@ export function renderToStringSync(
     authContext: options?.authContext,
     ...options?.route,
   });
+
+  ctx.boundaryToken = options?.boundaryToken;
 
   return withRenderContext(ctx, () => {
     startRenderPhase(ctx.renderData);
