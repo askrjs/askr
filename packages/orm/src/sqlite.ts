@@ -139,6 +139,9 @@ class SqliteAdapter implements DatabaseAdapter {
   private readonly streams = new Set<() => void>();
   /** Prepared statements by their text, the least recently used first. */
   private readonly statements = new Map<string, StatementSync>();
+  /** The schema version the kept statements were prepared against. */
+  private schemaVersion: unknown;
+  private versionQuery?: StatementSync;
 
   constructor(
     private readonly database: DatabaseSync,
@@ -224,6 +227,8 @@ class SqliteAdapter implements DatabaseAdapter {
 
   private bestEffortExec(sql: string): void {
     if (this.closed) return;
+    // A rollback takes the version back, so a later change can reuse the number.
+    if (sql.startsWith("ROLLBACK")) this.schemaVersion = undefined;
     try {
       this.database.exec(sql);
     } catch {
@@ -248,6 +253,7 @@ class SqliteAdapter implements DatabaseAdapter {
       this.statements.clear();
       return this.database.prepare(text);
     }
+    this.refreshSchema();
     let statement = this.statements.get(text);
     if (statement) this.statements.delete(text);
     else statement = this.database.prepare(text);
@@ -255,6 +261,20 @@ class SqliteAdapter implements DatabaseAdapter {
     if (this.statements.size > STATEMENT_CACHE_SIZE)
       this.statements.delete(this.statements.keys().next().value!);
     return statement;
+  }
+
+  /**
+   * Another connection may have changed the schema. A statement describes its columns before it
+   * first runs, so both a kept one and a new one would still name the old columns.
+   */
+  private refreshSchema(): void {
+    this.versionQuery ??= this.database.prepare("PRAGMA schema_version");
+    const version = this.versionQuery.get()!["schema_version"];
+    if (version === this.schemaVersion) return;
+    this.statements.clear();
+    // Running a statement that reads the schema makes this connection load the new one.
+    this.database.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get();
+    this.schemaVersion = version;
   }
 
   private perform<Row>(query: SqlQuery, options: DecodedQueryOptions = {}): ExecutionResult<Row> {
@@ -350,6 +370,7 @@ class SqliteAdapter implements DatabaseAdapter {
     try {
       this.assertOpen();
       const compiled = sqliteQuery(query);
+      this.refreshSchema();
       const statement = this.database.prepare(compiled.text);
       statement.setReadBigInts(Boolean(big?.size));
       cursor = statement.iterate(...bindings(compiled));

@@ -46,7 +46,7 @@
 - Generate PostgreSQL views in the order they select from each other. A view that selected from a view with a later name could not be generated.
 - Run a non-transactional PostgreSQL migration that holds several statements which cannot share a transaction, such as two `CREATE INDEX CONCURRENTLY`. Its statements are then sent one at a time.
 - Ignore line endings in migration checksums, so a CRLF checkout of an applied migration no longer reports checksum drift. Checksums already recorded stay valid. If your migration files have CRLF line endings, run `generate` once to refresh `database/generated.ts`.
-- Reuse prepared SQLite statements, up to 100 per connection, instead of preparing one for every query.
+- Reuse prepared SQLite statements, up to 100 per connection, instead of preparing one for every query. A query right after another connection changed the schema now returns the new columns.
 - Reject `client.queries.*` calls with `DatabaseError`, like the table methods. They rejected with the driver's error, which stays on `cause`.
 - Treat `or()` with no predicates as false, and run `offset()` without `limit()` on SQLite. Both produced SQL that the database rejected. An empty `and()` is still rejected, so that a lost filter cannot match every row.
 - Split wide `insertMany` and `upsertMany` batches to SQLite's limit of 32,766 parameters. Batches of 1,000 rows with more than 32 columns failed with `too many SQL variables`.
