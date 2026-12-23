@@ -113,6 +113,12 @@ The client build writes checked metadata below
 imports so the server uses exactly the URLs and dimensions emitted by Vite.
 Missing or stale metadata fails with an instruction to rebuild.
 
+## Development hosts
+
+Page requests to the `askrServer()` dev server follow Vite's host rules. Loopback
+names, `*.localhost` and IP addresses are always accepted; add other names to
+`server.allowedHosts`.
+
 ## Document ownership
 
 Vite is the sole owner of the HTML document. A server-rendered template must

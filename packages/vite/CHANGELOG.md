@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The plugin no longer adds its own import of those names to every file; the automatic JSX runtime
   imports what the markup needs. A file that used one of the three names without importing it must
   now import it from `@askrjs/askr/jsx-runtime`, or it fails with a `ReferenceError` at runtime.
+- The `askrServer()` dev server accepts page requests for the same hosts as Vite. Setting
+  `server.host` no longer rejects `localhost` or the LAN address, leading-dot `allowedHosts` entries
+  and `allowedHosts: true` work, and other hosts get Vite's 403. As in Vite, there is no host check
+  over HTTPS.
 
 ### Changed
 

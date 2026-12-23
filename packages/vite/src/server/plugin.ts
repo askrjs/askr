@@ -1,4 +1,4 @@
-import { createNodeHandler } from "@askrjs/node";
+import { createNodeHandler, type NodeHandler } from "@askrjs/node";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,28 +15,25 @@ export interface AskrServerPlugin {
   readonly name: "askr:server";
 }
 
-function createNodeHandlerOptions(server: ViteDevServer): {
-  baseUrl?: string;
-  allowedHosts?: readonly string[];
-} {
-  const serverConfig = server.config?.server;
-  const baseUrl = serverConfig?.origin;
-
-  if (
-    serverConfig?.allowedHosts &&
-    serverConfig.allowedHosts !== true &&
-    serverConfig.allowedHosts.length > 0
-  ) {
-    return { baseUrl, allowedHosts: serverConfig.allowedHosts };
-  }
-
-  if (baseUrl) {
-    return { baseUrl };
-  }
-
-  const host = typeof serverConfig?.host === "string" ? serverConfig.host : "localhost";
-  const allowedHosts = new Set([host, "localhost", "127.0.0.1", "[::1]"]);
-  return { allowedHosts: Array.from(allowedHosts) };
+/**
+ * The document fallback, without a host list of its own.
+ *
+ * Vite checks `Host` against `server.allowedHosts` before any request reaches
+ * this middleware, including its rules for loopback names, IP literals and
+ * leading-dot entries, and leaves the check off where Vite does (`true`, or
+ * HTTPS). `createNodeHandler` only matches exact names, so it is given the host
+ * Vite already accepted.
+ */
+function createDocumentHandler(server: ViteDevServer, options: AskrServerOptions): NodeHandler {
+  const app = createDevelopmentApp(server, options);
+  const baseUrl = server.config?.server?.origin;
+  return (request, response, next) => {
+    createNodeHandler(app, {
+      baseUrl,
+      // A request without a Host header is refused before the list is read.
+      allowedHosts: [request.headers.host || "localhost"],
+    })(request, response, next);
+  };
 }
 
 /**
@@ -90,10 +87,7 @@ export function askrServer(options: AskrServerOptions): AskrServerPlugin {
       ].join("\n");
     },
     configureServer(server) {
-      const handler = createNodeHandler(
-        createDevelopmentApp(server, options),
-        createNodeHandlerOptions(server),
-      );
+      const handler = createDocumentHandler(server, options);
       // Page rendering is the development fallback. Register it after Vite's
       // module, asset, and HTML middleware so client entries and imported CSS
       // are served by Vite instead of being mistaken for application routes.
