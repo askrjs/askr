@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- `askr/route-path-syntax` no longer asks for a leading slash on a relative
+  route whose parent scope is unknown. Its fix turned working child routes into
+  routes that throw at startup.
+- Route path fixes are offered only when the result is valid and certain:
+  `:name` inside a segment (such as `/tag:news`) and helpers used in unknown or
+  mixed scopes are reported without a fix.
+- The `askr/framework-config` fix no longer replaces a `jsxImportSource` the
+  project already set to something else.
+
 ### Changed
 
 - Refresh the `ignore`, `js-yaml` and `minimatch` dependencies.

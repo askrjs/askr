@@ -95,10 +95,16 @@ warnings. Use `vp lint --format json` for machine-readable diagnostics.
 - `askr/route-path-syntax` mirrors the runtime's static path validation,
   including leading and duplicate slashes, complete `{name}` interpolation,
   non-empty unique parameter names, final named splats, and non-empty page
-  paths.
+  paths. A relative `route()` path is reported only when the call can be shown
+  to run outside every `page()` scope. A call whose parent cannot be traced,
+  such as one in a helper built by a factory, may be a child route.
 - `askr/route-scope-structure` follows named definitions and groups to report
   nested pages, duplicate page indexes, and absolute child routes. A proven
   child-route leading slash has a safe fix.
+- Route path fixes are offered only when the result is certain. A leading slash
+  is added or removed only when every use of the call's enclosing functions is
+  visible and in the same scope. Exported helpers are reported without that fix.
+  `:name` is rewritten only when it is a whole segment.
 - `askr/link-contract` requires one unambiguous destination, rejects the
   runtime's unsafe URL schemes, and checks static `to(routeRef, { ... })`
   parameter objects against workspace route declarations. Dynamic objects and
