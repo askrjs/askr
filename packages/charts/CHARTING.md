@@ -287,6 +287,8 @@ Data export selects:
 
 PNG and SVG require a mounted plot with resolved dimensions. SVG references fonts rather than embedding them. It accepts any paint the canvas accepts and writes it as hex or `rgba()`, so viewers without CSS Color 4 can read it; other colour spaces are converted to sRGB. Export does not create a visible SVG renderer.
 
+Transformed data, in exports and in the plot's data table, keeps every row field under its own name. A channel adds a column only when it holds something other than the field of the same name, and is then headed `"<channel> (plotted)"` if such a field exists. Channels without a value add no column.
+
 CSV export neutralizes string cells that spreadsheet applications could interpret as formulas. JSON export preserves dates as ISO strings and represents non-finite numbers as `null`.
 
 ## Signed, missing, and log data

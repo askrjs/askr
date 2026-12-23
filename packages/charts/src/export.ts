@@ -1,3 +1,4 @@
+import { dataColumns, rowFields } from "./data-columns";
 import type { PlotDataExportOptions, PlotKey, PlotSvgExportOptions } from "./model";
 import {
   arcPath,
@@ -329,22 +330,38 @@ export function serializePlotData<Row>(
   const records =
     rowSource === "source"
       ? sourceExportRecords(scene, transformed, scope, selectedKeys)
-      : transformed
-          .filter((record) => {
-            if (scope === "visible" && !record.visible) return false;
-            if (
-              scope === "selected" &&
-              !selectedKeys.has(record.key) &&
-              !record.sourceKeys.some((key) => selectedKeys.has(key))
-            )
-              return false;
-            return true;
-          })
-          .map((record) => ({ ...toRecord(record.row), ...record.values }));
+      : transformedExportRecords(transformed, scope, selectedKeys);
   if ((options.format ?? "csv") === "json") {
     return JSON.stringify(records, jsonReplacer, 2);
   }
   return toCsv(records);
+}
+
+function transformedExportRecords<Row>(
+  transformed: PlotScene<Row>["transformedRows"],
+  scope: NonNullable<PlotDataExportOptions["scope"]>,
+  selectedKeys: ReadonlySet<PlotKey>,
+): Record<string, unknown>[] {
+  // Name the columns from every record, so a narrower scope keeps the same names.
+  const columns = dataColumns(transformed);
+  return transformed
+    .filter((record) => {
+      if (scope === "visible" && !record.visible) return false;
+      if (
+        scope === "selected" &&
+        !selectedKeys.has(record.key) &&
+        !record.sourceKeys.some((key) => selectedKeys.has(key))
+      )
+        return false;
+      return true;
+    })
+    .map((record) =>
+      Object.fromEntries(
+        columns
+          .map((column) => [column.name, column.read(record)] as const)
+          .filter(([, value]) => value !== undefined),
+      ),
+    );
 }
 
 function sourceExportRecords<Row>(
@@ -365,14 +382,7 @@ function sourceExportRecords<Row>(
       if (scope === "selected" && !selectedSourceKeys.has(record.key)) return false;
       return true;
     })
-    .map((record) => toRecord(record.row));
-}
-
-function toRecord(value: unknown): Record<string, unknown> {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return { value };
+    .map((record) => rowFields(record.row));
 }
 
 function jsonReplacer(_key: string, value: unknown): unknown {

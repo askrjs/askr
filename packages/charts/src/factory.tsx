@@ -1,6 +1,7 @@
 import { state } from "@askrjs/askr";
 import type { JSXElement } from "@askrjs/askr/jsx-runtime";
 import { compilePlotScene } from "./compiler";
+import { dataColumns, type DataColumn } from "./data-columns";
 import {
   createPlotController,
   type PlotController,
@@ -117,12 +118,12 @@ function renderRoot<Row>(
     .join(" ");
   const rootClass = ["ak-plot-root", props.class].filter(Boolean).join(" ");
   const frameStyle = props.height == null ? undefined : { "--ak-chart-height": `${height}px` };
-  const columns = tableOpen() ? tableColumns(semanticScene.transformedRows, sourceRows) : [];
   const tableRows = tableOpen()
     ? semanticScene.transformedRows.length > 0
       ? semanticScene.transformedRows
       : sourceFallbackRows(sourceRows, props.rowKey)
     : [];
+  const columns = tableOpen() ? tableColumns(tableRows) : [];
   const capturesTouchGestures = Boolean(
     semanticScene.interactions.zoom?.pinch ||
     semanticScene.interactions.zoom?.pan ||
@@ -275,8 +276,8 @@ function renderRoot<Row>(
             <thead>
               <tr>
                 {columns.map((column) => (
-                  <th key={column} scope="col">
-                    {column}
+                  <th key={column.name} scope="col">
+                    {column.name}
                   </th>
                 ))}
               </tr>
@@ -286,11 +287,11 @@ function renderRoot<Row>(
                 <tr key={`${String(record.key)}-${index}`}>
                   {columns.map((column, columnIndex) =>
                     columnIndex === 0 ? (
-                      <th key={column} scope="row">
-                        {formatCell(tableValue(record, column))}
+                      <th key={column.name} scope="row">
+                        {formatCell(column.read(record))}
                       </th>
                     ) : (
-                      <td key={column}>{formatCell(tableValue(record, column))}</td>
+                      <td key={column.name}>{formatCell(column.read(record))}</td>
                     ),
                   )}
                 </tr>
@@ -536,27 +537,9 @@ function applyFollowLatest<Row>(
   return trimPlotRows(rows, { durationMs: follow.durationMs, field: follow.field });
 }
 
-function tableColumns<Row>(
-  records: readonly SceneExportRow<Row>[],
-  rows: readonly Row[],
-): string[] {
-  const columns: string[] = [];
-  const seen = new Set<string>();
-  const add = (value: unknown) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return;
-    for (const key of Object.keys(value)) {
-      if (!seen.has(key)) {
-        seen.add(key);
-        columns.push(key);
-      }
-    }
-  };
-  for (const record of records) {
-    add(record.row);
-    add(record.values);
-  }
-  if (records.length === 0) for (const row of rows) add(row);
-  return columns.length > 0 ? columns : ["value"];
+function tableColumns<Row>(records: readonly SceneExportRow<Row>[]): DataColumn<Row>[] {
+  const columns = dataColumns(records);
+  return columns.length > 0 ? columns : [{ name: "value", read: () => undefined }];
 }
 
 function sourceFallbackRows<Row>(
@@ -580,14 +563,6 @@ function readFallbackKey<Row>(row: Row, index: number, rowKey: RootProps<Row>["r
   const value =
     typeof rowKey === "function" ? rowKey(row, index) : (row as Record<string, unknown>)[rowKey];
   return typeof value === "string" || typeof value === "number" ? value : index;
-}
-
-function tableValue<Row>(record: SceneExportRow<Row>, column: string): unknown {
-  if (column in record.values) return record.values[column];
-  if (typeof record.row === "object" && record.row !== null) {
-    return (record.row as Record<string, unknown>)[column];
-  }
-  return column === "value" ? record.row : undefined;
 }
 
 function formatCell(value: unknown): string {
