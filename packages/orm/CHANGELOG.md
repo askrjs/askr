@@ -2,12 +2,6 @@
 
 ## Unreleased
 
-## 0.8.0 - 2026-12-23
-
-### Security
-
-- Always bind object values as parameters, and reject an unsupported `sql.literal()` value or `orderBy()` direction. Applications that pass untrusted JSON to query builders should upgrade. Build column references with `columnRef()`; a hand-written object with the same fields is now a bound value.
-
 ### Behavior changes
 
 - Return the types that column builders declare from table methods and query builders, and give them to column codecs:
@@ -19,6 +13,29 @@
 
 - Refuse writes in a SQLite transaction opened with `readOnly: true`, and in a nested one on both databases. They were committed.
 - Cancel a running PostgreSQL query when its `signal` aborts, over a second connection outside the pool. The query ran to its end before. A query that finishes before the cancellation arrives still resolves.
+
+### Fixed
+
+- Wait for another process's write in a SQLite `insertMany` or `upsertMany` whose first rows set no columns. It failed with `database is locked` despite a busy timeout.
+- Bind JavaScript booleans on SQLite, as `1` and `0`. Writing or comparing a `boolean()` column with `true` or `false` threw.
+- Give an expired `timeoutMs`, and an `AbortSignal.timeout()`, the `timeout` error category.
+- Do not start a SQLite transaction whose `signal` has already aborted.
+- Generate PostgreSQL migrations that change, drop or add a column default, or add a foreign key to an existing column. A change that cannot be generated now names the table, column and attribute that differ.
+- Generate PostgreSQL views in the order they select from each other. A view that selected from a view with a later name could not be generated.
+- Run a non-transactional PostgreSQL migration that holds several statements which cannot share a transaction, such as two `CREATE INDEX CONCURRENTLY`. Its statements are then sent one at a time, and an error says which one failed.
+- Ignore line endings in migration checksums, so a CRLF checkout of an applied migration no longer reports checksum drift. Checksums already recorded stay valid. If your migration files have CRLF line endings, run `generate` once to refresh `database/generated.ts`.
+- Reject `client.queries.*` calls with `DatabaseError`, like the table methods. They rejected with the driver's error, which stays on `cause`.
+- Treat `or()` with no predicates as false, and run `offset()` without `limit()` on SQLite. Both produced SQL that the database rejected. An empty `and()` is still rejected, so that a lost filter cannot match every row.
+- Split wide `insertMany` and `upsertMany` batches to SQLite's limit of 32,766 parameters. Batches of 1,000 rows with more than 32 columns failed with `too many SQL variables`.
+
+## 0.8.0 - 2026-12-23
+
+### Security
+
+- Always bind object values as parameters, and reject an unsupported `sql.literal()` value or `orderBy()` direction. Applications that pass untrusted JSON to query builders should upgrade. Build column references with `columnRef()`; a hand-written object with the same fields is now a bound value.
+
+### Behavior changes
+
 - Read PostgreSQL histories that have what a definition cannot declare, such as `ON DELETE CASCADE`, deferrable constraints or column collations, instead of refusing them. Each is reported as a warning. `generate` stops before a change that would drop or alter one.
 - Wait for the PostgreSQL migration lock by asking for it repeatedly instead of blocking on it. `statement_timeout` and `lock_timeout` no longer end the wait; set `lockTimeoutMs`, or `--lock-timeout-ms` in the CLI, or pass `signal`. A limit that is negative or not finite is rejected. `migration apply` also waits for a running apply before it prints its plan.
 - Report a `lock-waiting` event, and print it in the CLI, while another runner holds the migration lock. Code that switches over every `MigrationEvent` type needs the new one.
@@ -39,17 +56,6 @@
 
 ### Fixed
 
-- Wait for another process's write in a SQLite `insertMany` or `upsertMany` whose first rows set no columns. It failed with `database is locked` despite a busy timeout.
-- Bind JavaScript booleans on SQLite, as `1` and `0`. Writing or comparing a `boolean()` column with `true` or `false` threw.
-- Give an expired `timeoutMs`, and an `AbortSignal.timeout()`, the `timeout` error category.
-- Do not start a SQLite transaction whose `signal` has already aborted.
-- Generate PostgreSQL migrations that change, drop or add a column default, or add a foreign key to an existing column. A change that cannot be generated now names the table, column and attribute that differ.
-- Generate PostgreSQL views in the order they select from each other. A view that selected from a view with a later name could not be generated.
-- Run a non-transactional PostgreSQL migration that holds several statements which cannot share a transaction, such as two `CREATE INDEX CONCURRENTLY`. Its statements are then sent one at a time, and an error says which one failed.
-- Ignore line endings in migration checksums, so a CRLF checkout of an applied migration no longer reports checksum drift. Checksums already recorded stay valid. If your migration files have CRLF line endings, run `generate` once to refresh `database/generated.ts`.
-- Reject `client.queries.*` calls with `DatabaseError`, like the table methods. They rejected with the driver's error, which stays on `cause`.
-- Treat `or()` with no predicates as false, and run `offset()` without `limit()` on SQLite. Both produced SQL that the database rejected. An empty `and()` is still rejected, so that a lost filter cannot match every row.
-- Split wide `insertMany` and `upsertMany` batches to SQLite's limit of 32,766 parameters. Batches of 1,000 rows with more than 32 columns failed with `too many SQL variables`.
 - Import a database module without `DATABASE_SHADOW_URL`, or with no database URL set at all. Only `generate`, `validate` and `migration create` need the shadow database, and their error says what it is for.
 - Generate and validate a SQLite schema that has a view. Both reported that the schema did not match.
 - Generate and validate SQLite schemas with `uuid`, boolean, timestamp and JSON columns, camelCase properties, check constraints, foreign keys, composite keys, generated columns, indexes and expression defaults, and name what differs when they do not match.
