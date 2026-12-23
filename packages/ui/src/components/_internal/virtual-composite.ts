@@ -35,6 +35,8 @@ export type CompositePlacement = {
   setSize?: number;
   virtualIdentity?: string;
   claimIndex?: () => number;
+  /** Position on the page, once mounted. */
+  order?: number;
 };
 
 export type VirtualCompositeScopeValue = CompositePlacement & {
@@ -83,6 +85,7 @@ export function claimVirtualCompositePlacement(
   const scopedPlacement = readVirtualCompositePlacement(ownerIdentity);
   if (scopedPlacement && 'identity' in scopedPlacement) {
     placement.virtualIdentity = scopedPlacement.identity;
+    placement.order = undefined;
   } else if (placement.virtualIdentity !== undefined) {
     placement.index = -1;
     placement.setSize = undefined;
@@ -96,6 +99,10 @@ export function claimVirtualCompositePlacement(
   ) {
     placement.index = claimIndex();
     placement.claimIndex = claimIndex;
+  }
+  // The position on the page replaces the render order once it is known.
+  if (!scopedPlacement && placement.order !== undefined) {
+    placement.index = placement.order;
   }
   return scopedPlacement;
 }

@@ -1,4 +1,5 @@
 import type { Collection } from '@askrjs/askr/foundations/structures';
+import { isDisabledByFieldset } from '../composite-order';
 import { getCompositeItemFocusTracker } from './composite';
 
 export function repairFocusForDisabledItem<
@@ -66,7 +67,7 @@ export function repairFocusForDisabledItem<
 
     const items = collection
       .items()
-      .slice()
+      .filter((item) => !isDisabledByFieldset(item.node) || item.node === node)
       .sort((left, right) => left.metadata.index - right.metadata.index);
     const currentPosition = items.findIndex(
       (item) => item.metadata.index === index

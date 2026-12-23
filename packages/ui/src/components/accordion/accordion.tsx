@@ -56,11 +56,13 @@ import {
   readAccordionRootContext,
   type AccordionRootContextValue,
 } from './accordion.shared';
+import { createCompositeOrderHandle } from '../_internal/composite-order';
 import {
   claimVirtualCompositePlacement,
   resolveVirtualCompositePlacement,
   trackCompositeOrder,
   VirtualCompositeOwnerContext,
+  type CompositePlacement,
 } from '../_internal/virtual-composite';
 
 function getAsChildRef(children: unknown): Ref<HTMLElement> | undefined {
@@ -323,9 +325,7 @@ export function AccordionItem(props: AccordionItemProps): JSX.Element {
   const { children, disabled = false, ref, value, ...rest } = props;
   const root = readAccordionRootContext();
   const renderContext = readAccordionRenderContext();
-  const placement = state<{ index: number; setSize?: number }>({
-    index: -1,
-  })();
+  const placement = state<CompositePlacement>({ index: -1 })();
   const scopedVirtualPlacement = claimVirtualCompositePlacement(
     placement,
     renderContext.claimItemIndex,
@@ -341,6 +341,7 @@ export function AccordionItem(props: AccordionItemProps): JSX.Element {
     accordionId: root.accordionId,
     itemIndex,
     itemSetSize: scopedVirtualPlacement?.setSize ?? placement.setSize,
+    placement,
     itemValue: value,
     itemDisabled,
     itemId,
@@ -428,6 +429,8 @@ export function AccordionTrigger(
   const root = readAccordionRootContext();
   const item = readAccordionItemContext();
   const collection = root.collection;
+  const orderHandle = createCompositeOrderHandle(item.placement);
+  const itemIndex = item.placement.order ?? item.itemIndex;
   const nav = rovingFocus({
     currentIndex: root.currentIndex,
     itemCount: Math.max(root.itemCount, 1),
@@ -453,12 +456,12 @@ export function AccordionTrigger(
             root.collapsible
           )
         );
-        root.setCurrentIndex(item.itemIndex);
+        root.setCurrentIndex(itemIndex);
       });
     },
     isNativeButton: !asChild,
   });
-  const itemFocusProps = nav.item(item.itemIndex);
+  const itemFocusProps = nav.item(itemIndex);
   const focusRepairProps = compositeItemFocusProps();
   const registrationOwner = {};
   const normalizedRest = { ...rest } as Record<string, unknown>;
@@ -477,31 +480,31 @@ export function AccordionTrigger(
         item.itemIndex = nextPlacement.index;
         item.itemSetSize = nextPlacement.setSize;
       }
+      const virtual =
+        nextPlacement !== null || item.placement.virtualIdentity !== undefined;
+      const index = nextPlacement?.index ?? itemIndex;
       registerCompositeNode(
-        item.triggerId,
+        item.placement,
         collection,
         node,
         {
-          index: item.itemIndex,
+          index,
           setSize: item.itemSetSize,
           disabled: isDisabled,
           value: item.itemValue,
         },
-        registrationOwner
+        registrationOwner,
+        virtual ? undefined : orderHandle
       );
       repairFocusForDisabledItem({
         collection,
         disabled: isDisabled,
-        index: item.itemIndex,
+        index,
         loop: root.loop,
         node,
         setCurrentIndex: root.setCurrentIndex,
       });
-      restorePendingCollectionItemFocus(
-        root.pendingFocus,
-        item.itemIndex,
-        node
-      );
+      restorePendingCollectionItemFocus(root.pendingFocus, index, node);
     }
   );
   const finalProps = mergeProps(normalizedRest, {

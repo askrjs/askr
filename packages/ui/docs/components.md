@@ -190,6 +190,9 @@ Use stable `key` props for array-mapped children and a stable `by` selector for
 stable, unique `value`; it preserves each menu's trigger, content, and portal
 identity as its position changes. Duplicate sibling values are rejected.
 
+Keyboard order follows the order of the items on the page, not the order they
+render in. Virtualized items take their position from their row instead.
+
 ## Virtualization
 
 ```ts
