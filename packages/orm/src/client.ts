@@ -35,7 +35,11 @@ export interface ReturningStatus {
   readonly returning?: "status";
 }
 
-const POSTGRES_PARAMETER_LIMIT = 65_535;
+/** The most bind parameters one statement may have. */
+const PARAMETER_LIMITS = {
+  postgres: { database: "PostgreSQL", parameters: 65_535 },
+  sqlite: { database: "SQLite", parameters: 32_766 },
+} as const;
 
 /** The values an input provides: `undefined` means omitted, while `null` writes NULL. */
 function providedEntries(table: AnyTable, input: object): [string, unknown][] {
@@ -74,12 +78,14 @@ function effectiveBatchChunkSize(
   configuredChunkSize: number,
   propertyCount: number,
   operation: "insertMany" | "upsertMany",
+  sqlite: boolean,
 ): number {
   if (propertyCount === 0) throw new Error(`${operation} rows require at least one value.`);
-  const parameterBound = Math.floor(POSTGRES_PARAMETER_LIMIT / propertyCount);
+  const { database, parameters } = PARAMETER_LIMITS[sqlite ? "sqlite" : "postgres"];
+  const parameterBound = Math.floor(parameters / propertyCount);
   if (parameterBound < 1) {
     throw new Error(
-      `${operation} rows contain ${propertyCount} values, exceeding PostgreSQL's ${POSTGRES_PARAMETER_LIMIT}-parameter statement limit.`,
+      `${operation} rows contain ${propertyCount} values, exceeding ${database}'s ${parameters}-parameter statement limit.`,
     );
   }
   return Math.min(configuredChunkSize, parameterBound);
@@ -320,7 +326,7 @@ export class TableClient<T extends AnyTable> {
 
   /**
    * Inserts many rows in chunks (default 1000 per statement, via `options.chunkSize`), capped by
-   * row width so no statement exceeds PostgreSQL's 65,535 bind-parameter limit. Pass
+   * row width so no statement exceeds the database's bind-parameter limit. Pass
    * `{ returning: "rows" }` to get all inserted rows back.
    */
   async insertMany(
@@ -401,7 +407,7 @@ export class TableClient<T extends AnyTable> {
   /**
    * Inserts many rows, updating non-primary-key columns on conflict (`ON CONFLICT ... DO UPDATE`),
    * in chunks (default 1000 per statement, via `options.chunkSize`) capped by row width so no
-   * statement exceeds PostgreSQL's 65,535 bind-parameter limit. Requires the table to have a
+   * statement exceeds the database's bind-parameter limit. Requires the table to have a
    * primary key.
    *
    * An existing row keeps the columns its input leaves out. Neighboring rows that provide the
@@ -444,7 +450,12 @@ export class TableClient<T extends AnyTable> {
       throw new Error("upsertMany requires a primary key.");
     const chunkSize = options.chunkSize ?? 1000;
     if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) throw new Error("Invalid chunkSize.");
-    const effectiveChunkSize = effectiveBatchChunkSize(chunkSize, allProperties.length, operation);
+    const effectiveChunkSize = effectiveBatchChunkSize(
+      chunkSize,
+      allProperties.length,
+      operation,
+      this.sqlite,
+    );
     let rowsAffected = 0;
     const rows: InferRow<T>[] = [];
     const sqlite = this.sqlite;
