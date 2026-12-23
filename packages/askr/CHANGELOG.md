@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- Apply revalidated route data when `updateRouteQuery()` or a fragment navigation happens while the loader is running, or another navigation is still resolving. The page kept the cached data.
 - Report a query fetch or mutation action that rejects with an `AbortError` of its own, such as from a timeout, as an error. A query stayed `loading` for good with no `error`, a refresh became stale with `staleReason: 'aborted'`, and a mutation went back to `idle`. Only a cancellation by Askr is silent now; handle `error` for the others.
 - Build a link on a `/*` route from its own capture without producing `//docs/intro`, which left the site. A `to()` destination for a `*` segment now keeps a `/` in its value inside that segment, and static generation fills in a `*` given in `params`.
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.

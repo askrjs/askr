@@ -48,6 +48,13 @@ let navigationApplyDepth = 0;
 let navigationRollbackDepth = 0;
 const deferredNavigations: Array<() => void> = [];
 
+const renderedRevisions = new WeakMap<object, number>();
+
+/** Changes each time a navigation or refresh renders `app`'s route again. */
+export function getRenderedRevision(app: object): number {
+  return renderedRevisions.get(app) ?? 0;
+}
+
 /** Keep user navigation callbacks outside a partially applied root batch. */
 export function deferNavigationUntilCommitSettles(
   navigate: () => void
@@ -290,6 +297,8 @@ export function commitNavigationRoots(
           isRouteErrorResult(root.target.resolved)
       );
       syncAppRegistrationLocation(root.target.app, pathname, href);
+      const app = root.target.app;
+      renderedRevisions.set(app, getRenderedRevision(app) + 1);
     }
     for (const failure of committedFailures) reportUncaughtErrorLater(failure);
     const retired: unknown[] = [];
