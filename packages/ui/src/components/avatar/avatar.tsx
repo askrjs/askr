@@ -4,7 +4,7 @@ import { state } from '@askrjs/askr';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
 import { composeRefs, mergeProps } from '@askrjs/askr/foundations/utilities';
 import type { Ref } from '@askrjs/askr/foundations/utilities';
-import { resource, task } from '@askrjs/askr/resources';
+import { task } from '@askrjs/askr/resources';
 import { resolveCompoundId } from '../_internal/id';
 import { resolveAsChildRef } from '../_internal/slot-ref';
 import type {
@@ -18,8 +18,15 @@ import type {
 import { AvatarContext, readAvatarContext } from './avatar.shared';
 
 type AvatarEntry = {
-  src: string | null;
+  /** `src` and `srcset` of the committed image; empty when it has neither. */
+  source: string | null;
   status: AvatarLoadingStatus;
+  /** The last status `onLoadingStatusChange` received for this source. */
+  reported: AvatarLoadingStatus | null;
+  image: HTMLImageElement | null;
+  stopWatching: (() => void) | null;
+  setStatus: (status: AvatarLoadingStatus) => void;
+  onChange: ((status: AvatarLoadingStatus) => void) | undefined;
 };
 
 const avatarEntries = new WeakMap<object, AvatarEntry>();
@@ -32,8 +39,13 @@ function getAvatarEntry(identity: object) {
   }
 
   const created: AvatarEntry = {
-    src: null,
+    source: null,
     status: 'idle',
+    reported: null,
+    image: null,
+    stopWatching: null,
+    setStatus: () => {},
+    onChange: undefined,
   };
   avatarEntries.set(identity, created);
   return created;
@@ -53,6 +65,72 @@ function AvatarView(props: {
   ) : (
     <span {...props.finalProps}>{props.children}</span>
   );
+}
+
+function setImageStatus(entry: AvatarEntry, status: AvatarLoadingStatus) {
+  entry.status = status;
+  entry.setStatus(status);
+}
+
+/** Record an outcome, and tell the caller only when it changes. */
+function settleImage(entry: AvatarEntry, status: 'loaded' | 'error') {
+  setImageStatus(entry, status);
+  entry.stopWatching?.();
+  if (entry.reported === status) return;
+  entry.reported = status;
+  entry.onChange?.(status);
+}
+
+/**
+ * Read the outcome of a request that finished before the element's listeners
+ * were attached, as it does for server markup.
+ */
+function readCompletedImage(entry: AvatarEntry, image: HTMLImageElement) {
+  if (!image.complete) return;
+  if (image.naturalWidth > 0) {
+    settleImage(entry, 'loaded');
+    return;
+  }
+  // Broken, or an image such as an SVG with no intrinsic size. Only decoding
+  // tells the two apart.
+  if (typeof image.decode !== 'function') return;
+  const { source } = entry;
+  const settle = (status: 'loaded' | 'error') => {
+    if (entry.image === image && entry.source === source) {
+      settleImage(entry, status);
+    }
+  };
+  image.decode().then(
+    () => settle('loaded'),
+    () => settle('error')
+  );
+}
+
+/**
+ * A browser does not fetch a `loading="lazy"` image while it is hidden, and it
+ * stays hidden until it has loaded. Start the fetch once the avatar scrolls
+ * into view.
+ */
+function loadWhenVisible(entry: AvatarEntry, image: HTMLImageElement) {
+  const host = image.parentElement;
+  const Observer = image.ownerDocument.defaultView?.IntersectionObserver;
+  if (!host || !Observer) return;
+  const observer = new Observer(
+    (records) => {
+      if (!records.some((record) => record.isIntersecting)) return;
+      observer.disconnect();
+      image.loading = 'eager';
+    },
+    // Start a little early, as native lazy loading does.
+    { rootMargin: '200px' }
+  );
+  entry.stopWatching = () => {
+    entry.stopWatching = null;
+    observer.disconnect();
+    // Restore the caller's choice for the next source.
+    if (image.loading === 'eager') image.loading = 'lazy';
+  };
+  observer.observe(host);
 }
 
 /**
@@ -113,27 +191,48 @@ export function AvatarImage(props: AvatarImageProps): JSX.Element {
   const { alt, onLoadingStatusChange, ref, src, ...rest } = props;
   const { identity, status, setStatus } = readAvatarContext();
   const entry = getAvatarEntry(identity);
-  const normalizedSrc = typeof src === 'string' && src ? src : null;
-  const sourceChanged = entry.src !== normalizedSrc;
+  const { srcset, loading } = rest as { srcset?: unknown; loading?: unknown };
+  const source = [src, srcset]
+    .map((value) => (typeof value === 'string' ? value : ''))
+    .join('\n')
+    .trim();
 
   task(() => () => {
-    entry.src = null;
-    setStatus('idle');
+    entry.stopWatching?.();
+    entry.image = null;
+    entry.source = null;
+    entry.reported = null;
+    entry.onChange = undefined;
+    setImageStatus(entry, 'idle');
   });
 
-  // Publish the new source only once the render commits, so a rejected render
-  // cannot swallow the loading reset on the next accepted one.
-  resource(() => {
-    if (sourceChanged) {
-      entry.src = normalizedSrc;
-      setStatus(normalizedSrc ? 'loading' : 'error');
+  // Refs run only once a render commits, so a rejected render cannot swallow
+  // the loading reset on the next accepted one.
+  const commit = (image: HTMLImageElement | null) => {
+    if (!image) return;
+    entry.setStatus = setStatus;
+    entry.onChange = onLoadingStatusChange;
+    const attached = entry.image !== image;
+    const changed = entry.source !== source;
+    if (!attached && !changed) return;
+    entry.stopWatching?.();
+    entry.image = image;
+    if (changed) {
+      entry.source = source;
+      entry.reported = null;
+      if (!source) {
+        settleImage(entry, 'error');
+        return;
+      }
+      setImageStatus(entry, 'loading');
     }
-    return null;
-  }, [identity, normalizedSrc, sourceChanged]);
-
-  const updateStatus = (nextStatus: AvatarLoadingStatus) => {
-    setStatus(nextStatus);
-    onLoadingStatusChange?.(nextStatus);
+    if (!source) return;
+    // A later source change on the same element always fires `load` or
+    // `error`, and `complete` can still describe the previous source here.
+    if (attached) readCompletedImage(entry, image);
+    if (loading === 'lazy' && entry.status === 'loading') {
+      loadWhenVisible(entry, image);
+    }
   };
 
   const finalProps = mergeProps(rest, {
@@ -143,23 +242,21 @@ export function AvatarImage(props: AvatarImageProps): JSX.Element {
         | { current: HTMLImageElement | null }
         | null
         | undefined,
-      () => {
-        if (!src) {
-          updateStatus('error');
-        }
-      }
+      commit
     ),
     alt,
+    // WebKit fetches at once when `src` is written before `loading`.
+    ...(loading === undefined ? {} : { loading: loading as 'lazy' | 'eager' }),
     src,
     hidden: status !== 'loaded',
     'data-slot': 'avatar-image',
     'data-avatar-image': 'true',
     'data-state': status,
     onLoad: () => {
-      updateStatus('loaded');
+      settleImage(entry, 'loaded');
     },
     onError: () => {
-      updateStatus('error');
+      settleImage(entry, 'error');
     },
   });
 

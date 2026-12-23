@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An `AvatarImage` that loaded or failed before hydration now shows that result
+  and calls `onLoadingStatusChange`, which is no longer repeated when the avatar
+  re-renders. A `loading="lazy"` avatar loads when it nears the viewport instead
+  of staying on the fallback, and an image with only `srcset` is no longer
+  reported as an error.
 - Server-rendered pages with a `Select` or `Dropdown` hydrate with markup
   verification on. `aria-controls` on the triggers of `Select`, `Dropdown`,
   `Popover`, `HoverCard`, `Dialog`, `AlertDialog`, `Menubar`, `Collapsible` and
