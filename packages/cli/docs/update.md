@@ -96,7 +96,8 @@ When a project names a package in several sections, `devDependencies`, then
 `optionalDependencies`, `dependencies`, and `peerDependencies` decide what is
 installed.
 
-A `||` range never loses or lowers its highest clause. If the tag target is
+A `||` range never loses or lowers its highest clause under `update` or
+`upgrade`. If the tag target is
 below that clause, the range is left alone and reported as `manual`.
 
 A release newer than the tag target is never chosen. `update` and `upgrade` do
@@ -113,8 +114,8 @@ of the same version. The output names the newest release passed over this way.
 | Wildcard or tracking tag | No manifest change                                        | No manifest change                                 |
 | Complex or hyphen range  | Manual review                                             | Manual review                                      |
 
-`update`, `outdated`, and normal `upgrade` solve required peer dependencies, and
-the ranges of direct dependencies on one another, jointly within each workspace.
+`update`, `outdated`, and normal `upgrade` solve required peer dependencies
+jointly within each workspace.
 `upgrade` considers the versions from the declared floor up to the selected tag
 target that npm could install; `update` considers only those that are not
 breaking. Missing
@@ -126,6 +127,11 @@ ignored while neither the package declaring it nor the one it names changes.
 Local workspaces count: their versions satisfy ranges, and the
 `peerDependencies` of a workspace the project depends on constrain that project.
 Its `dependencies` do not, because npm can install a second copy.
+
+Neither do the ordinary `dependencies` of a registry package: they never hold an
+update back. Where one direct dependency depends on another, the command lines
+their versions up if every dependency that could move under the peer rules alone
+still moves. Otherwise it uses the peer rules alone.
 When the same run rewrites one of those peer ranges, the new range applies.
 `overrides` and `resolutions` are not read.
 
@@ -142,10 +148,12 @@ best compatible set found is still used. The output names the affected packages,
 and their JSON reasons say that a newer set may exist. The result depends only on the manifests and registry metadata,
 not on their order or on timing.
 
-`askr upgrade --force` bypasses peer conflicts and missing-peer checks and writes
-each selected tag target directly. It still preserves supported range styles and
-the manifest-only, strict-selection, transactional-failure boundaries. `--tag`
-continues to select the target used by force mode.
+`askr upgrade --force` bypasses these checks and writes each selected tag target
+directly: peer conflicts, missing peers, what npm would install, and the highest
+`||` clause. When npm would install another version for a range it writes, the
+row says which. It still preserves supported range styles and the manifest-only,
+strict-selection, transactional-failure boundaries. `--tag` continues to select
+the target used by force mode.
 
 ## npm configuration and failures
 

@@ -267,7 +267,7 @@ describe("update range planner", () => {
     });
   });
 
-  test("should not assume an older release than npm installs when updating", () => {
+  test("should move a provider even though npm installs 4.1.11 for the ^4.1.10 it pins at 4.1.10", () => {
     const vitePlus = occurrence("0.2.8", "vite-plus");
     const vitest = occurrence("^4.1.10", "vitest");
     const coverage = occurrence("^4.1.10", "@vitest/coverage-v8");
@@ -299,11 +299,34 @@ describe("update range planner", () => {
       ),
     ).toEqual({
       "@vitest/coverage-v8": "4.1.11",
-      "vite-plus": "0.2.8",
+      "vite-plus": "0.2.9",
       vitest: "4.1.11",
     });
-    expect(plan.decisions.find((decision) => decision.package === "vite-plus")?.reason).toBe(
-      "vite-plus@0.2.9 requires vitest@4.1.10",
+  });
+
+  test("should line an exact pin up with a provider that depends on it", () => {
+    const vitePlus = occurrence("0.2.8", "vite-plus");
+    const vitest = occurrence("4.1.9", "vitest");
+    const plan = planUpdates({
+      occurrences: [vitePlus, vitest],
+      mode: "upgrade",
+      packuments: new Map([
+        [
+          "vite-plus",
+          {
+            "dist-tags": { latest: "0.2.9" },
+            versions: {
+              "0.2.8": { dependencies: { vitest: "4.1.9" } },
+              "0.2.9": { dependencies: { vitest: "4.1.10" } },
+            },
+          },
+        ],
+        ["vitest", packument("4.1.11", ["4.1.9", "4.1.10", "4.1.11"])],
+      ]),
+    });
+
+    expect(plan.decisions.map((decision) => decision.occurrences[0].proposedSpecification)).toEqual(
+      ["0.2.9", "4.1.10"],
     );
   });
 

@@ -7,6 +7,7 @@ type Peers = Record<string, string>;
 interface Release {
   version: string;
   peerDependencies?: Peers;
+  dependencies?: Peers;
   peerDependenciesMeta?: Record<string, { optional: boolean }>;
   deprecated?: string;
 }
@@ -87,6 +88,11 @@ function fixtures(seed: number): Fixture[] {
           if (next(4) === 0) meta[peer] = { optional: true };
         }
         const release: Release = { version, peerDependencies: peers, peerDependenciesMeta: meta };
+        const dependencies = names.filter((other) => other !== name && next(5) === 0);
+        if (dependencies.length > 0)
+          release.dependencies = Object.fromEntries(
+            dependencies.map((other) => [other, RANGES[next(RANGES.length)]]),
+          );
         if (next(10) === 0) release.deprecated = "do not use";
         return release;
       },
@@ -137,7 +143,7 @@ function written(entry: Fixture, version: string): string {
 }
 
 /** The documented rules, applied by trying every combination. */
-function exhaustive(entries: Fixture[], mode: "update" | "upgrade"): Record<string, string> {
+function exhaustive(entries: Fixture[], mode: "update" | "upgrade") {
   const current = new Map(entries.map((entry) => [entry.name, npmInstalls(entry, entry.spec)]));
   const domains = entries.map((entry) => {
     const now = current.get(entry.name)!;
@@ -155,46 +161,97 @@ function exhaustive(entries: Fixture[], mode: "update" | "upgrade"): Record<stri
       .map(({ version }) => version);
     return [...new Set([...versions, now])].sort(semver.rcompare);
   });
-  const valid = (versions: string[]): boolean => {
+  const valid = (versions: string[], withDependencies: boolean): boolean => {
     const installed = new Map(entries.map((entry, index) => [entry.name, versions[index]]));
     return entries.every((entry, index) => {
       const release = entry.releases.find((item) => item.version === versions[index])!;
-      return Object.entries(release.peerDependencies ?? {}).every(([peer, range]) => {
-        const version = installed.get(peer);
+      const holds = (peer: boolean) => (requirement: [string, string]) => {
+        const [name, range] = requirement;
+        const version = installed.get(name);
         const moved =
           versions[index] !== current.get(entry.name) ||
-          (version !== undefined && version !== current.get(peer));
+          (version !== undefined && version !== current.get(name));
         if (!moved) return true;
-        if (version === undefined) return release.peerDependenciesMeta?.[peer]?.optional === true;
+        if (version === undefined)
+          return !peer || release.peerDependenciesMeta?.[name]?.optional === true;
         return semver.satisfies(version, range);
-      });
+      };
+      return (
+        Object.entries(release.peerDependencies ?? {}).every(holds(true)) &&
+        (!withDependencies || Object.entries(release.dependencies ?? {}).every(holds(false)))
+      );
     });
   };
-  let best: { advances: number; ranks: number[]; versions: string[] } | undefined;
-  const visit = (versions: string[]): void => {
-    if (versions.length < entries.length) {
-      for (const version of domains[versions.length]) visit([...versions, version]);
-      return;
-    }
-    if (!valid(versions)) return;
-    const ranks = versions.map((version, index) => domains[index].indexOf(version));
-    const advances = versions.filter((version, index) =>
-      semver.gt(version, current.get(entries[index].name)!),
-    ).length;
-    const differs = best ? ranks.findIndex((rank, index) => rank !== best!.ranks[index]) : -1;
-    if (
-      !best ||
-      advances > best.advances ||
-      (advances === best.advances && differs !== -1 && ranks[differs] < best.ranks[differs])
-    )
-      best = { advances, ranks, versions };
+  const advances = (versions: string[], index: number): boolean =>
+    semver.gt(versions[index], current.get(entries[index].name)!);
+  const solveAll = (withDependencies: boolean): string[] => {
+    let best: { count: number; ranks: number[]; versions: string[] } | undefined;
+    const visit = (versions: string[]): void => {
+      if (versions.length < entries.length) {
+        for (const version of domains[versions.length]) visit([...versions, version]);
+        return;
+      }
+      if (!valid(versions, withDependencies)) return;
+      const ranks = versions.map((version, index) => domains[index].indexOf(version));
+      const count = versions.filter((_, index) => advances(versions, index)).length;
+      const differs = best ? ranks.findIndex((rank, index) => rank !== best!.ranks[index]) : -1;
+      if (
+        !best ||
+        count > best.count ||
+        (count === best.count && differs !== -1 && ranks[differs] < best.ranks[differs])
+      )
+        best = { count, ranks, versions };
+    };
+    visit([]);
+    return best!.versions;
   };
-  visit([]);
-  return Object.fromEntries(
-    entries.flatMap((entry, index) =>
-      entry.selected ? [[entry.name, best!.versions[index]] as const] : [],
-    ),
+  const full = solveAll(true);
+  const free = solveAll(false);
+
+  // Groups of selected packages in which some combination breaks a range.
+  const group = entries.map((_, index) => index);
+  entries.forEach((left, x) => {
+    entries.forEach((right, y) => {
+      if (x === y || !left.selected || !right.selected) return;
+      const linked = domains[x].some((version) => {
+        const release = left.releases.find((item) => item.version === version)!;
+        return [release.peerDependencies, release.dependencies].some((section) => {
+          const range = section?.[right.name];
+          return (
+            range !== undefined &&
+            domains[y].some(
+              (other) =>
+                (version !== current.get(left.name) || other !== current.get(right.name)) &&
+                !semver.satisfies(other, range),
+            )
+          );
+        });
+      });
+      if (!linked) return;
+      const from = group[y];
+      group.forEach((value, index) => {
+        if (value === from) group[index] = group[x];
+      });
+    });
+  });
+  const costly = new Set(
+    group.filter((_, index) => advances(free, index) && !advances(full, index)),
   );
+  const pick = (versions: (index: number) => string): Record<string, string> =>
+    Object.fromEntries(
+      entries.flatMap((entry, index) =>
+        entry.selected ? [[entry.name, versions(index)] as const] : [],
+      ),
+    );
+  return {
+    plan: pick((index) => (costly.has(group[index]) ? free : full)[index]),
+    /** Packages that peer ranges and npm's own choice allow to move. */
+    movable: entries.flatMap((entry, index) =>
+      entry.selected && advances(free, index)
+        ? [{ name: entry.name, from: current.get(entry.name)! }]
+        : [],
+    ),
+  };
 }
 
 /** Installs every range the plan leaves behind and looks for a newly broken peer. */
@@ -229,7 +286,10 @@ describe("update peer solver", () => {
         const entries = fixtures(seed);
         if (!entries.some((entry) => entry.selected)) continue;
         const result = plan(entries, mode);
-        expect(chosen(result), `seed ${seed}`).toEqual(exhaustive(entries, mode));
+        const expected = exhaustive(entries, mode);
+        expect(chosen(result), `seed ${seed}`).toEqual(expected.plan);
+        for (const { name, from } of expected.movable)
+          expect(semver.gt(chosen(result)[name]!, from), `seed ${seed} holds ${name}`).toBe(true);
         expect(brokenPeers(entries, result), `seed ${seed}`).toEqual([]);
       }
     },
@@ -246,6 +306,7 @@ describe("update peer solver", () => {
           peerDependencies: Object.fromEntries(
             Object.entries(release.peerDependencies ?? {}).reverse(),
           ),
+          dependencies: Object.fromEntries(Object.entries(release.dependencies ?? {}).reverse()),
         })),
       }));
       for (const budget of [undefined, 40])
@@ -474,31 +535,48 @@ describe("versions npm would install", () => {
 
   test("reports a tag target that npm would not install for the rewritten range", () => {
     const releases = [{ version: "1.0.0" }, { version: "2.0.0" }, { version: "2.1.0" }];
-    for (const mode of ["upgrade", "force"] as const) {
+    const result = planUpdates({
+      mode: "upgrade",
+      cliTag: "next",
+      occurrences: [occurrence("a", "^1.0.0")],
+      packuments: new Map([
+        ["a", { ...packument("1.0.0", releases), "dist-tags": { latest: "1.0.0", next: "2.0.0" } }],
+      ]),
+    });
+
+    expect(result.decisions[0].occurrences[0]).toMatchObject({
+      status: "manual",
+      proposedSpecification: null,
+    });
+    expect(result.decisions[0].reason).toContain("npm would install 2.1.0 for ^2.0.0");
+  });
+
+  test.each([
+    ["^1.0.0", "1.0.0", "2.0.0", "^2.0.0", "2.1.0"],
+    ["^1.0.0 || ^2.0.0", "1.5.0", "1.5.0", "^1.5.0", undefined],
+  ])(
+    "force writes %s for the tag and names any other version npm would install",
+    (spec, latest, next, proposed, installs) => {
+      const releases = ["1.0.0", "1.5.0", "2.0.0", "2.1.0"].map((version) => ({ version }));
       const result = planUpdates({
-        mode,
+        mode: "force",
         cliTag: "next",
-        occurrences: [occurrence("a", "^1.0.0")],
+        occurrences: [occurrence("a", spec)],
         packuments: new Map([
-          [
-            "a",
-            { ...packument("1.0.0", releases), "dist-tags": { latest: "1.0.0", next: "2.0.0" } },
-          ],
+          ["a", { ...packument(latest, releases), "dist-tags": { latest, next } }],
         ]),
       });
+      const written = result.decisions[0].occurrences[0];
 
-      expect(result.decisions[0].occurrences[0]).toMatchObject({
-        status: "manual",
-        proposedSpecification: null,
-      });
-      expect(result.decisions[0].reason).toContain("npm would install 2.1.0 for ^2.0.0");
-    }
-  });
+      expect(written.proposedSpecification).toBe(proposed);
+      expect(written.npmInstalls).toBe(installs);
+      if (installs) expect(written.reason).toContain(`npm would install ${installs}`);
+    },
+  );
 
   test.each([
     ["update", "^1.0.0 || ^3.0.0", ["1.0.0", "1.5.0"]],
     ["upgrade", "^1.0.0 || ^2.0.0", ["1.0.0", "1.5.0", "2.0.0"]],
-    ["force", "^1.0.0 || ^2.0.0", ["1.0.0", "1.5.0", "2.0.0"]],
   ] as const)("%s leaves %s alone rather than drop its highest clause", (mode, spec, published) => {
     const result = planUpdates({
       mode,

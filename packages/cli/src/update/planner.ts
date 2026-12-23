@@ -198,6 +198,7 @@ function rewriteFor(
   allowed: string,
   version: string,
   declaredOnly: boolean,
+  forced = false,
 ): Rewrite {
   const specification = occurrence.currentSpecification;
   if (
@@ -205,14 +206,15 @@ function rewriteFor(
     semver.satisfies(version, specification, { includePrerelease: true })
   )
     return {};
-  const floor = highestClauseFloor(specification);
+  const floor = forced ? null : highestClauseFloor(specification);
   if (floor && semver.lt(version, floor)) return {};
   const declared = semver.minVersion(specification)?.version ?? allowed;
   const { shape } = analyzeRange(specification);
   if (!shape || !semver.gt(version, declared)) return {};
   const proposed = rewriteRange(shape, version, isBreakingChange(allowed, version));
   if (proposed === specification) return {};
-  if (!declaredOnly && !npmInstalls(packument, proposed, version)) return { refused: proposed };
+  if (!forced && !declaredOnly && !npmInstalls(packument, proposed, version))
+    return { refused: proposed };
   return { proposed };
 }
 
@@ -300,7 +302,11 @@ function planOne(
       targetVersion: target,
       occurrence: { ...base, status: "current", reason: occurrence.reason },
     };
-  const allowed = resolveSpecificationVersion(occurrence.currentSpecification, packument);
+  // `--force` writes without checks, so it compares ranges by what they allow.
+  const allowed =
+    mode === "force"
+      ? semver.maxSatisfying(publishedVersions(packument), occurrence.currentSpecification)
+      : resolveSpecificationVersion(occurrence.currentSpecification, packument);
   if (!allowed)
     return {
       targetVersion: target,
@@ -360,7 +366,7 @@ function planOne(
     occurrence: { ...withVersions, status: "manual", reason: withBreaking(reason) },
   });
   const rewrite = (version: string): Rewrite =>
-    rewriteFor(occurrence, packument, allowed, version, declaredOnly);
+    rewriteFor(occurrence, packument, allowed, version, declaredOnly, mode === "force");
   const refusal = ({ refused }: Rewrite): string =>
     `npm would install ${installedByNpm(packument, refused!) ?? "nothing"} for ${refused}`;
   // Nothing is written. Say so loudly if npm is what stands between us and the tag.
@@ -372,7 +378,7 @@ function planOne(
     return unchanged(reason);
   };
   if (blocker) return manual(blocker);
-  const floor = highestClauseFloor(occurrence.currentSpecification);
+  const floor = mode === "force" ? null : highestClauseFloor(occurrence.currentSpecification);
   if (
     floor &&
     semver.lt(target, floor) &&
@@ -417,17 +423,24 @@ function planOne(
         : "the selected version cannot further rebase this range style",
     );
   }
+  // Only `--force` can write a range that installs something else.
+  const installs =
+    mode === "force" && !declaredOnly ? installedByNpm(packument, proposedSpecification) : selected;
+  const differs = installs && installs !== selected ? installs : null;
   return {
     targetVersion: target,
     occurrence: {
       ...withVersions,
+      ...(differs ? { npmInstalls: differs } : {}),
       proposedSpecification,
       breakingTarget,
       status: breaking ? "breaking" : "safe",
       reason: withBreaking(
-        selected === target
-          ? "selected tag target is eligible"
-          : `compatible version ${selected} selected below ${tag}@${target}`,
+        `${
+          selected === target
+            ? "selected tag target is eligible"
+            : `compatible version ${selected} selected below ${tag}@${target}`
+        }${differs ? `; npm would install ${differs} for ${proposedSpecification}` : ""}`,
       ),
     },
   };
@@ -599,66 +612,84 @@ function solveWorkspace(
   const domainOf = (name: string): string[] => states.get(name)!.domain;
   const moves = (name: string, version: string): boolean => version !== states.get(name)!.current;
 
-  const solverVariables: SolverVariable[] = variables.map((name) => {
-    const state = states.get(name)!;
-    return {
-      allowed: state.domain.map(() => true),
-      advancing: state.advancing,
-      keep: state.domain.indexOf(state.current!),
-    };
-  });
-  const constraints = new Map<string, SolverConstraint>();
-  const forbid = (provider: number, value: number, dependency: number, other: number): void => {
-    const left = Math.min(provider, dependency);
-    const right = Math.max(provider, dependency);
-    const key = `${left} ${right}`;
-    let constraint = constraints.get(key);
-    if (!constraint) {
-      const width = solverVariables[right].allowed.length;
-      const pairs = solverVariables[left].allowed.map(() =>
-        Array.from({ length: width }, () => true),
-      );
-      constraint = { left, right, pairs };
-      constraints.set(key, constraint);
-    }
-    if (provider === left) constraint.pairs[value][other] = false;
-    else constraint.pairs[other][value] = false;
-  };
-
-  variables.forEach((name, index) => {
-    domainOf(name).forEach((version, value) => {
-      const providerMoves = moves(name, version);
-      for (const requirement of required(name, version)) {
-        const { dependency } = requirement;
-        const other = indexOf.get(dependency);
-        if (other !== undefined && other !== index) {
-          domainOf(dependency).forEach((candidate, otherValue) => {
-            if (violates(requirement, providerMoves, candidate, moves(dependency, candidate)))
-              forbid(index, value, other, otherValue);
-          });
-          continue;
-        }
-        const installed = other === index ? version : fixed.get(dependency);
-        if (violates(requirement, providerMoves, installed, false))
-          solverVariables[index].allowed[value] = false;
-      }
+  /**
+   * The search problem, under peer ranges alone or with the ordinary dependency
+   * ranges as well. `linedUp` names the variables a dependency range restricts.
+   */
+  const model = (withDependencies: boolean) => {
+    const solverVariables: SolverVariable[] = variables.map((name) => {
+      const state = states.get(name)!;
+      return {
+        allowed: state.domain.map(() => true),
+        advancing: state.advancing,
+        keep: state.domain.indexOf(state.current!),
+      };
     });
-  });
-  for (const [name, version] of fixed) {
-    for (const requirement of required(name, version)) {
-      const index = indexOf.get(requirement.dependency);
-      if (index === undefined) continue;
-      domainOf(requirement.dependency).forEach((candidate, value) => {
-        if (violates(requirement, false, candidate, moves(requirement.dependency, candidate)))
-          solverVariables[index].allowed[value] = false;
+    const constraints = new Map<string, SolverConstraint>();
+    const linedUp = new Set<number>();
+    const forbid = (provider: number, value: number, dependency: number, other: number): void => {
+      const left = Math.min(provider, dependency);
+      const right = Math.max(provider, dependency);
+      const key = `${left} ${right}`;
+      let constraint = constraints.get(key);
+      if (!constraint) {
+        const width = solverVariables[right].allowed.length;
+        const pairs = solverVariables[left].allowed.map(() =>
+          Array.from({ length: width }, () => true),
+        );
+        constraint = { left, right, pairs };
+        constraints.set(key, constraint);
+      }
+      if (provider === left) constraint.pairs[value][other] = false;
+      else constraint.pairs[other][value] = false;
+    };
+    const applicable = (name: string, version: string | null): Requirement[] =>
+      required(name, version).filter((requirement) => requirement.peer || withDependencies);
+
+    variables.forEach((name, index) => {
+      domainOf(name).forEach((version, value) => {
+        const providerMoves = moves(name, version);
+        for (const requirement of applicable(name, version)) {
+          const { dependency, peer } = requirement;
+          const other = indexOf.get(dependency);
+          if (other !== undefined && other !== index) {
+            domainOf(dependency).forEach((candidate, otherValue) => {
+              if (violates(requirement, providerMoves, candidate, moves(dependency, candidate))) {
+                forbid(index, value, other, otherValue);
+                if (!peer) linedUp.add(index).add(other);
+              }
+            });
+            continue;
+          }
+          const installed = other === index ? version : fixed.get(dependency);
+          if (violates(requirement, providerMoves, installed, false)) {
+            solverVariables[index].allowed[value] = false;
+            if (!peer) linedUp.add(index);
+          }
+        }
       });
+    });
+    for (const [name, version] of fixed) {
+      for (const requirement of applicable(name, version)) {
+        const index = indexOf.get(requirement.dependency);
+        if (index === undefined) continue;
+        domainOf(requirement.dependency).forEach((candidate, value) => {
+          if (violates(requirement, false, candidate, moves(requirement.dependency, candidate))) {
+            solverVariables[index].allowed[value] = false;
+            if (!requirement.peer) linedUp.add(index);
+          }
+        });
+      }
     }
-  }
+    return { solverVariables, constraints, linedUp };
+  };
+  const full = model(true);
+  const peersOnly = full.linedUp.size > 0 ? model(false) : full;
 
   // Search only packages that constrain one another together, so independent
   // groups neither share a budget nor multiply each other's search space.
   const neighbors = variables.map(() => new Set<number>());
-  for (const { left, right } of constraints.values()) {
+  for (const { left, right } of full.constraints.values()) {
     neighbors[left].add(right);
     neighbors[right].add(left);
   }
@@ -678,18 +709,29 @@ function solveWorkspace(
     }
     component.sort((left, right) => left - right);
     const position = new Map(component.map((member, index) => [member, index]));
-    const solution = solve(
-      component.map((member) => solverVariables[member]),
-      [...constraints.values()]
-        .filter(({ left }) => position.has(left))
-        .sort((a, b) => a.left - b.left || a.right - b.right)
-        .map(({ left, right, pairs }) => ({
-          left: position.get(left)!,
-          right: position.get(right)!,
-          pairs,
-        })),
-      options.searchBudget ?? SEARCH_BUDGET,
-    );
+    const search = ({ solverVariables, constraints }: typeof full) =>
+      solve(
+        component.map((member) => solverVariables[member]),
+        [...constraints.values()]
+          .filter(({ left }) => position.has(left))
+          .sort((a, b) => a.left - b.left || a.right - b.right)
+          .map(({ left, right, pairs }) => ({
+            left: position.get(left)!,
+            right: position.get(right)!,
+            pairs,
+          })),
+        options.searchBudget ?? SEARCH_BUDGET,
+      );
+    const advances = (values: number[], index: number): boolean =>
+      values[index] < full.solverVariables[component[index]].advancing;
+    let solution = search(full);
+    // npm can install a second copy for an ordinary dependency, so lining
+    // versions up with those ranges must not cost any dependency its update.
+    if (component.some((member) => full.linedUp.has(member))) {
+      const free = search(peersOnly);
+      if (component.some((_, i) => advances(free.values, i) && !advances(solution.values, i)))
+        solution = free;
+    }
     component.forEach((member, index) => {
       const name = variables[member];
       choices.set(name, domainOf(name)[solution.values[index]]);
@@ -701,7 +743,7 @@ function solveWorkspace(
     const installed = new Map([...fixed, ...attempted]);
     for (const name of [...installed.keys()].sort(byCodeUnit)) {
       const version = installed.get(name)!;
-      for (const requirement of required(name, version)) {
+      for (const requirement of required(name, version).filter(({ peer }) => peer)) {
         const { dependency, range } = requirement;
         const other = installed.get(dependency);
         const providerMoves = attempted.has(name) && moves(name, version);

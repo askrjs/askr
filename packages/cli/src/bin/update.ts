@@ -224,6 +224,7 @@ function emitJson(
 function rangeText(occurrence: PlannedOccurrence, command: DependencyCommand): string {
   if (occurrence.proposedSpecification) {
     const change = `${occurrence.currentSpecification} → ${occurrence.proposedSpecification}`;
+    if (occurrence.npmInstalls) return `${change} (npm would install ${occurrence.npmInstalls})`;
     return occurrence.breakingTarget
       ? `${change} (${occurrence.breakingTarget} available via askr upgrade)`
       : change;

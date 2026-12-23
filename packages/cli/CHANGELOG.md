@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is reported as `manual` instead of being written. A `||` range no longer
   loses or lowers its highest clause, and skipped deprecated or prerelease
   versions are named.
+- A registry package's ordinary `dependencies` no longer hold an update back;
+  versions are lined up with them only when that costs no update.
+- `askr upgrade --force` writes the same targets as before, and now says when npm
+  would install a different version for a range it writes.
 
 ## [0.7.0] - 2026-12-12
 

@@ -81,6 +81,8 @@ export interface PlannedOccurrence {
   searchIncomplete?: boolean;
   /** A newer deprecated or prerelease version that was passed over. */
   skipped?: string;
+  /** What npm installs for a range written by `--force`, when not the target. */
+  npmInstalls?: string;
 }
 
 export interface PackageDecision {
