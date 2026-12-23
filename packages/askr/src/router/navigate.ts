@@ -279,7 +279,7 @@ function navigateWithRedirectState(
 
   if (isPromiseLike(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
-    beginPendingNavigation(request.id, href);
+    beginPendingNavigation(request.id, href, getNavigationHistoryMode(options));
     const resolving = Promise.resolve(resolvedTargets).then(
       (targets) => {
         endPendingNavigation(request.id);
@@ -419,7 +419,7 @@ function handlePopState(event: PopStateEvent): void {
 
   if (isPromiseLike<AppNavigationTarget[]>(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
-    beginPendingNavigation(request.id, href);
+    beginPendingNavigation(request.id, href, 'replace');
     const resolving = Promise.resolve(resolvedTargets).then(
       (next) => {
         endPendingNavigation(request.id);

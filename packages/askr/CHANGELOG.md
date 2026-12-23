@@ -19,6 +19,8 @@
   - Removing the value of a submit, reset or button input removes its attribute, restoring the browser's default label.
 - Keep the user's choice when the `value` of a `<select>` is `null`, `undefined` or `false` and its owner renders again. The choice stays while its option, or one with the same value, exists; a form reset, a written value or a script that changes the selection forgets it. Until the user chooses, nothing is selected, as before. A choice made before hydration is also kept.
 - Keep the timer of a `debounceEvent`, `throttleEvent`, or `rafEvent` wrapper when a rerender replaces it, if the wrapper is set as an element's event prop, directly or composed with `composeHandlers` or `mergeProps`. A rerender no longer restarts the window or fires the handler once per render. A pending call runs the handler that received its event, and a component holds one cleanup for all its wrappers. A wrapper called from a closure, yours or a component's, behaves as before; create it once, for example with `state()`.
+- Return Back to the page the user was on after a push navigation is redirected by a policy, guard or loader, instead of replacing that page's history entry. The navigation's `state` and `scroll` now reach the destination. `redirect(to, { replace: true })` still replaces.
+  - Redirects during Back, Forward, a replace navigation and the first load replace, including `redirect(to, { replace: false })` and canonical path redirects.
 - Keep the optimistic rollback of a mutation write when another write on the same mutation succeeds, so a refused write is undone. If your writes change the same value, guard the rollback so an older failure cannot replace a newer successful value.
 
 ## 0.7.0 - 2026-12-12

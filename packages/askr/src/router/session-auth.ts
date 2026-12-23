@@ -5,6 +5,7 @@ import { Signal } from '../core/reactive/graph';
 import { resolveNavigationUrl } from '../common/url';
 import { reportUncaughtErrorLater } from '../common/report-error';
 import { navigateToPublicHref } from './navigate';
+import { pendingNavigationHistory } from './navigation-state';
 import {
   getCurrentRouteRequestId,
   isStaleRouteRequest,
@@ -434,6 +435,8 @@ export function createSessionAuth(
     // login target is issued; a failure after that computes a fresh target,
     // so a later 401 from another page returns there after login.
     if (recoveryTarget) return recoveryTarget;
+    // Read before invalidation retires a navigation that reported this itself.
+    const history = pendingNavigationHistory(returnTo);
     invalidate(anonymous);
     if (problem.reason === 'consent') {
       recoveryTarget = {
@@ -468,12 +471,12 @@ export function createSessionAuth(
         if (target.document)
           loadDocument(
             new URL(target.href, window.location.href).href,
-            'replace'
+            history
           );
         else
           navigateToPublicHref(
             target.href,
-            { replace: true },
+            { history },
             { skipBlockers: true }
           );
       });

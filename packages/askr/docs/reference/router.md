@@ -158,9 +158,8 @@ const registry = createRouteRegistry(routes, {
 
 The redirect is a 308 that keeps the query string and fragment. Server
 rendering returns it as a `{ kind: 'redirect', status: 308 }` result for the
-host to send; the browser follows it through the router (a client navigation
-pushes the canonical URL, so Back returns to the page it started from) and
-replaces the entry when it happens while booting. Reads that never resolve
+host to send; the browser follows it through the router like any other
+redirect (see [Redirects and history](#redirects-and-history)). Reads that never resolve
 apply the same canonical form before matching: `matchRoute()`,
 `isRoutePathActive()`, `currentRoute()` and the activity predicates match
 `/ABOUT` against `/about` with `caseSensitive: false` (a path that already
@@ -478,7 +477,9 @@ in a route's `policies` array.
 - `allow()` lets the request continue.
 - `redirect(to, init?)` sends the visitor elsewhere. A string is a logical path
   that gains the registry `basePath`; a `to()` destination is used as-is.
-  `init` sets `status` and `replace`.
+  `init` sets `status` and `replace`. `replace: true` makes a push replace the
+  current entry; otherwise the navigation decides the history entry (see
+  [Redirects and history](#redirects-and-history)).
 - `deny(status)` stops the request with a 401, 403, or 404 status.
   `unauthorized()`, `forbidden()`, and `notFound()` are shorthands for
   `deny(401)`, `deny(403)`, and `deny(404)`.
@@ -845,6 +846,17 @@ base path, a redirect or deny decision, or the matched route with its params.
 Depending on which steps run, the result is a plain value or a Promise, and
 errors may throw synchronously, so always `await` the call inside an `async`
 function.
+
+## Redirects and history
+
+The URL that redirects never gets a history entry, so the destination takes the
+one the navigation was going to write. After a `navigate()` or `<Link>` push
+that a policy, guard or loader redirects, Back returns to the page the user was
+on, and a chain of redirects adds one entry. A redirect during Back, Forward, a
+replace navigation or the first load replaces, and so does a push that a policy
+redirects with `redirect(to, { replace: true })`. A redirect to the current page
+replaces its entry instead of stacking a duplicate. The `state` and `scroll`
+options of the navigation apply to the destination.
 
 ## `navigate(target)`
 

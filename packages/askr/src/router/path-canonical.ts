@@ -32,7 +32,7 @@ export function validatePathPolicyOptions(options: {
  * registry's `trailingSlash` and `caseSensitive` options, or `null` when the
  * path is already canonical, matches no non-fallback route, or neither option
  * is set. Redirects keep the query and fragment and carry status 308; a
- * client navigation follows one as a push, so Back returns to where it began.
+ * client navigation follows one like any other redirect.
  */
 export function canonicalPathRedirect(
   logicalTarget: string,
@@ -44,8 +44,8 @@ export function canonicalPathRedirect(
     getMatchingRouteRecord(path, manifest.records)
   );
   if (canonical === pathname) return null;
-  // Not a replace: a navigation that arrives here keeps the entry it started
-  // from, and the browser boot path replaces its own entry regardless.
+  // `replace: false` is for hosts that read the decision; the browser keeps the
+  // history mode of the navigation that arrived here.
   return redirectDecision(`${canonical}${search}${hash}`, {
     status: 308,
     replace: false,

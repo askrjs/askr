@@ -163,7 +163,7 @@ test('should hand a cross-origin guard redirect to the browser', async () => {
   await settle();
 
   expect(documentLoads).toEqual([
-    { type: 'replace', url: 'https://sso.example/login' },
+    { type: 'push', url: 'https://sso.example/login' },
   ]);
   expect(window.location.pathname).toBe('/home');
   expect(root.textContent).toBe('home page');

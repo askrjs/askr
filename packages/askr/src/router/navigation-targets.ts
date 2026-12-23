@@ -35,6 +35,7 @@ import {
 import { isStaleRouteRequest } from './navigation-request';
 import { commitNavigationRoots } from './navigation-commit';
 import { createNavigationTarget } from './navigation-resolution';
+import { requestsReplace } from './policy';
 import {
   getRouteRevalidation,
   isRouteRevalidationCurrent,
@@ -119,12 +120,6 @@ function scheduleRevalidationRefresh(
 
 const MAX_NAVIGATION_REDIRECTS = 20;
 
-export function getRedirectHistoryMode(
-  replace: boolean | undefined
-): 'push' | 'replace' {
-  return replace === false ? 'push' : 'replace';
-}
-
 export function getNavigationHistoryMode(
   options: NavigateOptions
 ): 'push' | 'replace' {
@@ -199,13 +194,16 @@ export function applyNavigationTargets(
 
     redirectState.visited.add(redirectHref);
     redirectState.redirects++;
+    // The redirecting URL never got a history entry, so the destination takes
+    // the one this navigation was going to write: a push still pushes, and
+    // Back returns to the page the user was on. `replace: true` asks otherwise.
     navigateWithRedirectState(
       redirectHref,
       {
-        history: getRedirectHistoryMode(resolved.replace),
-        ...(options.viewTransition !== undefined
-          ? { viewTransition: options.viewTransition }
-          : {}),
+        ...options,
+        history: requestsReplace(resolved)
+          ? 'replace'
+          : getNavigationHistoryMode(options),
       },
       redirectState
     );
@@ -251,7 +249,11 @@ export function applyNavigationTargets(
         matchedTargets,
         locationState,
         () => {
-          const historyMode = getNavigationHistoryMode(options);
+          // A redirect back to the current page must not stack a duplicate.
+          const historyMode =
+            redirectState.redirects > 0 && href === previousHref
+              ? 'replace'
+              : getNavigationHistoryMode(options);
           const historyIndex = nextHistoryIndex(historyMode);
           window.history[
             historyMode === 'replace' ? 'replaceState' : 'pushState'
@@ -349,9 +351,8 @@ export function applyPopStateNavigationTargets(
       continue;
     }
 
-    navigate(resolved.to, {
-      history: getRedirectHistoryMode(resolved.replace),
-    });
+    // The browser is already on the entry the destination belongs to.
+    navigate(resolved.to, { history: 'replace' });
     return;
   }
 
