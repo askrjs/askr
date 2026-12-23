@@ -13,7 +13,9 @@
 
 ### Fixed
 
-- Give a failure in portal content to the `ErrorBoundary` around its writer on the server, with streaming, in static generation and during hydration, as in the browser. Such a failure previously failed the server render, even with a boundary. The server renders the page a second time to place the fallback, so components run again on a page that fails this way; `onError` is still called once, and styles and pending parts of the failed content are left out.
+- Give a failure in portal content to the `ErrorBoundary` around its writer on the server, with streaming, in static generation and during hydration, as in the browser. Such a failure previously failed the server render, even with a boundary. The server renders the page a second time to place the fallback, so components run again on a page that fails this way; `onError` is still called once, and styles, resource snapshots and pending parts of the failed content are left out.
+  - `renderToStream()` now sends the output from the first `ErrorBoundary` on only once the whole page has rendered.
+  - Hydrating a server fallback may recreate the nodes that follow it instead of adopting them, so text typed or focus placed there before hydration is lost.
 - Keep the timer of a `debounceEvent`, `throttleEvent` or `rafEvent` handler created during a render when it is passed as `onClick` or `onPress` to `<Link>`. It previously restarted on every rerender, so the work could run more than once.
 - Handle a failure in portal content as it would be handled outside the portal:
   - Content of a portal inside another portal appears again after the next successful update. It previously stayed empty.

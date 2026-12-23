@@ -105,6 +105,8 @@ interface ServerRender {
   /** Where each portal host is: its namespace and the component showing it. */
   portalHosts: Map<string, { namespace: SSRNamespace; owner: Owner }>;
   boundaries: ServerBoundaries;
+  /** Stops a streamed response from sending output a later pass may change. */
+  hold: (() => void) | null;
   selectSelections: SelectSelection[];
   attributeRoots: WeakSet<Owner>;
   referenceAttributes: ReferenceAttributes;
@@ -252,8 +254,6 @@ function renderComponent(
     // An error boundary: render the protected subtree into a buffer and drop
     // it (and any portal content it wrote) if it throws.
     const buffer = new BufferedSink(state().referenceAttributes);
-    const portals = render.ctx.ssrPortals;
-    const { nextHostId, nextWriteOrder } = portals;
     const recovered = renderProtected(
       instance,
       () =>
@@ -261,17 +261,7 @@ function renderComponent(
       (fallback) =>
         withOwner(instance, () => renderValue(componentOutput(fallback), sink))
     );
-    if (!recovered) {
-      // Portal content below renders last and may yet fail this boundary, so
-      // a response holds everything from here on.
-      if (
-        portals.nextWriteOrder !== nextWriteOrder ||
-        portals.nextHostId !== nextHostId
-      ) {
-        sink.beginAttributeRoot?.();
-      }
-      buffer.publishTo(sink);
-    }
+    if (!recovered) buffer.publishTo(sink);
     attributeRoot?.publishTo(destination);
     return;
   }
@@ -286,7 +276,9 @@ function renderProtected(
   subtree: () => void,
   renderFallback: (output: unknown) => void
 ): boolean {
-  const { ctx, boundaries } = state();
+  const { ctx, boundaries, hold } = state();
+  // From here on, portal content rendered last may change the output.
+  hold?.();
   boundaries.register(instance);
   const restorePortals = capturePortalWrites(ctx);
   const restoreCollected = captureCollectedData(ctx);
@@ -947,8 +939,12 @@ function finalizeOutput(html: string, ctx: RenderContext): string {
   const resolved = resolvePortals(html, ctx, (write, token) => {
     const host = render.portalHosts.get(token);
     const owner = (write.owner as Owner | null) ?? render.owner;
+    const content = render.boundaries.contentOwner(
+      owner,
+      host?.owner ?? render.owner
+    );
     try {
-      return withOwner(owner, () =>
+      return withOwner(content, () =>
         renderToString(write.value, host?.namespace ?? 'html')
       );
     } catch (caught) {
@@ -982,6 +978,7 @@ function withServerRender<T>(
     namespace: 'html',
     portalHosts: new Map(),
     boundaries,
+    hold: null,
     selectSelections: [],
     attributeRoots: new WeakSet(),
     openTags: isDevelopmentEnvironment() ? [] : null,
@@ -1137,16 +1134,16 @@ export function renderSSRRouteAppToSink(input: RouteAppRenderInput): void {
   withRenderContext(ctx, () => {
     startRenderPhase(ctx.renderData);
     try {
-      // What earlier passes streamed before any boundary held the output.
-      let streamed = 0;
-      renderPasses(ctx, (boundaries) =>
+      renderPasses(ctx, (boundaries, replay) =>
         withServerRender(ctx, boundaries, () => {
+          // What the first pass sent before it held output is not sent again.
           const appSink = new PortalSink(
             sink,
             state().referenceAttributes,
             (html) => finalizeOutput(html, ctx),
-            streamed
+            replay
           );
+          state().hold = () => appSink.hold();
           renderValue(
             rootElement(
               ((routeParams: Props) =>
@@ -1156,8 +1153,9 @@ export function renderSSRRouteAppToSink(input: RouteAppRenderInput): void {
             ),
             appSink
           );
+          // A repeat that never reaches that point has nothing to add to it.
+          if (replay && !appSink.held) throw boundaries.failure;
           appSink.flush();
-          streamed = appSink.streamed;
         })
       );
       if (ctx.deferredBoundaries.length === 0) {

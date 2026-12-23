@@ -11,6 +11,9 @@ import {
   it,
   vi,
 } from 'vite-plus/test';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { ErrorBoundary } from '../../../src/components';
 import {
   DefaultPortal,
@@ -18,7 +21,10 @@ import {
   definePortal,
   _resetDefaultPortal,
 } from '../../../src/foundations/structures/portal';
+import { For } from '../../../src/control';
 import { registerSSRStyle } from '../../../src';
+import { resource } from '../../../src/resources';
+import { createStaticGen } from '../../../src/ssg';
 import { Resolve, defer } from '../../../src/router';
 import { logger } from '../../../src/common/logger';
 import {
@@ -373,5 +379,234 @@ describe('SSR ErrorBoundary around a portal writer', () => {
     if (result.kind !== 'render') throw new Error('expected a render');
     expect(result.stream).toBeUndefined();
     expect(markup(result.html)).toBe('<main><em>failed</em></main>');
+  });
+});
+
+describe('SSR portal failures across render passes', () => {
+  beforeEach(() => {
+    _resetDefaultPortal();
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  const Throw = ({ name }: { name: string }): never => {
+    throw new Error(name);
+  };
+
+  it.each([2, 200])(
+    'should keep %i boundaries apart when fallbacks hold boundaries',
+    (count) => {
+      const calls: string[] = [];
+      const names = Array.from({ length: count }, (_, index) => `e${index}`);
+      let passes = 0;
+      const Passes = () => {
+        passes++;
+        return null;
+      };
+      const html = component(() => (
+        <main>
+          <Passes />
+          {names.map((name) => (
+            <ErrorBoundary
+              onError={(error) =>
+                calls.push(`${name}:${(error as Error).message}`)
+              }
+              fallback={
+                <ErrorBoundary
+                  onError={() => calls.push('inner')}
+                  fallback={<b>wrong</b>}
+                >
+                  <i>{name}</i>
+                </ErrorBoundary>
+              }
+            >
+              <Portal>
+                <Throw name={name} />
+              </Portal>
+            </ErrorBoundary>
+          ))}
+        </main>
+      ));
+      expect(markup(html)).toBe(
+        `<main>${names.map((name) => `<i>${name}</i>`).join('')}</main>`
+      );
+      expect(calls).toEqual(names.map((name) => `${name}:${name}`));
+      expect(passes).toBe(2);
+    }
+  );
+
+  it('should keep keyed list boundaries and portal content boundaries apart', () => {
+    const First = definePortal();
+    const Second = definePortal();
+    const html = component(() => (
+      <main>
+        <Second />
+        <For each={[1, 2]} by={(item) => item}>
+          {(item) => (
+            <ErrorBoundary key="same" fallback={<em>{item}</em>}>
+              <First.render>
+                <Fail />
+              </First.render>
+            </ErrorBoundary>
+          )}
+        </For>
+        <First />
+        <First />
+        <Second.render>
+          <ErrorBoundary fallback={<b>content</b>}>
+            <Fail />
+          </ErrorBoundary>
+        </Second.render>
+        <ErrorBoundary fallback={<em>last</em>}>
+          <Portal>
+            <Fail />
+          </Portal>
+        </ErrorBoundary>
+      </main>
+    ));
+    expect(markup(html)).toBe(
+      '<main><b>content</b><em>1</em><em>2</em><em>last</em></main>'
+    );
+  });
+
+  it.each([
+    ['renderToString', routed],
+    ['renderToStream', streamed],
+  ])(
+    'should keep %s markup whole when the passes differ before the boundary',
+    (_name, render) => {
+      let views = 8;
+      const html = render(() => (
+        <main>
+          <p>{`view ${++views}`}</p>
+          <ErrorBoundary fallback="f">
+            <Portal>
+              <Fail />
+            </Portal>
+          </ErrorBoundary>
+        </main>
+      ));
+      expect(markup(html)).toMatch(/^<main><p>view \d+<\/p>f<\/main>$/);
+    }
+  );
+
+  it('should stop repeating a render that never settles', () => {
+    let passes = 0;
+    expect(() =>
+      component(() => {
+        if (++passes > 500) throw new Error('still rendering');
+        return (
+          <main>
+            {Array.from({ length: passes }, () => (
+              <ErrorBoundary fallback="x">
+                <i />
+              </ErrorBoundary>
+            ))}
+            <ErrorBoundary fallback="f">
+              <Portal>
+                <Fail />
+              </Portal>
+            </ErrorBoundary>
+          </main>
+        );
+      })
+    ).toThrow(failure);
+  });
+
+  it('should not send the resource snapshots of failed content', async () => {
+    const Pending = () => {
+      const value = resource(() => null, []);
+      return <b>{String(value.value)}</b>;
+    };
+    const page = async (content: () => unknown) => {
+      const result = await renderRouteRequest({
+        url: '/',
+        registry: routeRegistryFromTable([
+          {
+            path: '/',
+            handler: () => (
+              <main>
+                <Pending />
+                {content() as never}
+              </main>
+            ),
+          },
+        ]),
+      });
+      if (result.kind !== 'render') throw new Error('expected a render');
+      return result.html;
+    };
+    const failed = await page(() => (
+      <ErrorBoundary fallback="f">
+        <Pending />
+        <Portal>
+          <Pending />
+          <Fail />
+        </Portal>
+      </ErrorBoundary>
+    ));
+    const expected = await page(() => 'f');
+    const payload = (html: string) => html.slice(html.indexOf('<script'));
+    expect(payload(failed)).toBe(payload(expected));
+  });
+
+  it('should render a request the same after a repeated pass', async () => {
+    const request = async (fails: boolean) => {
+      const result = await renderRouteRequest({
+        url: '/',
+        cspNonce: 'bm9uY2UtdmFsdWUtMTIzNDU2Nzg=',
+        registry: routeRegistryFromTable([
+          {
+            path: '/',
+            handler: () => (
+              <main>
+                <Resolve value={defer(Promise.resolve('done'))}>
+                  {(text) => <b>{text}</b>}
+                </Resolve>
+                <ErrorBoundary fallback="f">
+                  <Portal>{fails ? <Fail /> : 'f'}</Portal>
+                </ErrorBoundary>
+              </main>
+            ),
+          },
+        ]),
+      });
+      if (result.kind !== 'render') throw new Error('expected a render');
+      const stream = await new Response(result.stream).text();
+      return {
+        status: 'status' in result ? result.status : undefined,
+        boundaries: stream.match(/data-askr-deferred-patch="[^"]*"/g)?.length,
+        nonces: [...new Set(stream.match(/nonce="[^"]*"/g))],
+      };
+    };
+    expect(await request(true)).toEqual(await request(false));
+  });
+
+  it('should render static pages with the fallback', async () => {
+    const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'askr-portal-'));
+    try {
+      const registry = routeRegistryFromTable([
+        {
+          path: '/',
+          handler: () => (
+            <main>
+              <ErrorBoundary fallback={fallback}>
+                <Portal>
+                  <Fail />
+                </Portal>
+              </ErrorBoundary>
+            </main>
+          ),
+        },
+      ]);
+      const result = await createStaticGen({ registry, outputDir }).generate();
+      expect(result.failed).toBe(0);
+      expect(
+        markup(await fs.readFile(path.join(outputDir, 'index.html'), 'utf8'))
+      ).toContain('<main><em>failed</em></main>');
+    } finally {
+      await fs.rm(outputDir, { recursive: true, force: true });
+    }
   });
 });

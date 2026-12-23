@@ -81,46 +81,42 @@ export class BufferedSink {
 /** Buffers output once a portal host appears so tokens can be resolved. */
 export class PortalSink {
   private buffered: string[] | null = null;
-  /** Characters passed straight to the sink, by this and earlier passes. */
-  streamed: number;
-  private skip: number;
 
   constructor(
     private readonly sink: { write(html: string): void },
     private readonly references: ReferenceAttributes,
     private readonly finalize: (html: string) => string,
-    streamed = 0
-  ) {
-    this.streamed = this.skip = streamed;
+    /** Drop what is written before `hold()`, sent by an earlier pass. */
+    private readonly replay = false
+  ) {}
+
+  get held(): boolean {
+    return this.buffered !== null;
+  }
+
+  /** Keep further output back until `flush()`. */
+  hold(): void {
+    this.buffered ??= [];
   }
 
   write(html: string): void {
     if (!html) return;
-    if (this.buffered) {
-      this.buffered.push(html);
-      return;
-    }
-    // A repeated pass writes the same start again; it is already sent.
-    if (this.skip) {
-      const sent = Math.min(this.skip, html.length);
-      this.skip -= sent;
-      html = html.slice(sent);
-      if (!html) return;
-    }
-    this.streamed += html.length;
-    this.sink.write(html);
+    if (this.buffered) this.buffered.push(html);
+    else if (!this.replay) this.sink.write(html);
   }
 
   writePortalHost(token: string): void {
-    (this.buffered ??= []).push(token);
+    this.hold();
+    this.buffered!.push(token);
   }
 
   beginAttributeRoot(): void {
-    this.buffered ??= [];
+    this.hold();
   }
 
   writeReferenceAttribute(name: string, cell: ReferenceAttributeCell): void {
-    (this.buffered ??= []).push(this.references.token(name, cell));
+    this.hold();
+    this.buffered!.push(this.references.token(name, cell));
   }
 
   flush(): void {
