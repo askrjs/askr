@@ -23,6 +23,7 @@ import {
   redirectsOnly,
   relaxUncheckedOneOf,
 } from "./formats";
+import { repairIndexSignatures } from "./index-signatures";
 import { pointerPart, resolvePartReferences } from "./references";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { load } from "js-yaml";
@@ -351,6 +352,29 @@ function directReferences(schema: Json): string[] {
     );
   if (schema.const !== undefined || schema.enum) return [];
   return (schema.oneOf ?? schema.anyOf ?? schema.allOf ?? []).flatMap(directReferences);
+}
+/** Whether any component leads back to itself. */
+function refersToItself(schemas: Json): boolean {
+  const next = new Map(
+    Object.entries(schemas).map(([name, schema]) => [
+      name,
+      [...JSON.stringify(schema).matchAll(/"#\/components\/schemas\/([^"/]+)"/g)].map((match) =>
+        pointerPart(match[1]!),
+      ),
+    ]),
+  );
+  const done = new Set<string>();
+  const open = new Set<string>();
+  const leadsBack = (name: string): boolean => {
+    if (open.has(name)) return true;
+    if (done.has(name)) return false;
+    open.add(name);
+    const found = (next.get(name) ?? []).some(leadsBack);
+    open.delete(name);
+    done.add(name);
+    return found;
+  };
+  return Object.keys(schemas).some(leadsBack);
 }
 // TypeScript rejects a type alias that names itself this way, and its validator
 // would never return.
@@ -1526,7 +1550,7 @@ export function generateFiles(
   });
   files[".askr-generated.json"] =
     `${JSON.stringify({ version: 1, files: [...OWNED, ...groupFiles] }, null, 2)}\n`;
-  return files;
+  return refersToItself(schemas) ? repairIndexSignatures(files) : files;
 }
 async function outputEntries(directory: string) {
   try {

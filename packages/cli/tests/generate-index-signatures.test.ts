@@ -213,20 +213,6 @@ function createRecursiveSchemas(rng: Random): Json {
   return schemas;
 }
 
-/** Whether a component with an index signature leads back to itself. */
-function recursive(schemas: Json): boolean {
-  const reached = (name: string, seen: Set<string>): Set<string> => {
-    for (const [, next] of JSON.stringify(schemas[name]).matchAll(/schemas\/(\w+)"/g))
-      if (!seen.has(next!)) reached(next!, seen.add(next!));
-    return seen;
-  };
-  return Object.keys(schemas).some(
-    (name) =>
-      JSON.stringify(schemas[name]).includes('"additionalProperties"') &&
-      reached(name, new Set()).has(name),
-  );
-}
-
 const isUnion = (value: Json): boolean => {
   if (value.nullable) return true;
   if (value.$ref) return false;
@@ -431,9 +417,6 @@ describe("index signatures of random schemas", () => {
           for (const { seed, schemas, valid } of cases) {
             const what = `seed ${seed}, exact ${exact}: ${JSON.stringify(schemas)}`;
             const of = (name: string) => result.get(`${name}${seed}.ts`) ?? new Map();
-            // TypeScript cannot resolve every recursive type. Those that compile
-            // with the `additionalProperties` type alone have to compile.
-            if (of("generated").size && of("plain").size && recursive(schemas)) continue;
             expect([...of("generated")], what).toEqual([]);
             const before = of("before");
             const rejected = [...of("after")].filter(([line]) => !before.has(line));
