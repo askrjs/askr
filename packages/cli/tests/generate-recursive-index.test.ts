@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { repairIndexSignatures } from "../src/generate/index-signatures";
 import {
   expectClientsToTypecheck,
   generateFrom,
@@ -58,6 +59,90 @@ describe("recursive schemas with additionalProperties", { timeout: 60_000 }, () 
     );
 
     await expectClientsToTypecheck([{ files }]);
+  });
+
+  it("writes names and literals with a dollar sign as they are", async () => {
+    const literals = ["$$", "$&", "$'", "$`"];
+    const files = await generateFrom(
+      spec({
+        Node: node(
+          { child: ref("Node") },
+          {
+            anyOf: [
+              map(ref("Node")),
+              { type: "string", enum: literals },
+              { type: "object", properties: { $$typeof: string }, required: ["$$typeof"] },
+            ],
+          },
+        ),
+      }),
+    );
+    const uses = literals.map(
+      (value, at) => `export const v${at}: T.Node = { child, more: ${JSON.stringify(value)} };`,
+    );
+
+    await expectClientsToTypecheck(
+      [
+        {
+          files,
+          consumer: `import type * as T from "./schemas";
+declare const child: T.Node;
+export const typed: T.Node = { child, more: { $$typeof: "a" } };
+${uses.join("\n")}
+`,
+        },
+      ],
+      [false],
+    );
+  });
+
+  it("changes no signature that compiles beside one that does not", async () => {
+    const files = await generateFrom(
+      spec({
+        D: { type: "object", properties: { p0: {} }, required: ["p0"] },
+        F: {
+          type: "object",
+          properties: { p0: { allOf: [ref("D"), { type: "object", properties: { p0: string } }] } },
+          additionalProperties: { anyOf: [map(string), map(ref("F"))] },
+        },
+        Menu: {
+          type: "object",
+          properties: { title: string },
+          required: ["title"],
+          additionalProperties: ref("Menu"),
+        },
+      }),
+    );
+
+    await expectClientsToTypecheck(
+      [
+        {
+          files,
+          consumer: `import type * as T from "./schemas";
+declare const menu: T.Menu;
+export const deep: T.Menu = menu["more"]!.more!;
+`,
+        },
+      ],
+      [false],
+    );
+  });
+
+  it("names the types that no union can repair", () => {
+    const source = `export type Bad = {
+  "a": string;
+  [key: string]: number;
+};
+
+export type Other = With$Properties<string, number>;
+
+type With$Properties<P, T> = T | P;
+`;
+
+    expect(repairIndexSignatures({ "schemas.ts": source })).toEqual({
+      files: { "schemas.ts": source },
+      broken: ["Bad"],
+    });
   });
 
   it("leaves the conditional type where it compiles", async () => {

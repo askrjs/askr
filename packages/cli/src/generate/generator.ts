@@ -1554,7 +1554,7 @@ export function generateFiles(
   const repaired = repairIndexSignatures(files);
   if (repaired.broken.length)
     fail(
-      "TypeScript cannot resolve the index signatures of these recursive schemas",
+      `TypeScript cannot resolve the index signatures of ${repaired.broken.join(", ")}`,
       "#/components/schemas",
     );
   return repaired.files;

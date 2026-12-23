@@ -78,13 +78,13 @@ The validator still checks each declared property with its own schema and every
 other property with `additionalProperties`.
 
 In a recursive schema TypeScript may not be able to work that out, so `askr
-generate` type-checks the types of a document that refers to itself and writes
-such a signature as the union of the `additionalProperties` type and the
-property types. Where the problem is only there with
-`exactOptionalPropertyTypes`, the type without it stays the same. A long object
-type that would be written twice is declared once, under a name that starts with
-`Shared$`. With `exactOptionalPropertyTypes`, a recursive type may still reject a
-valid value.
+generate` type-checks a document that refers to itself, with TypeScript 6.0 in
+strict mode, and writes such a signature as the union of the
+`additionalProperties` type and the property types. With
+`exactOptionalPropertyTypes`, some recursive schemas still do not type-check or
+reject a valid value, and where the compiler itself fails the output is left
+unchecked. A long object type that would be written twice is declared once,
+under a name that starts with `Shared$`.
 
 Types are named after component schemas in PascalCase. Operation types are named
 after the `operationId`, such as `CreateUserBody`; one that would repeat a schema

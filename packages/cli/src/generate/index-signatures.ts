@@ -7,18 +7,13 @@ import type TS from "typescript";
  * the index signature that the helper is the type of: it takes the property to
  * fit, then reports that it does not (TS2411). Only the compiler knows where
  * that happens, so ask it, and write those signatures as the plain union.
+ *
+ * It is asked without `exactOptionalPropertyTypes`: a repair for that option
+ * would change types that compile without it.
  */
-const UNION = "Union$Properties";
-// The same only with `exactOptionalPropertyTypes`, for a signature that compiles
-// without it, whose type then stays what it is.
-const EXACT_UNION = "Exact$Union$Properties";
-const DECLARATIONS = {
-  [UNION]: "type Union$Properties<P, T> = T | P;",
-  [EXACT_UNION]:
-    "type Exact$Union$Properties<P, T> = { a: undefined } extends { a?: never } ? With$Properties<P, T> : T | P;",
-};
-const WITH = "With$Properties";
-const signature = /^(?:Exact\$Union|With)\$Properties</;
+const WITH = "With$Properties<";
+const UNION = "Union$Properties<";
+const UNION_DECLARATION = "type Union$Properties<P, T> = T | P;";
 
 type Files = Record<string, string>;
 
@@ -26,11 +21,17 @@ const ROOT = "/askr-generated/";
 /** The default library files, which every check reads. */
 const libraries = new Map<string, TS.SourceFile>();
 
-/** The signatures, as written, whose properties the compiler says do not fit. */
-function failing(ts: typeof TS, files: Files, exact: boolean): Set<string> {
+interface Failures {
+  /** Signatures, as written, that can become a union. */
+  readonly signatures: ReadonlySet<string>;
+  /** The types that have a property which still does not fit. */
+  readonly types: ReadonlySet<string>;
+}
+
+/** The index signatures whose properties the compiler says do not fit. */
+function failing(ts: typeof TS, files: Files): Failures {
   const options: TS.CompilerOptions = {
     strict: true,
-    exactOptionalPropertyTypes: exact,
     noEmit: true,
     skipLibCheck: true,
     types: [],
@@ -63,93 +64,80 @@ function failing(ts: typeof TS, files: Files, exact: boolean): Set<string> {
   const program = ts.createProgram({ rootNames: [...sources.keys()], options, host });
 
   const signatures = new Set<string>();
+  const types = new Set<string>();
   for (const name of sources.keys()) {
     const source = program.getSourceFile(name)!;
     for (const { code, start } of program.getSemanticDiagnostics(source)) {
       if (code !== 2411 || start === undefined) continue;
-      // The innermost object type around the property that does not fit.
-      let found: TS.TypeLiteralNode | undefined;
+      // The innermost object type around the property, and the type that declares it.
+      let literal: TS.TypeLiteralNode | undefined;
+      let alias = name.slice(ROOT.length);
       const visit = (node: TS.Node) => {
         if (start < node.getStart(source) || start >= node.end) return;
-        if (ts.isTypeLiteralNode(node)) found = node;
+        if (ts.isTypeAliasDeclaration(node)) alias = node.name.text;
+        if (ts.isTypeLiteralNode(node)) literal = node;
         ts.forEachChild(node, visit);
       };
       ts.forEachChild(source, visit);
-      const type = found?.members.find(ts.isIndexSignatureDeclaration)?.type;
-      if (type && signature.test(type.getText(source))) signatures.add(type.getText(source));
+      types.add(alias);
+      const type = literal?.members.find(ts.isIndexSignatureDeclaration)?.type;
+      const written = type?.getText(source);
+      if (written?.startsWith(WITH)) signatures.add(written);
     }
   }
-  return signatures;
+  return { signatures, types };
 }
 
-/** The helper declarations of a file, each with its `export`. */
-const declaration = /\n(export )?type ((?:With|Union|Exact\$Union)\$Properties)<P, T> =[^\n]*\n/g;
+const WITH_DECLARATION = /\n(export )?type With\$Properties<P, T> =[^\n]*\n/;
 
-/** Writes the named signatures of every file with another helper. */
-function replaceHelper(
-  files: Files,
-  signatures: Iterable<string>,
-  helper: keyof typeof DECLARATIONS,
-) {
+/** Writes the named signatures of every file as a union. */
+function asUnions(files: Files, signatures: ReadonlySet<string>): Files {
   // An outer signature is matched before the ones written inside it change.
   const ordered = [...signatures].sort((a, b) => b.length - a.length);
   return Object.fromEntries(
     Object.entries(files).map(([name, content]) => {
       let text = content;
+      // Functions, because a name or a literal may hold `$&` and the like.
       for (const written of ordered)
-        text = text.replaceAll(written, written.replace(signature, `${helper}<`));
-      if (text === content) return [name, content];
-      const declared = [...text.matchAll(declaration)];
-      const prefix = declared[0]?.[1] ?? "";
-      const lines = new Map(declared.map((match) => [match[2]!, match[0]]));
-      lines.set(helper, `\n${prefix}${DECLARATIONS[helper]}\n`);
-      const body = text.replace(declaration, "");
+        text = text.replaceAll(written, () => UNION + written.slice(WITH.length));
+      const declared = WITH_DECLARATION.exec(text);
+      if (text === content || !declared) return [name, text];
+      const union = text.includes(UNION_DECLARATION)
+        ? ""
+        : `\n${declared[1] ?? ""}${UNION_DECLARATION}\n`;
       // Unused helpers fail `noUnusedLocals`.
-      const used = new Set([UNION, EXACT_UNION].filter((key) => body.includes(`${key}<`)));
-      if (used.has(EXACT_UNION) || /(?<![$\w])With\$Properties</.test(body)) used.add(WITH);
-      const kept = [...lines].filter(([key]) => used.has(key)).map(([, line]) => line);
-      return [name, body + kept.join("")];
+      const used = text.replace(WITH_DECLARATION, () => "").includes(WITH);
+      return [name, text.replace(WITH_DECLARATION, (all) => (used ? all : "") + union)];
     }),
   );
 }
 
-/** Checks, each with and without `exactOptionalPropertyTypes`, before giving up. */
-const ROUNDS = 3;
+/**
+ * Each round after the first repairs what an earlier repair uncovered. Random
+ * documents need a few; the limit keeps generation linear in their size.
+ */
+const ROUNDS = 16;
 
 /**
  * Returns the files with a union wherever the conditional type does not compile.
- * Files that type-check come back as they were. The number of checks is bounded,
- * so that generation stays linear in the size of the document. Returns the
- * signatures that no union could repair, if there are any.
+ * Files that type-check come back as they were, as do files that the compiler
+ * itself fails on. `broken` names the types that no union could repair.
  */
 export function repairIndexSignatures<T extends Files>(files: T): { files: T; broken: string[] } {
-  if (!Object.values(files).some((content) => content.includes(`${WITH}<`)))
-    return { files, broken: [] };
+  if (!Object.values(files).some((content) => content.includes(WITH))) return { files, broken: [] };
   // Loaded here because only a recursive document needs the compiler.
   const ts = createRequire(import.meta.url)("typescript") as typeof TS;
-  const check = (checked: Files, exact: boolean) => {
-    try {
-      return failing(ts, checked, exact);
-    } catch {
-      // The compiler can fail on a type itself. That says nothing about the signatures.
-      return new Set<string>();
-    }
-  };
   let result: Files = files;
-  for (let round = 0; round < ROUNDS; round++) {
-    let repaired = false;
-    for (const exact of [false, true]) {
-      const signatures = check(result, exact);
-      if (!signatures.size) continue;
-      result = replaceHelper(result, signatures, exact ? EXACT_UNION : UNION);
-      repaired = true;
+  for (let round = 0; ; round++) {
+    let failures: Failures;
+    try {
+      failures = failing(ts, result);
+    } catch {
+      // The compiler can fail on a type itself, so no repair could be verified.
+      return { files, broken: [] };
     }
-    if (!repaired) return { files: result as T, broken: [] };
+    if (!failures.signatures.size || round === ROUNDS)
+      return { files: result as T, broken: [...failures.types].sort() };
+    result = asUnions(result, failures.signatures);
   }
-  // Each repair uncovered another one. None of this compiled, so use unions throughout.
-  const all = Object.values(result).flatMap((content) =>
-    [...content.matchAll(/(?:Exact\$Union|With)\$Properties</g)].map((match) => match[0]),
-  );
-  result = replaceHelper(result, all, UNION);
-  return { files: result as T, broken: [...check(result, false), ...check(result, true)] };
 }
