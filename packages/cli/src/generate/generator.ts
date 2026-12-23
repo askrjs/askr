@@ -38,6 +38,8 @@ type SchemaReferenceCollector = {
   requestNames?: ReadonlyMap<string, string>;
   add(name: string): void;
 };
+// `index.ts` re-exports these files, so an empty one still has to be a module.
+const moduleSource = (source: string) => (source.trim() ? source : "export {};\n");
 const pascal = (name: string) => {
   const result = name
     .replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_, _s, c) => c.toUpperCase())
@@ -1078,8 +1080,10 @@ export function generateFiles(
       : `  ${id}: ${expression},`,
   );
   const files: ReturnType<typeof generateFiles> = {
-    "schemas.ts": `${schemaLines.join("\n\n")}\n`,
-    "operations.ts": `${operationSchemaReferences.size ? `import type { ${[...operationSchemaReferences].sort().join(", ")} } from "./schemas";\n\n` : ""}${operationTypes.join("\n\n")}\n`,
+    "schemas.ts": moduleSource(`${schemaLines.join("\n\n")}\n`),
+    "operations.ts": moduleSource(
+      `${operationSchemaReferences.size ? `import type { ${[...operationSchemaReferences].sort().join(", ")} } from "./schemas";\n\n` : ""}${operationTypes.join("\n\n")}\n`,
+    ),
     "api.ts": `${fetchImports(ungrouped)}${groupImports}${renderEndpointDefinitions(ungrouped, ".")}export const api = defineApi({\n${descriptors.join("\n")}\n}, ${metadata});\n\n${clientFactory}`,
     "index.ts": `export * from "./schemas";\nexport * from "./operations";\nexport { api, createApiClient } from "./api";\n`,
     ".askr-generated.json": "",

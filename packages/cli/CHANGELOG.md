@@ -83,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on, where peers allow.
 - `askr upgrade --force` writes the same targets as before, and now says when npm
   would install a different version for a range it writes.
+- A client generated from a document without component schemas or without
+  operations now type-checks through its `index.ts`.
 
 ## [0.7.0] - 2026-12-12
 
