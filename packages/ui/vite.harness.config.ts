@@ -35,7 +35,9 @@ export default defineConfig({
       'tests/browser/scenarios/**/*.ts',
       'tests/browser/scenarios/**/*.tsx',
     ],
-    include: ['axe-core'],
+    // The hydration scenarios render on the server entry point. It has to share
+    // the runtime instance with the client entry points, so bundle it with them.
+    include: ['axe-core', '@askrjs/askr/ssr'],
   },
   server: {
     host: HARNESS_HOST,

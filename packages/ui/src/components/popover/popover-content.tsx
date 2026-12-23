@@ -10,7 +10,7 @@ import {
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
 import {
-  registerSsrPartId,
+  registerRenderedPartId,
   setSsrIdAssociation,
 } from '../_internal/ssr-id-association';
 import {
@@ -102,7 +102,7 @@ export function PopoverContent(
     'data-width': width,
   });
   motion.bind(finalProps);
-  registerSsrPartId(finalProps, root.ssrContent);
+  registerRenderedPartId(finalProps, root.ssrContent, motion.mounted);
   setSsrIdAssociation(
     finalProps,
     'aria-labelledby',

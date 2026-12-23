@@ -26,12 +26,13 @@ export type DropdownRootContextValue = {
   overlayIdentity: object;
   idAssociation: {
     automatic: { controls: boolean };
-    sync: () => void;
+    sync: (detached?: boolean) => void;
     ssrContentId: SsrIdRegistration;
   };
   open: boolean;
   setOpen: (open: boolean) => void;
   contentId: string;
+  controlledContentId: () => string | undefined;
   portal: OverlayPortal;
   currentIndexCandidate: number;
   setCurrentIndex: (index: number) => void;

@@ -101,7 +101,7 @@ export function DropdownTrigger(
     ref: refHandler,
     'aria-haspopup': 'menu',
     'aria-expanded': root.open ? 'true' : 'false',
-    'aria-controls': root.contentId,
+    'aria-controls': root.controlledContentId,
     'data-slot': 'dropdown-trigger',
     'data-disabled': disabled ? 'true' : undefined,
     'data-size': size && size !== 'md' ? size : undefined,

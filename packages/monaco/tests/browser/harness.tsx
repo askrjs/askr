@@ -521,6 +521,151 @@ function createHarness() {
     },
 
     /* ---------------------------------------------------------------- */
+    /* Real Monaco - file switching                                     */
+    /* ---------------------------------------------------------------- */
+
+    async switchFiles() {
+      const reported: Array<[string, string]> = [];
+      let mountedEditor!: MonacoEditorInstance;
+      let show!: (path: string) => void;
+      let current = 'file:///switch/a.sql';
+      function Harness() {
+        const path = state(current);
+        show = (next) => {
+          current = next;
+          path.set(next);
+        };
+        return (
+          <MonacoEditor
+            aria-label="Files"
+            monaco={monaco}
+            options={editorOptions}
+            path={path()}
+            defaultValue={longValue(path())}
+            onMount={(editor) => {
+              mountedEditor = editor;
+              editor.onDidChangeModelContent(() => {
+                reported.push([current, editor.getValue()]);
+              });
+            }}
+          />
+        );
+      }
+      container = mount(<Harness />);
+      await settle();
+      const first = mountedEditor.getModel()!;
+      mountedEditor.executeEdits('test', [
+        { range: new monaco.Range(1, 1, 1, 1), text: 'edited ' },
+      ]);
+      mountedEditor.setSelection(new monaco.Selection(40, 2, 40, 5));
+      mountedEditor.setScrollTop(500);
+      const edited = mountedEditor.getValue();
+      reported.length = 0;
+
+      show('file:///switch/b.sql');
+      await settle();
+      const second = mountedEditor.getModel()!;
+      const secondValue = mountedEditor.getValue();
+
+      show('file:///switch/a.sql');
+      await settle();
+      const restored = {
+        sameModel: mountedEditor.getModel() === first,
+        value: mountedEditor.getValue(),
+        selection: mountedEditor.getSelection()!.toString(),
+        scrollTop: mountedEditor.getScrollTop(),
+      };
+      const reportedBySwitching = reported.length;
+      await first.undo();
+      const undone = first.getValue();
+      unmount(container);
+      container = undefined;
+
+      return {
+        edited,
+        secondValue,
+        expectedSecond: longValue('file:///switch/b.sql'),
+        expectedUndone: longValue('file:///switch/a.sql'),
+        expectedSelection: new monaco.Selection(40, 2, 40, 5).toString(),
+        ...restored,
+        reportedBySwitching,
+        undone,
+        disposed: [first.isDisposed(), second.isDisposed()],
+      };
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Real Monaco - controlled value across paths                      */
+    /* ---------------------------------------------------------------- */
+
+    async controlledPaths(readOnly: boolean) {
+      let mountedEditor!: MonacoEditorInstance;
+      let show!: (path: string, value: string) => Promise<void>;
+      function Harness() {
+        const file = state({ path: 'file:///value/a.txt', value: 'AAA' });
+        show = async (path, value) => {
+          file.set({ path: `file:///value/${path}.txt`, value });
+          await settle();
+        };
+        return (
+          <MonacoEditor
+            aria-label="Controlled files"
+            monaco={monaco}
+            options={{ ...editorOptions, readOnly }}
+            path={file().path}
+            value={file().value}
+            onMount={(editor) => {
+              mountedEditor = editor;
+            }}
+          />
+        );
+      }
+      container = mount(<Harness />);
+      await settle();
+      const insert = (text: string) => {
+        const model = mountedEditor.getModel()!;
+        model.pushStackElement();
+        model.pushEditOperations(
+          [],
+          [{ range: new monaco.Range(1, 1, 1, 1), text }],
+          () => null
+        );
+      };
+      const undoAll = async () => {
+        const model = mountedEditor.getModel()!;
+        const texts: string[] = [];
+        while (model.canUndo()) {
+          await model.undo();
+          texts.push(model.getValue());
+        }
+        return texts;
+      };
+      const read = () => mountedEditor.getValue();
+
+      // B opens with A's stale value, then receives its own.
+      await show('b', 'AAA');
+      await show('b', 'BBB');
+      const opened = { value: read(), undone: await undoAll() };
+
+      await show('c', 'BBB');
+      insert('early ');
+      await show('c', 'CCC');
+      const typedFirst = { value: read(), undone: await undoAll() };
+
+      await show('b', 'BBB');
+      insert('unsaved ');
+      await show('a', 'AAA');
+      await show('b', 'AAA');
+      const returned = read();
+      await show('b', 'BBB');
+      const reloaded = { value: read(), undone: await undoAll() };
+
+      unmount(container);
+      container = undefined;
+      return { opened, typedFirst, returned, reloaded };
+    },
+
+    /* ---------------------------------------------------------------- */
     /* Shared probes                                                    */
     /* ---------------------------------------------------------------- */
 

@@ -286,7 +286,7 @@ export function MenubarTrigger(
     'aria-haspopup': 'menu',
     'aria-expanded': isOpen() ? 'true' : 'false',
     'aria-disabled': disabled ? 'true' : undefined,
-    'aria-controls': menu.contentId,
+    'aria-controls': menu.idAssociation.controlledContentId,
     'data-slot': 'menubar-trigger',
     'data-disabled': disabled ? 'true' : undefined,
     'data-state': isOpen() ? 'open' : 'closed',
@@ -317,7 +317,7 @@ export function MenubarTrigger(
   if (typeof nativeId === 'function') {
     (finalProps as Record<string, unknown>).id = () => {
       const id = nativeId();
-      queueMicrotask(menu.idAssociation.sync);
+      queueMicrotask(() => menu.idAssociation.sync());
       return id;
     };
   }

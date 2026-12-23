@@ -1,7 +1,7 @@
 import { motionSurface } from '../motion/lifecycle';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
-  registerSsrPartId,
+  registerRenderedPartId,
   setSsrIdAssociation,
 } from '../_internal/ssr-id-association';
 import { Presence, Slot } from '@askrjs/askr/foundations/structures';
@@ -161,7 +161,7 @@ export function HoverCardContent(
     },
   });
   motion.bind(finalProps);
-  registerSsrPartId(finalProps, root.ssrContent);
+  registerRenderedPartId(finalProps, root.ssrContent, motion.mounted);
   setSsrIdAssociation(
     finalProps,
     'aria-labelledby',

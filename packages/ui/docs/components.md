@@ -56,6 +56,11 @@ These are documentation groupings only.
   rendering standalone DOM.
 - Select uses `SelectItemText` as the text slot used by `SelectItem` for
   labeling and styling.
+- `AvatarImage` shows once its image has loaded, including an image that loaded
+  or failed before the page hydrated. `onLoadingStatusChange` receives `loaded`
+  or `error` once each time the outcome of the current `src` and `srcset`
+  changes. A `loading="lazy"` image is fetched when the avatar nears the
+  viewport; its host must have a box, which the fallback normally provides.
 - `DebouncedInput` wraps `Input` for search and filter surfaces that need a
   settled value callback. Its `onInput` is called from a closure, so create an
   event wrapper for it once; see

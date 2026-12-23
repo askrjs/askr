@@ -27,6 +27,7 @@ export type HoverCardRootContextValue = {
   cancelClose: () => void;
   triggerId: string;
   contentId: string;
+  controlledContentId: () => string | undefined;
   ssrTrigger: SsrIdRegistration;
   ssrContent: SsrIdRegistration;
   portal: OverlayPortal;
