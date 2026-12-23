@@ -22,7 +22,7 @@
 - Return Back to the page the user was on after a push navigation is redirected by a policy, guard or loader, instead of replacing that page's history entry. The navigation's `state` and `scroll` now reach the destination. `redirect(to, { replace: true })` still replaces.
   - Redirects during Back, Forward, a replace navigation and the first load replace, including `redirect(to, { replace: false })` and canonical path redirects.
 - Keep the optimistic rollback of a mutation write when another write on the same mutation succeeds, so a refused write is undone. If your writes change the same value, guard the rollback so an older failure cannot replace a newer successful value.
-- Show the login page inside an app mounted at a `basePath` when session recovery sends the user there, instead of loading `/login` without the base path as a new document. Its `next` query no longer includes the base path, so pass it to `navigate()` as it is.
+- Show the login page inside an app mounted at a `basePath` when session recovery sends the user there, instead of loading `/login` without the base path as a new document. Its `next` query no longer includes the base path, so pass it to `navigate()` as it is. It is always a path on this origin, and a `loginPath` that already includes the base path keeps working.
 
 ## 0.7.0 - 2026-12-12
 

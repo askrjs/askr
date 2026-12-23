@@ -7,6 +7,7 @@ import { reportUncaughtErrorLater } from '../common/report-error';
 import { navigateToPublicHref } from './navigate';
 import { addRouteBasePath, removeRouteBasePath } from './base-path';
 import { getActiveRouteBasePath } from './store';
+import { localTarget } from './local-target';
 import { pendingNavigationHistory } from './navigation-state';
 import {
   getCurrentRouteRequestId,
@@ -450,14 +451,16 @@ export function createSessionAuth(
         document: true,
       };
     } else {
-      const target = new URL(localPath(loginPath), 'http://askr.invalid');
-      // `next` is logical, like the one an auth redirect writes: the login
-      // page hands it to `navigate()`, which adds the base path.
-      const next = localPath(returnTo);
-      target.searchParams.set(
-        'next',
-        removeRouteBasePath(next, getActiveRouteBasePath()) ?? next
+      // Both are logical here, as navigation adds the base path: `loginPath`
+      // may already include it, and `next` goes from the login page to
+      // `navigate()`. Removing it can leave `//host`, so check afterwards.
+      const base = getActiveRouteBasePath();
+      const logical = (path: string) => removeRouteBasePath(path, base) ?? path;
+      const target = new URL(
+        logical(localPath(loginPath)),
+        'http://askr.invalid'
       );
+      target.searchParams.set('next', localTarget(logical(returnTo)));
       recoveryTarget = {
         href: `${target.pathname}${target.search}${target.hash}`,
         document: false,

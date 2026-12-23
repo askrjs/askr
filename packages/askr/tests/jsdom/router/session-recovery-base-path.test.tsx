@@ -53,8 +53,9 @@ function Page() {
   return <main>{currentRoute().path}</main>;
 }
 
-async function boot() {
+async function boot(basePath = '/site', loginPath?: string) {
   const auth = createSessionAuth({
+    loginPath,
     fetch: vi.fn().mockResolvedValue(
       Response.json({
         authenticated: true,
@@ -64,7 +65,8 @@ async function boot() {
       })
     ),
   });
-  window.history.replaceState({}, '', '/site/home');
+  const base = basePath.replace(/\/$/, '');
+  window.history.replaceState({}, '', `${base}/home`);
   await createSPA({
     root: view.container,
     registry: createRouteRegistry(
@@ -84,7 +86,7 @@ async function boot() {
           },
         });
       },
-      { auth, basePath: '/site' }
+      { auth, basePath }
     ),
   });
   flushScheduler();
@@ -118,4 +120,49 @@ describe('session recovery below a base path', () => {
 
     await atLogin('/home');
   });
+
+  it('should keep a loginPath that already includes the base path', async () => {
+    const auth = await boot('/site', '/site/login');
+
+    auth.handleAuthFailure(problem);
+
+    await atLogin('/home');
+  });
+
+  const hostile = [
+    '//evil.com',
+    '///evil.com',
+    '/.//evil.com',
+    '/..//evil.com',
+    '/\\evil.com',
+    '/%5cevil.com',
+    '/%2f%2fevil.com',
+    '/\t/evil.com',
+    '/\n/evil.com',
+  ];
+
+  it.each(
+    ['', '/site', '/site/'].flatMap((basePath) =>
+      hostile.map((path) => [basePath, path] as const)
+    )
+  )(
+    'should keep next on this origin below %j for %j',
+    async (basePath, path) => {
+      const auth = await boot(basePath);
+      const { origin } = window.location;
+      const href = `${origin}${basePath.replace(/\/$/, '')}${path}`;
+      window.history.replaceState(window.history.state, '', href);
+
+      auth.handleAuthFailure(problem);
+      await vi.waitFor(() => {
+        flushScheduler();
+        expect(window.location.search).toContain('next=');
+      });
+      const next = new URLSearchParams(window.location.search).get('next')!;
+
+      expect(next).toMatch(/^\/(?![/\\])[^\t\n\r]*$/);
+      expect(new URL(next, origin).origin).toBe(origin);
+      expect(() => navigate(next)).not.toThrow();
+    }
+  );
 });

@@ -60,7 +60,9 @@ A handler composed with `composeHandlers` or `mergeProps`, including the
 composition `@askrjs/ui` does for a DOM handler you pass to a component, keeps
 the timer too. When a rerender composes it differently, the timer moves only if
 there is exactly one wrapper of that kind before and after; otherwise the new
-wrappers start fresh.
+wrappers start fresh. One case is
+not detected: if a wrapper of yours goes away in the same render that adds a
+component's own in its place, the new one takes over that timer.
 
 These do not take over, so a wrapper created on every render restarts its window
 on every render:
