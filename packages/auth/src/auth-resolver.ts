@@ -23,6 +23,13 @@ async function validatedJwt<P extends Principal>(
     throw error;
   }
 }
+// Scopes belong to the credential: a principal store must not widen them.
+function credentialScopes({ scope }: Principal): { scopes?: string[] } {
+  if (typeof scope === "string") return { scopes: scope.split(/\s+/).filter(Boolean) };
+  if (Array.isArray(scope))
+    return { scopes: scope.filter((value): value is string => typeof value === "string") };
+  return {};
+}
 
 /** Create a request authentication resolver for bearer tokens, cookies, and sessions. @param options Authentication dependencies and policy. @returns Configured request resolver. */
 export function createAuth<P extends Principal = Principal, S extends AuthSession = AuthSession>(
@@ -54,19 +61,12 @@ export function createAuth<P extends Principal = Principal, S extends AuthSessio
             ? await options.principals.get(validated.subject ?? validated.id, { request, signal })
             : validated;
           if (!principal) return context;
-          const claim = principal.scope;
-          const scopes =
-            typeof claim === "string"
-              ? claim.split(/\s+/).filter(Boolean)
-              : Array.isArray(claim)
-                ? claim.filter((value): value is string => typeof value === "string")
-                : undefined;
           return {
             authenticated: true,
             principal,
             session: null,
             tenant: context.tenant,
-            ...(scopes ? { scopes } : {}),
+            ...credentialScopes(validated),
           };
         }
       }
@@ -79,7 +79,13 @@ export function createAuth<P extends Principal = Principal, S extends AuthSessio
             ? await options.principals.get(validated.subject ?? validated.id, { request, signal })
             : validated;
           if (!principal) return context;
-          return { authenticated: true, principal, session: null, tenant: context.tenant };
+          return {
+            authenticated: true,
+            principal,
+            session: null,
+            tenant: context.tenant,
+            ...credentialScopes(validated),
+          };
         }
       }
       if (!options.sessions) return context;

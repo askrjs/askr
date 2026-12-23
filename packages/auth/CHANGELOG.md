@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in one process's memory and are lost when it restarts.
 - A session too large to read back, over 1 MiB once encrypted, now fails with
   `session-oversize` instead of being saved and then treated as signed out.
+- `createAuth` now takes `scopes` from the validated token for bearer and
+  cookie JWTs. A `scope` value on a principal loaded from `principals` no longer
+  grants or replaces scopes, and a token without a `scope` claim has none.
+  Cookie JWTs now report their scopes.
 - Sign-in and logout `returnTo` paths whose normalized pathname starts with
   `//` are now rejected as invalid configuration.
 - SAML `AuthnRequest` messages and service provider metadata no longer declare

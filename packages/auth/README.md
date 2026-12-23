@@ -31,6 +31,11 @@ Invalid, expired, or malformed JWTs are treated consistently as unauthenticated 
 continues to the next configured credential source. Operational failures from tenant, principal,
 or session stores still reject `resolve()` so callers can handle unavailable dependencies.
 
+For both bearer and cookie JWTs, `context.scopes` comes from the validated token's `scope` claim
+(a space-separated string or an array of strings). A principal store supplies the principal but
+does not add or remove scopes. A token without a `scope` claim has no scopes, so `requireScope()`
+denies it. Session cookies carry no scopes.
+
 ## OIDC
 
 `exchangeCode()` accepts the callback and the stored authorization request separately. It checks
