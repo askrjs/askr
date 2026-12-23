@@ -5,6 +5,8 @@ import type {
   DatabaseAdapter,
   DatabaseDriver,
   ExecutionResult,
+  MigrationLockHolder,
+  MigrationLockOptions,
   QueryOptions,
   TransactionOptions,
 } from "./adapter";
@@ -12,6 +14,8 @@ import type { SqlQuery } from "./sql";
 import type { BufferedStream } from "./buffered-stream";
 import { CheckedOutClient, watchClients } from "./postgres-client";
 import { createPostgresTooling } from "./postgres-tooling";
+import { assertLockTimeout } from "./migration-options";
+import { waitForMigrationLock } from "./migration-lock";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
 
@@ -24,9 +28,20 @@ export interface PostgresOptions {
   readonly pool?: Omit<PoolConfig, "connectionString">;
 }
 
-function lazy(value: string | (() => string) | undefined, environment: string): string {
+const URLS = {
+  DATABASE_URL: { option: "url", use: "the application database" },
+  DATABASE_SHADOW_URL: {
+    option: "shadowUrl",
+    use: "a disposable database that generate, validate and migration create erase and rebuild",
+  },
+} as const;
+
+function lazy(value: string | (() => string) | undefined, environment: keyof typeof URLS): string {
   const result = typeof value === "function" ? value() : (value ?? process.env[environment]);
-  if (!result) throw new Error(`PostgreSQL requires ${environment} or an explicit lazy URL.`);
+  if (!result) {
+    const { option, use } = URLS[environment];
+    throw new Error(`PostgreSQL requires ${environment} or the ${option} option: ${use}.`);
+  }
   return result;
 }
 
@@ -294,15 +309,54 @@ class PgAdapter implements DatabaseAdapter {
     }
   }
 
-  async migrationLock<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {
+  async migrationLock<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: MigrationLockOptions = {},
+  ): Promise<T> {
+    assertLockTimeout(options.lockTimeoutMs);
     return this.session(async (session) => {
-      await session.execute({ text: `SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`, values: [] });
+      await session.acquireMigrationLock(options);
       try {
+        options.signal?.throwIfAborted();
         return await callback(session);
       } finally {
         await session.client!.cleanup(`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
       }
     });
+  }
+
+  /**
+   * Asks for the lock until it is free. A statement that blocks on it would hold a snapshot, and
+   * `CREATE INDEX CONCURRENTLY` in the runner that has the lock waits for every older snapshot:
+   * PostgreSQL would end the deadlock by failing one of the two, often the index build.
+   */
+  async acquireMigrationLock(options: MigrationLockOptions): Promise<void> {
+    await waitForMigrationLock(
+      async () => {
+        const { rows } = await this.execute<{ locked: boolean }>({
+          text: `SELECT pg_try_advisory_lock(${MIGRATION_LOCK_KEY}) AS locked`,
+          values: [],
+        });
+        return Boolean(rows[0]?.locked);
+      },
+      options,
+      () => this.migrationLockHolder(),
+    );
+  }
+
+  private async migrationLockHolder(): Promise<MigrationLockHolder | undefined> {
+    const { rows } = await this.execute<{ processId: number; applicationName: string | null }>({
+      text: `SELECT l.pid AS "processId", a.application_name AS "applicationName"
+FROM pg_locks l LEFT JOIN pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND ((l.classid::bigint << 32) | l.objid::bigint) = ${MIGRATION_LOCK_KEY}`,
+      values: [],
+    });
+    const [holder] = rows;
+    if (!holder) return undefined;
+    const { processId, applicationName } = holder;
+    return { processId, ...(applicationName ? { applicationName } : {}) };
   }
 
   async close(): Promise<void> {

@@ -38,11 +38,14 @@ export const database = defineDatabase({
 });
 ```
 
-`postgres()` lazily reads `DATABASE_URL` and `DATABASE_SHADOW_URL`. PostgreSQL
+Importing and defining a database reads no environment variable. `postgres()`
+reads `DATABASE_URL` when something first needs the application database, and
+`DATABASE_SHADOW_URL` only for `generate`, `validate` and `migration create`,
+which erase and rebuild that disposable database. PostgreSQL
 support has optional `pg` and `pg-query-stream` peers, so root and SQLite-only
 imports do not load them. Use `sqlite()` from `@askrjs/orm/sqlite`; it reads
-`DATABASE_PATH`, accepts an explicit filename, and always uses an isolated
-in-memory shadow database.
+`DATABASE_PATH` when the database is first used, keeps it, accepts an explicit filename,
+and always uses an isolated in-memory shadow database.
 
 Definitions validate dialect-specific columns before a connection is opened.
 Every database selects exactly one dialect and owns an independent migration

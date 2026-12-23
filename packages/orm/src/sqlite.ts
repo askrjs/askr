@@ -1,11 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setMaxListeners } from "node:events";
 import { DatabaseSync } from "node:sqlite";
+import { accessSync, constants, existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import type {
   DatabaseAdapter,
   DatabaseDriver,
   ExecutionResult,
+  MigrationLockOptions,
   QueryOptions,
   TransactionOptions,
 } from "./adapter";
@@ -13,6 +15,9 @@ import type { DatabaseToolingAdapter } from "./definition";
 import type { SqlQuery } from "./sql";
 import { rewritePlaceholders, sqliteSql } from "./placeholders";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
+import { readSqliteSchema } from "./sqlite-structure";
+import { assertLockTimeout, UNQUEUED_READ } from "./migration-options";
+import { waitForMigrationLock } from "./migration-lock";
 
 /** Options accepted by {@link sqlite}. */
 export interface SqliteOptions {
@@ -29,6 +34,65 @@ interface QueueContext {
   readonly nestedQueue: SerialQueue;
 }
 const context = new AsyncLocalStorage<QueueContext>();
+
+/** How long a migration waits for another connection to finish writing. */
+const MIGRATION_BUSY_TIMEOUT_MS = 5000;
+
+/**
+ * Takes the migration lock: an exclusive lock on a file of its own beside the database. It
+ * outlasts transactions, which a non-transactional migration needs, and the operating system
+ * releases it when its process ends.
+ */
+async function lockMigrations(
+  database: string,
+  options: MigrationLockOptions,
+): Promise<() => void> {
+  const file = `${database}.migration-lock`;
+  // SQLite opens a file it cannot write as read-only, and then BEGIN EXCLUSIVE locks nothing.
+  // Asked before opening: closing any other handle on the file would drop this process's lock.
+  if (existsSync(file)) {
+    if (!writable(file))
+      throw new Error(
+        `Cannot lock SQLite migrations: ${file} is not writable, so it would not keep other runners out. Make it writable by this user, or remove it while no runner is working.`,
+      );
+  } else if (!writable(path.dirname(file))) {
+    throw unwritableDirectory(path.dirname(file));
+  }
+  const lock = new DatabaseSync(file);
+  try {
+    await waitForMigrationLock(() => {
+      try {
+        lock.exec("BEGIN EXCLUSIVE");
+        return true;
+      } catch (error) {
+        const code = (error as { errcode?: number }).errcode;
+        // SQLITE_BUSY, in any of its extended forms.
+        if (code !== undefined && (code & 0xff) === 5) return false;
+        throw error;
+      }
+    }, options);
+  } catch (error) {
+    lock.close();
+    throw error;
+  }
+  return () => lock.close();
+}
+
+function writable(file: string): boolean {
+  try {
+    accessSync(file, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function unwritableDirectory(directory: string, cause?: unknown): Error {
+  return new Error(
+    `Cannot apply SQLite migrations: the directory ${directory} is not writable, and SQLite creates its lock and journal files there.`,
+    { cause },
+  );
+}
 
 const sharedQueues = new Map<string, { queue: SerialQueue; users: number }>();
 
@@ -48,12 +112,16 @@ class SqliteAdapter implements DatabaseAdapter {
   private savepoint = 0;
   private closed = false;
   private databaseClosed = false;
+  /** While set, an outermost transaction takes the write lock as it begins. */
+  private migrating = false;
   /** Each entry reads one open stream to its end. */
   private readonly streams = new Set<() => void>();
 
   constructor(
     private readonly database: DatabaseSync,
     identity: string,
+    /** The file SQLite opened, or an empty string for a database in memory. */
+    private readonly file: string,
     queue = new SerialQueue(),
     private readonly releaseQueue = () => undefined,
   ) {
@@ -177,10 +245,27 @@ class SqliteAdapter implements DatabaseAdapter {
       this.assertOpen();
       if (options.signal?.aborted) throw options.signal.reason;
       this.settleStreams();
-      this.database.exec(sqliteSql(sql));
+      if (this.migrating && !this.database.isTransaction) this.runStandalone(sqliteSql(sql));
+      else this.database.exec(sqliteSql(sql));
     };
     if (this.currentOwner()) perform();
     else await this.queue.run(async () => perform());
+  }
+
+  /**
+   * Runs a migration script that has no transaction around it. Whatever it leaves behind, an
+   * open transaction or changed foreign key enforcement, is undone so the ledger can be written.
+   */
+  private runStandalone(sql: string): void {
+    try {
+      this.database.exec(sql);
+      if (this.database.isTransaction) {
+        throw new Error("The migration left a transaction open, so it was rolled back.");
+      }
+    } finally {
+      if (this.database.isTransaction) this.bestEffortExec("ROLLBACK");
+      if (!this.closed) this.bestEffortExec("PRAGMA foreign_keys = ON");
+    }
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
@@ -290,8 +375,50 @@ class SqliteAdapter implements DatabaseAdapter {
     );
   }
 
-  migrationLock<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {
-    return this.session(callback);
+  /** Reads what is committed. Nothing while this connection has a transaction of its own. */
+  [UNQUEUED_READ](query: SqlQuery): unknown[] | undefined {
+    if (this.closed || this.database.isTransaction) return undefined;
+    const compiled = sqliteQuery(query);
+    return this.database.prepare(compiled.text).all(...bindings(compiled));
+  }
+
+  async migrationLock<T>(
+    callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: MigrationLockOptions = {},
+  ): Promise<T> {
+    this.assertOpen();
+    assertLockTimeout(options.lockTimeoutMs);
+    // The lock is this adapter's already, or no other connection can see the database.
+    if (this.migrating && this.currentOwner()) return this.session(callback);
+    const file = this.file === "" ? "" : realpathSync(this.file);
+    const unlock = file === "" ? undefined : await lockMigrations(file, options);
+    try {
+      return await this.session(async () => {
+        const [previous] = this.perform<{ timeout: number }>({
+          text: "PRAGMA busy_timeout",
+          values: [],
+        }).rows;
+        this.database.exec(`PRAGMA busy_timeout = ${MIGRATION_BUSY_TIMEOUT_MS}`);
+        this.migrating = true;
+        try {
+          options.signal?.throwIfAborted();
+          return await callback(this);
+        } finally {
+          this.migrating = false;
+          if (!this.databaseClosed) {
+            this.bestEffortExec(`PRAGMA busy_timeout = ${previous?.timeout ?? 0}`);
+          }
+        }
+      });
+    } catch (error) {
+      // SQLITE_READONLY or SQLITE_CANTOPEN, which do not say what could not be written.
+      const code = ((error as { errcode?: number }).errcode ?? 0) & 0xff;
+      if (file !== "" && (code === 8 || code === 14) && !writable(path.dirname(file)))
+        throw unwritableDirectory(path.dirname(file), error);
+      throw error;
+    } finally {
+      unlock?.();
+    }
   }
 
   private async nested<T>(callback: (adapter: DatabaseAdapter) => Promise<T>): Promise<T> {
@@ -299,17 +426,22 @@ class SqliteAdapter implements DatabaseAdapter {
     this.settleStreams();
     const name = `askr_${++this.savepoint}`;
     const parent = this.currentOwner();
-    this.database.exec(`SAVEPOINT ${name}`);
+    // A savepoint would begin a deferred transaction, which SQLite may refuse to upgrade.
+    const immediate = this.migrating && !this.database.isTransaction;
+    this.database.exec(immediate ? "BEGIN IMMEDIATE" : `SAVEPOINT ${name}`);
     try {
       const result = await this.withOwner(() => callback(this));
       parent?.ended.throwIfAborted();
-      this.database.exec(`RELEASE SAVEPOINT ${name}`);
+      this.database.exec(immediate ? "COMMIT" : `RELEASE SAVEPOINT ${name}`);
       return result;
     } catch (error) {
       // An abandoned level was already rolled back with its parent.
       if (!parent?.ended.aborted) {
-        this.bestEffortExec(`ROLLBACK TO SAVEPOINT ${name}`);
-        this.bestEffortExec(`RELEASE SAVEPOINT ${name}`);
+        if (immediate) this.bestEffortExec("ROLLBACK");
+        else {
+          this.bestEffortExec(`ROLLBACK TO SAVEPOINT ${name}`);
+          this.bestEffortExec(`RELEASE SAVEPOINT ${name}`);
+        }
       }
       throw error;
     }
@@ -337,61 +469,7 @@ function tooling(filename: string): DatabaseToolingAdapter {
       database.exec(sqliteSql(sql));
     },
     async introspect() {
-      const objects = database
-        .prepare(
-          "SELECT type, name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name",
-        )
-        .all() as Array<{ type: string; name: string; sql: string | null }>;
-      const tables = objects
-        .filter((entry) => entry.type === "table")
-        .map((entry) => {
-          const safeName = entry.name.replaceAll('"', '""');
-          const columns = database.prepare(`PRAGMA table_info("${safeName}")`).all() as Array<{
-            name: string;
-            type: string;
-            notnull: number;
-            dflt_value: string | null;
-            pk: number;
-          }>;
-          const indexes = database.prepare(`PRAGMA index_list("${safeName}")`).all() as Array<{
-            name: string;
-            unique: number;
-            origin: string;
-          }>;
-          const uniqueColumns = new Set<string>();
-          for (const index of indexes.filter((value) => value.unique && value.origin === "u")) {
-            const safeIndex = index.name.replaceAll('"', '""');
-            const indexed = database.prepare(`PRAGMA index_info("${safeIndex}")`).all() as Array<{
-              name: string;
-            }>;
-            if (indexed.length === 1) uniqueColumns.add(indexed[0]!.name);
-          }
-          return {
-            schema: "public",
-            name: entry.name,
-            columns: columns
-              .map((column) => ({
-                property: column.name,
-                name: column.name,
-                dataType: column.type.toLowerCase(),
-                nullable: !column.notnull && !column.pk,
-                primaryKey: Boolean(column.pk),
-                unique: uniqueColumns.has(column.name),
-                ...(column.dflt_value === null ? {} : { default: column.dflt_value }),
-              }))
-              .sort((left, right) => left.name.localeCompare(right.name)),
-            constraints: [],
-          };
-        });
-      const views = objects
-        .filter((entry) => entry.type === "view")
-        .map((entry) => ({
-          kind: "view" as const,
-          schema: "public",
-          name: entry.name,
-          query: entry.sql?.replace(/^CREATE\s+VIEW\s+[^\s]+\s+AS\s+/i, "") ?? "",
-        }));
-      return { version: 1, enums: [], tables, views };
+      return readSqliteSchema(database);
     },
     async describe(sql, parameterNames) {
       const statement = database.prepare(
@@ -416,27 +494,48 @@ function tooling(filename: string): DatabaseToolingAdapter {
 
 /**
  * Creates a SQLite {@link DatabaseDriver} backed by `node:sqlite`. The filename defaults to
- * `DATABASE_PATH`; its in-memory shadow database is used for migration tooling.
- *
- * @throws If no filename is configured and `DATABASE_PATH` is unset.
+ * `DATABASE_PATH`; its in-memory shadow database is used for migration tooling. The filename is
+ * read when it is first needed, so `open()` rejects, not this call, when none is configured.
  */
 export function sqlite(options: SqliteOptions = {}): DatabaseDriver {
   const configured = options.filename ?? (() => process.env.DATABASE_PATH ?? "");
-  const filename = typeof configured === "function" ? configured() : configured;
-  if (!filename) throw new Error("SQLite requires DATABASE_PATH or an explicit filename.");
-  const identity = filename === ":memory:" ? filename : path.resolve(filename);
+  let chosen: { readonly filename: string; readonly identity: string } | undefined;
+  // Read at first use and kept, so that one database object never changes files.
+  const target = () => {
+    if (chosen) return chosen;
+    const filename = typeof configured === "function" ? configured() : configured;
+    if (!filename)
+      throw new Error(
+        "SQLite requires DATABASE_PATH or the filename option: the application database file.",
+      );
+    const identity = filename === ":memory:" ? filename : path.resolve(filename);
+    // Node gets what was written, because SQLite reads `:memory:` and `file:` URIs itself. A
+    // plain relative path gets the working directory in front, so a later change of directory
+    // selects no other file. Its `..` is left for the file system, which follows symlinks first.
+    const relative =
+      filename !== ":memory:" && !filename.startsWith("file:") && !path.parse(filename).root;
+    chosen = {
+      filename: relative ? `${process.cwd()}${path.sep}${filename}` : filename,
+      identity,
+    };
+    return chosen;
+  };
   return {
     dialect: "sqlite",
-    targetIdentity: identity,
+    get targetIdentity() {
+      return target().identity;
+    },
     shadowIdentity: ":memory:",
     async open() {
+      const { filename, identity } = target();
       const database = new DatabaseSync(filename);
-      if (identity === ":memory:") return new SqliteAdapter(database, identity);
+      const file = String(database.prepare("PRAGMA database_list").get()?.["file"] ?? "");
+      if (identity === ":memory:") return new SqliteAdapter(database, identity, file);
       const shared = sharedQueues.get(identity) ?? { queue: new SerialQueue(), users: 0 };
       shared.users += 1;
       sharedQueues.set(identity, shared);
       let released = false;
-      return new SqliteAdapter(database, identity, shared.queue, () => {
+      return new SqliteAdapter(database, identity, file, shared.queue, () => {
         if (released) return;
         released = true;
         shared.users -= 1;

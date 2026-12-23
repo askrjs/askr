@@ -75,19 +75,13 @@ export function defineDatabase<
 >(options: CleanDatabaseOptions<T, Q>): DatabaseDefinition<T, Q> {
   assertDialectCompatibility(options.driver.dialect, options.tables, options.enums ?? []);
   const queries = options.queries ?? ({} as Q);
-  return {
+  const definition: DatabaseDefinition<T, Q> = {
     kind: "database",
     dialect: options.driver.dialect,
     tables: options.tables,
     queries,
     enums: options.enums ?? [],
     views: options.views ?? [],
-    ...(options.driver.targetIdentity === undefined
-      ? {}
-      : { targetIdentity: options.driver.targetIdentity }),
-    ...(options.driver.shadowIdentity === undefined
-      ? {}
-      : { scratchIdentity: options.driver.shadowIdentity }),
     target: () => options.driver.open(),
     scratch: () => options.driver.shadow(),
     ...(options.generated?.manifest === undefined ? {} : { manifest: options.generated.manifest }),
@@ -101,6 +95,20 @@ export function defineDatabase<
       );
     },
   };
+  // A driver's identity can be read from the environment, so it is forwarded, never read here.
+  forward(definition, "targetIdentity", options.driver, "targetIdentity");
+  forward(definition, "scratchIdentity", options.driver, "shadowIdentity");
+  return definition;
+}
+
+function forward(
+  target: object,
+  name: string,
+  driver: DatabaseDriver,
+  source: "targetIdentity" | "shadowIdentity",
+): void {
+  if (source in driver)
+    Object.defineProperty(target, name, { enumerable: true, get: () => driver[source] });
 }
 
 function assertDialectCompatibility(
