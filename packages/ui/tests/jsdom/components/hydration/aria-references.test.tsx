@@ -436,6 +436,8 @@ describe.each(families)('$name ARIA references', (family) => {
       <Dialog id="outer" defaultOpen>
         <DialogContent>
           <DialogTitle>Outer</DialogTitle>
+          {/* Takes the dialog's initial focus, which would open some triggers. */}
+          <button>First</button>
           {
             family.render({
               id: `${family.name}-nested`,
@@ -453,6 +455,28 @@ describe.each(families)('$name ARIA references', (family) => {
     await settle();
     expect(liveDangling()).toEqual([]);
   });
+});
+
+test('should open a hover card that an open dialog focuses at start-up', async () => {
+  const root = host();
+  const registry = createRouteRegistry(() =>
+    route('/', () => (
+      <Dialog id="outer" defaultOpen>
+        <DialogContent>
+          <DialogTitle>Outer</DialogTitle>
+          <HoverCard id="card">
+            <HoverCardTrigger data-part="card">Open</HoverCardTrigger>
+            <HoverCardContent>Body</HoverCardContent>
+          </HoverCard>
+        </DialogContent>
+      </Dialog>
+    ))
+  );
+  await createSPA({ root, registry });
+  await settle();
+  const trigger = root.querySelector<HTMLElement>('[data-part="card"]')!;
+  expect(document.activeElement).toBe(trigger);
+  expect(controls(trigger)?.textContent).toBe('Body');
 });
 
 test('should hydrate and control a menubar submenu', async () => {
