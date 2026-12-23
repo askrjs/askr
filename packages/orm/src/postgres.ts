@@ -10,9 +10,9 @@ import type {
 } from "./adapter";
 import type { SqlQuery } from "./sql";
 import type { BufferedStream } from "./buffered-stream";
-import { CheckedOutClient } from "./postgres-client";
+import { CheckedOutClient, watchClients } from "./postgres-client";
 import { createPostgresTooling } from "./postgres-tooling";
-import { SerialQueue } from "./serial-queue";
+import { expectedOnAbort, SerialQueue } from "./serial-queue";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
 
 const MIGRATION_LOCK_KEY = "4707438161740729";
@@ -169,7 +169,7 @@ class PgAdapter implements DatabaseAdapter {
     callback: (adapter: DatabaseAdapter) => Promise<T>,
     options: TransactionOptions = {},
   ): Promise<T> {
-    // Not `async`: the caller must get the promise that `queued` marks as handled.
+    // Not `async`: the caller must get the promise that `queued` can mark as handled.
     if (this.client) return this.queued(this.client, callback, options);
     return this.pooled(callback, options);
   }
@@ -198,18 +198,15 @@ class PgAdapter implements DatabaseAdapter {
     options: TransactionOptions,
   ): Promise<T> {
     const parent = this.currentScope();
-    const result = parent.queue.run(
-      async () => {
+    const signal = options.signal ? AbortSignal.any([options.signal, parent.ended]) : parent.ended;
+    return expectedOnAbort(parent.ended, () =>
+      parent.queue.run(async () => {
         parent.ended.throwIfAborted();
         return parent.inTransaction
           ? this.savepoint(client, parent, callback)
           : this.begin(client, parent, callback, options);
-      },
-      options.signal ? AbortSignal.any([options.signal, parent.ended]) : parent.ended,
+      }, signal),
     );
-    // Once the enclosing level is abandoned, its rejection is expected even if nobody waits.
-    parent.ended.addEventListener("abort", () => void result.catch(() => undefined));
-    return result;
   }
 
   private async begin<T>(
@@ -338,6 +335,7 @@ async function createPool(
   const pool = new module.Pool({ ...options, connectionString: url });
   // The pool already discards an idle client that fails; an unhandled event would end the process.
   pool.on("error", () => undefined);
+  watchClients(pool);
   return pool;
 }
 

@@ -56,6 +56,25 @@ export class SerialQueue {
   }
 }
 
+/**
+ * Runs a transaction whose rejection is expected once `ended` aborts, even if nobody waits for
+ * it. The listener goes as soon as the transaction settles, so it does not keep the result.
+ */
+export function expectedOnAbort<T>(ended: AbortSignal, operation: () => Promise<T>): Promise<T> {
+  let handle: () => void = () => undefined;
+  const result = (async () => {
+    try {
+      return await operation();
+    } finally {
+      // Not `result.then()`, which would hide a rejection that nobody handles.
+      ended.removeEventListener("abort", handle);
+    }
+  })();
+  handle = () => void result.catch(() => undefined);
+  ended.addEventListener("abort", handle);
+  return result;
+}
+
 /** Waits for `previous`, or leaves the queue and rejects when the signal aborts first. */
 async function turn(previous: Promise<void>, signal: AbortSignal, leave: () => void) {
   let abort!: () => void;

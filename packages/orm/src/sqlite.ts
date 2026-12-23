@@ -12,7 +12,7 @@ import type {
 import type { DatabaseToolingAdapter } from "./definition";
 import type { SqlQuery } from "./sql";
 import { rewritePlaceholders, sqliteSql } from "./placeholders";
-import { SerialQueue } from "./serial-queue";
+import { expectedOnAbort, SerialQueue } from "./serial-queue";
 
 /** Options accepted by {@link sqlite}. */
 export interface SqliteOptions {
@@ -251,18 +251,17 @@ class SqliteAdapter implements DatabaseAdapter {
     if (abandoned) return Promise.reject(abandoned.reason);
     const current = this.currentOwner();
     if (current) {
-      const result = current.nestedQueue
-        .run(
-          async () => {
+      const signal = options?.signal
+        ? AbortSignal.any([options.signal, current.ended])
+        : current.ended;
+      return expectedOnAbort(current.ended, () =>
+        current.nestedQueue
+          .run(async () => {
             current.ended.throwIfAborted();
             return this.currentOwner() ? { result: await this.nested(callback) } : undefined;
-          },
-          options?.signal ? AbortSignal.any([options.signal, current.ended]) : current.ended,
-        )
-        .then((completed) => (completed ? completed.result : this.transaction(callback)));
-      // Once the enclosing level is abandoned, its rejection is expected even if nobody waits.
-      current.ended.addEventListener("abort", () => void result.catch(() => undefined));
-      return result;
+          }, signal)
+          .then((completed) => (completed ? completed.result : this.transaction(callback))),
+      );
     }
     return this.queue.run(async () => {
       this.assertOpen();

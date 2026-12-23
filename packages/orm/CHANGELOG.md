@@ -10,7 +10,7 @@
 
 - Read the rest of a stream into memory when a query needs its connection. This includes a read inside a SQLite transaction, which previously did not buffer the stream.
 - Reject `NaN` and infinity as the value of a SQLite `json` column. They were stored as NULL and as text.
-- Roll back at once when a transaction callback rejects, on both databases: nested callbacks still running can no longer use the database, and queued nested transactions reject.
+- Roll back at once when a transaction callback rejects, on both databases: nested callbacks still running can no longer use their transaction (the root client still works), and queued nested transactions reject.
 - Run sibling nested PostgreSQL transactions one after the other, as SQLite already did, and wait for nested transactions before committing the outer one. A nested transaction that waits for a later sibling to do something no longer finishes.
 - Read SQLite `json` text that an earlier version stored as a string, such as `"123"`, `"true"` or `"null"`, as the number, boolean or `null` it spells. When upgrading, rewrite rows that must stay strings, for example with `UPDATE t SET c = json_quote(c) WHERE ...`.
 - Parse SQLite `json` columns without a codec when reading them, and serialize what you write to them. Code that stringified or parsed these values itself should stop. A codec on such a column still receives the stored text.
@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- Keep the process running when PostgreSQL ends a new connection at once, and reject the call that was waiting for it.
 - Reject work waiting on a PostgreSQL connection that is lost while a stream is open, and return the pool to service. It waited for ever.
 - Reject a PostgreSQL transaction whose commit was rolled back because the callback caught a statement error. It previously reported success. The error keeps the statement error as its `cause`, with its category and code.
 - Run a query issued while a stream is open, such as one inside `for await`, instead of hanging. The stream first reads its remaining rows into memory when the connection is needed.

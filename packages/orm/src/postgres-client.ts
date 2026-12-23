@@ -1,8 +1,23 @@
 import type { Readable } from "node:stream";
-import type { PoolClient, QueryResult } from "pg";
+import type { Pool, PoolClient, QueryResult } from "pg";
 import { BufferedStream } from "./buffered-stream";
 import { DatabaseError, normalizeDatabaseError } from "./errors";
 import { SerialQueue } from "./serial-queue";
+
+/** The first error of each pooled connection that has failed. */
+const lost = new WeakMap<PoolClient, Error>();
+
+/**
+ * Listens to every client from its creation to its end. The pool hands a new connection over a
+ * microtask before its caller can listen, and an `error` event with no listener ends the process.
+ */
+export function watchClients(pool: Pool): void {
+  pool.on("connect", (client) => {
+    client.on("error", (error) => {
+      if (!lost.has(client)) lost.set(client, error);
+    });
+  });
+}
 
 export class CheckedOutClient {
   private failure: DatabaseError | undefined;
@@ -19,6 +34,9 @@ export class CheckedOutClient {
   };
 
   constructor(private readonly client: PoolClient) {
+    // A connection can fail before its caller gets it; the caller still receives that error.
+    const error = lost.get(client);
+    if (error) this.failure = normalizeDatabaseError(error);
     client.on("error", this.onError);
   }
 
