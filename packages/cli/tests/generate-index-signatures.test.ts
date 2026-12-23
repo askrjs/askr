@@ -442,13 +442,14 @@ describe("index signatures of random schemas", () => {
               ).toEqual([]);
             if (of("plain").size) continue;
             compared++;
-            expect([...of("read"), ...of("write")], what).toEqual([]);
+            expect([...of("write")], what).toEqual([]);
             expect(rejected, what).toEqual([]);
             // A recursive schema can have the wider index, which reads differently.
-            if (!recursive(schemas))
-              expect(codes.get(`members-after${seed}.ts`), what).toEqual(
-                codes.get(`members-before${seed}.ts`),
-              );
+            if (recursive(schemas)) continue;
+            expect([...of("read")], what).toEqual([]);
+            expect(codes.get(`members-after${seed}.ts`), what).toEqual(
+              codes.get(`members-before${seed}.ts`),
+            );
           }
         }
         // Enough of the documents must have type-checked without the property types.
