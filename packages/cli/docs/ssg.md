@@ -107,7 +107,8 @@ escaped, and duplicate canonical URLs fail the build.
 The CLI enforces the sitemap protocol limits of 50,000 URLs and 50 MB per file.
 Larger route sets are deterministically partitioned and `sitemap.xml` becomes a
 sitemap index. `robots.txt` is created or updated by default while preserving
-unrelated directives. Set `robots: false` to remove the managed `Sitemap:` line.
+unrelated directives, including `Sitemap:` lines with other addresses. Set
+`robots: false` to remove the managed `Sitemap:` line.
 Generated sitemap files are tracked in `.askr/sitemap-manifest.json`, allowing
 obsolete chunks and changed output paths to be cleaned safely.
 

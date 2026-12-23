@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `askr ssg` keeps the `Sitemap:` lines of other sitemaps in `robots.txt`, and
+  publishes a route such as `/tag:news` instead of failing. After a change of
+  `siteUrl`, an incremental build over output of an earlier CLI can keep the old
+  line; a full build removes it.
 - `askr generate` no longer deletes files that you added to the output
   directory. It now stops and names them; move them elsewhere and run it again.
 - `askr generate` no longer reports a name collision for a schema whose name has

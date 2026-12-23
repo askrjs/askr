@@ -193,8 +193,11 @@ describe("SSG sitemap generation", () => {
     });
     const robots = await fs.readFile(path.join(outputDir, "robots.txt"), "utf8");
     expect(robots).toContain("Disallow: /private");
-    expect(robots.match(/^Sitemap:/gm)).toHaveLength(1);
-    expect(robots).toContain("Sitemap: https://example.com/seo/site-map.xml");
+    // The line of another sitemap stays; the previous build's own line is replaced.
+    expect(robots.match(/^Sitemap:.*$/gm)).toEqual([
+      "Sitemap: https://stale.example/map.xml",
+      "Sitemap: https://example.com/seo/site-map.xml",
+    ]);
   });
 
   it("should bound concurrent async route metadata resolution", async () => {
@@ -240,5 +243,69 @@ describe("SSG sitemap generation", () => {
     expect(await fs.readFile(path.join(outputDir, "robots.txt"), "utf8")).toBe(
       "User-agent: *\nDisallow: /private\n",
     );
+  });
+});
+
+describe("robots.txt and route paths", () => {
+  const route = (routePath: string) => [
+    { path: routePath, filePath: "index.html", status: "success" },
+  ];
+  const own = "Sitemap: https://example.com/sitemap.xml";
+  const theirs = "Sitemap: https://cdn.example.com/news-sitemap.xml";
+
+  it("keeps the Sitemap lines of others through repeated builds and removal", async () => {
+    const outputDir = await outputDirectory();
+    const robots = path.join(outputDir, "robots.txt");
+    await fs.writeFile(robots, `User-agent: *\nDisallow: /private\n${theirs}\n`);
+
+    await generateSitemap(outputDir, "https://example.com", route("/"));
+    await generateSitemap(outputDir, "https://example.com", route("/"));
+    expect(await fs.readFile(robots, "utf8")).toBe(
+      `User-agent: *\nDisallow: /private\n${theirs}\n${own}\n`,
+    );
+
+    await generateSitemap(outputDir, "https://new.example.com", route("/"));
+    expect(await fs.readFile(robots, "utf8")).toBe(
+      `User-agent: *\nDisallow: /private\n${theirs}\nSitemap: https://new.example.com/sitemap.xml\n`,
+    );
+
+    await removeGeneratedSitemap(outputDir);
+    expect(await fs.readFile(robots, "utf8")).toBe(
+      `User-agent: *\nDisallow: /private\n${theirs}\n`,
+    );
+  });
+
+  it("removes its line when an earlier version recorded no address", async () => {
+    const outputDir = await outputDirectory();
+    const robots = path.join(outputDir, "robots.txt");
+    await fs.mkdir(path.join(outputDir, ".askr"));
+    await fs.writeFile(
+      path.join(outputDir, ".askr/sitemap-manifest.json"),
+      JSON.stringify({ files: ["sitemap.xml"], robots: "robots.txt" }),
+    );
+    await fs.writeFile(robots, `User-agent: *\n${theirs}\n${own}\n`);
+
+    await removeGeneratedSitemap(outputDir);
+    expect(await fs.readFile(robots, "utf8")).toBe(`User-agent: *\n${theirs}\n`);
+  });
+
+  it("leaves a robots.txt that it never wrote to", async () => {
+    const outputDir = await outputDirectory();
+    const robots = path.join(outputDir, "robots.txt");
+    await fs.writeFile(robots, "");
+
+    await removeGeneratedSitemap(outputDir);
+    expect(await fs.readFile(robots, "utf8")).toBe("");
+  });
+
+  it("publishes a route whose first segment has a colon under the base path", async () => {
+    const outputDir = await outputDirectory();
+    await generateSitemap(outputDir, "https://example.com/docs", route("/tag:news"), {
+      routes: { "/tag:news": { alternates: { en: "/tag:news" } } },
+    });
+
+    const sitemap = await fs.readFile(path.join(outputDir, "sitemap.xml"), "utf8");
+    expect(sitemap).toContain("<loc>https://example.com/docs/tag:news</loc>");
+    expect(sitemap).toContain('href="https://example.com/docs/tag:news"');
   });
 });
