@@ -38,7 +38,8 @@ as `@monaco-editor/react` does:
   can be undone, including in a read-only editor.
 - While a new file's text is loading, the previous file's text may still be
   passed, for example by `resource`. A new path opened that way shows it until
-  its own `value` arrives, and undo never leads back to it.
+  its own `value` arrives. Undo does not lead back to it, unless the user typed
+  during that time. Pass `undefined` while the text loads to start empty instead.
 - A changed `value` replaces unsaved text (undo brings it back). To keep edits
   when a parent reloads a file, store them for each path and pass them as
   `value`.
