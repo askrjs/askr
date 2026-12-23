@@ -36,7 +36,9 @@ setup validates configuration, not a future discovery response: generic optional
 providerLogout/revocation capabilities require their explicit endpoints. Presets
 may declare their documented discovery operation, but a missing/malformed remote
 endpoint fails safely as configuration before that operation, never as silent
-local-only success or an interaction-required login/consent outcome.
+local-only success or an interaction-required login/consent outcome. A discovery
+document that passes these checks is reused by that session owner for one hour;
+failures are not cached, and JWKS is not cached with it.
 
 `resolve` returns a constructed `AuthContext`, never the private session record
 or provider token response. Its `session` is only `{id, subject, expiresAt}`.

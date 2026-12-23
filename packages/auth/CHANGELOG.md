@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `createProviderSession` now reuses a provider's discovery document for an
+  hour instead of fetching it on every login, callback, refresh and logout.
+  Signing keys are still fetched as before. Restart to pick up a changed
+  endpoint sooner.
 - SAML responses whose base64 is wrapped over several lines are no longer
   rejected as malformed.
 - TOTP provisioning URIs now write spaces in the issuer as `%20`, so

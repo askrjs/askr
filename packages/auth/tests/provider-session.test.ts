@@ -54,6 +54,8 @@ async function fixture(
   let exchanges = 0;
   let refreshes = 0;
   let jwksRequests = 0;
+  let discoveries = 0;
+  let discoveryFails = false;
   let refreshError: string | undefined;
   let padding = "";
   const refreshTokens = new Set<string>();
@@ -70,13 +72,19 @@ async function fixture(
         response.setHeader("content-type", "application/json");
         response.end(JSON.stringify(body));
       };
-      if (url.pathname === "/.well-known/openid-configuration")
+      if (url.pathname === "/.well-known/openid-configuration") {
+        discoveries++;
+        if (discoveryFails) {
+          response.statusCode = 503;
+          return response.end();
+        }
         return json({
           issuer,
           authorization_endpoint: `${issuer}/authorize`,
           token_endpoint: `${issuer}/token`,
           jwks_uri: `${issuer}/jwks`,
         });
+      }
       if (url.pathname === "/jwks") {
         jwksRequests++;
         await jwksDelay;
@@ -254,6 +262,10 @@ async function fixture(
     exchanges: () => exchanges,
     refreshes: () => refreshes,
     jwksRequests: () => jwksRequests,
+    discoveries: () => discoveries,
+    discoveryFails: (value: boolean) => {
+      discoveryFails = value;
+    },
     refreshSignals: () => [...refreshSignals],
     pendingTransports: () => [...pendingTransports],
     refreshError: (value: string) => {
@@ -500,6 +512,24 @@ it("rejects an ID token that expires during awaited JWKS verification", async ()
     (await f.engine.resolve(new Request(origin, { headers: { cookie: started.cookie } })))
       .authenticated,
   ).toBe(false);
+});
+
+it("reuses discovery metadata for an hour and does not cache failures", async () => {
+  const f = await fixture();
+  f.discoveryFails(true);
+  await expect(f.signIn()).rejects.toMatchObject({ code: "provider-unavailable" });
+  f.discoveryFails(false);
+  await f.signIn();
+  await f.signIn();
+  expect(f.discoveries()).toBe(2);
+  // Keys are not cached with it: every callback still reads the current JWKS.
+  expect(f.jwksRequests()).toBe(2);
+  f.advance(3_599_999);
+  await f.start();
+  expect(f.discoveries()).toBe(2);
+  f.advance(1);
+  await f.start();
+  expect(f.discoveries()).toBe(3);
 });
 
 describe("ID token clock skew", () => {
