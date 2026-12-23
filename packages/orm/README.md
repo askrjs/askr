@@ -72,7 +72,9 @@ A column codec never receives `null`: NULL is written and read as `null`.
 
 A `json` or `jsonb` column takes any JSON value on both databases: the ORM
 serializes it, so a string is stored as a JSON string, not parsed as JSON text,
-and `null` writes SQL NULL. SQLite stores the text and the ORM parses it when the
+and `null` writes SQL NULL. A `bigint` is written as a JSON number with all its
+digits, and reads back as a `number`; `NaN` and the infinities are rejected.
+SQLite stores the text and the ORM parses it when the
 column is read; text that is not JSON is returned as it is.
 
 A codec on a JSON column exchanges different database values with each driver.

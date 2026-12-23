@@ -119,6 +119,33 @@ describeDatabases("json columns", ["orm_json_values", "orm_jsonb_values"], (open
     expect(await db.items.all()).toEqual([row]);
   });
 
+  it("should store a BigInt as a JSON number", async () => {
+    for (const type of types()) {
+      const { db } = await create(type);
+      for (const [id, doc, expected] of [
+        ["direct", 42n, 42],
+        ["nested", { count: 7n, list: [8n] }, { count: 7, list: [8] }],
+      ] as const) {
+        await db.items.insert({ id, doc });
+        expect(await db.items.get(id)).toEqual({ id, doc: expected });
+      }
+      await db.items.update("direct", { doc: 9007199254740993n });
+      const stored = await database.adapter.execute<{ doc: string }>({
+        text: `SELECT CAST(doc AS text) AS doc FROM ${documents[type].$name} WHERE id = 'direct'`,
+        values: [],
+      });
+      // Every digit is written, though a JavaScript reader rounds numbers this large.
+      expect(stored.rows[0]?.doc).toBe("9007199254740993");
+    }
+  });
+
+  it("should reject a number that JSON cannot express", async () => {
+    const { db } = await create("json");
+    for (const doc of [Number.NaN, Number.POSITIVE_INFINITY])
+      await expect(db.items.insert({ id: "number", doc })).rejects.toThrow(TypeError);
+    expect(await db.items.all()).toEqual([]);
+  });
+
   it("should read text that is not JSON from a SQLite column as it is", async () => {
     if (database.dialect !== "sqlite") return;
     const { db } = await create("json");

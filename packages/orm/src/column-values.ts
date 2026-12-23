@@ -4,8 +4,18 @@ function isJson(column: AnyColumn): boolean {
   return /^jsonb?$/i.test(column.ast.dataType);
 }
 
+/** Node 26 has `JSON.rawJSON`, which the compile target's library does not declare yet. */
+const { rawJSON: rawJson } = JSON as unknown as { rawJSON(text: string): unknown };
+
 function jsonText(value: unknown): string {
-  const text = JSON.stringify(value) as string | undefined;
+  // `JSON.stringify` writes NaN and the infinities as `null`.
+  const unwritable = typeof value === "number" && !Number.isFinite(value);
+  const text = unwritable
+    ? undefined
+    : (JSON.stringify(value, (_, entry: unknown) =>
+        // A BigInt is a JSON number; its digits are written as they are.
+        typeof entry === "bigint" ? rawJson(entry.toString()) : entry,
+      ) as string | undefined);
   if (text === undefined) throw new TypeError("JSON columns require a JSON value.");
   return text;
 }
