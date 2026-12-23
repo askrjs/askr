@@ -1084,3 +1084,60 @@ it("should not read a variant another build is still writing", async () => {
   const left = await files(path.join(root, "node_modules/.cache/@askrjs/vite/images"));
   expect(left.filter((file) => file.endsWith(".tmp"))).toEqual([]);
 });
+
+/** Run one image declaration through a new pipeline and return what it emitted. */
+async function emitFrom(root) {
+  const emitted = [];
+  const pipeline = new ImagePipeline({});
+  pipeline.configure({ root, command: "build", base: "/" });
+  await pipeline.transform(
+    {
+      emitFile(file) {
+        emitted.push(Buffer.from(file.source));
+        return `asset${emitted.length}`;
+      },
+      getFileName: (reference) => reference,
+    },
+    'import { image } from "@askrjs/vite/image";\nimage(new URL("./hero.jpg", import.meta.url), { widths: [200], formats: ["webp"] });',
+    path.join(root, "src/main.ts"),
+  );
+  return emitted;
+}
+
+// Permissions do not stop root, and Windows ignores them on directories.
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "should encode without caching when the cache folder is read-only",
+  async () => {
+    const root = await createFixture();
+    const expected = await emitFrom(await createFixture());
+    const cacheDir = path.join(root, "node_modules/.cache/@askrjs/vite/images");
+    await fs.mkdir(cacheDir, { recursive: true });
+    await fs.chmod(cacheDir, 0o500);
+    try {
+      expect(await emitFrom(root)).toEqual(expected);
+      expect(await files(cacheDir)).toEqual([]);
+    } finally {
+      await fs.chmod(cacheDir, 0o700);
+    }
+  },
+);
+
+it.each(["writeFile", "rename"])(
+  "should keep building and leave no temporary file when %s fails",
+  async (operation) => {
+    const root = await createFixture();
+    const expected = await emitFrom(await createFixture());
+    const writeFile = fs.writeFile.bind(fs);
+    const spy = vi.spyOn(fs, operation).mockImplementation(async (file, data) => {
+      // A full disk leaves part of the file behind.
+      if (operation === "writeFile") await writeFile(file, data.subarray(0, 10));
+      throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+    });
+    try {
+      expect(await emitFrom(root)).toEqual(expected);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await files(path.join(root, "node_modules/.cache/@askrjs/vite/images"))).toEqual([]);
+  },
+);

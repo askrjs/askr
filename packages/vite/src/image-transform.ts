@@ -114,17 +114,21 @@ async function readCacheEntry(cachePath: string): Promise<Buffer | undefined> {
   return digest(encoded).equals(entry.subarray(-DIGEST_LENGTH)) ? encoded : undefined;
 }
 
-/** Other builds share the cache, so an entry appears under its name only when whole. */
+/**
+ * Other builds share the cache, so an entry appears under its name only when
+ * whole. The cache is optional: when it cannot be written, as in a read-only
+ * folder or on a full disk, the image is not cached and the build goes on.
+ */
 async function writeCacheEntry(cachePath: string, encoded: Buffer): Promise<void> {
   const temporaryPath = `${cachePath}.${randomUUID()}.tmp`;
-  await fs.mkdir(path.dirname(cachePath), { recursive: true });
   try {
+    await fs.mkdir(path.dirname(cachePath), { recursive: true });
     await fs.writeFile(temporaryPath, Buffer.concat([encoded, digest(encoded)]));
-    // Windows refuses to replace a file that is being read. This build has the
-    // image already, so a lost cache entry only costs a later encode.
-    await fs.rename(temporaryPath, cachePath).catch(() => undefined);
+    await fs.rename(temporaryPath, cachePath);
+  } catch {
+    // This build has the image already, so only a later build encodes it again.
   } finally {
-    await fs.rm(temporaryPath, { force: true });
+    await fs.rm(temporaryPath, { force: true }).catch(() => undefined);
   }
 }
 
