@@ -165,12 +165,22 @@ const given = (schema: Json | undefined, at: string): Json =>
  * writes it for `schema.allOf` of objects that reject unknown keys.
  */
 const closesMembers = (schema: Json) => !!schema.allOf && schema.unevaluatedProperties === false;
+/** Per document: which components accept `null`, so that each is looked at once. */
+const nullableComponents = new WeakMap<Json, Map<string, boolean>>();
 /** Whether `null` is accepted, as far as the members of an `allOf` can be. */
 function acceptsNull(schemas: Json, schema: Json): boolean {
   if (schema.nullable === true) return true;
   if (schema.$ref) {
     const name = pointerPart(String(schema.$ref).split("/").at(-1)!);
-    return Object.hasOwn(schemas, name) && acceptsNull(schemas, schemas[name]);
+    if (!Object.hasOwn(schemas, name)) return false;
+    let known = nullableComponents.get(schemas);
+    if (!known) nullableComponents.set(schemas, (known = new Map()));
+    let accepts = known.get(name);
+    if (accepts === undefined) {
+      known.set(name, false);
+      known.set(name, (accepts = acceptsNull(schemas, schemas[name])));
+    }
+    return accepts;
   }
   const branches = schema.oneOf ?? schema.anyOf;
   if (branches) return branches.some((branch: Json) => acceptsNull(schemas, branch));

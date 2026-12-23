@@ -57,7 +57,8 @@ and `nullable: true` members are rejected. A key is accepted when one member dec
 member with `additionalProperties: false`, such as a referenced component, does
 not reject the keys of the other members. This is looser than JSON Schema, under
 which such a member would reject them. `askr openapi` writes such members open,
-so its documents do not depend on this.
+so its documents do not depend on this, except for a closed object that you
+wrote with `schema.raw()`.
 
 ## Client method names
 
