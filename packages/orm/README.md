@@ -73,7 +73,9 @@ A column codec never receives `null`: NULL is written and read as `null`.
 A `json` or `jsonb` column takes any JSON value on both databases: the ORM
 serializes it, so a string is stored as a JSON string, not parsed as JSON text,
 and `null` writes SQL NULL. A `bigint` is written as a JSON number with all its
-digits, and reads back as a `number`; `NaN` and the infinities are rejected.
+digits, and reads back as a `number`. A `NaN` or infinity as the whole value is
+rejected; inside an object or array it is written as `null`, as `JSON.stringify`
+does.
 SQLite stores the text and the ORM parses it when the
 column is read; text that is not JSON is returned as it is.
 
@@ -102,8 +104,16 @@ the other, so one that waits for a later sibling to do something never finishes.
 Statements and streams do not queue: inside a nested callback use the nested
 client, because a statement on the outer client belongs to the open savepoint and
 is rolled back with it. A nested transaction still waiting for its turn rejects
-when its `signal` aborts, and a transaction waits for the nested transactions it
-started before it commits or rolls back. PostgreSQL aborts a transaction when a
+when its `signal` aborts.
+
+A callback that resolves commits or releases only after the nested transactions
+it started have finished, so their writes stay inside; one that never settles
+keeps the transaction open. A callback that rejects does not wait: it rolls back
+at once and rejects with its own error, and later statements from nested
+callbacks that are still running, and nested transactions still queued, reject
+because the transaction has ended.
+
+PostgreSQL aborts a transaction when a
 statement in it fails, so catching that error does not save the transaction:
 `transaction()` rejects with the statement error as its `cause`. Run a statement
 that may fail in a nested transaction to continue after it. If rollback cleanup itself fails, the

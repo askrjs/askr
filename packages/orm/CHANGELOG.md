@@ -9,7 +9,9 @@
 ### Behavior changes
 
 - Read the rest of a stream into memory when a query needs its connection. This includes a read inside a SQLite transaction, which previously did not buffer the stream.
-- Run sibling nested PostgreSQL transactions one after the other, as SQLite already did, and wait for nested transactions before ending the outer one. A nested transaction that waits for a later sibling to do something no longer finishes.
+- Reject `NaN` and infinity as the value of a SQLite `json` column. They were stored as NULL and as text.
+- Roll back at once when a transaction callback rejects, on both databases: nested callbacks still running can no longer use the database, and queued nested transactions reject.
+- Run sibling nested PostgreSQL transactions one after the other, as SQLite already did, and wait for nested transactions before committing the outer one. A nested transaction that waits for a later sibling to do something no longer finishes.
 - Read SQLite `json` text that an earlier version stored as a string, such as `"123"`, `"true"` or `"null"`, as the number, boolean or `null` it spells. When upgrading, rewrite rows that must stay strings, for example with `UPDATE t SET c = json_quote(c) WHERE ...`.
 - Parse SQLite `json` columns without a codec when reading them, and serialize what you write to them. Code that stringified or parsed these values itself should stop. A codec on such a column still receives the stored text.
 - Serialize what you write to a PostgreSQL `json` or `jsonb` column without a codec. A string that already holds JSON is now stored as a JSON string; pass the value itself instead.
