@@ -8,7 +8,13 @@ import {
   removeRouteBasePath,
 } from '../router/base-path';
 import { validateCspNonce } from '../csp-nonce';
-import { renderSSRRouteAppToSink } from './render-sync';
+import { renderSSRRouteAppToSink, renderToStringSync } from './render-sync';
+import { deferredPatchChunk } from './deferred-patch';
+import {
+  getActiveRenderContext,
+  setDeferredBoundaryParent,
+} from '../common/render-context';
+import type { VNode } from './types';
 import { StringSink } from './sink';
 import type { AuthContext } from '@askrjs/auth';
 
@@ -102,6 +108,8 @@ export function renderResolvedForHydrationSync(
     layoutData: options?.layoutData,
     cspNonce,
   });
+  // Never `d`, whose boundaries `applyDeferredStreamPatches` reads as old ones.
+  ctx.boundaryToken = 'v';
   const sink = new StringSink();
   renderSSRRouteAppToSink({
     route: { ...matchedRoute, handler },
@@ -111,5 +119,50 @@ export function renderResolvedForHydrationSync(
     sink,
   });
   sink.end();
-  return sink.toString();
+  // What `Resolve`s streamed by `withStreamedPlaces` left to patch.
+  let patches = '';
+  const pending = [...ctx.deferredBoundaries];
+  for (const boundary of pending) {
+    const { state, value, error } = boundary.value!;
+    if (state === 'pending') continue;
+    const html = renderToStringSync(
+      () => {
+        const context = getActiveRenderContext()!;
+        setDeferredBoundaryParent(context, boundary.id, boundary.place);
+        return (
+          state === 'fulfilled'
+            ? boundary.fulfilled(value)
+            : boundary.rejected(error)
+        ) as VNode;
+      },
+      {},
+      {
+        seed: options?.seed,
+        envelope: options?.envelope,
+        cspNonce,
+        authContext,
+        route: {
+          url: ctx.url,
+          routes: ctx.routes,
+          basePath: ctx.basePath,
+          params: ctx.params,
+        },
+        site: boundary.site,
+        patch: boundary.id,
+        boundaryToken: 'v',
+        onContext: (context) => pending.push(...context.deferredBoundaries),
+      }
+    );
+    patches += deferredPatchChunk({
+      token: 'v',
+      id: boundary.id,
+      namespace: boundary.site?.namespace,
+      html,
+      styles: '',
+      nonce: '',
+      first: false,
+      last: false,
+    });
+  }
+  return sink.toString() + patches;
 }

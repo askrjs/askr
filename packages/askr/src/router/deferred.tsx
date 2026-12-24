@@ -3,6 +3,8 @@ import {
   getActiveRenderContext,
   getCurrentRenderData,
   registerDeferredBoundary,
+  claimResolvePlace,
+  isStreamedPlace,
   type DeferredBoundaryRegistration,
 } from '../common/render-context';
 import { currentAppRuntime as getCurrentAppRenderRuntime } from '../core/api/hooks';
@@ -149,16 +151,21 @@ export function Resolve<T>(props: ResolveProps<T>): JSXElement {
         () => (props.value.state === 'pending' ? props.value.promise : null),
         [props.value]
       );
-  if (props.value.state === 'fulfilled') {
+  const place = renderContext ? claimResolvePlace(renderContext) : '';
+  // The markup check renders a settled value as the response that streamed it.
+  const streamed = !!renderContext && isStreamedPlace(place);
+  if (!streamed && props.value.state === 'fulfilled') {
     return props.children(props.value.value as T) as unknown as JSXElement;
   }
-  if (props.value.state === 'rejected') {
+  if (!streamed && props.value.state === 'rejected') {
     return rejectedChild(props, props.value.error) as unknown as JSXElement;
   }
   if (renderContext) {
     const restoreScope = captureScope();
     const boundary = registerDeferredBoundary(renderContext, {
       promise: props.value.promise,
+      place,
+      value: props.value,
       fulfilled: (value) => {
         restoreScope();
         return props.children(value as T);

@@ -297,8 +297,10 @@ Both comparisons ignore comments and renderer bookkeeping attributes, and
 compare `style` attributes by their parsed declarations, so the server's
 `color:red;` and the DOM's `color: red;` are equal. The client-output check is
 skipped for a page hydrated at a different query or hash than it was rendered
-for. Portal content is included in the client-output check. Selective hydration
-skips that check while deferred regions remain.
+for. Portal content is included in the client-output check. A streamed response
+puts portal content where its `Resolve` is, so for such a page the server HTML
+is compared with a server render streamed alike, and the client output with a
+whole one. Selective hydration skips that check while deferred regions remain.
 
 The error names the first differing node by its DOM path below the root and
 what differed:
