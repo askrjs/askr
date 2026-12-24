@@ -311,16 +311,32 @@ function schemaComparison(schemas: Json) {
   // A number for each distinct schema as a whole, built from those inside it, for schemas
   // that reach no cycle. `null` for one that does, or is being read.
   const wholes = new Map<Json, number | null>();
+  const finished = new Set<Json>();
   const whole = (schema: Json): number | null => {
-    const { target } = follow(schema);
-    if (wholes.has(target)) return wholes.get(target)!;
-    wholes.set(target, null);
-    const parts = inner(target).map((child) => (isObject(child) ? whole(child) : child));
-    if (parts.includes(null)) return null;
-    const text = JSON.stringify([shape(target), "whole", parts]);
-    if (!numbers.has(text)) numbers.set(text, numbers.size);
-    wholes.set(target, numbers.get(text)!);
-    return numbers.get(text)!;
+    // A stack of its own: components can refer on from one another any number of times.
+    const pending = [follow(schema).target];
+    while (pending.length) {
+      const target = pending.at(-1)!;
+      if (!wholes.has(target)) {
+        // Read what is inside first, and come back to this one.
+        wholes.set(target, null);
+        for (const child of inner(target))
+          if (isObject(child) && !wholes.has(follow(child).target))
+            pending.push(follow(child).target);
+        continue;
+      }
+      pending.pop();
+      if (finished.has(target)) continue;
+      finished.add(target);
+      const parts = inner(target).map((child) =>
+        isObject(child) ? wholes.get(follow(child).target)! : child,
+      );
+      if (parts.includes(null)) continue;
+      const text = JSON.stringify([shape(target), "whole", parts]);
+      if (!numbers.has(text)) numbers.set(text, numbers.size);
+      wholes.set(target, numbers.get(text)!);
+    }
+    return wholes.get(follow(schema).target)!;
   };
   // Equal schemas reach a cycle or neither does, so both get the same kind of key. A recursive
   // one is compared with those that look alike down to some depth.
