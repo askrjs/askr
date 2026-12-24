@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Fixed
 
 - Show the focus ring on a required `Switch` while its submission input holds

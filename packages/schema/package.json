@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/schema",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Executable schemas with deterministic OpenAPI projection for Askr",
   "keywords": [
     "askr",

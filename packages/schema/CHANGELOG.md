@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Breaking changes
 
 - Compile `schema.string({ pattern })` with the regular expression `u` flag, as

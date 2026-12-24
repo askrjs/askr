@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Fixed
 
 - Revoke the replacement refresh token when `logout` with `revoke: true` happens while the session

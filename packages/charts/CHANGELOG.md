@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 - Follow the `color-scheme` that the page declares when there is no `data-theme`, as with Askr themes on a dark system, where series, grid and axis colors stayed light. A page that declares `color-scheme: dark`, or `light dark` on a dark system, now gets dark charts, also without themes; a page that declares none stays light.
 - Take chart gaps and padding from the Askr spacing scale (`--ak-space-sm`, `--ak-space-md` and `--ak-space-lg`); the stylesheet read names that themes do not define. With themes the gap grows from 12px to 14px and the padding shrinks from 20px to 18px.
 - Fix a `nice` linear domain that already ends on ticks widening by one step, such as `[0.3, 0.7]` becoming `[0.2, 0.7]`.

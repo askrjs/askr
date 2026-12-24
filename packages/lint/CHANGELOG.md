@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Fixed
 
 - `askr/render-scope-required` now reports `.then`, `.catch` and `.finally`

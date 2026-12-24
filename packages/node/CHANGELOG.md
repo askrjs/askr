@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Added
 
 - `bufferedAmount` and `drain()` on WebSocket connections, for backpressure towards slow readers.

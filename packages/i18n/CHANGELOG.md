@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Fixed
 
 - Stop comparing the parameter counts of messages at runtime. `createI18n` threw

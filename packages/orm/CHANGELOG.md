@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Behavior changes
 
 - Return the types that column builders declare from table methods and query builders, and give them to column codecs:
