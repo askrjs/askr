@@ -149,8 +149,13 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
       add(markers, comment.data, comment);
     }
     for (const template of parent.querySelectorAll('template')) {
-      // A patch is applied from its content, not to it.
-      if (template.hasAttribute('data-askr-deferred-patch')) continue;
+      // A patch is applied from its content, not to it; SVG's has none.
+      if (
+        !template.content ||
+        template.hasAttribute('data-askr-deferred-patch')
+      ) {
+        continue;
+      }
       templates.set(template.content, template);
       indexMarkers(template.content);
     }

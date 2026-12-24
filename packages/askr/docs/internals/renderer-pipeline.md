@@ -170,7 +170,8 @@ the writer had rendered it. Lifecycle, binding and update failures get there by
 ownership. A render failure unwinds through the host's ancestors instead, so
 each layer first hands it to the writer's boundaries. A layer is not a boundary
 itself: it catches nothing when no boundary of the writer accepts, and the
-error goes on to the boundaries around the host.
+error goes on to the boundaries around the host. An update has no such stack, so
+delivery that finds no boundary of the writer then tries those of the host.
 
 Every application root provides and hosts the default portal, so its code is
 part of the core client bundle even when an app renders no `Portal`; the SSG

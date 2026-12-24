@@ -99,6 +99,11 @@ Current behavior:
   dormant and can retry on a later scroll or interaction. Its reveal listeners
   remain registered until activation succeeds or the root is cleaned up.
 
+Text being composed with an input method while a field hydrates is not written,
+so the composition goes on and its handlers hear the committed text. A
+composition is noticed from the start of hydration on, or from its next input
+event: one begun before that, with no input since, is not.
+
 ### 3. Skip Static Content
 
 Completely skip hydration for matched static sections:

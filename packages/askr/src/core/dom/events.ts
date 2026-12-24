@@ -24,7 +24,11 @@ import { reportUncaughtError } from '../../common/report-error';
 import { runWithOwner, type Owner } from '../reactive/owner';
 import { batch } from '../reactive/scheduler';
 import { outsideRendering } from '../component/render-state';
-import { noteChangeListener, watchControls } from './controlled';
+import {
+  noteChangeListener,
+  settleFromListener,
+  watchControls,
+} from './controlled';
 
 declare const __ASKR_DEVELOPMENT_BUILD__: boolean;
 
@@ -466,6 +470,9 @@ export function setListener(
     eventName: event.eventName,
     options,
     wrapped: (nativeEvent: Event) => {
+      const { type } = nativeEvent;
+      if (type === 'input' || type === 'change')
+        settleFromListener(nativeEvent);
       outsideRendering(() => batch(() => invoke(listener, el, nativeEvent)));
     },
   };

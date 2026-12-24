@@ -11,10 +11,6 @@
  * client never mentions stay on adopted elements (outside verify mode).
  */
 
-import {
-  isSkippedProp,
-  keepsFalseValue,
-} from '../../common/prop-classification';
 import type { Props } from '../../common/props';
 import {
   describeNode,
@@ -24,6 +20,12 @@ import {
   type SiblingPositions,
 } from '../../common/dom-path';
 import { ATTRIBUTE_PROP_PREFIX } from '../../common/dom-properties';
+import { getPublicAttributeName } from '../../common/attr-names';
+import {
+  booleanAttributeValue,
+  isSkippedProp,
+  keepsFalseValue,
+} from '../../common/prop-classification';
 import {
   isSSRPortalHydrationAnchor,
   isSSRPortalWriterAnchor,
@@ -81,6 +83,8 @@ export class HydrationCursor {
    * cursor of its own, so it does not see where siblings used to be.
    */
   private positions?: SiblingPositions;
+  /** Whether what this cursor claims is content of a portal's writers. */
+  portal = false;
   /** Whether this cursor claims inside a server range. */
   ranged = false;
   /** Where each writer's content stands, in a range the server split. */
@@ -148,7 +152,12 @@ export class HydrationCursor {
   }
 
   /** Report the server node at the cursor that the client does not render. */
-  private mismatch(container: Node, node: Node | null, expected: string): void {
+  private mismatch(
+    container: Node,
+    node: Node | null,
+    expected: string,
+    actual?: string
+  ): void {
     const { onMismatch, reported } = this.options;
     if (!onMismatch || !node || reported?.has(node)) return;
     reported?.add(node);
@@ -159,7 +168,7 @@ export class HydrationCursor {
         (this.positions ??= new WeakMap())
       ),
       expected,
-      actual: describeNode(node),
+      actual: actual ?? describeNode(node),
     });
   }
 
@@ -351,6 +360,7 @@ export class HydrationCursor {
     writers: readonly PortalPart[],
     host: object
   ): Set<object> {
+    this.portal = true;
     const split = this.split;
     const assigned = new Map<number, HydrationCursor>();
     const taken = new Set<object>();
@@ -525,7 +535,7 @@ export class HydrationCursor {
   }
 
   private within(stopAt: Node | null): HydrationCursor {
-    return new HydrationCursor(
+    const cursor = new HydrationCursor(
       stopAt,
       this.successors,
       this.options,
@@ -534,6 +544,8 @@ export class HydrationCursor {
       this.finishing,
       this.wrappers
     );
+    cursor.portal = this.portal;
+    return cursor;
   }
 
   /** `wanted` keeps the formatting whitespace a client text is looking for. */
@@ -646,7 +658,8 @@ export class HydrationCursor {
   claimElement(
     container: Node,
     tag: string,
-    namespace: string | null
+    namespace: string | null,
+    props: Props = {}
   ): Element | null {
     const planned = this.takePlanned(container);
     let node = this.peek(container);
@@ -662,8 +675,15 @@ export class HydrationCursor {
       return null;
     }
     const el = node as Element;
+    // Which writer wrote what is told by position, which misleads where the
+    // browser has other writers. A field is not given to one it does not name.
     if (!isElementMatch(el, tag, namespace)) {
       this.mismatch(container, node, `<${tag}>`);
+      return null;
+    }
+    const other = this.portal ? otherField(el, props) : null;
+    if (other) {
+      this.mismatch(container, node, other.expected, other.actual);
       return null;
     }
     this.advance(container, el);
@@ -713,6 +733,73 @@ function isElementMatch(
       ? el.localName === tag.toLowerCase()
       : el.localName === tag;
   return matchesTag && (el.namespaceURI ?? expectedNs) === expectedNs;
+}
+
+/** What holds text the user typed, or a choice they made. */
+function holdsUserState(el: Element): boolean {
+  const name = el.localName;
+  if (name === 'input' || name === 'textarea' || name === 'select') return true;
+  const editable = el.getAttribute('contenteditable');
+  return editable !== null && editable !== 'false';
+}
+
+/** An attribute value as it reads once the parser has had the markup. */
+function parsed(value: string): string {
+  return value.replace(/\r\n?/g, '\n').replace(/[\0\uD800-\uDFFF]/gu, '\uFFFD');
+}
+
+/**
+ * Attribute `name` as `props` have the server write it, or `null` when they
+ * write none; `undefined` for a value that is read later.
+ */
+function servedAttribute(
+  props: Props,
+  name: string
+): string | null | undefined {
+  for (const key in props) {
+    const written = getPublicAttributeName(key);
+    if (written.toLowerCase() !== name || isSkippedProp(key)) continue;
+    const value = props[key];
+    if (typeof value === 'function') return undefined;
+    if (typeof value === 'object' && value !== null) return undefined;
+    if (value === undefined || value === null) continue;
+    if (value === false && !keepsFalseValue(written)) continue;
+    return parsed(
+      value === true ? booleanAttributeValue(written) : String(value)
+    );
+  }
+  return null;
+}
+
+/**
+ * Where `el` is not the field `props` render: the attributes that tell fields
+ * apart, as both sides have them.
+ */
+function otherField(
+  el: Element,
+  props: Props
+): { expected: string; actual: string } | null {
+  if (!holdsUserState(el)) return null;
+  const type = (el as HTMLInputElement).type;
+  const names =
+    type === 'radio' || type === 'checkbox'
+      ? ['id', 'name', 'type', 'value']
+      : ['id', 'name', 'type'];
+  let expected = '';
+  let actual = '';
+  for (const name of names) {
+    const want = servedAttribute(props, name);
+    const attribute = el.getAttribute(name);
+    const have = attribute === null ? null : parsed(attribute);
+    if (want === undefined || want === have) continue;
+    if (want !== null) expected += ` ${name}=${JSON.stringify(want)}`;
+    if (have !== null) actual += ` ${name}=${JSON.stringify(have)}`;
+  }
+  if (!expected && !actual) return null;
+  return {
+    expected: `<${el.localName}${expected}>`,
+    actual: `<${el.localName}${actual}>`,
+  };
 }
 
 /**

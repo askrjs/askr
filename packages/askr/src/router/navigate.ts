@@ -9,6 +9,7 @@ import {
   configureNavigationRegistryHost,
   getCurrentHref,
   getRegisteredAppsSnapshot,
+  getWindowHref,
   hasRegisteredApps,
   isCurrentOrigin,
   parseNavigationTarget,
@@ -21,6 +22,7 @@ import {
   applyPopStateFragmentChange,
   applyPopStateNavigationTargets,
   assertCloneableHistoryState,
+  getEntryHistoryMode,
   getNavigationHistoryMode,
   leaveUnrenderedEntry,
 } from './navigation-targets';
@@ -49,7 +51,12 @@ import {
   releaseNavigationFocusCapture,
 } from './navigation-scroll';
 import { isFlushing as isRuntimeSchedulerExecuting } from '../core/reactive/scheduler';
-import { deferNavigationUntilCommitSettles } from './navigation-commit';
+import {
+  deferNavigationUntilCommitSettles,
+  getArrivingEntry,
+  getArrivingHref,
+  holdNavigationForFirstMount,
+} from './navigation-commit';
 import {
   cancelHistoryReturn,
   commitHistoryIndex,
@@ -73,6 +80,7 @@ import {
   beginPendingNavigation,
   clearPendingNavigation,
   endPendingNavigation,
+  getPendingNavigation,
   reportBlockedNavigation,
 } from './navigation-state';
 
@@ -181,10 +189,10 @@ export function navigateToPublicHref(
   options: NavigateOptions = {},
   internal?: { skipBlockers?: boolean }
 ): void {
+  const later = () => navigateToPublicHref(href, options, internal);
   if (
-    deferNavigationUntilCommitSettles(() =>
-      navigateToPublicHref(href, options, internal)
-    )
+    deferNavigationUntilCommitSettles(later) ||
+    holdNavigationForFirstMount(later)
   ) {
     return;
   }
@@ -212,6 +220,10 @@ export function navigateToPublicHref(
   const redirectState: NavigationRedirectState = {
     skipBlockers,
     confirmed,
+    startedBy:
+      options.history === undefined && options.replace === undefined
+        ? getArrivingEntry()
+        : null,
     redirects: 0,
     visited: new Set([
       `${initialTarget.pathname}${initialTarget.search}${initialTarget.hash}`,
@@ -237,12 +249,20 @@ function navigateWithRedirectState(
     return;
   }
 
+  // Read before this navigation takes the pending one's place.
+  const superseded = getPendingNavigation();
   const request = beginRouteRequest();
   if (isStaleRouteRequest(request.id)) return;
   beginNavigationChunkTracking();
   clearPendingNavigation();
 
-  const target = parseNavigationTarget(path);
+  // A ref of an arriving page navigates from that page, although its URL is
+  // not written yet.
+  const arriving = getArrivingHref();
+  const target = parseNavigationTarget(
+    path,
+    arriving === null ? undefined : toDocumentUrl(arriving)
+  );
   if (!isCurrentOrigin(target)) {
     // The router cannot render another origin; the browser loads it.
     loadDocument(target.href, getNavigationHistoryMode(options));
@@ -251,6 +271,21 @@ function navigateWithRedirectState(
   const pathname = target.pathname;
   const href = `${target.pathname}${target.search}${target.hash}`;
   const currentHref = getCurrentHref();
+  if (
+    superseded &&
+    options.history === undefined &&
+    options.replace === undefined
+  ) {
+    // Asking again for what is resolving, as a ref that runs again does, is
+    // the same navigation. Another target in its place still leaves behind no
+    // entry for a page that was only forwarding.
+    if (superseded.to === href) {
+      redirectState.repeats = superseded.history;
+      redirectState.startedBy = superseded.startedBy;
+    } else {
+      redirectState.startedBy ??= superseded.startedBy;
+    }
+  }
   if (href !== currentHref && hasRegisteredApps()) {
     const current = parseTargetUrl(currentHref);
     if (
@@ -267,7 +302,11 @@ function navigateWithRedirectState(
       applyNavigationScroll(options.scroll);
       return;
     }
-  } else if (href === currentHref && options.history === undefined) {
+  } else if (
+    arriving === null &&
+    href === currentHref &&
+    options.history === undefined
+  ) {
     // Re-resolving the current location replaces its entry rather than
     // stacking a duplicate the user would have to step back through.
     options = { ...options, history: 'replace' };
@@ -286,7 +325,12 @@ function navigateWithRedirectState(
 
   if (isPromiseLike(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
-    beginPendingNavigation(request.id, href, getNavigationHistoryMode(options));
+    beginPendingNavigation(
+      request.id,
+      href,
+      () => getEntryHistoryMode(options, redirectState),
+      redirectState.startedBy
+    );
     const resolving = Promise.resolve(resolvedTargets).then(
       (targets) => {
         endPendingNavigation(request.id);
@@ -454,7 +498,7 @@ function handlePopState(event: PopStateEvent): void {
 
   if (isPromiseLike<AppNavigationTarget[]>(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
-    beginPendingNavigation(request.id, href, 'replace');
+    beginPendingNavigation(request.id, href, () => 'replace');
     const resolving = Promise.resolve(resolvedTargets).then(
       (next) => {
         endPendingNavigation(request.id);

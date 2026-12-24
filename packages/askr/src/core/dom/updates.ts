@@ -8,7 +8,11 @@
  */
 
 import { reportUncaughtErrorLater } from '../../common/report-error';
-import { clarifyRenderError, routeError } from '../component/errors';
+import {
+  clarifyRenderError,
+  routeError,
+  updateErrorOwner,
+} from '../component/errors';
 import { type ComponentInstance, setRenderHost } from '../component/instance';
 import type { Owner } from '../reactive/owner';
 import { schedule, type Job } from '../reactive/scheduler';
@@ -26,7 +30,13 @@ import {
 import { adoptPart, claimWriterAnchor } from './node-hydration';
 import { Pass } from './pass';
 import { reconcileChildren, withOwner } from './reconcile';
-import { isBefore, type ComponentNode, type DynamicNode } from './tree';
+import {
+  containerOf,
+  documentOf,
+  isBefore,
+  type ComponentNode,
+  type DynamicNode,
+} from './tree';
 
 function runPass(owner: Owner | null, render: (pass: Pass) => void): void {
   const pass = new Pass();
@@ -49,7 +59,7 @@ function rerenderInstance(instance: ComponentInstance): void {
   const node = instance.view as ComponentNode | null;
   if (!node || instance.disposed || !instance.mounted) return;
   if (!instance.computation.stale) return;
-  runPass(instance.parent, (pass) => {
+  runPass(updateErrorOwner(instance), (pass) => {
     // Bring sources up to date; a component whose derived inputs settled to
     // the same values does not run.
     const before = instance.renderCount;
@@ -69,7 +79,9 @@ function rerenderInstance(instance: ComponentInstance): void {
     const ctx = createRenderContext(
       pass,
       instance.parent,
-      namespaceAt(node.parent!)
+      namespaceAt(node.parent!),
+      null,
+      documentOf(containerOf(node.parent!))
     );
     renderAfterUpdate(ctx, node);
   });
@@ -137,7 +149,9 @@ function rerenderDynamic(node: DynamicNode): void {
     const ctx = createRenderContext(
       pass,
       node.instance,
-      namespaceAt(node.parent!)
+      namespaceAt(node.parent!),
+      null,
+      documentOf(containerOf(node.parent!))
     );
     updateDynamic(ctx, node);
   });

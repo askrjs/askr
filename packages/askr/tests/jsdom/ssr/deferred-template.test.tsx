@@ -68,6 +68,16 @@ const SHAPES: Record<string, (slot: Slot) => unknown> = {
       </table>
     </template>
   ),
+  'beside a template in SVG': (slot) => (
+    <main>
+      <svg>
+        <template />
+      </svg>
+      {slot(() => (
+        <p>a</p>
+      ))}
+    </main>
+  ),
   'bare rows': (slot) => (
     <template>{slot(() => row('a'), row('wait'))}</template>
   ),
@@ -118,7 +128,7 @@ function markup(root: Element): string {
     while (walker.nextNode()) comments.push(walker.currentNode);
     for (const comment of comments) comment.parentNode?.removeChild(comment);
     for (const template of node.querySelectorAll('template')) {
-      clean(template.content);
+      if (template.content) clean(template.content);
     }
   };
   const copy = root.ownerDocument.importNode(root, true);

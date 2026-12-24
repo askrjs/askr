@@ -29,7 +29,7 @@ export function createText(
     kind: TEXT,
     parent,
     key: undefined,
-    node: claimed ?? document.createTextNode(text),
+    node: claimed ?? ctx.doc.createTextNode(text),
     text: text,
   };
 }

@@ -36,6 +36,9 @@ import {
   type HostNode,
   type ComponentNode,
   type RNode,
+  hostContent,
+  childDocument,
+  documentOf,
 } from './tree';
 import { childNamespace } from './node-context';
 
@@ -56,6 +59,7 @@ export function deferDormantHost(
     owner: ctx.owner,
     ns,
     options: ctx.hydrate?.cursor.options ?? DEFAULT_HYDRATION_OPTIONS,
+    portal: !!ctx.hydrate?.cursor.portal,
   };
   ctx.pass.op(() => {
     const previous = dormantHosts.get(adopted);
@@ -126,14 +130,16 @@ export function activateDormantHost(
   const dormant = node.dormant!;
   const el = node.el;
   const cursor = new HydrationCursor(null, undefined, dormant.options);
+  cursor.portal = dormant.portal;
   const ctx: RenderContext = {
     pass,
     owner: dormant.owner,
     ns: dormant.ns,
+    doc: childDocument(node, documentOf(el)),
     nodes,
     hydrate: {
       cursor,
-      container: el,
+      container: hostContent(node),
     },
   };
   const props = node.props;
@@ -476,6 +482,7 @@ export function hydrateDeferredComponent(
   const previous = node.children;
   const writers = deferred.writers();
   const cursor = deferred.cursor.claimingNothing(container);
+  cursor.portal = true;
   cursor.assigned = new Map();
   const waiting: WaitingPart[] = [];
   let agree: boolean | undefined;
@@ -507,7 +514,9 @@ export function hydrateDeferredComponent(
       );
     } else if (
       part.anchor
-        ? part.anchor.isConnected
+        ? // Once its boundary is active, no writer takes it under this name.
+          part.anchor.isConnected &&
+          part.anchor.parentElement!.closest(`[${SKIP_HYDRATE}]`)
         : Array.from(
             (cursor.options.root as Element).querySelectorAll(
               `[${SKIP_HYDRATE}]`

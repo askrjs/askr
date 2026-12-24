@@ -55,7 +55,30 @@ describe('hydration control state replay', () => {
       'input',
       'change',
       'submit',
+      'compositionstart',
     ]);
+  });
+
+  it('should not submit on replay for the Enter that ends a composition', () => {
+    // Safari reports it after the composition, with only this key code.
+    const { root, replay } = fixture('<form><input></form>');
+    const input = root.querySelector('input')!;
+    let submits = 0;
+    root.querySelector('form')!.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submits++;
+    });
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(enter);
+
+    replay.complete();
+
+    expect(submits).toBe(0);
   });
 
   it('should adopt ordered queued edits into application state before public hydration replays submit', async () => {

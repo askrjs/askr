@@ -17,7 +17,13 @@ import {
   reconcileChildren,
   type RenderContext,
 } from './reconcile';
-import { HOST, type HostNode, type Parent } from './tree';
+import {
+  HOST,
+  hostContent,
+  childDocument,
+  type HostNode,
+  type Parent,
+} from './tree';
 import {
   childNamespace,
   elementNamespace,
@@ -51,11 +57,11 @@ export function createHost(
   }
   const hydrate = ctx.hydrate;
   const adopted = hydrate
-    ? hydrate.cursor.claimElement(hydrate.container, tag, ns)
+    ? hydrate.cursor.claimElement(hydrate.container, tag, ns, props)
     : null;
   const el =
     adopted ??
-    (ns ? document.createElementNS(ns, tag) : document.createElement(tag));
+    (ns ? ctx.doc.createElementNS(ns, tag) : ctx.doc.createElement(tag));
   const node: HostNode = {
     kind: HOST,
     parent,
@@ -114,8 +120,9 @@ export function createHost(
         ctx,
         childNamespace(tag, ns),
         adopted && hydrate
-          ? { cursor: hydrate.cursor, container: adopted }
-          : null
+          ? { cursor: hydrate.cursor, container: hostContent(node) }
+          : null,
+        childDocument(node, ctx.doc)
       ),
       node,
       props.children,
@@ -180,12 +187,13 @@ export function patchHost(
   }
   if (!wasManaged && isManaged && node.children.length === 0) {
     ctx.pass.op(() => {
-      const children = Array.from(node.el.childNodes);
+      const content = hostContent(node);
+      const children = Array.from(content.childNodes);
       ctx.pass.onReversibleCommit(() =>
-        restoreElementChildren(node.el, children)
+        restoreElementChildren(content, children)
       );
       try {
-        node.el.replaceChildren();
+        content.replaceChildren();
       } catch (error) {
         throw new CommitMutationError(error);
       }
@@ -196,7 +204,8 @@ export function patchHost(
       childContext(
         ctx,
         childNamespace(node.tag, namespaceOf(node.el)),
-        ctx.hydrate
+        ctx.hydrate,
+        childDocument(node, ctx.doc)
       ),
       node,
       props.children,
@@ -210,13 +219,14 @@ export function patchHost(
       !isTextareaWithValue(node.el, props)
     ) {
       ctx.pass.op(() => {
-        if (!node.el.firstChild) return;
-        const previous = Array.from(node.el.childNodes);
+        const content = hostContent(node);
+        if (!content.firstChild) return;
+        const previous = Array.from(content.childNodes);
         ctx.pass.onReversibleCommit(() =>
-          restoreElementChildren(node.el, previous)
+          restoreElementChildren(content, previous)
         );
         try {
-          node.el.replaceChildren();
+          content.replaceChildren();
         } catch (error) {
           throw new CommitMutationError(error);
         }

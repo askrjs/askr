@@ -201,7 +201,7 @@ describe('idle activation of deferred hydration boundaries', () => {
       const captures = addRootListener.mock.calls.filter(
         ([, , capture]) => capture === true
       );
-      expect(captures).toHaveLength(10);
+      expect(captures).toHaveLength(11);
       for (const [type, listener] of captures) {
         expect(removeRootListener.mock.calls).toContainEqual([
           type,

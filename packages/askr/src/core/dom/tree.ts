@@ -71,6 +71,8 @@ export interface HostNode extends Base {
     ns: string | null;
     /** How activation treats server markup (strictness, mismatch reports). */
     options: HydrationOptions;
+    /** Whether it is content of a portal's writers. */
+    portal: boolean;
   } | null;
 }
 
@@ -144,8 +146,47 @@ export function isContainer(parent: Parent): parent is HostNode | RootNode {
   return parent.kind === HOST || parent.kind === ROOT;
 }
 
+/**
+ * The node that holds `el`'s children: `el` itself, except for an HTML
+ * `<template>`, whose children the parser puts in its `content`. A template in
+ * SVG or MathML has none and is an ordinary element. Every read or write of a
+ * host's child nodes goes through this.
+ */
+export function contentOf(el: Element): Element {
+  // A `content` fragment has all of `ParentNode`, which is what callers use.
+  return el.localName === 'template'
+    ? (((el as HTMLTemplateElement).content as unknown as Element) ?? el)
+    : el;
+}
+
+/** `contentOf` for a host, which asks the element only when it may matter. */
+export function hostContent(node: HostNode): Element {
+  // The tag can be in upper case.
+  return node.tag.length === 8 ? contentOf(node.el) : node.el;
+}
+
+/**
+ * The document new children of `node` are created in, where its siblings use
+ * `inherited`. A template's belong to an inert one, where images do not load
+ * and custom elements do not upgrade.
+ */
+export function childDocument(node: HostNode, inherited: Document): Document {
+  const content = hostContent(node);
+  return content === node.el ? inherited : content.ownerDocument;
+}
+
+/** The document for what a later update renders into `holder`. */
+export function documentOf(holder: Element): Document {
+  const owner = holder.ownerDocument;
+  if (owner === document || owner.defaultView) return document;
+  // Another document without a window is not a template's.
+  return holder.getRootNode({ composed: true }).nodeType === 11
+    ? owner
+    : document;
+}
+
 export function containerElement(parent: HostNode | RootNode): Element {
-  return parent.el;
+  return parent.kind === HOST ? hostContent(parent) : parent.el;
 }
 
 /** The element that directly contains `parent`'s DOM. */

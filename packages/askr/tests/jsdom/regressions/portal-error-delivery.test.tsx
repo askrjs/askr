@@ -820,7 +820,7 @@ describe('portals after a failure', () => {
     }
   );
 
-  it('should give a host boundary only what fails as the host renders', async () => {
+  it('should give a host boundary what fails as the host renders, and later', async () => {
     log = [];
     const Target = definePortal<JSXElement>();
     let set!: (value: number) => void;
@@ -846,8 +846,8 @@ describe('portals after a failure', () => {
       } else {
         set(1);
         await settle();
-        expect(app.text()).toBe('0');
-        expect(take()).toEqual(['thrown: boom 1']);
+        expect(app.text()).toBe('host');
+        expect(take()).toEqual([]);
       }
       await app.dispose();
     }

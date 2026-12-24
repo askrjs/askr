@@ -4,10 +4,6 @@
 
 ### Changed
 
-- Identify a child without a `key` by its place in the JSX as well as its type. A conditional child that appeared before a sibling of the same type took over its state and DOM node, so typed text moved to another field. Mapped items growing before such a sibling did the same. What you can notice:
-  - Children written at different places of one element or fragment are no longer the same instance. `{a ? <Panel /> : null}{a ? null : <Panel />}` remounts the panel, and so does moving a child from one place to another; give it a `key` to keep it.
-  - A layout that returns JSX of another shape may mount children anew that it kept before: in `f ? <div><h1 />{children}</div> : <div>{children}</div>` with two or more children, toggling `f` remounts them.
-  - A conditional text, such as `{n > 0 ? 'x' : null} text`, adds its own text node and leaves the one beside it alone.
 - Remove `ssrCleanupFns` from the SSR `RenderContext` type. Nothing added to it or ran it; delete any use of the property.
 - Show the `value` or `checked` prop again when a control's own `onInput` or `onChange` handler refuses or masks a change. The field previously kept what the user had entered until an unrelated rerender. Update the state in the handler, not after an `await` or a timer of your own; use `debounceEvent` and friends to delay it, or leave `value` out.
   - The field is written back once the event has been heard everywhere. A text field with an `onChange` handler, on itself or on an element around it, is written back only after `change`. Nothing is written during text composition, and a control without handlers of its own is left alone.
@@ -22,6 +18,9 @@
   - The server now writes the range comments around the content of `definePortal()` hosts and of empty explicit hosts too. Update tests that compare that markup exactly.
   - Portal content now mounts after the components around its host when a page hydrates.
 - Show the fallback of an `ErrorBoundary` around a portal host when its content fails during hydration. `hydrateSPA` rejected, leaving the server's markup without handlers.
+- Show portal content that works after its first render threw. The portal stayed empty until the writer was mounted again.
+- Show the fallback of an `ErrorBoundary` around a portal host when content fails on an update and no boundary of its writer takes it. The error was thrown and the old content stayed. A boundary of the writer still comes first.
+- Keep default portal content off the automatic host when an outer fallback replaces the boundary that had taken over from an explicit `DefaultPortal`.
 - Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.
 - Stop losing keys and submissions while `hydrateSPA` is loading. Tab, arrow keys, Home, End, Page Up, Page Down, Escape, input method keys and shortcuts with Ctrl, Meta or Alt were canceled, and a click did not focus its target (a press on the text of a `<label>` focuses only a text, textarea or date control before replay). These now act natively, and Tab is no longer replayed to handlers. Enter and Space now activate the button, link, checkbox or form once handlers are ready, unless a handler cancels them, and a queued form submission now submits the form. A replayed event that throws is reported instead of dropping the events after it.
 - Refuse a full static generation into an earlier one that holds a `.git`. It replaced the directory and deleted the repository. Incremental generation still updates such a directory.
@@ -29,11 +28,16 @@
 - Hydrate long lists of elements in time proportional to their length. Each item copied the list of remaining server nodes, which took seconds for tens of thousands of rows.
 - Keep rows written directly in a `<table>` when a page hydrates. The browser puts them in a `tbody`, and hydration built them again, dropping typed text, focus and selection. It now moves the server rows to the `<table>`, where a client render has them.
 - Send the streamed content of a `Resolve` inside a `<template>`. It kept its `pending` content.
+- Render the children of an HTML `<template>` into its `content`, as the parser does. A client render appended them to the element itself, where `content` stayed empty and hydration did not take over the server's nodes. Code that read them from `childNodes` or `querySelector` on the template must read `content`; they are now inert, so delegated handlers do not fire and images do not load there. This includes a `<template shadowrootmode>` created on the client.
 - Keep the caret where the user left it in a text field or textarea typed into before hydration. Replaying the typing moved it to the end. `email` and `number` inputs have no selection to restore.
 - Write global attributes such as `draggable`, `spellcheck`, `translate` and `popover` on a custom element as attributes for boolean and number values too, as the server does. The browser assigned them to the built-in property, which wrote something else: `translate={false}` became `translate="no"`, and `contentEditable={1}` threw. A property the element's class defines is still assigned. `hidden={true}` on a custom element is `hidden="true"` in both; the browser wrote it without a value.
 - Try again to activate the only writer of a `definePortal()` portal after its `deferBelowFold` boundary fails to activate. Its content stayed without handlers, so a form there was only ever submitted by the browser. A boundary that fails no longer keeps the ones after it from being activated for their writer.
 - Leave the focus and the scroll position alone when `deferBelowFold` activates a boundary at once to find the only writer of a `definePortal()` portal. A `focus()` in such a boundary, from a ref or a task, scrolled the page to it.
-- Build portal content anew during hydration when the browser is seen to have other writers than the server. One writer could get the text typed into another's field. When the difference is in an element or deferred boundary that only one side renders, that can still happen.
+- Keep typed text in its own field when the server and the browser render different portal writers. One writer could get the text typed into another's field. An `<input>`, `<textarea>`, `<select>` or `contenteditable` element in portal content whose `id`, `name` or `type` differs from the server's is now built anew, and so is the content where the writers are seen to differ.
+- Keep text composed with an input method from being duplicated when its field hydrates during the composition.
+- Keep the Enter that ends a composition in Safari from submitting a form when it is replayed after hydration.
+- Show each field once when writers below the fold change order between server and browser.
+- Press a button once with Space when its deferred boundary fails to activate on the key press and succeeds on release.
 - Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
 - Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
 - Insert components that start rendering after being empty without scanning every empty sibling that follows. Filling a long list of such components, as when a filter is cleared, took time growing with the square of its length.
@@ -62,6 +66,10 @@
 - Show portal writers in source order in the browser when they are in different elements. A writer in an ancestor element was shown first, so the order differed from the server's: hydration moved typed text and event handlers to another writer's content, or rejected the page with `verifyMarkup`.
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
 - Keep the user's choice in a `<select value={undefined}>` when a component that renders one of its options changes that option's `selected`. The choice was dropped, leaving the first option or nothing selected. A select with a `value` now also keeps showing it when only an option's `selected` changes.
+- Keep the address bar, the router and the page together when a `ref` of an arriving page navigates. The new page stayed under the previous URL while that navigation was still resolving, and for good if it failed or was cancelled, and navigating back to the previous path or to `#fragment` showed or addressed the wrong page. The arriving page now has its URL at once. A navigation it started without a `history` option that resolves later replaces that entry, so Back does not return to a page that only forwards; pass `history: 'push'` to keep the entry.
+- Redirect a server-rendered request whose loader needs sign-in or consent, under `createSessionAuth()`, to the login page or provider login the browser would open. `renderRouteRequest()` rendered the route's `error` component with status `500`, or rejected. A host that handled that failure itself now receives a `redirect` result.
+- Write a refused change back to a controlled field that a portal or `ref` shows in a closed shadow root, or in an iframe without an app root, when its `onChange` or capture handler runs. It kept what the visitor had entered. Plain `onInput` handlers still do not run there.
+- Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
 
 ## 0.8.0 - 2026-12-23
 
