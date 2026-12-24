@@ -178,7 +178,7 @@ test.describe("computed WCAG contrast", () => {
         .toBeGreaterThanOrEqual(4.5);
     };
 
-    for (const theme of ["light", "dark"]) {
+    for (const theme of THEMES) {
       await page.evaluate((name) => (document.documentElement.dataset.theme = name), theme);
       await page.mouse.move(0, 0);
       await item.evaluate((node: HTMLElement) => node.blur());

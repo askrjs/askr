@@ -22,6 +22,7 @@
 - Publish generated layout styles faster when a page uses many different values.
 - The `ScrollArea` thumb shows how much content is visible and where, instead of
   filling its whole track. This needs the matching `@askrjs/ui` release.
+- Raise the hover fill of the ginger preset so that a highlighted menu, select or command item reaches 1.1:1 against the popover surface. `--ak-color-hover` changes from `rgba(198, 95, 26, 0.08)` to `rgba(198, 95, 26, 0.082)`.
 
 ## 0.8.0 - 2026-12-23
 
