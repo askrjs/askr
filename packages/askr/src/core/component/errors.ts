@@ -12,26 +12,42 @@ const errorOrigins = new WeakMap<object, Owner>();
 
 /**
  * Boundaries that only hand a render failure on to another owner chain (a
- * portal layer). Delivery walks past them: they are never where an error ends.
+ * portal layer), each with the owner it renders in (the portal's host). Delivery
+ * walks past them: they are never where an error ends.
  */
-const relays = new WeakSet<Owner>();
+const relays = new WeakMap<Owner, Owner | null>();
 
 /**
  * Make `instance` hand failures thrown while rendering below it to the
  * boundaries of `source`. When none accepts, the error goes on up the render
- * stack as if `instance` were not there.
+ * stack as if `instance` were not there; an update that has no such stack tries
+ * the boundaries of `host`.
  */
 export function relayErrors(
   instance: ComponentInstance,
   source: Owner | null,
-  onAccepted: () => void
+  host: Owner | null,
+  onAccepted: () => void,
+  onRefused: () => void
 ): void {
-  relays.add(instance);
+  relays.set(instance, host);
   instance.boundary = (error) => {
-    if (!deliverToBoundary(source, error, true)) return false;
+    // The host's boundaries are left to the render stack this error is on.
+    if (!deliver(source, error, true, false)) {
+      onRefused();
+      return false;
+    }
     onAccepted();
     return true;
   };
+}
+
+/**
+ * Where a failed update of `instance` is delivered: from the owner above it,
+ * or from a relay itself, so that its host's boundaries are tried.
+ */
+export function updateErrorOwner(instance: ComponentInstance): Owner | null {
+  return relays.has(instance) ? instance : instance.parent;
 }
 
 /** Remember the logical owner where an error first escaped rendering. */
@@ -51,22 +67,44 @@ export function noteErrorOrigin(owner: Owner | null, error: unknown): void {
 
 /**
  * Deliver `error` to the nearest boundary at or above `owner` and schedule it
- * to re-render. Returns false when no boundary accepted it. `relayed` marks a
- * failure a portal layer hands on.
+ * to re-render. Returns false when no boundary accepted it.
  */
 export function deliverToBoundary(
   owner: Owner | null,
-  error: unknown,
-  relayed?: boolean
+  error: unknown
 ): boolean {
+  return deliver(owner, error, false, true);
+}
+
+/**
+ * `relayed` marks a failure of portal content, which a host's boundary may get
+ * from several writers before it renders its fallback. `tryHosts` also tries the
+ * boundaries around the hosts of the portals that `owner` is in.
+ */
+function deliver(
+  owner: Owner | null,
+  error: unknown,
+  relayed: boolean,
+  tryHosts: boolean
+): boolean {
+  let hosts: Owner[] | null = null;
   for (let o = owner; o; o = o.parent) {
     if (o instanceof ComponentInstance && o.boundary && !o.disposed) {
-      if (relays.has(o)) continue;
+      if (relays.has(o)) {
+        const host = relays.get(o);
+        if (host && tryHosts) (hosts ??= []).push(host);
+        continue;
+      }
       if (o.boundary(error, relayed)) {
         o.computation.invalidate();
         return true;
       }
     }
+  }
+  // No boundary of the writer took it: those around the portal's host may,
+  // the innermost portal's first.
+  for (const host of hosts ?? []) {
+    if (deliver(host, error, true, true)) return true;
   }
   return false;
 }
