@@ -85,6 +85,40 @@ describe('RadioGroup arrows', () => {
   }
 });
 
+describe('RadioGroup with another control inside', () => {
+  for (const orientation of ['vertical', 'horizontal'] as const) {
+    test(`should leave the arrows to a text input when ${orientation}`, async () => {
+      container = mount(
+        <RadioGroup orientation={orientation} defaultValue="a">
+          <RadioGroupItem value="a">A</RadioGroupItem>
+          <RadioGroupItem value="other">Other</RadioGroupItem>
+          <input aria-label="Other value" />
+        </RadioGroup>
+      );
+      await settle();
+      const input = container.querySelector<HTMLElement>(
+        'input[aria-label="Other value"]'
+      )!;
+      input.focus();
+
+      for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+        const event = new KeyboardEvent('keydown', {
+          key,
+          bubbles: true,
+          cancelable: true,
+        });
+        input.dispatchEvent(event);
+        await settle();
+        expect(event.defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(input);
+        expect(
+          container.querySelector('[aria-checked="true"]')?.textContent
+        ).toBe('A');
+      }
+    });
+  }
+});
+
 describe('Dropdown trigger arrows', () => {
   const trigger = () =>
     container!.querySelector<HTMLElement>('[data-slot="dropdown-trigger"]')!;

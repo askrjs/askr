@@ -60,8 +60,10 @@ function RadioGroupRootView(props: {
     const focused = getCompositeCollection(root.groupId)
       .items()
       .find((item) => item.node.contains(event.target as Node));
+    // Another control in the group, such as a text input, keeps its arrows.
+    if (!focused) return;
     rovingFocus({
-      currentIndex: focused?.metadata.index ?? root.currentIndex,
+      currentIndex: focused.metadata.index,
       itemCount: Math.max(root.itemCount, 1),
       // As native radio buttons do, whatever the layout.
       orientation: 'both',

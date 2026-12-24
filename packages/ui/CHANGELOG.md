@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of the first.
 - All four arrow keys move through a `RadioGroup` in either orientation, as with
   native radio buttons.
+- Arrow keys pressed in another control inside a `RadioGroup`, such as a text
+  input, stay with that control instead of changing the selection.
 - A controlled `HoverCard` calls `onOpenChange(true)` once when its trigger
   takes focus, instead of twice.
 - More than 50 toasts added in one update all show, instead of stopping at 50

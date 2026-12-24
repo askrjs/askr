@@ -115,6 +115,40 @@ describe('many toasts in one update', () => {
     expect(errors).toEqual([]);
   });
 
+  it('should keep the place of a toast that is mounted again', async () => {
+    let setWrapped!: (next: boolean) => void;
+    function First() {
+      const wrapped = state(false);
+      setWrapped = (next) => wrapped.set(next);
+      const toast = (
+        <Toast id="first">
+          <ToastTitle>{wrapped() ? 'first again' : 'first'}</ToastTitle>
+        </Toast>
+      );
+      return wrapped() ? <section>{toast}</section> : <div>{toast}</div>;
+    }
+    container = mount(
+      <ToastHost duration={Infinity}>
+        <ToastViewport />
+        <First />
+        <Toast id="second">
+          <ToastTitle>second</ToastTitle>
+        </Toast>
+      </ToastHost>
+    );
+    await settle();
+    expect(shown()).toEqual(['first', 'second']);
+
+    setWrapped(true);
+    await settle();
+    expect(shown()).toEqual(['first again', 'second']);
+
+    setWrapped(false);
+    await settle();
+    expect(shown()).toEqual(['first', 'second']);
+    expect(errors).toEqual([]);
+  });
+
   it('should time out each toast and pause the hovered one', async () => {
     vi.useFakeTimers();
     container = mount(<App initial={ids('a', 60)} duration={100} />);

@@ -409,6 +409,11 @@ export function ToastHost(props: ToastHostProps) {
     registration: ToastRegistration
   ) => {
     queueMicrotask(() => {
+      // Mounted again in the same update: listing it replaces the old entry in
+      // its place.
+      const pending = pendingToasts.get(toastId);
+      if (pending && pending !== registration) return;
+
       const currentRegistrations = toastRegistrationsState();
 
       if (
