@@ -457,7 +457,7 @@ export class HydrationCursor {
    * Whether the server wrote something here: nodes, or the places of writers
    * whose content went to another host.
    */
-  private holdsContent(container: Node): boolean {
+  holdsContent(container: Node): boolean {
     if (this.peek(container)) return true;
     let node = this.next.get(container) ?? null;
     for (; node && node !== this.stopAt; node = this.followingSibling(node)) {
