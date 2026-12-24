@@ -23,10 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such as a submenu trigger.
 - `RadioGroup` arrows move from the focused radio, so a parent that refuses or
   delays a selection no longer traps them next to the selected one.
-- A required `Switch` that is off now takes focus and shows the browser's
-  message when its form is submitted, instead of blocking silently. The
-  focus goes to the switch, and once mounted its submission input is invisible
-  rather than `hidden`.
+- A required `Switch` that is off now shows the browser's message when its form
+  is submitted, instead of blocking silently. Its submission input, invisible
+  rather than `hidden` once mounted, holds the focus and answers as the switch
+  until a key is pressed, which the switch then receives. The switch gets
+  `data-focus-visible` for that time, so style that beside `:focus-visible`.
+  A required `Switch` also has `aria-required`.
 - A form that cancels its reset no longer resets `Checkbox`, `Switch`,
   `RadioGroup`, `Select` or `Slider`.
 - A `Tooltip` stays open while the pointer is on its content, and while its

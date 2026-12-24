@@ -22,6 +22,21 @@ function readSwitchChildRef(children: unknown): Ref<Element> | undefined {
   return (children as { props?: { ref?: Ref<Element> } }).props?.ref;
 }
 
+/** What the submission input answers with while it holds the focus. */
+function readStandIn(host: HTMLElement, input: HTMLInputElement) {
+  const labelledby = host.getAttribute('aria-labelledby') ?? undefined;
+  const labels =
+    (host as HTMLButtonElement).labels ?? (input.labels as NodeList);
+  const text = Array.from(labels, (label) => label.textContent).join(' ');
+  return {
+    labelledby,
+    label: labelledby
+      ? undefined
+      : (host.getAttribute('aria-label') ?? (text || host.textContent))?.trim(),
+    describedby: host.getAttribute('aria-describedby') ?? undefined,
+  };
+}
+
 function readSwitchForm(props: {
   [attribute: string]: unknown;
   'attr:form'?: JSX.IntrinsicElements['input']['attr:form'];
@@ -62,6 +77,8 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
     mounted.set(true);
   });
   const host = state<{ node: HTMLElement | null }>({ node: null })();
+  // Set while the browser holds the focus on the submission input.
+  const standIn = state<ReturnType<typeof readStandIn> | null>(null);
   setCommittedDynamicStyleRule(
     'switch:required-input',
     '[data-askr-switch-input="required"]',
@@ -72,6 +89,13 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
       opacity: '0',
       'pointer-events': 'none',
     },
+    cspNonce()
+  );
+  // A ring for pages without a theme; any rule of their own outranks it.
+  setCommittedDynamicStyleRule(
+    'switch:stand-in-ring',
+    ':where([data-slot="switch"][data-focus-visible])',
+    { outline: '2px solid Highlight' },
     cspNonce()
   );
 
@@ -101,6 +125,8 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
       checkedState.set(!currentChecked);
     },
   });
+  // Read on every render, required or not.
+  const stand = standIn();
   const childRef = asChild ? readSwitchChildRef(children) : undefined;
   const formAssociation =
     readSwitchForm(rest) ??
@@ -109,6 +135,7 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
     role: 'switch',
     'aria-checked': currentChecked ? 'true' : 'false',
     'aria-disabled': disabled ? 'true' : undefined,
+    'aria-required': required ? 'true' : undefined,
     tabIndex: disabled ? -1 : 0,
     'data-slot': 'switch',
     'data-disabled': disabled ? 'true' : undefined,
@@ -126,6 +153,7 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
       }
     ),
     ...switchStateProps,
+    'data-focus-visible': stand ? 'true' : undefined,
     ...(!asChild && disabled ? { disabled: true } : {}),
   });
   Object.assign(finalProps, switchStateProps);
@@ -142,7 +170,11 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
       type="checkbox"
       hidden={!exposed}
       data-askr-switch-input={exposed ? 'required' : undefined}
-      aria-hidden="true"
+      role={stand ? 'switch' : undefined}
+      aria-hidden={stand ? undefined : 'true'}
+      aria-label={stand?.label}
+      aria-labelledby={stand?.labelledby}
+      aria-describedby={stand?.describedby}
       tabIndex={-1}
       name={name}
       value={value}
@@ -154,16 +186,20 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
         checkedState.set(input.checked);
         if (checked !== undefined) input.checked = checked;
       }}
-      // The browser focuses the input to report it missing. Its message stays
-      // anchored there while the switch, which the user operates, takes focus.
+      // The browser focuses the input to report it missing, and shows its
+      // message only while the focus stays. So the input answers as the switch
+      // until a key is pressed, which the switch then receives.
       onFocus={(event: FocusEvent) => {
         const input = event.currentTarget as HTMLInputElement;
-        host.node?.focus(
-          // Without this a pointer submit would leave the focus invisible.
-          input.validity.valueMissing
-            ? ({ focusVisible: true } as FocusOptions)
-            : undefined
-        );
+        if (host.node) standIn.set(readStandIn(host.node, input));
+      }}
+      onBlur={() => standIn.set(null)}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
+        // Neither the input's own toggle nor an implicit submission.
+        if (event.key === ' ' || event.key === 'Enter') event.preventDefault();
+        // Before the key acts, so Tab leaves from the switch's place.
+        host.node?.focus();
       }}
       required={required}
       disabled={disabled}

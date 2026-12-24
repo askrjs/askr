@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Show the focus ring on a required `Switch` while its submission input holds
+  the focus. A theme copied from the template needs the same `forms/switch.css`
+  rule.
 - Raise muted text in the default light theme to 4.5:1 on tinted surfaces such
   as pill tracks, input group addons, footers, menus and popovers.
   `--ak-color-text-muted` changes from `oklch(0.556 0 0)` to
