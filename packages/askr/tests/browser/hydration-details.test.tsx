@@ -3,6 +3,7 @@ import { userEvent } from 'vite-plus/test/browser';
 import { state } from '@askrjs/askr';
 import { hydrateSPA } from '@askrjs/askr/boot';
 import { renderToStringSync } from '@askrjs/askr/ssr';
+import { definePortal } from '@askrjs/askr/foundations/structures';
 import type { JSXElement } from '@askrjs/askr/jsx-runtime';
 import { routeRegistryFromTable } from '../router-test-utils';
 import { createTestContainer } from '../../test-utils/render/test-renderer';
@@ -177,4 +178,73 @@ test('activating a boundary keeps the caret of the edit that asked for it', asyn
 
   expect(field.value).toBe('sXeed');
   expect([field.selectionStart, field.selectionEnd]).toEqual([2, 2]);
+});
+
+test('finding the writer of a portal does not take the focus or the scroll', async () => {
+  const Only = definePortal();
+  const focus = (element: HTMLInputElement | null) => element?.focus();
+  const Below = () => <input id="below" ref={focus} />;
+  const page = () => (
+    <main>
+      <input id="top" />
+      <Only />
+      <div style="height:3000px" />
+      <section>
+        <Below />
+      </section>
+      <footer>
+        <Only.render>
+          <input id="portal" />
+        </Only.render>
+      </footer>
+    </main>
+  );
+
+  for (const focused of [true, false]) {
+    scrollTo(0, 0);
+    const root = serve(page);
+    const top = root.querySelector<HTMLInputElement>('#top')!;
+    if (focused) top.focus();
+    delete (globalThis as Record<symbol, unknown>)[
+      Symbol.for('__ASKR_EXECUTION_MODEL__')
+    ];
+    await hydrateSPA({
+      root,
+      registry: routeRegistryFromTable([{ path: '/', handler: page }]),
+      hydrate: { deferBelowFold: true, verifyMarkup: false },
+    });
+
+    expect(root.querySelector('[data-skip-hydrate]')).toBeNull();
+    expect(document.activeElement).toBe(focused ? top : document.body);
+    expect(scrollY).toBe(0);
+    cleanups.pop()!();
+  }
+});
+
+test('a focus() into the portal content of such a writer is kept', async () => {
+  const Only = definePortal();
+  const focus = (element: HTMLInputElement | null) => element?.focus();
+  const page = () => (
+    <main>
+      <Only />
+      <div style="height:3000px" />
+      <footer>
+        <Only.render>
+          <input id="portal" ref={focus} />
+        </Only.render>
+      </footer>
+    </main>
+  );
+  scrollTo(0, 0);
+  const root = serve(page);
+  delete (globalThis as Record<symbol, unknown>)[
+    Symbol.for('__ASKR_EXECUTION_MODEL__')
+  ];
+  await hydrateSPA({
+    root,
+    registry: routeRegistryFromTable([{ path: '/', handler: page }]),
+    hydrate: { deferBelowFold: true, verifyMarkup: false },
+  });
+
+  expect(document.activeElement).toBe(root.querySelector('#portal'));
 });

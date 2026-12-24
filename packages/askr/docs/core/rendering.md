@@ -1015,7 +1015,10 @@ No comment names the only writer of a `definePortal()` portal, so it does not
 wait. Once the root has hydrated, the boundaries that `deferBelowFold` marked are
 activated in document order until it has written. If none writes, the content is
 removed and reported. One that fails to activate stays dormant and the next is
-activated; an interaction with the content tries again.
+activated; an interaction with the content tries again. A `focus()` that such a
+boundary makes on its own elements while mounting, from a ref or a task, is
+undone, and so is the scroll it caused, since the boundary is not on screen. One
+it makes later, from a timer or a promise, is not.
 
 A boundary that fails to activate has no handlers, and neither has portal content
 waiting for it, so a form submitted there is sent by the browser, as before

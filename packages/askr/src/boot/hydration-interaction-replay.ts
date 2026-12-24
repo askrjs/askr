@@ -479,6 +479,29 @@ export function beginHydrationInteractionReplay(
   }
 
   /**
+   * Nobody asked for `boundary` to be activated: it is not on screen, and the
+   * user has not used it. Returns how to undo a `focus()` that its mounting
+   * made inside it, which also scrolled the page there.
+   */
+  function holdPlace(boundary: Element): () => void {
+    const focused = focusedElement(root);
+    const scrolled: Array<[Element, number, number]> = [];
+    for (let el = boundary.parentElement; el; el = el.parentElement) {
+      scrolled.push([el, el.scrollLeft, el.scrollTop]);
+    }
+    return () => {
+      const taken = focusedElement(root) as HTMLElement | null;
+      if (!taken || taken === focused || !boundary.contains(taken)) return;
+      taken.blur();
+      restoreFocus(focused);
+      for (const [el, left, top] of scrolled) {
+        if (el.scrollLeft === left && el.scrollTop === top) continue;
+        el.scrollTo({ left, top, behavior: 'instant' });
+      }
+    };
+  }
+
+  /**
    * Activate, in document order, what a portal host needs to learn who wrote
    * its content. One that fails stays dormant and the next is asked.
    */
@@ -487,11 +510,13 @@ export function beginHydrationInteractionReplay(
       if (aborted) return;
       // An activation before this one may have brought the writer.
       if (!awaitsWriter(root, boundary)) continue;
+      const unfocus = holdPlace(boundary);
       try {
         if (activateBoundary(boundary)) deferredBoundaries.delete(boundary);
       } catch (error) {
         reportUncaughtError(clarifyRenderOverflow(error));
       }
+      unfocus();
     }
     notifyIfDeferredBoundariesDrained();
   }
