@@ -9,6 +9,7 @@ import {
   configureNavigationRegistryHost,
   getCurrentHref,
   getRegisteredAppsSnapshot,
+  getWindowHref,
   hasRegisteredApps,
   isCurrentOrigin,
   parseNavigationTarget,
@@ -49,7 +50,10 @@ import {
   releaseNavigationFocusCapture,
 } from './navigation-scroll';
 import { isFlushing as isRuntimeSchedulerExecuting } from '../core/reactive/scheduler';
-import { deferNavigationUntilCommitSettles } from './navigation-commit';
+import {
+  deferNavigationUntilCommitSettles,
+  getArrivingHref,
+} from './navigation-commit';
 import {
   cancelHistoryReturn,
   commitHistoryIndex,
@@ -242,7 +246,13 @@ function navigateWithRedirectState(
   beginNavigationChunkTracking();
   clearPendingNavigation();
 
-  const target = parseNavigationTarget(path);
+  // A ref of an arriving page navigates from that page, although its URL is
+  // not written yet.
+  const arriving = getArrivingHref();
+  const target = parseNavigationTarget(
+    path,
+    arriving === null ? undefined : toDocumentUrl(arriving)
+  );
   if (!isCurrentOrigin(target)) {
     // The router cannot render another origin; the browser loads it.
     loadDocument(target.href, getNavigationHistoryMode(options));
@@ -267,7 +277,10 @@ function navigateWithRedirectState(
       applyNavigationScroll(options.scroll);
       return;
     }
-  } else if (href === currentHref && options.history === undefined) {
+  } else if (
+    href === (arriving === null ? currentHref : getWindowHref()) &&
+    options.history === undefined
+  ) {
     // Re-resolving the current location replaces its entry rather than
     // stacking a duplicate the user would have to step back through.
     options = { ...options, history: 'replace' };

@@ -50,6 +50,7 @@
 - Throw from a server render when portal content renders its own host, directly or through another portal. The render previously never finished and used memory until the process crashed. An `ErrorBoundary` around a writer takes this error on the server, as in the browser, and the browser reports the same message instead of a `RenderDepthError`.
 - Show portal writers in source order in the browser when they are in different elements. A writer in an ancestor element was shown first, so the order differed from the server's: hydration moved typed text and event handlers to another writer's content, or rejected the page with `verifyMarkup`.
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
+- Keep the address bar, the router and the page together when a `ref` of an arriving page navigates. The new page stayed under the previous URL while that navigation was still resolving, and for good if it failed or was cancelled, and navigating back to the previous path or to `#fragment` showed or addressed the wrong page. The arriving page now has its URL at once, so such a navigation leaves a history entry behind it when it resolves later; pass `history: 'replace'` to redirect instead.
 
 ## 0.8.0 - 2026-12-23
 

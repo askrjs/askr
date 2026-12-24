@@ -58,6 +58,17 @@ const deferredNavigations: Array<() => void> = [];
  */
 let locationUpdates: Array<() => void> | 'dropped' | null = null;
 
+/** The href of the page on screen while the URL has still to be written. */
+let unwrittenHref: string | null = null;
+
+/**
+ * The href that the arriving page's navigations start from, while its URL is
+ * not written yet; otherwise `null`.
+ */
+export function getArrivingHref(): string | null {
+  return Array.isArray(locationUpdates) ? unwrittenHref : null;
+}
+
 /** Whether an update of the location was kept for later, or dropped. */
 export function interceptLocationUpdate(update: () => void): boolean {
   if (!locationUpdates) return false;
@@ -249,10 +260,23 @@ export function commitNavigationRoots(
   const moves = href !== previousHref;
   const arrivals: Array<() => void> = [];
   const outerLocationUpdates = locationUpdates;
+  const outerUnwrittenHref = unwrittenHref;
   const publishedBefore = publications;
-  const arrive = () => {
+  const previousRegistrations = targets.map(({ app }) => ({
+    app,
+    pathname: app.pathname,
+    href: app.href,
+  }));
+  // The root is on screen from here on, so the router is where it is: a
+  // navigation that its refs or tasks start leaves this page, not the last one.
+  const arrive = (app: AppNavigationTarget['app'], index: number) => {
     if (isLocated || moves) setTraversalUnrendered(false);
     locationUpdates = moves && !isLocated ? arrivals : null;
+    unwrittenHref = href;
+    // A ref of an earlier root may have navigated already.
+    if (publications - publishedBefore !== index) return;
+    if (index === 0) setCurrentRouteLocation(pathname, href);
+    syncAppRegistrationLocation(app, pathname, href);
   };
   try {
     if (moves) locationUpdates = 'dropped';
@@ -267,6 +291,13 @@ export function commitNavigationRoots(
           errors.push(...roots[index]!.prepared.rollback());
         }
         setCurrentRouteLocation(previousPathname, previousHref);
+        for (const previous of previousRegistrations) {
+          syncAppRegistrationLocation(
+            previous.app,
+            previous.pathname,
+            previous.href
+          );
+        }
         setCurrentAuth(previousAuth, 'spa');
         try {
           restoreHistory?.();
@@ -317,7 +348,7 @@ export function commitNavigationRoots(
     // stays. Failures after a commit applied (a throwing ref) are reported, and
     // the navigation completes because the page did change.
     const committedFailures: unknown[] = [];
-    for (const root of roots) {
+    for (const [index, root] of roots.entries()) {
       // What a replaced page runs on its way out has no say in the location. A
       // page that stays also runs the cleanup of the parts it no longer shows.
       if (moves) {
@@ -325,7 +356,9 @@ export function commitNavigationRoots(
       }
       // The page on screen is the destination's from here on, so its own refs,
       // tasks and watches may change the location.
-      const result = root.prepared.publish(arrive);
+      const result = root.prepared.publish(() =>
+        arrive(root.target.app, index)
+      );
       if (result.aborted) {
         rollback();
         const failure = result.errors[0];
@@ -339,7 +372,6 @@ export function commitNavigationRoots(
         isRenderResult(root.target.resolved) &&
           isRouteErrorResult(root.target.resolved)
       );
-      syncAppRegistrationLocation(root.target.app, pathname, href);
       const app = root.target.app;
       renderedRevisions.set(app, getRenderedRevision(app) + 1);
     }
@@ -361,19 +393,24 @@ export function commitNavigationRoots(
     } catch (error) {
       reportUncaughtErrorLater(error);
     }
-    // A newer navigation from a ref or task owns the location, unless it
-    // failed: then this page stays on screen and still needs its URL.
+    // A newer navigation from a ref or task owns the location once it has
+    // shown its page or moved. Until then, and if it fails, this page is on
+    // screen and needs its URL.
     if (
       isStaleRouteRequest(requestId) &&
       (publications - publishedBefore !== roots.length ||
-        navigationState().pending ||
-        getCurrentHref() !== previousHref ||
+        getCurrentHref() !== href ||
         !hasCurrentNavigationOwners(targets))
     ) {
       return;
     }
     try {
-      updateHistory();
+      try {
+        updateHistory();
+      } catch (error) {
+        setCurrentRouteLocation(previousPathname, previousHref);
+        throw error;
+      }
       setCurrentRouteLocation(pathname, href);
       syncRegisteredRouteSnapshot();
       reconcileNavigationMetadata(targets);
@@ -393,13 +430,17 @@ export function commitNavigationRoots(
       updateScroll();
       // A navigation from a ref of an outer commit ends here before that one.
       locationUpdates = null;
-      for (const update of arrivals) update();
+      // An update now would cancel a newer navigation that is still resolving.
+      if (!navigationState().pending) {
+        for (const update of arrivals) update();
+      }
     } catch (error) {
       logger.error('[Askr] navigation failed:', error);
       throw error;
     }
   } finally {
     locationUpdates = outerLocationUpdates;
+    unwrittenHref = outerUnwrittenHref;
     for (const root of roots) root.prepared.complete();
   }
 }

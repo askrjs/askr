@@ -95,8 +95,11 @@ export function toDocumentUrl(href: string): string {
  * `//evil.example`, `/.//evil.example`) would otherwise turn an app path into
  * an open redirect.
  */
-export function parseNavigationTarget(path: string): URL {
-  return resolveNavigationUrl(path, parseTargetUrl('').href);
+export function parseNavigationTarget(
+  path: string,
+  base: string = parseTargetUrl('').href
+): URL {
+  return resolveNavigationUrl(path, base);
 }
 
 export function getRegisteredAppsSnapshot(): AppRegistration[] {
