@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Paint `AppleLogo` and `GitHubLogo` in the `color` prop, which had no visible effect. The other logos keep their brand colors. A value holding `;`, braces or a comment is ignored.
+- Paint `AppleLogo` and `GitHubLogo` in the `color` prop, which had no visible effect. The other logos keep their brand colors. A value that can't be a color, because it holds `;`, braces, a backslash, a comment or `url(...)`, is ignored.
 
 ## [0.8.0] - 2026-12-23
 
