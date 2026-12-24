@@ -535,7 +535,9 @@ and selection back; `blur` and `focus` listeners run. Hydration moves rows
 written directly in a `<table>` too, on a settled page as well: it keeps each
 server row and puts it where a client render does, so selectors such as
 `tbody tr` stop applying. Typed text, focus and selection stay, though a browser
-without `moveBefore` may run `blur` and `focus` listeners. A `tbody` you write
+without `moveBefore` may run `blur` and `focus` listeners. Custom elements in
+moved rows run `disconnectedCallback` and `connectedCallback`, also where the
+rows move with `moveBefore`. A `tbody` you write
 avoids all of this.
 
 In a `<table>`, give one kind of child from each value: rows, sections
@@ -1010,14 +1012,16 @@ No comment names the only writer of a `definePortal()` portal, so it does not
 wait. Once the root has hydrated, the boundaries that `deferBelowFold` marked are
 activated in document order until it has written. If none writes, the content is
 removed and reported. One that fails to activate stays dormant and the next is
-activated; an interaction with the content tries again. A `focus()` that such a
-boundary makes on its own elements while mounting, from a ref or a task, is
-undone, and so is the scroll it caused, since the boundary is not on screen. One
-it makes later, from a timer or a promise, is not.
+activated; an interaction with the content tries again. A `focus()` made while
+such a boundary mounts, from a ref or a task, also in its portal content, is
+undone, and so is the scroll it caused, since nothing of the boundary was asked
+for. One made later, from a microtask, a timer or a promise, is not.
 
 A boundary that fails to activate has no handlers, and neither has portal content
-waiting for it, so a form submitted there is sent by the browser, as before
-hydration. Give a form that must work then an `action` and a `method`.
+waiting for it. A click, key press or submit there that no boundary can be
+activated for does what the browser does without script: a link is followed, and
+a form is submitted with its submitter. Give a form that must work then an
+`action` and a `method`.
 
 Elements named by `skipSelectors` are never activated. Portal content that a
 writer in such an element may have written stays visible, but does not respond.

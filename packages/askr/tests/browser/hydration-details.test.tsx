@@ -221,11 +221,12 @@ test('finding the writer of a portal does not take the focus or the scroll', asy
   }
 });
 
-test('a focus() into the portal content of such a writer is kept', async () => {
+test('a ref in the portal content of such a writer does not take the focus', async () => {
   const Only = definePortal();
   const focus = (element: HTMLInputElement | null) => element?.focus();
   const page = () => (
     <main>
+      <input id="top" />
       <Only />
       <div style="height:3000px" />
       <footer>
@@ -240,11 +241,64 @@ test('a focus() into the portal content of such a writer is kept', async () => {
   delete (globalThis as Record<symbol, unknown>)[
     Symbol.for('__ASKR_EXECUTION_MODEL__')
   ];
+  const top = root.querySelector<HTMLInputElement>('#top')!;
+  top.focus();
   await hydrateSPA({
     root,
     registry: routeRegistryFromTable([{ path: '/', handler: page }]),
     hydrate: { deferBelowFold: true, verifyMarkup: false },
   });
 
-  expect(document.activeElement).toBe(root.querySelector('#portal'));
+  expect(root.querySelector('[data-skip-hydrate]')).toBeNull();
+  expect(document.activeElement).toBe(top);
+  expect(scrollY).toBe(0);
 });
+
+for (const [name, range, type] of [
+  ['selects all of a textarea', [0, 5], 'all'],
+  ['puts the caret in a masked input', [1, 1], 'mask'],
+] as const) {
+  test(`hydration keeps what a replayed handler sets: it ${name}`, async () => {
+    const page = () => {
+      const value = state('');
+      const Field = type === 'all' ? 'textarea' : 'input';
+      return (
+        <main>
+          <Field
+            value={value()}
+            onInput={(event: Event) =>
+              value.set((event.target as HTMLInputElement).value)
+            }
+          />
+          <button
+            onClick={() => {
+              const field = document.querySelector<HTMLInputElement>(
+                'main input, main textarea'
+              )!;
+              field.focus();
+              if (type === 'all') {
+                field.setSelectionRange(0, field.value.length);
+                return;
+              }
+              value.set(`(${field.value})`);
+              queueMicrotask(() => field.setSelectionRange(1, 1));
+            }}
+          >
+            go
+          </button>
+        </main>
+      );
+    };
+    const root = await beforeHydration(page, async (container) => {
+      const field =
+        container.querySelector<HTMLInputElement>('input, textarea')!;
+      field.focus();
+      await userEvent.keyboard('hello');
+      container.querySelector('button')!.click();
+    });
+    await new Promise((resolve) => setTimeout(resolve));
+
+    const field = root.querySelector<HTMLInputElement>('input, textarea')!;
+    expect([field.selectionStart, field.selectionEnd]).toEqual(range);
+  });
+}

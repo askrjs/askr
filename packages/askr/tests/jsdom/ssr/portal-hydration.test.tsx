@@ -1679,6 +1679,87 @@ describe('writers beside one that a streamed boundary still has to run', () => {
       errors.mockRestore();
     });
 
+    const Broken = () => {
+      if (client) throw new Error('broken');
+      return <p>ready</p>;
+    };
+
+    it('should try the next boundary again after one that fails', async () => {
+      let fails = false;
+      const Late = () => {
+        if (client && fails) throw new Error('not yet');
+        return <p>ready</p>;
+      };
+      const Page = () => (
+        <main>
+          <Only />
+          <footer class="below">
+            <Broken />
+          </footer>
+          <footer class="below">
+            <Late />
+            <Only.render>{field()}</Only.render>
+          </footer>
+        </main>
+      );
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      fails = true;
+      await hydrateBelow(Page);
+      fails = false;
+
+      button().click();
+      flushScheduler();
+
+      expect(clicks).toBe(1);
+      errors.mockRestore();
+    });
+
+    it.each(['a link', 'a submit button'])(
+      'should leave %s to the browser when its writer cannot be activated',
+      async (kind) => {
+        const Page = () => (
+          <main>
+            <Only />
+            <footer class="below">
+              <Broken />
+              <Only.render>
+                <form action="/send">
+                  <a id="link" href="#there">
+                    there
+                  </a>
+                  <button id="send">send</button>
+                </form>
+              </Only.render>
+            </footer>
+          </main>
+        );
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await hydrateBelow(Page);
+        let sent: SubmitEvent | undefined;
+        // Heard before the root hears it. jsdom then sends nothing anywhere.
+        const onSubmit = (event: Event) => {
+          sent = event as SubmitEvent;
+        };
+        window.addEventListener('submit', onSubmit, true);
+        const target = container.querySelector<HTMLElement>(
+          kind === 'a link' ? '#link' : '#send'
+        )!;
+        const click = new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+        });
+
+        if (kind === 'a link') expect(target.dispatchEvent(click)).toBe(true);
+        else {
+          target.click();
+          expect(sent?.submitter).toBe(target);
+          expect(sent?.defaultPrevented).toBe(false);
+        }
+        window.removeEventListener('submit', onSubmit, true);
+        errors.mockRestore();
+      }
+    );
+
     const toggles = (
       writers: (shown: () => Record<string, boolean>) => unknown
     ) => {

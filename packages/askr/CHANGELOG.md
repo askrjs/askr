@@ -58,6 +58,9 @@
 - Leave the focus and the scroll position alone when `deferBelowFold` activates a boundary at once to find the only writer of a `definePortal()` portal. A `focus()` in such a boundary, from a ref or a task, scrolled the page to it.
 - Hydrate many portal writers faster. Each one searched the server's parts for its own, which grew with the square of their number.
 - Build portal content anew during hydration when the browser has other writers than the server, instead of giving one writer the text typed into another's field.
+- Hydrate many small tables with rows written in them in time proportional to their number.
+- Keep the selection that a handler sets when its interaction is replayed after hydration.
+- Leave links and forms to the browser when no deferred boundary can be activated for them, and try the next boundary when one fails.
 
 ## 0.8.0 - 2026-12-23
 

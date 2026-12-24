@@ -301,6 +301,13 @@ function holdFor(root: Node, node: ComponentNode): void {
   holders.set(root, hosts.add(node));
 }
 
+/** Where the hosts under `root` show content of writers that wait. */
+export function heldContainers(root: Node): Element[] {
+  return Array.from(holders.get(root) ?? []).flatMap(
+    (node) => (node.deferredHydration?.container as Element) ?? []
+  );
+}
+
 /**
  * A boundary under `root` was activated or unmounted: the hosts render again,
  * and drop what no writer can come for.

@@ -50,6 +50,7 @@ export {
   dormantHostFor,
   settleHeldContent,
   awaitsWriter,
+  heldContainers,
   hydrateDeferredComponent,
   isHydratingRender,
 } from './node-hydration';
