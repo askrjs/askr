@@ -14,6 +14,8 @@
 - Darken the text of a hovered or focused destructive dropdown item so that it
   reaches 4.5:1 in the light theme. A theme copied from the template keeps the
   old `overlays/dropdown.css` rule until you change it.
+- Point the `MenubarSubTrigger` chevron to the side where the submenu opens in
+  right-to-left text; it pointed up. Copied theme templates need the same rule.
 - Publish generated layout styles faster when a page uses many different values.
 
 ## 0.8.0 - 2026-12-23

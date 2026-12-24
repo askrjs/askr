@@ -135,9 +135,21 @@ export function Tooltip(props: TooltipProps) {
     focusEntry.adoptTrigger = false;
   };
 
-  task(() => () => releaseFocusAdoption());
+  const closeTimer = state<{
+    id: ReturnType<typeof setTimeout> | undefined;
+  }>({ id: undefined })();
+  const cancelClose = () => {
+    clearTimeout(closeTimer.id);
+    closeTimer.id = undefined;
+  };
+
+  task(() => () => {
+    cancelClose();
+    releaseFocusAdoption();
+  });
 
   const updateOpen = (nextOpen: boolean) => {
+    cancelClose();
     if (!nextOpen && focusEntry.adoptTrigger) {
       return;
     }
@@ -154,6 +166,22 @@ export function Tooltip(props: TooltipProps) {
         syncOverlayPosition(overlayIdentity, tooltipId, contentPosition);
       }
     });
+  };
+
+  // Long enough for the pointer to cross the gap onto the content.
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.id = setTimeout(() => {
+      closeTimer.id = undefined;
+      const trigger = overlayNodes.trigger;
+      if (
+        trigger?.matches(':focus-visible') ||
+        trigger?.querySelector(':focus-visible')
+      ) {
+        return;
+      }
+      updateOpen(false);
+    }, 100);
   };
 
   const withCommittedIdSync = (
@@ -197,6 +225,9 @@ export function Tooltip(props: TooltipProps) {
       releaseTriggerAdoption();
     },
     releaseFocusAdoption,
+    scheduleClose,
+    cancelClose,
+    getContentNode: () => overlayNodes.content,
     getTriggerNode: () => overlayNodes.trigger,
     contentId,
     ssrContent: withCommittedIdSync(ssrContent),

@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a `MenubarSubContent` opens beside its trigger, to the right, or
+  to the left in right-to-left text, instead of below it over the rest of the
+  parent menu. Pass `side="bottom"` to keep the old placement.
+
+### Fixed
+
+- `RadioGroup` arrows follow `dir` set on the group itself.
+- Form controls inside a shadow root now reset with their form.
+- Closing a dialog opened from a `Dropdown` or `Menubar` item returns focus to the
+  menu's trigger instead of dropping it on the page.
+- Menus and overlays inside a shadow root return focus to the element that had it,
+  such as a submenu trigger.
+- `RadioGroup` arrows move from the focused radio, so a parent that refuses or
+  delays a selection no longer traps them next to the selected one.
+- A required `Switch` that is off now takes focus and shows the browser's
+  message when its form is submitted, instead of blocking silently. The
+  focus goes to the switch, and once mounted its submission input is invisible
+  rather than `hidden`.
+- A form that cancels its reset no longer resets `Checkbox`, `Switch`,
+  `RadioGroup`, `Select` or `Slider`.
+- A `Tooltip` stays open while the pointer is on its content, and while its
+  trigger has keyboard focus. It now closes 100 ms after the pointer leaves.
+- `Escape` that cancels an input method composition no longer closes a dialog,
+  popover or other overlay.
+- `HoverCard` no longer keeps memory for each of its renders.
+- In an open `Menubar` menu, the horizontal arrows move to the adjacent menu.
+- Moving the pointer diagonally into a `Menubar` submenu no longer switches to
+  another submenu on the way, and resting on a sibling item closes it and focuses
+  that item.
+- Removing the focused item of a `Menu`, `Dropdown` or `Menubar` menu moves focus
+  to the next item instead of dropping it on the page. When a virtualized row is
+  only scrolled out of view, the menu takes the focus instead, and the next
+  arrow key goes on from that row.
+- Closing an overlay from code no longer moves focus to its trigger when focus is
+  elsewhere on the page.
+- A dialog with nothing focusable now focuses its `role="dialog"` element, so
+  that it is announced, instead of a wrapper outside it.
+- `HoverCard` content inside a modal dialog can be reached with the keyboard when
+  an `OverlayHost` renders it outside the dialog.
+- A `<summary>` is focusable, so it can be reached with `Tab` inside a modal
+  dialog, and nothing inside a closed `<details>` is.
+- Opening a dialog and pressing `Tab` in it no longer computes the style of every
+  element it contains.
+- A controlled `Collapsible` that opens after the user has moved on no longer
+  pulls focus back to its trigger.
+
 ## [0.8.0] - 2026-12-23
 
 ### Fixed

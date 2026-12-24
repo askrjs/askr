@@ -14,6 +14,7 @@ export {
   isHTMLElement,
   isFocusable,
   focusFirstDescendant,
+  focusScopeContent,
   focusLastDescendant,
   getFocusableElements,
   getTabbableElements,
@@ -36,4 +37,7 @@ export {
   restorePendingCollectionItemFocus,
 } from './focus/composite';
 
-export { repairFocusForDisabledItem } from './focus/repair';
+export {
+  repairFocusForDisabledItem,
+  repairFocusForRemovedItem,
+} from './focus/repair';

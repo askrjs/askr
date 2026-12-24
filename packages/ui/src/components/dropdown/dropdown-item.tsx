@@ -13,6 +13,7 @@ import { rovingFocus } from '../_internal/roving-focus';
 import {
   compositeItemFocusProps,
   repairFocusForDisabledItem,
+  repairFocusForRemovedItem,
 } from '../_internal/focus';
 import {
   getMenuCollection,
@@ -128,6 +129,7 @@ export function DropdownItem(
   };
   const registrationOwner = {};
   const setNode = (node: HTMLElement | null) => {
+    const previousNode = focusNode.current;
     focusNode.current = node;
     const virtualPlacement =
       scopedVirtualPlacement ??
@@ -151,6 +153,16 @@ export function DropdownItem(
       registrationOwner,
       virtualPlacement ? undefined : orderHandle
     );
+    if (!node && previousNode) {
+      repairFocusForRemovedItem({
+        collection,
+        index: resolvedIndex,
+        setSize: virtualPlacement?.setSize ?? placement.setSize,
+        loop: true,
+        node: previousNode,
+        setCurrentIndex: root.setCurrentIndex,
+      });
+    }
     root.restoreItemFocus(resolvedIndex, node);
     repairFocusForDisabledItem({
       collection,

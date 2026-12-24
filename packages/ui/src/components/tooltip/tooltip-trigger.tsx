@@ -39,7 +39,7 @@ export function TooltipTrigger(
       root.setOpen(true);
     },
     onLeave: () => {
-      root.setOpen(false);
+      root.scheduleClose();
     },
   });
   const setNode = (node: HTMLElement | null) => {
@@ -80,6 +80,8 @@ export function TooltipTrigger(
           return;
         }
         root.releaseFocusAdoption();
+        // A pointer on the content, such as one selecting its text, keeps it.
+        if (root.getContentNode()?.matches(':hover')) return;
         root.setOpen(false);
       });
     },

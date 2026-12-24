@@ -3,6 +3,7 @@ import { cspNonce, getSignal, state } from '@askrjs/askr';
 import { watch } from '@askrjs/askr/resources';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
 import { getActiveElement } from '../_internal/focus';
+import { focusBranchOwners } from '../_internal/focus/branch';
 import {
   captureOverlayNonce,
   clearOverlayPosition,
@@ -63,6 +64,7 @@ export function HoverCard(props: HoverCardProps) {
     restoreFrame: null as number | null,
     restoreWindow: null as Window | null,
     restoreGeneration: 0,
+    cleanupBound: false,
   })();
   const pointerEntry = state({
     document: null as Document | null,
@@ -139,17 +141,22 @@ export function HoverCard(props: HoverCardProps) {
     clearOpenTimer();
     clearCloseTimer();
   };
-  cleanupSignal.addEventListener(
-    'abort',
-    () => {
-      clearTimers();
-      clearOverlayPosition(overlayIdentity);
-      if (focusEntry.restoreFrame !== null) {
-        focusEntry.restoreWindow?.cancelAnimationFrame(focusEntry.restoreFrame);
-      }
-    },
-    { once: true }
-  );
+  if (!focusEntry.cleanupBound) {
+    focusEntry.cleanupBound = true;
+    cleanupSignal.addEventListener(
+      'abort',
+      () => {
+        clearTimers();
+        clearOverlayPosition(overlayIdentity);
+        if (focusEntry.restoreFrame !== null) {
+          focusEntry.restoreWindow?.cancelAnimationFrame(
+            focusEntry.restoreFrame
+          );
+        }
+      },
+      { once: true }
+    );
+  }
 
   const withCommittedIdSync = (
     registration: SsrIdRegistration
@@ -248,6 +255,7 @@ export function HoverCard(props: HoverCardProps) {
       registerOverlayNode(overlayIdentity, 'content', node, contentNodeOwner);
       if (node && overlayNodes.content === node)
         associations.label = automaticLabel;
+      if (node) focusBranchOwners.set(node, () => overlayNodes.trigger);
       syncAssociations(node === null);
     },
     getTriggerNode: () => overlayNodes.trigger,

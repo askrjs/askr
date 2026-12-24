@@ -213,7 +213,12 @@ function getLayerEntry(identity: object): LayerEntry {
         return;
       }
 
-      if (event.key !== 'Escape') {
+      // Escape that cancels an input composition belongs to the input method.
+      if (
+        event.key !== 'Escape' ||
+        event.isComposing ||
+        event.keyCode === 229
+      ) {
         return;
       }
 

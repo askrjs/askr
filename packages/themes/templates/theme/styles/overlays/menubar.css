@@ -177,6 +177,11 @@
   transform: rotate(45deg);
 }
 
+/* The logical borders mirror the corner, so the turn has to mirror too. */
+:where([data-slot="menubar-sub-trigger"]:dir(rtl))::after {
+  transform: rotate(-45deg);
+}
+
 :where([data-slot="menubar-label"]) {
   padding: 0 var(--ak-density-control-padding-x-sm);
   color: var(--ak-color-text-muted);

@@ -4,13 +4,13 @@ import { state } from '@askrjs/askr';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import { mergeComponentProps } from '../_internal/component-props';
 import {
-  getActiveElement,
   isHTMLElement,
   isFocusable,
-  focusFirstDescendant,
+  focusScopeContent,
   getTabbableElements,
   markKeyboardModality,
 } from '../_internal/focus';
+import { focusBranchOwners } from '../_internal/focus/branch';
 import { resolveCompoundId } from '../_internal/id';
 import type {
   FocusScopeAsChildProps,
@@ -20,6 +20,8 @@ import type {
 type ScopeEntry = {
   node: HTMLElement | null;
   previousFocused: HTMLElement | null;
+  /** Where `previousFocused` came from, for when it is gone by the close. */
+  previousOwner: HTMLElement | null;
   pendingDetachedNode: HTMLElement | null;
   trapped: boolean;
   inactive: boolean;
@@ -55,32 +57,94 @@ function isTopTrappedScope(scope: ScopeEntry): boolean {
   return true;
 }
 
+/** Follows focus into shadow roots, where the document only reports the host. */
+function getDeepActiveElement(ownerDocument: Document): HTMLElement | null {
+  let active = ownerDocument.activeElement;
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return isHTMLElement(active) ? active : null;
+}
+
+function rememberPreviousFocus(scope: ScopeEntry, node: HTMLElement): void {
+  const active = getDeepActiveElement(node.ownerDocument);
+  scope.previousFocused = active;
+  // Read now: the menu item that opened a dialog is gone by the time it closes,
+  // and so is the record of which trigger its menu came from.
+  scope.previousOwner = active ? readFocusOwner(active) : null;
+}
+
+function composedContains(node: Node, target: Node): boolean {
+  let current: Node | null = target;
+  while (current) {
+    if (node.contains(current)) return true;
+    current = (current.getRootNode() as Partial<ShadowRoot>).host ?? null;
+  }
+  return false;
+}
+
+/** Whether focus has moved somewhere the closing scope has no claim on. */
+function hasFocusMovedAway(scope: ScopeEntry, node: HTMLElement): boolean {
+  const ownerDocument = node.ownerDocument;
+  const active = getDeepActiveElement(ownerDocument);
+  return (
+    active !== null &&
+    active !== ownerDocument.body &&
+    active !== ownerDocument.documentElement &&
+    !composedContains(node, active) &&
+    !isInsideDescendantScope(scope, active, node)
+  );
+}
+
+/** The element that the nearest scope or branch around `target` came from. */
+function readFocusOwner(target: HTMLElement): HTMLElement | null {
+  for (let node: HTMLElement | null = target; node; node = node.parentElement) {
+    const branchOwner = focusBranchOwners.get(node);
+    if (branchOwner) return branchOwner();
+    const scope = focusScopeEntries.get(node);
+    if (scope) return scope.previousFocused;
+  }
+  return null;
+}
+
 function isInsideDescendantScope(
   scope: ScopeEntry,
-  target: HTMLElement
+  target: HTMLElement,
+  node = scope.node
 ): boolean {
-  const scopeNode = target.closest<HTMLElement>('[data-focus-scope="true"]');
-  let targetScope = scopeNode ? focusScopeEntries.get(scopeNode) : undefined;
-  const visited = new Set<ScopeEntry>();
+  const visited = new Set<HTMLElement>();
+  let owner = readFocusOwner(target);
 
-  while (targetScope && !visited.has(targetScope)) {
-    visited.add(targetScope);
-    if (
-      targetScope.previousFocused &&
-      scope.node?.contains(targetScope.previousFocused)
-    ) {
-      return true;
-    }
-    const previousScopeNode =
-      targetScope.previousFocused?.closest<HTMLElement>(
-        '[data-focus-scope="true"]'
-      ) ?? null;
-    targetScope = previousScopeNode
-      ? focusScopeEntries.get(previousScopeNode)
-      : undefined;
+  while (owner && !visited.has(owner)) {
+    visited.add(owner);
+    if (node?.contains(owner)) return true;
+    owner = readFocusOwner(owner);
   }
 
   return false;
+}
+
+/**
+ * A menu item that opens a dialog leaves with its menu before the dialog can
+ * record where focus came from. The closing menu passes its trigger on.
+ */
+function handOverFocusOrigin(closing: ScopeEntry, origin: HTMLElement): void {
+  for (
+    let node = getDeepActiveElement(origin.ownerDocument);
+    node;
+    node = node.parentElement
+  ) {
+    const scope = focusScopeEntries.get(node);
+    if (!scope) continue;
+    const previous = scope.previousFocused;
+    if (
+      scope !== closing &&
+      (!previous?.isConnected || previous === previous.ownerDocument.body)
+    ) {
+      scope.previousOwner = origin;
+    }
+    return;
+  }
 }
 
 /**
@@ -109,23 +173,31 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
   const scopeEntry = state<ScopeEntry>({
     node: null,
     previousFocused: null,
+    previousOwner: null,
     pendingDetachedNode: null,
     trapped: false,
     inactive: true,
   })();
   const childRef = asChild ? readFocusScopeChildRef(children) : undefined;
 
-  const restore = () => {
+  const restore = (node: HTMLElement | null) => {
     if (!restoreFocus) return;
     const explicitTarget =
       typeof restoreFocusTarget === 'function'
         ? restoreFocusTarget()
         : restoreFocusTarget;
-    const target = explicitTarget ?? scopeEntry.previousFocused;
+    let target = explicitTarget ?? scopeEntry.previousFocused;
+    if (!target?.isConnected || target === target.ownerDocument.body) {
+      target = scopeEntry.previousOwner;
+    }
+    if (node && hasFocusMovedAway(scopeEntry, node)) {
+      if (target?.isConnected) handOverFocusOrigin(scopeEntry, target);
+      return;
+    }
     if (
       target?.isConnected &&
       !target.hasAttribute('disabled') &&
-      target.ownerDocument.activeElement !== target
+      getDeepActiveElement(target.ownerDocument) !== target
     )
       target.focus();
   };
@@ -149,15 +221,14 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
       if (trapped && !trappedScopes.has(scopeEntry))
         trappedScopes.set(scopeEntry, ++nextScopeOrder);
       if (!trapped) trappedScopes.delete(scopeEntry);
-      if (becameTrapped)
-        scopeEntry.previousFocused = getActiveElement(node.ownerDocument);
+      if (becameTrapped) rememberPreviousFocus(scopeEntry, node);
       const pendingDetachedNode = scopeEntry.pendingDetachedNode;
       scopeEntry.pendingDetachedNode = null;
       scopeEntry.node = node;
       focusScopeEntries.set(node, scopeEntry);
 
       // An inert retained scope relinquishes focus before visual removal.
-      if (closing) restore();
+      if (closing) restore(node);
       if (inactive) return;
       if (pendingDetachedNode && !reopening) {
         if (
@@ -165,14 +236,12 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
           pendingDetachedNode !== node &&
           !node.contains(node.ownerDocument.activeElement)
         ) {
-          if (!focusFirstDescendant(node)) {
-            node.focus();
-          }
+          focusScopeContent(node);
         }
         return;
       }
 
-      scopeEntry.previousFocused = getActiveElement(node.ownerDocument);
+      rememberPreviousFocus(scopeEntry, node);
 
       if (autoFocus) {
         const focus = () => {
@@ -182,7 +251,7 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
             node.contains(node.ownerDocument.activeElement)
           )
             return;
-          if (!focusFirstDescendant(node)) node.focus();
+          focusScopeContent(node);
         };
         // On reactivation the retained child's hidden and inert attributes
         // can still be pending when the outer ref is attached.
@@ -206,7 +275,7 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
       scopeEntry.pendingDetachedNode = null;
       trappedScopes.delete(scopeEntry);
       if (trappedScopes.size === 0) nextScopeOrder = 0;
-      if (!scopeEntry.inactive) restore();
+      if (!scopeEntry.inactive) restore(detachedNode);
     });
   };
 
@@ -233,14 +302,14 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
     if (focusableElements.length === 0) {
       if (trapped) {
         event.preventDefault();
-        node.focus();
+        focusScopeContent(node);
       }
       return;
     }
 
     const first = focusableElements[0];
     const last = focusableElements[focusableElements.length - 1];
-    const active = getActiveElement(node.ownerDocument);
+    const active = getDeepActiveElement(node.ownerDocument);
 
     if (event.shiftKey) {
       if (active === first || (trapped && active && !node.contains(active))) {
@@ -280,16 +349,14 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
         if (scopeEntry.node !== node || !isTopTrappedScope(scopeEntry)) {
           return;
         }
-        const active = getActiveElement(node.ownerDocument);
+        const active = getDeepActiveElement(node.ownerDocument);
         if (
           active &&
           (node.contains(active) || isInsideDescendantScope(scopeEntry, active))
         ) {
           return;
         }
-        if (!focusFirstDescendant(node)) {
-          node.focus();
-        }
+        focusScopeContent(node);
       });
       return;
     }
@@ -302,9 +369,7 @@ export function FocusScope(props: FocusScopeProps | FocusScopeAsChildProps) {
       return;
     }
 
-    if (!focusFirstDescendant(node)) {
-      node.focus();
-    }
+    focusScopeContent(node);
   };
 
   const refHandler =
