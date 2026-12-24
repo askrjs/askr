@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createAppleProvider } from "../src/providers/apple";
 import { InteractionRequiredError } from "../src/server";
 import type { ProviderSessionRecord, ProviderSessionStore } from "../src/server";
@@ -611,6 +611,28 @@ describe("Apple server preset", () => {
       await Promise.all(observed.map((operation) => operation.drain()));
     }
   });
+  it.each(["one process", "two processes"])(
+    "revokes the replacement token when logout meets an account check in %s",
+    async (processes) => {
+      const f = await appleFixture(provider(), { store: ownedStore().store });
+      const signed = await f.signIn();
+      f.setRotation(true);
+      f.advance(day);
+      const hold = f.holdRefresh();
+      const pending = observeSettlement(f.engine.resolve(f.appRequest(signed.cookie)));
+      try {
+        await boundedObservation(() => hold.entered);
+        const other = processes === "one process" ? f.engine : f.sibling();
+        await other.logout(f.appRequest(signed.cookie));
+      } finally {
+        hold.release();
+      }
+      await pending.drain();
+      await vi.waitFor(() =>
+        expect(f.requests.at(-1)!.fields.get("token")).toBe("APPLE_ROTATED_1"),
+      );
+    },
+  );
   it("revokes the current family after local retirement without a provider redirect", async () => {
     const f = await appleFixture(provider());
     const signed = await f.signIn();

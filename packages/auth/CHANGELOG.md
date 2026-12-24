@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Revoke the replacement refresh token when a session is signed out or expires while it is being
+  refreshed, for providers that support revocation. It was discarded but stayed valid at the
+  provider. Such a logout no longer cancels the refresh request at once; the request has ten more
+  seconds to answer.
+
 ## 0.8.0 - 2026-12-23
 
 ### Breaking changes
