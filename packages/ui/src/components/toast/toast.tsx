@@ -382,24 +382,27 @@ export function ToastHost(props: ToastHostProps) {
       ? generatedHostId()
       : resolveCompoundId('toast-host', id, children);
   const toastRegistrationsState = state<ToastRegistration[]>([]);
+  // Each row rendered between two registrations is one more pass over the
+  // viewport, and the scheduler stops at 50. Collect one update's toasts first.
+  const pendingToasts = state(new Map<string, ToastRegistration>())();
+  const listPendingToasts = () => {
+    const current = toastRegistrationsState();
+    const next = new Map(current.map((entry) => [entry.toastId, entry]));
+    for (const [toastId, registration] of pendingToasts) {
+      next.set(toastId, registration);
+    }
+    pendingToasts.clear();
+    const registrations = [...next.values()];
+    if (
+      registrations.length !== current.length ||
+      registrations.some((entry, index) => entry !== current[index])
+    ) {
+      toastRegistrationsState.set(registrations);
+    }
+  };
   const registerToast = (registration: ToastRegistration) => {
-    const currentRegistrations = toastRegistrationsState();
-    const currentRegistration = currentRegistrations.find(
-      (entry) => entry.toastId === registration.toastId
-    );
-
-    if (currentRegistration === registration) {
-      return;
-    }
-
-    const nextRegistrations = [...currentRegistrations];
-    if (currentRegistration) {
-      nextRegistrations[nextRegistrations.indexOf(currentRegistration)] =
-        registration;
-    } else {
-      nextRegistrations.push(registration);
-    }
-    toastRegistrationsState.set(nextRegistrations);
+    if (pendingToasts.size === 0) queueMicrotask(listPendingToasts);
+    pendingToasts.set(registration.toastId, registration);
   };
   const unregisterToast = (
     toastId: string,

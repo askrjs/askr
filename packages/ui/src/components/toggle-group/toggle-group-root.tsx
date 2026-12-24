@@ -10,8 +10,8 @@ import {
   type PendingCollectionFocus,
 } from '../_internal/focus';
 import {
-  getCompositeCollection,
   getCompositeCollectionItems,
+  ownCompositeCollection,
 } from '../_internal/composite';
 import {
   compositeItemCount,
@@ -56,7 +56,7 @@ export function ToggleGroup(props: ToggleGroupProps) {
     typeof id === 'string' ? id : undefined,
     children
   );
-  const collection = getCompositeCollection(groupId);
+  const collection = ownCompositeCollection(groupId);
   const itemsVersion = state(0);
   itemsVersion();
   const items = getCompositeCollectionItems(collection).map((item) => ({

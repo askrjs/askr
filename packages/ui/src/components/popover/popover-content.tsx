@@ -129,7 +129,7 @@ export function PopoverContent(
             // The trigger sits outside the content layer in the DOM, but a
             // pointer press on it is the popover's toggle action. Let its
             // click handler observe the current open state and close it.
-            if (root.isTriggerTarget(event.target)) {
+            if (root.isTriggerPress(event)) {
               event.preventDefault();
             }
           }}

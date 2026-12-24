@@ -34,7 +34,9 @@ export {
   compositeItemFocusProps,
   focusCollectionItemWithRestore,
   focusSelectedCollectionItem,
+  requestLastItemFocus,
   restorePendingCollectionItemFocus,
+  takeLastItemFocus,
 } from './focus/composite';
 
 export {

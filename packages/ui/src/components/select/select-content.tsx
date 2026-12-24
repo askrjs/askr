@@ -25,6 +25,7 @@ import {
   registerOverlayNode,
   syncOverlayPosition,
 } from '../_internal/overlay';
+import { keepTriggerPress } from '../_internal/trigger-press';
 import {
   createSelectRenderContext,
   readSelectRootContext,
@@ -247,16 +248,9 @@ export function SelectContent(
         restoreFocus
       >
         <DismissableLayer
-          onPointerDownOutside={(event) => {
-            const trigger = getOverlayNodes(root.overlayIdentity).trigger;
-            if (
-              trigger &&
-              event.target &&
-              'nodeType' in event.target &&
-              trigger.contains(event.target as Node)
-            )
-              event.preventDefault();
-          }}
+          onPointerDownOutside={(event) =>
+            keepTriggerPress(root.overlayIdentity, event)
+          }
           disabled={!root.open}
           onDismiss={() => {
             const trigger = overlayNodes.trigger;

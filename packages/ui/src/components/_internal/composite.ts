@@ -7,6 +7,7 @@ import {
   setCompositeOrderHandle,
   type CompositeOrderHandle,
 } from './composite-order';
+import { ownCollection, storedCollection } from './collection-owners';
 
 export type CompositeCollectionMetadata = {
   index: number;
@@ -105,19 +106,18 @@ function schedulePageOrder(
 }
 
 export function getCompositeCollection(id: string) {
-  const existing = compositeCollections.get(id);
+  return storedCollection(compositeCollections, id, () =>
+    createCollection<HTMLElement, CompositeCollectionMetadata>()
+  );
+}
 
-  if (existing) {
-    return existing;
-  }
-
-  const created = createCollection<HTMLElement, CompositeCollectionMetadata>();
-  compositeCollections.set(id, created);
-  return created;
+/** For a root that renders the collection but does not observe it. */
+export function ownCompositeCollection(id: string) {
+  return ownCollection(compositeCollections, id, getCompositeCollection(id));
 }
 
 export function observeCompositeCollection(id: string) {
-  const collection = getCompositeCollection(id);
+  const collection = ownCompositeCollection(id);
   const version = state(0);
   version();
   const signal = getSignal();

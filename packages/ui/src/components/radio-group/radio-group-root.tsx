@@ -10,6 +10,7 @@ import {
 import {
   getCompositeCollection,
   getCompositeCollectionItems,
+  ownCompositeCollection,
 } from '../_internal/composite';
 import {
   compositeItemCount,
@@ -62,7 +63,8 @@ function RadioGroupRootView(props: {
     rovingFocus({
       currentIndex: focused?.metadata.index ?? root.currentIndex,
       itemCount: Math.max(root.itemCount, 1),
-      orientation: root.orientation,
+      // As native radio buttons do, whatever the layout.
+      orientation: 'both',
       loop: root.loop,
       isDisabled: (index) => root.disabledIndexes.includes(index),
       onNavigate: (index) => {
@@ -119,7 +121,7 @@ export function RadioGroup(props: RadioGroupProps) {
     typeof id === 'string' ? id : undefined,
     children
   );
-  const collection = getCompositeCollection(groupId);
+  const collection = ownCompositeCollection(groupId);
   const itemsVersion = state(0);
   itemsVersion();
   const valueState = controllableState({
