@@ -148,3 +148,98 @@ describe('navigation from a ref of the arriving page', () => {
     }
   );
 });
+
+describe('history left by a ref that navigates on every mount', () => {
+  let container: HTMLElement;
+  let cleanup: () => void;
+  let target: string;
+  let options: Parameters<typeof navigate>[1];
+
+  beforeEach(() => {
+    ({ container, cleanup } = createTestContainer());
+    resetRouteState();
+    window.history.replaceState({}, '', '/');
+    options = undefined;
+  });
+
+  afterEach(() => cleanup());
+
+  async function start(speed: 'sync' | 'slow'): Promise<void> {
+    let visits = 0;
+    const slow = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { kind: 'allow' as const };
+    };
+    const policies = speed === 'slow' ? [slow] : [];
+    const registry = createRouteRegistry(() => {
+      route('/', () => <p>root</p>);
+      route('/b', () => <p>page-b</p>);
+      route(
+        '/a',
+        () => (
+          <p
+            ref={(element: unknown) => {
+              // Once is enough when the target is this page itself.
+              if (element && !(target === '/a' && visits++)) {
+                navigate(target, options);
+              }
+            }}
+          >
+            page-a
+          </p>
+        ),
+        // The first visit resolves as slowly as the second.
+        { policies: target === '/a' ? policies : [] }
+      );
+      route('/c', () => <p>page-c</p>, { policies });
+    });
+    await createSPA({ root: container, registry });
+    navigate('/b');
+    await settle();
+  }
+
+  async function back(): Promise<string> {
+    window.history.back();
+    await settle();
+    return address();
+  }
+
+  it.each(['sync', 'slow'] as const)(
+    'should go back past the page that forwards to a %s target',
+    async (speed) => {
+      target = '/c';
+      await start(speed);
+      navigate('/a');
+      await settle();
+      expect(address()).toBe('/c');
+
+      expect(await back()).toBe('/b');
+      expect(await back()).toBe('/');
+    }
+  );
+
+  it.each(['sync', 'slow'] as const)(
+    'should keep one entry for a %s page that opens itself again',
+    async (speed) => {
+      target = '/a';
+      await start(speed);
+      navigate('/a');
+      await settle();
+      expect(address()).toBe('/a');
+
+      expect(await back()).toBe('/b');
+    }
+  );
+
+  it('should push when that navigation asks to', async () => {
+    target = '/c';
+    options = { history: 'push' };
+    await start('slow');
+    navigate('/a');
+    await settle();
+
+    // Back shows /a, which pushes /c again, as asked.
+    expect(await back()).toBe('/c');
+    expect(container.textContent).toBe('page-c');
+  });
+});

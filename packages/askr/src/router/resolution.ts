@@ -815,7 +815,11 @@ export function resolveOwnedRouteRequest(
   return resolveRouteRequestInternal(target, options, assertCurrent);
 }
 
-/** Whether the redirects from `from`, such as a login page's, reach `page`. */
+/**
+ * Whether the redirects from `from`, such as a login page's, reach `page`. The
+ * browser drops its identity before it opens the login page, so this asks as
+ * an anonymous visitor.
+ */
 async function leadsBack(
   from: string,
   page: string,
@@ -830,7 +834,13 @@ async function leadsBack(
     try {
       result = await resolveRouteRequestInternal(
         next,
-        { ...options, load: false, prefetch: true, routeErrors: false },
+        {
+          ...options,
+          authContext: undefined,
+          load: false,
+          prefetch: true,
+          routeErrors: false,
+        },
         assertCurrent
       );
     } catch {

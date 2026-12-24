@@ -104,6 +104,21 @@ describe.each(Object.entries(places))(
       expect(select.value).toBe('a');
     });
 
+    test('should show its value again when an event is dispatched again', async () => {
+      const holder = await portal(create(), () => (
+        <input value="12" onChange={() => {}} />
+      ));
+      const input = holder.querySelector('input')!;
+      const View = input.ownerDocument.defaultView!.Event;
+      const event = new View('change', { bubbles: true });
+      for (const text of ['12x', '12y']) {
+        input.value = text;
+        input.dispatchEvent(event);
+        await tick();
+        expect(input.value).toBe('12');
+      }
+    });
+
     // The app has no root there to hear the event, so nothing refuses it.
     test('should keep text that no handler has heard', async () => {
       const heard: string[] = [];

@@ -34,7 +34,7 @@ const IDLE: NavigationState = Object.freeze({
 let snapshot: NavigationState = IDLE;
 let pendingRequest: number | null = null;
 let pendingTo: string | null = null;
-let pendingHistory: 'push' | 'replace' = 'replace';
+let pendingHistory: () => 'push' | 'replace' = () => 'replace';
 let blockedTo: string | null = null;
 const source = createSource();
 
@@ -60,7 +60,7 @@ onRouteRevalidationChange(publish);
 export function beginPendingNavigation(
   id: number,
   to: string,
-  history: 'push' | 'replace'
+  history: () => 'push' | 'replace'
 ): void {
   pendingHistory = history;
   pendingRequest = id;
@@ -75,7 +75,7 @@ export function beginPendingNavigation(
  */
 export function pendingNavigationHistory(to: string): 'push' | 'replace' {
   return pendingRequest !== null && pendingTo === to
-    ? pendingHistory
+    ? pendingHistory()
     : 'replace';
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { requireAnonymous } from '@askrjs/auth';
 import {
+  allow,
   createRouteRegistry,
   createSessionAuth,
   group,
@@ -161,6 +162,24 @@ describe.each([
   it('should redirect when the login page leads somewhere else', async () => {
     const registry = application({
       login: { auth: requireAnonymous() },
+    });
+
+    await expect(
+      render({ url: '/reports', registry, authContext: signedIn })
+    ).resolves.toMatchObject({
+      kind: 'redirect',
+      to: '/login?next=%2Freports',
+    });
+  });
+
+  it('should ask the login page what it shows an anonymous visitor', async () => {
+    const registry = application({
+      login: {
+        policies: [
+          (context) =>
+            context.auth.authenticated ? redirect('/reports') : allow(),
+        ],
+      },
     });
 
     await expect(

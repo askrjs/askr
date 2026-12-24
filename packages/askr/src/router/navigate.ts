@@ -22,6 +22,7 @@ import {
   applyPopStateFragmentChange,
   applyPopStateNavigationTargets,
   assertCloneableHistoryState,
+  getEntryHistoryMode,
   getNavigationHistoryMode,
   leaveUnrenderedEntry,
 } from './navigation-targets';
@@ -52,6 +53,7 @@ import {
 import { isFlushing as isRuntimeSchedulerExecuting } from '../core/reactive/scheduler';
 import {
   deferNavigationUntilCommitSettles,
+  getArrivingEntry,
   getArrivingHref,
 } from './navigation-commit';
 import {
@@ -216,6 +218,10 @@ export function navigateToPublicHref(
   const redirectState: NavigationRedirectState = {
     skipBlockers,
     confirmed,
+    startedBy:
+      options.history === undefined && options.replace === undefined
+        ? getArrivingEntry()
+        : null,
     redirects: 0,
     visited: new Set([
       `${initialTarget.pathname}${initialTarget.search}${initialTarget.hash}`,
@@ -278,7 +284,8 @@ function navigateWithRedirectState(
       return;
     }
   } else if (
-    href === (arriving === null ? currentHref : getWindowHref()) &&
+    arriving === null &&
+    href === currentHref &&
     options.history === undefined
   ) {
     // Re-resolving the current location replaces its entry rather than
@@ -299,7 +306,9 @@ function navigateWithRedirectState(
 
   if (isPromiseLike(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
-    beginPendingNavigation(request.id, href, getNavigationHistoryMode(options));
+    beginPendingNavigation(request.id, href, () =>
+      getEntryHistoryMode(options, redirectState)
+    );
     const resolving = Promise.resolve(resolvedTargets).then(
       (targets) => {
         endPendingNavigation(request.id);
@@ -467,7 +476,7 @@ function handlePopState(event: PopStateEvent): void {
 
   if (isPromiseLike<AppNavigationTarget[]>(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
-    beginPendingNavigation(request.id, href, 'replace');
+    beginPendingNavigation(request.id, href, () => 'replace');
     const resolving = Promise.resolve(resolvedTargets).then(
       (next) => {
         endPendingNavigation(request.id);

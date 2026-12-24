@@ -164,6 +164,8 @@ function settle(event: Event): void {
     if (reached && reached !== event) return;
     clearTimeout(timer);
     view?.removeEventListener(event.type, finish);
+    // The same event object may be dispatched again.
+    settling.delete(event);
     // Dispatched from inside a render or a batch, the state is not yet shown.
     if (hasPendingWork()) queueTask(() => write(el));
     else write(el);

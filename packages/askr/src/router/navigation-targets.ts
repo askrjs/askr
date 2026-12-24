@@ -139,6 +139,20 @@ export function getNavigationHistoryMode(
 }
 
 /**
+ * How a navigation writes history once it has resolved. One that an arriving
+ * page started replaces that page's entry, if the page got one meanwhile:
+ * otherwise Back would reopen the page, which would forward again.
+ */
+export function getEntryHistoryMode(
+  options: NavigateOptions,
+  redirectState: NavigationRedirectState
+): 'push' | 'replace' {
+  return redirectState.startedBy?.written
+    ? 'replace'
+    : getNavigationHistoryMode(options);
+}
+
+/**
  * A navigation ended without rendering. If it replaced a back or forward
  * navigation that had not rendered, the URL still names that entry: go back to
  * the rendered one.
@@ -224,7 +238,7 @@ export function applyNavigationTargets(
         ...options,
         history: requestsReplace(resolved)
           ? 'replace'
-          : getNavigationHistoryMode(options),
+          : getEntryHistoryMode(options, redirectState),
       },
       redirectState
     );
@@ -241,7 +255,10 @@ export function applyNavigationTargets(
       logger.warn(`No route found for path: ${path}`);
     }
     if (href !== getWindowHref()) {
-      loadDocument(toDocumentUrl(href), getNavigationHistoryMode(options));
+      loadDocument(
+        toDocumentUrl(href),
+        getEntryHistoryMode(options, redirectState)
+      );
     }
     return;
   }
@@ -270,11 +287,14 @@ export function applyNavigationTargets(
         matchedTargets,
         locationState,
         () => {
-          // A redirect back to the current page must not stack a duplicate.
-          const historyMode =
-            redirectState.redirects > 0 && href === previousHref
-              ? 'replace'
-              : getNavigationHistoryMode(options);
+          // A redirect back to the current page must not stack a duplicate,
+          // nor must opening the address that is showing by now.
+          const repeats =
+            (redirectState.redirects > 0 && href === previousHref) ||
+            (options.history === undefined && href === getWindowHref());
+          const historyMode = repeats
+            ? 'replace'
+            : getEntryHistoryMode(options, redirectState);
           const historyIndex = nextHistoryIndex(historyMode);
           window.history[
             historyMode === 'replace' ? 'replaceState' : 'pushState'

@@ -44,6 +44,7 @@ import {
   hasCurrentNavigationOwners,
   isRenderResult,
   type AppNavigationTarget,
+  type ArrivingEntry,
 } from './navigation-types';
 
 const EMPTY_ROUTE_META: Readonly<RouteMeta> = Object.freeze({});
@@ -60,6 +61,13 @@ let locationUpdates: Array<() => void> | 'dropped' | null = null;
 
 /** The href of the page on screen while the URL has still to be written. */
 let unwrittenHref: string | null = null;
+
+/** Set while the work of an arriving page runs. */
+let arrivingEntry: ArrivingEntry | null = null;
+
+export function getArrivingEntry(): ArrivingEntry | null {
+  return arrivingEntry;
+}
 
 /**
  * The href that the arriving page's navigations start from, while its URL is
@@ -261,6 +269,8 @@ export function commitNavigationRoots(
   const arrivals: Array<() => void> = [];
   const outerLocationUpdates = locationUpdates;
   const outerUnwrittenHref = unwrittenHref;
+  const outerArrivingEntry = arrivingEntry;
+  const entry: ArrivingEntry = { written: false };
   const publishedBefore = publications;
   const previousRegistrations = targets.map(({ app }) => ({
     app,
@@ -273,6 +283,7 @@ export function commitNavigationRoots(
     if (isLocated || moves) setTraversalUnrendered(false);
     locationUpdates = moves && !isLocated ? arrivals : null;
     unwrittenHref = href;
+    arrivingEntry = moves ? entry : null;
     // A ref of an earlier root may have navigated already.
     if (publications - publishedBefore !== index) return;
     if (index === 0) setCurrentRouteLocation(pathname, href);
@@ -411,6 +422,10 @@ export function commitNavigationRoots(
         setCurrentRouteLocation(previousPathname, previousHref);
         throw error;
       }
+      // What the page started and is still resolving replaces this entry; what
+      // starts from here on is an ordinary navigation.
+      entry.written = true;
+      arrivingEntry = outerArrivingEntry;
       setCurrentRouteLocation(pathname, href);
       syncRegisteredRouteSnapshot();
       reconcileNavigationMetadata(targets);
@@ -441,6 +456,7 @@ export function commitNavigationRoots(
   } finally {
     locationUpdates = outerLocationUpdates;
     unwrittenHref = outerUnwrittenHref;
+    arrivingEntry = outerArrivingEntry;
     for (const root of roots) root.prepared.complete();
   }
 }
