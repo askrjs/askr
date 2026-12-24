@@ -120,4 +120,55 @@ describe('Toast shown with an id already in use', () => {
 
     expect(titles()).toEqual([]);
   });
+
+  it('should leave the row to the newer toast when the older one renders', async () => {
+    const Ordered = () => {
+      const second = state(false);
+      const count = state(0);
+      return (
+        <>
+          <button id="show" onClick={() => second.set(true)}>
+            Show
+          </button>
+          <button id="bump" onClick={() => count.set(count() + 1)}>
+            Bump
+          </button>
+          {second() ? (
+            <Toast key="newer" id="a">
+              <ToastTitle>{`newer ${count()}`}</ToastTitle>
+            </Toast>
+          ) : null}
+          <Toast key="older" id="a">
+            <ToastTitle>{`older ${count()}`}</ToastTitle>
+          </Toast>
+        </>
+      );
+    };
+    container = mount(
+      <ToastHost duration={Infinity}>
+        <ToastViewport />
+        <Ordered />
+      </ToastHost>
+    );
+    await settle();
+
+    await click('#show');
+    expect(titles()).toEqual(['newer 0']);
+
+    await click('#bump');
+    expect(titles()).toEqual(['newer 1']);
+  });
+
+  it('should keep a dismissed toast dismissed when its update is removed', async () => {
+    container = mount(<App />);
+    await settle();
+    await click('[data-toast-close="true"]');
+    await click('#show');
+
+    await click('#hide');
+    expect(titles()).toEqual([]);
+
+    await click('#show');
+    expect(titles()).toEqual(['second']);
+  });
 });
