@@ -148,3 +148,16 @@ test("does not replace a JSX import source chosen by the project", async () => {
   expect(report.diagnostics.map(({ ruleId }) => ruleId)).toContain("askr/framework-config");
   expect(report.appliedFixes).toEqual([]);
 });
+
+test.each([
+  ["/users/:id?", ["'/users'", "'/users/{id}'"]],
+  ["/users/:id?/posts", ["'/users/posts'", "'/users/{id}/posts'"]],
+  ["/:lang?", ["'/'", "'/{lang}'"]],
+  ["/files/:name.json", ["'/files/{name}'"]],
+])("says what to write instead of '%s'", async (pathname, expected) => {
+  const fixed = await fixTwice(`createRouteRegistry(() => route("${pathname}", View));`);
+  const remediation = fixed.report.diagnostics.find(
+    ({ ruleId }) => ruleId === "askr/route-path-syntax",
+  )?.remediation;
+  for (const text of expected) expect(remediation).toContain(text);
+});

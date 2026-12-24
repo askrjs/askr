@@ -72,3 +72,21 @@ export type Payload = { value: string };
     },
   );
 });
+
+describe("package.json with a byte-order mark", () => {
+  it("is read like any other", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-docs-bom-"));
+    try {
+      await fs.mkdir(path.join(root, "dist"));
+      await fs.writeFile(
+        path.join(root, "package.json"),
+        `\uFEFF${JSON.stringify({ name: "bom", exports: { ".": { types: "./dist/index.d.ts" } } })}`,
+      );
+      await fs.writeFile(path.join(root, "dist/index.d.ts"), "export declare const a: string;\n");
+      const result = await inspectDocs(root);
+      expect(result.snapshot.symbols.map((symbol) => symbol.name)).toEqual(["a"]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});

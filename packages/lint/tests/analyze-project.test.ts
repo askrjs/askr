@@ -296,3 +296,38 @@ it("preserves external changes made after fixes were prepared", async () => {
   ).rejects.toThrow("File changed before writing");
   expect(await fs.readFile(source, "utf8")).toBe(edited);
 });
+
+it("keeps CRLF line endings when splitting an import", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-lint-import-crlf-"));
+  roots.push(root);
+  await fs.writeFile(path.join(root, "package.json"), '{"name":"fixture"}\n');
+  const source = path.join(root, "view.ts");
+  await fs.writeFile(
+    source,
+    'import Askr, { For } from "@askrjs/askr";\r\nexport { Askr, For };\r\n',
+  );
+
+  await runAnalysis({ cwd: root, check: false });
+
+  expect(await fs.readFile(source, "utf8")).toBe(
+    'import Askr from "@askrjs/askr";\r\nimport { For } from "@askrjs/askr/control";\r\nexport { Askr, For };\r\n',
+  );
+});
+
+it("keeps CRLF line endings when configuring the JSX runtime", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "askr-lint-tsconfig-crlf-"));
+  roots.push(root);
+  await fs.writeFile(
+    path.join(root, "package.json"),
+    '{"name":"fixture","dependencies":{"@askrjs/askr":"*"}}\n',
+  );
+  const tsconfig = path.join(root, "tsconfig.json");
+  await fs.writeFile(tsconfig, '{\r\n  "include": ["view.tsx"]\r\n}\r\n');
+  await fs.writeFile(path.join(root, "view.tsx"), "export const View = () => <main />;\n");
+
+  await runAnalysis({ cwd: root, check: false });
+
+  const written = await fs.readFile(tsconfig, "utf8");
+  expect(written).toContain('"jsxImportSource": "@askrjs/askr"');
+  expect(written.split("\r\n").join("")).not.toContain("\n");
+});

@@ -810,7 +810,9 @@ async function addDatabase(
   }
   try {
     const manifestContent = await fs.readFile(manifestFile, "utf8");
-    const manifest = JSON.parse(manifestContent) as {
+    // Some editors save a byte-order mark. It is not JSON, but the file keeps it.
+    const bom = manifestContent.startsWith("\uFEFF") ? "\uFEFF" : "";
+    const manifest = JSON.parse(manifestContent.slice(bom.length)) as {
       dependencies?: Record<string, string>;
     };
     manifest.dependencies = {
@@ -876,7 +878,7 @@ async function addDatabase(
       },
       {
         filePath: manifestFile,
-        content: `${JSON.stringify(manifest, null, 2)}\n`,
+        content: `${bom}${JSON.stringify(manifest, null, 2)}\n`,
         expectedContent: manifestContent,
       },
     ]);

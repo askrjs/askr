@@ -465,18 +465,38 @@ function helpText(): string {
   ].join("\n");
 }
 
-async function prompt(question: string): Promise<string> {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
+/**
+ * Asks over one interface, so that answers which arrive before their question
+ * and a last line without a newline count. An answer is `null` when standard
+ * input is not a terminal and has ended. A person who cancels at a terminal
+ * leaves the question pending.
+ */
+function openPrompt() {
+  const input = process.stdin;
+  // An input that has already ended never closes an interface on it.
+  if (input.readableEnded && !input.isTTY) return { ask: async () => null, close() {} };
+  const rl = readline.createInterface({ input, output: process.stdout });
+  const lines = rl[Symbol.asyncIterator]();
+  let closed = false;
+  rl.once("close", () => (closed = true));
 
-  return new Promise((resolveAnswer) => {
-    rl.question(question, (answer) => {
-      rl.close();
-      resolveAnswer(answer);
-    });
-  });
+  return {
+    async ask(question: string): Promise<string | null> {
+      if (closed) process.stdout.write(question);
+      else {
+        rl.setPrompt(question);
+        rl.prompt();
+      }
+      const line = await lines.next();
+      if (!line.done) return line.value;
+      return input.isTTY ? new Promise<never>(() => {}) : null;
+    },
+    close: () => rl.close(),
+  };
+}
+
+function missingName(template: string): string {
+  return `The app name is missing and standard input ended without an answer. Run \`askr create ${template} <name>\`.`;
 }
 
 function detectPm(): PackageManager {
@@ -940,14 +960,19 @@ export async function runCreateCli(
   }
 
   if (!name) {
+    const prompt = openPrompt();
     if (!explicitTemplate) {
       io.log(`Available templates: ${TEMPLATE_ORDER.join(", ")}`);
       io.log("");
 
-      const selectedTemplate =
-        (await prompt(`Template type (${TEMPLATE_ORDER.join("/")}) [startkit]: `)).trim() ||
-        "startkit";
+      const answer = await prompt.ask(`Template type (${TEMPLATE_ORDER.join("/")}) [startkit]: `);
+      if (answer === null) {
+        io.error(missingName("[template]"));
+        return 1;
+      }
+      const selectedTemplate = answer.trim() || "startkit";
       if (!isTemplateType(selectedTemplate)) {
+        prompt.close();
         io.error("Invalid template type");
         return 1;
       }
@@ -959,7 +984,13 @@ export async function runCreateCli(
       };
     }
 
-    name = (await prompt("App name: ")).trim();
+    const answer = await prompt.ask("App name: ");
+    prompt.close();
+    if (answer === null) {
+      io.error(missingName(templateType));
+      return 1;
+    }
+    name = answer.trim();
   }
 
   if (!name) {
