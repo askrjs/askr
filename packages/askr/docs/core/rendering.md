@@ -986,13 +986,17 @@ content starts, so each writer adopts its own part. Default-portal content that
 a boundary wrote after the host rendered is streamed where the writer stands,
 and each `<Portal>` adopts its own, wherever that is in the root.
 
-In portal content a server element is kept only for an element that renders the
-same `id`, `name` and `type`, and for a checkbox or radio button the same
-`value`. Otherwise it is built anew, with a mismatch report where one is made
-at all, and what was typed into it is lost. Give every field in portal content
-an `id` or a `name` that the server and the browser agree on: such a field never
-shows what was typed into another. An attribute given as a function is not
-compared. Elements outside portals are matched by their place and tag alone.
+In portal content, the server's `<input>`, `<textarea>`, `<select>` or
+`contenteditable` element is kept only for one that renders the same `id`,
+`name` and `type`, and for a checkbox or radio button the same `value`, as the
+parser reads them from the server's markup. Otherwise it is built anew, with a
+mismatch report that shows those attributes where one is made at all, and what
+was typed or chosen in it is lost. Give every such field an `id` or a `name`
+that the server and the browser agree on: it then never takes what was typed
+into a field named differently. An attribute given as a function or an object is
+not compared. Other elements, such as a `<form>` around the fields or a custom
+element with a value of its own, are matched by their place and tag, as
+everything outside portals is, and their attributes are patched.
 
 Fields that nothing tells apart are matched by their writers, which have no
 names that the server and the browser share. Where the two render another number

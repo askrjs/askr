@@ -49,6 +49,7 @@ export function deferDormantHost(
     owner: ctx.owner,
     ns,
     options: ctx.hydrate?.cursor.options ?? DEFAULT_HYDRATION_OPTIONS,
+    portal: !!ctx.hydrate?.cursor.portal,
   };
   ctx.pass.op(() => {
     const previous = dormantHosts.get(adopted);
@@ -98,6 +99,7 @@ export function activateDormantHost(
   const dormant = node.dormant!;
   const el = node.el;
   const cursor = new HydrationCursor(null, undefined, dormant.options);
+  cursor.portal = dormant.portal;
   const ctx: RenderContext = {
     pass,
     owner: dormant.owner,

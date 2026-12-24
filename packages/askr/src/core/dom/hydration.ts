@@ -11,10 +11,6 @@
  * client never mentions stay on adopted elements (outside verify mode).
  */
 
-import {
-  isSkippedProp,
-  keepsFalseValue,
-} from '../../common/prop-classification';
 import type { Props } from '../../common/props';
 import {
   describeNode,
@@ -24,6 +20,12 @@ import {
   type SiblingPositions,
 } from '../../common/dom-path';
 import { ATTRIBUTE_PROP_PREFIX } from '../../common/dom-properties';
+import { getPublicAttributeName } from '../../common/attr-names';
+import {
+  booleanAttributeValue,
+  isSkippedProp,
+  keepsFalseValue,
+} from '../../common/prop-classification';
 import {
   isSSRPortalHydrationAnchor,
   isSSRPortalWriterAnchor,
@@ -127,7 +129,12 @@ export class HydrationCursor {
   }
 
   /** Report the server node at the cursor that the client does not render. */
-  private mismatch(container: Node, node: Node | null, expected: string): void {
+  private mismatch(
+    container: Node,
+    node: Node | null,
+    expected: string,
+    actual?: string
+  ): void {
     const { onMismatch, reported } = this.options;
     if (!onMismatch || !node || reported?.has(node)) return;
     reported?.add(node);
@@ -138,7 +145,7 @@ export class HydrationCursor {
         (this.positions ??= new WeakMap())
       ),
       expected,
-      actual: describeNode(node),
+      actual: actual ?? describeNode(node),
     });
   }
 
@@ -622,11 +629,13 @@ export class HydrationCursor {
     const el = node as Element;
     // Which writer wrote what is told by position, which misleads where the
     // browser has other writers. A field is not given to one it does not name.
-    if (
-      !isElementMatch(el, tag, namespace) ||
-      (this.portal && !isSameField(el, props))
-    ) {
+    if (!isElementMatch(el, tag, namespace)) {
       this.mismatch(container, node, `<${tag}>`);
+      return null;
+    }
+    const other = this.portal ? otherField(el, props) : null;
+    if (other) {
+      this.mismatch(container, node, other.expected, other.actual);
       return null;
     }
     this.advance(container, el);
@@ -678,25 +687,71 @@ function isElementMatch(
   return matchesTag && (el.namespaceURI ?? expectedNs) === expectedNs;
 }
 
+/** What holds text the user typed, or a choice they made. */
+function holdsUserState(el: Element): boolean {
+  const name = el.localName;
+  if (name === 'input' || name === 'textarea' || name === 'select') return true;
+  const editable = el.getAttribute('contenteditable');
+  return editable !== null && editable !== 'false';
+}
+
+/** An attribute value as it reads once the parser has had the markup. */
+function parsed(value: string): string {
+  return value.replace(/\r\n?/g, '\n').replace(/[\0\uD800-\uDFFF]/gu, '\uFFFD');
+}
+
 /**
- * Whether the attributes that tell fields apart are those `props` render. A
- * value that is read later cannot be compared.
+ * Attribute `name` as `props` have the server write it, or `null` when they
+ * write none; `undefined` for a value that is read later.
  */
-function isSameField(el: Element, props: Props): boolean {
-  const type = el.getAttribute('type');
-  const keys =
+function servedAttribute(
+  props: Props,
+  name: string
+): string | null | undefined {
+  for (const key in props) {
+    const written = getPublicAttributeName(key);
+    if (written.toLowerCase() !== name || isSkippedProp(key)) continue;
+    const value = props[key];
+    if (typeof value === 'function') return undefined;
+    if (typeof value === 'object' && value !== null) return undefined;
+    if (value === undefined || value === null) continue;
+    if (value === false && !keepsFalseValue(written)) continue;
+    return parsed(
+      value === true ? booleanAttributeValue(written) : String(value)
+    );
+  }
+  return null;
+}
+
+/**
+ * Where `el` is not the field `props` render: the attributes that tell fields
+ * apart, as both sides have them.
+ */
+function otherField(
+  el: Element,
+  props: Props
+): { expected: string; actual: string } | null {
+  if (!holdsUserState(el)) return null;
+  const type = (el as HTMLInputElement).type;
+  const names =
     type === 'radio' || type === 'checkbox'
       ? ['id', 'name', 'type', 'value']
       : ['id', 'name', 'type'];
-  return keys.every((key) => {
-    const value = props[key];
-    if (typeof value === 'function' || value === true) return true;
-    if (typeof value === 'object' && value !== null) return true;
-    const rendered = value === undefined || value === false ? null : value;
-    return (
-      el.getAttribute(key) === (rendered === null ? null : String(rendered))
-    );
-  });
+  let expected = '';
+  let actual = '';
+  for (const name of names) {
+    const want = servedAttribute(props, name);
+    const attribute = el.getAttribute(name);
+    const have = attribute === null ? null : parsed(attribute);
+    if (want === undefined || want === have) continue;
+    if (want !== null) expected += ` ${name}=${JSON.stringify(want)}`;
+    if (have !== null) actual += ` ${name}=${JSON.stringify(have)}`;
+  }
+  if (!expected && !actual) return null;
+  return {
+    expected: `<${el.localName}${expected}>`,
+    actual: `<${el.localName}${actual}>`,
+  };
 }
 
 /**
