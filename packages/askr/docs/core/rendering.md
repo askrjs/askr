@@ -986,16 +986,28 @@ content starts, so each writer adopts its own part. Default-portal content that
 a boundary wrote after the host rendered is streamed where the writer stands,
 and each `<Portal>` adopts its own, wherever that is in the root.
 
-Writers have no names that the server and the browser share, so content is kept
-only while both render the same writers. If they differ in number or order, it
-is built anew and typed text is lost: streamed content without a mismatch
-report, and at a host outside `Resolve` with one that names the server's. As many
-other writers in the same places cannot be told from the server's, and take their
-content. Named portals and `DefaultPortal.render()` under `Resolve` have no
-streamed content of their own: if the server rendered some at the host between
-two other writers, and the client has another number of them there, all of those
-are built anew, without a report. `verifyMarkup` still compares the page with a
-server render of the client's state.
+In portal content a server element is kept only for an element that renders the
+same `id`, `name` and `type`, and for a checkbox or radio button the same
+`value`. Otherwise it is built anew, with a mismatch report where one is made
+at all, and what was typed into it is lost. Give every field in portal content
+an `id` or a `name` that the server and the browser agree on: such a field never
+shows what was typed into another. An attribute given as a function is not
+compared. Elements outside portals are matched by their place and tag alone.
+
+Fields that nothing tells apart are matched by their writers, which have no
+names that the server and the browser share. Where the two render another number
+or order of writers, content is built anew: streamed content without a mismatch
+report, and at a host outside `Resolve` with one that names the server's. That
+does not catch every difference. A field without `id` and `name` can take the
+text of another writer's field when as many other writers stand in the same
+places, when a writer is in an element that only the browser renders or in a
+dormant boundary, when a portal's only writer is in another place, and when a
+`<Portal>` is replaced by `DefaultPortal.render()`. Named portals and
+`DefaultPortal.render()` under `Resolve` have no streamed content of their own:
+if the server rendered some at the host between two other writers, and the
+client has another number of them there, all of those are built anew, without a
+report. `verifyMarkup` still compares the page with a server render of the
+client's state.
 
 After a fully hydrated render, server portal content is removed if the client
 has no writer; `verifyMarkup` reports that difference. Content remains visible

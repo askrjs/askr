@@ -51,7 +51,7 @@ export function createHost(
   }
   const hydrate = ctx.hydrate;
   const adopted = hydrate
-    ? hydrate.cursor.claimElement(hydrate.container, tag, ns)
+    ? hydrate.cursor.claimElement(hydrate.container, tag, ns, props)
     : null;
   const el =
     adopted ??

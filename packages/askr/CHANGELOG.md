@@ -63,6 +63,9 @@
 - Leave links and forms to the browser when no deferred boundary can be activated for them, and try the next boundary when one fails.
 - Keep text composed with an input method from being duplicated when its field hydrates during the composition.
 - Keep the Enter that ends a composition in Safari from submitting a form when it is replayed after hydration.
+- Never give a field in portal content what was typed into another one with a different `id`, `name` or `type` when a page hydrates; the field is built anew.
+- Show each field once when writers below the fold change order between server and browser.
+- Press a button once with Space when its deferred boundary fails to activate on the key press and succeeds on release.
 
 ## 0.8.0 - 2026-12-23
 

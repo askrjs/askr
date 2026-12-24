@@ -81,6 +81,8 @@ export class HydrationCursor {
    * cursor of its own, so it does not see where siblings used to be.
    */
   private positions?: SiblingPositions;
+  /** Whether what this cursor claims is content of a portal's writers. */
+  portal = false;
   /** Whether this cursor claims inside a server range. */
   ranged = false;
   /** Where each writer's content stands, in a range the server split. */
@@ -323,6 +325,7 @@ export class HydrationCursor {
    * of that name there. Returns the names taken from this range.
    */
   assignParts(container: Node, writers: readonly PortalPart[]): Set<object> {
+    this.portal = true;
     const split = this.split;
     const assigned = new Map<number, HydrationCursor>();
     const taken = new Set<object>();
@@ -479,13 +482,15 @@ export class HydrationCursor {
   }
 
   private within(stopAt: Node | null): HydrationCursor {
-    return new HydrationCursor(
+    const cursor = new HydrationCursor(
       stopAt,
       this.successors,
       this.options,
       this.deferred,
       this.wrappers
     );
+    cursor.portal = this.portal;
+    return cursor;
   }
 
   /** `wanted` keeps the formatting whitespace a client text is looking for. */
@@ -598,7 +603,8 @@ export class HydrationCursor {
   claimElement(
     container: Node,
     tag: string,
-    namespace: string | null
+    namespace: string | null,
+    props: Props = {}
   ): Element | null {
     const planned = this.takePlanned(container);
     let node = this.peek(container);
@@ -614,7 +620,12 @@ export class HydrationCursor {
       return null;
     }
     const el = node as Element;
-    if (!isElementMatch(el, tag, namespace)) {
+    // Which writer wrote what is told by position, which misleads where the
+    // browser has other writers. A field is not given to one it does not name.
+    if (
+      !isElementMatch(el, tag, namespace) ||
+      (this.portal && !isSameField(el, props))
+    ) {
       this.mismatch(container, node, `<${tag}>`);
       return null;
     }
@@ -665,6 +676,27 @@ function isElementMatch(
       ? el.localName === tag.toLowerCase()
       : el.localName === tag;
   return matchesTag && (el.namespaceURI ?? expectedNs) === expectedNs;
+}
+
+/**
+ * Whether the attributes that tell fields apart are those `props` render. A
+ * value that is read later cannot be compared.
+ */
+function isSameField(el: Element, props: Props): boolean {
+  const type = el.getAttribute('type');
+  const keys =
+    type === 'radio' || type === 'checkbox'
+      ? ['id', 'name', 'type', 'value']
+      : ['id', 'name', 'type'];
+  return keys.every((key) => {
+    const value = props[key];
+    if (typeof value === 'function' || value === true) return true;
+    if (typeof value === 'object' && value !== null) return true;
+    const rendered = value === undefined || value === false ? null : value;
+    return (
+      el.getAttribute(key) === (rendered === null ? null : String(rendered))
+    );
+  });
 }
 
 /**

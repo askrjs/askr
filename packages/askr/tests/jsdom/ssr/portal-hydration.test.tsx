@@ -1634,6 +1634,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
           </main>
         );
         const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.stubGlobal('reportError', () => {});
         fails = true;
         await hydrateBelow(Page);
         const input = container.querySelector<HTMLInputElement>('#s')!;
@@ -1648,6 +1649,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
         expect(container.querySelector('#s')).toBe(input);
         expect(input.value).toBe('typed');
         errors.mockRestore();
+        vi.unstubAllGlobals();
       }
     );
 
@@ -1669,6 +1671,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
         </main>
       );
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal('reportError', () => {});
       fails = true;
       await hydrateBelow(Page);
 
@@ -1677,6 +1680,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
 
       expect(clicks).toBe(1);
       errors.mockRestore();
+      vi.unstubAllGlobals();
     });
 
     const Broken = () => {
@@ -1703,6 +1707,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
         </main>
       );
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal('reportError', () => {});
       fails = true;
       await hydrateBelow(Page);
       fails = false;
@@ -1712,6 +1717,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
 
       expect(clicks).toBe(1);
       errors.mockRestore();
+      vi.unstubAllGlobals();
     });
 
     it.each(['a link', 'a submit button'])(
@@ -1734,6 +1740,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
           </main>
         );
         const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.stubGlobal('reportError', () => {});
         await hydrateBelow(Page);
         let sent: SubmitEvent | undefined;
         // Heard before the root hears it. jsdom then sends nothing anywhere.
@@ -1757,6 +1764,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
         }
         window.removeEventListener('submit', onSubmit, true);
         errors.mockRestore();
+        vi.unstubAllGlobals();
       }
     );
 

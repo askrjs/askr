@@ -413,6 +413,8 @@ export function beginHydrationInteractionReplay(
   let onDeferredBoundariesDrained: (() => void) | undefined;
   const keyDefaults = createKeyDefaults(root);
   const carets = createCaretKeeper();
+  /** Where a Space went down that no boundary could be activated for. */
+  let browserPress: EventTarget | null = null;
 
   function isPermanentlySkipped(target: EventTarget): boolean {
     const element =
@@ -654,7 +656,12 @@ export function beginHydrationInteractionReplay(
       labeled.focus();
     }
     // An activated boundary submits the original event itself.
+    const space = isKey && event.key === ' ';
+    // The browser presses on release what it saw go down, and by then the
+    // click may reach handlers.
+    const released = space && event.type === 'keyup' && target === browserPress;
     const keeps =
+      released ||
       keepsNativeDefault(event, target) ||
       // Canceling these would keep a click from focusing its target.
       (isPress && !labeled) ||
@@ -675,6 +682,9 @@ export function beginHydrationInteractionReplay(
       return;
     }
     const answered = replayInteraction(interaction, true);
+    if (space) {
+      browserPress = event.type === 'keydown' && !answered ? target : null;
+    }
     carets.restore();
     // An immediately activated boundary can still cancel the native edit.
     if (interaction.event.defaultPrevented || (answered && !keeps)) {
