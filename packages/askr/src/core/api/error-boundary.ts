@@ -49,8 +49,9 @@ const recoveryHolds = new WeakMap<Owner, Set<() => void>>();
 const discarded = new WeakMap<Owner, Set<() => void>>();
 
 /**
- * Call `caught`, once for each catch that stands, if one of `boundaries` catches the error that is
- * discarding the current render. It does so before this task ends.
+ * Call `caught`, once for each catch that stands, if one of `boundaries`
+ * catches the error that is discarding the current render. It does so before
+ * this task ends.
  */
 export function onCaughtDiscard(
   boundaries: readonly ComponentInstance[],
