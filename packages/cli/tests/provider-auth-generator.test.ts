@@ -477,3 +477,267 @@ test("adds auth to starter files that have a byte-order mark, and keeps it", asy
     );
   }
 });
+
+async function editManifest(root: string, edit: (manifest: any) => void): Promise<void> {
+  const file = path.join(root, "package.json");
+  const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+  edit(manifest);
+  await fs.writeFile(file, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+const addGoogle = ["auth", "google", "--origin", "https://app.example", "--cwd"];
+
+test.each(["ssr", "full-stack", "spa", "startkit"])(
+  "adds auth to a %s project whose versions differ from this starter's, and keeps them",
+  async (template) => {
+    const root = await scaffold(template);
+    await editManifest(root, (manifest) => {
+      manifest.dependencies["@askrjs/askr"] = "^0.8.3";
+      manifest.dependencies["@askrjs/themes"] = "0.7.1";
+      manifest.dependencies.zod = "^4.0.0";
+      manifest.devDependencies["vite-plus"] = "1.9.0";
+      manifest.scripts.lint = "vp lint";
+      delete manifest.packageManager;
+    });
+    const output = capture();
+    expect(await runAddCli([...addGoogle, root], output.io)).toBe(0);
+    expect(output.errors).toEqual([]);
+    const manifest = JSON.parse((await contents(root))["package.json"]);
+    expect(manifest.dependencies).toMatchObject({
+      "@askrjs/askr": "^0.8.3",
+      "@askrjs/themes": "0.7.1",
+      zod: "^4.0.0",
+    });
+    for (const name of ["@askrjs/auth", "@askrjs/node", "@askrjs/server"])
+      expect(manifest.dependencies[name], name).toEqual(expect.any(String));
+    expect(manifest.devDependencies["vite-plus"]).toBe("1.9.0");
+    expect(manifest.scripts.lint).toBe("vp lint");
+    expect(manifest.scripts.preview).toBe("node dist/server/server.js");
+  },
+);
+
+test("keeps the range of an auth package that the project already depends on", async () => {
+  const root = await scaffold("startkit");
+  await editManifest(root, (manifest) => {
+    manifest.dependencies["@askrjs/auth"] = "0.8.2";
+  });
+  expect(await runAddCli([...addGoogle, root], capture().io)).toBe(0);
+  const manifest = JSON.parse((await contents(root))["package.json"]);
+  expect(manifest.dependencies["@askrjs/auth"]).toBe("0.8.2");
+});
+
+test.each(["build", "preview"])("refuses to replace a custom %s script", async (script) => {
+  const root = await scaffold("spa");
+  await editManifest(root, (manifest) => {
+    manifest.scripts[script] = "node my-own.js";
+  });
+  const before = await contents(root);
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(1);
+  expect(output.errors.join("\n")).toContain("package.json");
+  expect(output.errors.join("\n")).toContain(script);
+  expect(await contents(root)).toEqual(before);
+});
+
+test.each([
+  [
+    "src/features/session.ts",
+    'import { getSessionEmail } from "../lib/mock-data";\nexport const who = getSessionEmail();\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/features/session.ts",
+    'import { signIn as enter } from "../lib/mock-data.js";\nexport { enter };\n',
+    "signIn",
+  ],
+  [
+    "src/session.tsx",
+    'import * as data from "./lib/mock-data";\nexport const out = () => data.signOut();\n',
+    "signOut",
+  ],
+  [
+    "tests/session.test.ts",
+    'const { isAuthenticated } = await import("../src/lib/mock-data");\nisAuthenticated();\n',
+    "isAuthenticated",
+  ],
+  [
+    "src/features/coverage/who.ts",
+    'import { getSessionEmail } from "../../lib/mock-data";\nexport const who = getSessionEmail();\n',
+    "getSessionEmail",
+  ],
+  ["src/dist/who.ts", 'export { getSessionEmail } from "../lib/mock-data";\n', "getSessionEmail"],
+  [
+    "src/index-access.ts",
+    'import * as data from "./lib/mock-data";\nexport const who = data["getSessionEmail"]();\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/computed.ts",
+    'import * as data from "./lib/mock-data";\nexport const call = (key: keyof typeof data) => data[key];\n',
+    "could not determine",
+  ],
+  [
+    "src/re-export.ts",
+    'import * as data from "./lib/mock-data";\nexport { data };\n',
+    "could not determine",
+  ],
+  [
+    "src/passed.ts",
+    'import * as data from "./lib/mock-data";\nexport const all = Object.values(data);\n',
+    "could not determine",
+  ],
+  [
+    "src/subpath.ts",
+    'import { getSessionEmail } from "#lib/mock-data";\nexport const who = getSessionEmail();\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/type-query.ts",
+    'export type SignIn = typeof import("./lib/mock-data").signIn;\n',
+    "signIn",
+  ],
+  [
+    "tests/mocked.test.ts",
+    'import { vi } from "vite-plus/test";\nvi.mock("../src/lib/mock-data");\n',
+    "could not determine",
+  ],
+  ["src/lazy.ts", 'export const data = import("./lib/mock-data");\n', "could not determine"],
+  [
+    "src/exported.ts",
+    'export const data = await import("./lib/mock-data");\n',
+    "could not determine",
+  ],
+  [
+    "tests/import-mock.test.ts",
+    'import { vi } from "vite-plus/test";\nconst data = await vi.importMock("../src/lib/mock-data");\ndata.signIn();\n',
+    "could not determine",
+  ],
+  [
+    "tests/spy.test.ts",
+    'import { vi } from "vite-plus/test";\nconst data = await import("../src/lib/mock-data");\nvi.spyOn(data, "signIn");\n',
+    "signIn",
+  ],
+  [
+    "tests/partial.test.ts",
+    'import { vi } from "vite-plus/test";\nvi.mock("../src/lib/mock-data", async (original) => ({ ...(await original()) }));\n',
+    "could not determine",
+  ],
+  ["src/required.ts", 'export const data = require("./lib/mock-data");\n', "could not determine"],
+  ["src/data.ts", 'export * from "./lib/mock-data";\n', "signIn"],
+  ["src/alias.ts", 'export { signIn } from "@/lib/mock-data";\n', "signIn"],
+])("writes nothing when %s still uses a removed mock-data export", async (file, source, name) => {
+  const root = await scaffold("startkit");
+  await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+  await fs.writeFile(path.join(root, file), source);
+  const before = await contents(root);
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(1);
+  expect(output.errors.join("\n")).toContain(file);
+  expect(output.errors.join("\n")).toContain(name);
+  expect(await contents(root)).toEqual(before);
+});
+
+test("removes the demo session when other files only use mock-data exports that stay", async () => {
+  const root = await scaffold("startkit");
+  await fs.writeFile(
+    path.join(root, "src/own.ts"),
+    'import * as data from "./lib/mock-data";\nimport { appearanceMode } from "./lib/mock-data";\n// signIn is gone\nexport const mode = [data.appearanceMode(), appearanceMode()];\n',
+  );
+  await fs.writeFile(
+    path.join(root, "src/kept.ts"),
+    'import * as data from "./lib/mock-data";\nexport const mode: data.AppearanceMode = data["appearanceMode"]();\nexport type Next = typeof import("./lib/mock-data").nextAppearance;\nexport const lazy = async () => {\n  const { appearanceMode } = await import("./lib/mock-data");\n  return appearanceMode();\n};\n',
+  );
+  for (const directory of ["build", "coverage", "dist"]) {
+    await fs.mkdir(path.join(root, directory));
+    await fs.writeFile(
+      path.join(root, directory, "out.js"),
+      'import { signIn } from "../src/lib/mock-data";\n',
+    );
+  }
+  await fs.mkdir(path.join(root, "node_modules/x"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, "node_modules/x/index.ts"),
+    'import { signIn } from "../../src/lib/mock-data";\n',
+  );
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(0);
+  expect(output.errors).toEqual([]);
+});
+
+test("adds auth when package.json maps a name of its own to mock-data", async () => {
+  const root = await scaffold("startkit");
+  await editManifest(root, (manifest) => {
+    manifest.imports = { "#session": "./src/lib/mock-data.ts" };
+  });
+  await fs.writeFile(path.join(root, "src/own.ts"), 'export { signIn } from "#session";\n');
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(1);
+  expect(output.errors.join("\n")).toContain("src/own.ts");
+});
+
+test("keeps the indentation of package.json", async () => {
+  const root = await scaffold("spa");
+  const file = path.join(root, "package.json");
+  const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+  await fs.writeFile(file, `${JSON.stringify(manifest, null, "\t")}\n`);
+  expect(await runAddCli([...addGoogle, root], capture().io)).toBe(0);
+  const written = await fs.readFile(file, "utf8");
+  expect(written).toBe(`${JSON.stringify(JSON.parse(written), null, "\t")}\n`);
+});
+
+test.each([
+  ["0.5.2", "0.5"],
+  ["~0.5.2", "~0.5"],
+  ["^0.5.2 || ^0.8.0", "^0.5 || ^0.8"],
+  [">=0.5.2", ">=0.5"],
+])("gives the added packages every patch release of the askr range %s", async (askr, added) => {
+  const root = await scaffold("spa");
+  await editManifest(root, (manifest) => {
+    manifest.dependencies["@askrjs/askr"] = askr;
+  });
+  expect(await runAddCli([...addGoogle, root], capture().io)).toBe(0);
+  const { dependencies } = JSON.parse((await contents(root))["package.json"]);
+  expect(dependencies).toMatchObject({
+    "@askrjs/askr": askr,
+    "@askrjs/auth": added,
+    "@askrjs/node": added,
+    "@askrjs/server": added,
+  });
+});
+
+test("adds auth when tests name mock-data or use only exports that stay", async () => {
+  const root = await scaffold("startkit");
+  await fs.writeFile(
+    path.join(root, "tests/own.test.ts"),
+    `import { describe, expect, it, vi } from "vite-plus/test";
+
+describe("src/lib/mock-data", () => {
+  it("../src/lib/mock-data", async () => {
+    const data = await import("../src/lib/mock-data");
+    vi.spyOn(data, "getDashboardData");
+    expect(data.nextAppearance).toBeDefined();
+  });
+  it("uses the same name for something else", () => {
+    const data = [1];
+    expect(data).toHaveLength(1);
+  });
+});
+`,
+  );
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(0);
+  expect(output.errors).toEqual([]);
+});
+
+test.each([">=0.8.0 <0.8.5", ">0.7.5", "<=0.8.2", ">=0.5.2 <0.6.0"])(
+  "copies the bounded askr range %s unchanged to the added packages",
+  async (askr) => {
+    const root = await scaffold("spa");
+    await editManifest(root, (manifest) => {
+      manifest.dependencies["@askrjs/askr"] = askr;
+    });
+    expect(await runAddCli([...addGoogle, root], capture().io)).toBe(0);
+    const { dependencies } = JSON.parse((await contents(root))["package.json"]);
+    expect(dependencies["@askrjs/node"]).toBe(askr);
+  },
+);

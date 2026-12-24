@@ -10,6 +10,77 @@ export interface FileChange {
   readonly expectedContent?: string | null;
 }
 
+/** For each line of `next`, the line of `current` that it keeps, if any. */
+function keptLines(current: readonly string[], next: readonly string[]): (number | undefined)[] {
+  const kept: (number | undefined)[] = Array.from({ length: next.length });
+  let start = 0;
+  while (start < current.length && current[start] === next[start]) {
+    kept[start] = start;
+    start += 1;
+  }
+  let end = 0;
+  while (
+    end < Math.min(current.length, next.length) - start &&
+    current[current.length - 1 - end] === next[next.length - 1 - end]
+  ) {
+    kept[next.length - 1 - end] = current.length - 1 - end;
+    end += 1;
+  }
+  // The longest common subsequence of what differs between those two ends.
+  const rows = current.length - start - end;
+  const columns = next.length - start - end;
+  const length = Array.from({ length: rows + 1 }, () => new Uint32Array(columns + 1));
+  for (let row = rows - 1; row >= 0; row -= 1) {
+    for (let column = columns - 1; column >= 0; column -= 1) {
+      length[row][column] =
+        current[start + row] === next[start + column]
+          ? length[row + 1][column + 1] + 1
+          : Math.max(length[row + 1][column], length[row][column + 1]);
+    }
+  }
+  for (let row = 0, column = 0; row < rows && column < columns;) {
+    if (current[start + row] === next[start + column]) {
+      kept[start + column] = start + row;
+      row += 1;
+      column += 1;
+    } else if (length[row + 1][column] >= length[row][column + 1]) row += 1;
+    else column += 1;
+  }
+  return kept;
+}
+
+/**
+ * `content` with the line endings of the file it replaces. A line that stays
+ * keeps its own ending. A new one takes that of its neighbours, or the most
+ * common one of the file where they differ.
+ */
+export function keepLineEndings(content: string, current: string | null): string {
+  if (!current?.includes("\r\n")) return content;
+  // Lines at even indexes, the endings between them at odd ones.
+  const before = current.split(/(\r?\n)/);
+  const after = content.split(/(\r?\n)/);
+  const lines = (parts: string[]) => parts.filter((_, index) => index % 2 === 0);
+  const endings = before.filter((_, index) => index % 2 === 1);
+  const windows = endings.filter((ending) => ending === "\r\n").length;
+  const common = windows * 2 >= endings.length ? "\r\n" : "\n";
+  const kept = keptLines(lines(before), lines(after));
+  const own = kept.map((line) => (line === undefined ? undefined : before[line * 2 + 1]));
+  const following: (string | undefined)[] = Array.from({ length: own.length });
+  for (let index = own.length - 2; index >= 0; index -= 1)
+    following[index] = own[index + 1] ?? following[index + 1];
+  let previous: string | undefined;
+  return lines(after)
+    .map((line, index) => {
+      if (index * 2 + 1 >= after.length) return line;
+      const neighbour = previous ?? following[index];
+      const ending =
+        own[index] ?? (neighbour === (following[index] ?? neighbour) ? neighbour : undefined);
+      previous = ending ?? common;
+      return `${line}${previous}`;
+    })
+    .join("");
+}
+
 interface StagedChange extends FileChange {
   readonly backupPath: string | null;
   readonly temporaryPath: string;

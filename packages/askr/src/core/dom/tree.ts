@@ -24,6 +24,7 @@ import {
   NATIVE,
   TEXT,
   type Key,
+  type Place,
 } from '../view/children';
 import type { ListenerMap } from './events';
 import type {
@@ -46,6 +47,8 @@ interface Base {
    * every read checks it, so a stale value (after a rollback) costs a scan.
    */
   index?: number;
+  /** Where the child was written; identifies it while it has no key. */
+  place?: Place;
 }
 
 export interface HostNode extends Base {
