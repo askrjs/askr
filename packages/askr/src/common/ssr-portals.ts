@@ -23,6 +23,29 @@ export type SSRPortalPosition = ReadonlyArray<number | SSRPortalPosition>;
 // Beside the render context, which is part of the public types.
 const positions = new WeakMap<object, SSRPortalPosition>();
 
+/** Renders of a streamed patch whose boundary an explicit host stands before. */
+const hostsBefore = new WeakSet<object>();
+
+/**
+ * The default portal's explicit host stands before what `context` renders, so
+ * content written at the render's own host is ordered before its writers.
+ */
+function setHostStandsBefore(context: object): void {
+  hostsBefore.add(context);
+}
+
+/** Whether an explicit default host stands before where `context` renders now. */
+function hasHostBefore(context: {
+  ssrPortals: SSRPortalState;
+}): boolean {
+  return (
+    hostsBefore.has(context) ||
+    !!context.ssrPortals.slots
+      .get(DEFAULT_SSR_PORTAL_KEY)
+      ?.hosts.some((host) => !host.automatic)
+  );
+}
+
 /** The portal content rendering now; server rendering is synchronous. */
 let rendering: {
   state: SSRPortalState;
@@ -89,9 +112,14 @@ function createSSRPortalHost(
   const token = createSSRPortalHostToken(id);
   const host = { token, automatic };
   // After the writers so far and before the next one.
+  // A patch's own host stands for the one before its boundary.
+  const first =
+    automatic &&
+    key === DEFAULT_SSR_PORTAL_KEY &&
+    hostsBefore.has(current.context);
   positions.set(host, [
     ...(contentPosition(state) ?? []),
-    state.nextWriteOrder - 0.5,
+    first ? -0.5 : state.nextWriteOrder - 0.5,
     id,
   ]);
   current.slot.hosts.push(host);
@@ -134,6 +162,8 @@ export {
   writeSSRPortal,
   atPortalPosition,
   nestedWritePosition,
+  hasHostBefore,
+  setHostStandsBefore,
 };
 
 /** Where `host` stands. */

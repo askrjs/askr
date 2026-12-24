@@ -30,6 +30,9 @@ export const OWN_ORDER = Symbol('askr.portal-order');
  */
 export const heldContent = new WeakMap<Node, Comment>();
 
+/** Elements left to hydrate later because they stand below the fold. */
+export const belowFold = new WeakSet<Element>();
+
 /** A writer as hydration matches it against the server's range. */
 export interface PortalPart {
   readonly id: number;

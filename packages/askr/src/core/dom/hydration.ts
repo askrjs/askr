@@ -428,7 +428,7 @@ export class HydrationCursor {
       run = {
         at: this.next.get(container),
         ranges,
-        full: ranges.filter((range) => range.peek(container)),
+        full: ranges.filter((range) => range.holdsContent(container)),
         hosts: [],
       };
       this.runs.set(container, run);
@@ -443,6 +443,19 @@ export class HydrationCursor {
       if (!writes()) return null;
       return full.find((range) => !range.used.claimed) ?? own;
     };
+  }
+
+  /**
+   * Whether the server wrote something here: nodes, or the places of writers
+   * whose content went to another host.
+   */
+  private holdsContent(container: Node): boolean {
+    if (this.peek(container)) return true;
+    let node = this.next.get(container) ?? null;
+    for (; node && node !== this.stopAt; node = this.followingSibling(node)) {
+      if (isSSRPortalWriterAnchor(node)) return true;
+    }
+    return false;
   }
 
   /** The server nodes left here are replaced as expected: do not report them. */
@@ -724,6 +737,8 @@ function indexWriters(root: Node) {
   const ranges: string[] = [];
   /** Anchors inside portal content, with the writers whose content they are in. */
   const nested: Array<[key: string, within: string[]]> = [];
+  /** The writers whose content writes; '' for one that no comment names. */
+  const writing = new Set<string>();
   const walker = root.ownerDocument!.createTreeWalker(root, 128);
   for (let node; (node = walker.nextNode() as Comment | null);) {
     if (RANGE_START.test(node.data)) ranges.push('');
@@ -741,6 +756,7 @@ function indexWriters(root: Node) {
       } else if (ranges.length) {
         // In a range stands portal content, whose writers may be yet to come.
         nested.push([key, [...ranges]]);
+        for (const writer of ranges) writing.add(writer);
       } else unclaimed ||= !claimedAnchors.has(node);
     }
   }
@@ -761,7 +777,35 @@ function indexWriters(root: Node) {
     !unclaimed &&
     !extraWriters.has(root) &&
     !(named && unmarkedWriters.has(root));
-  return { waiting, content, agree };
+  return { waiting, content, agree, writing };
+}
+
+const writersByHydration = new WeakMap<HydrationOptions, Set<string>>();
+
+/**
+ * Whether a writer in `element` has server content that writes to a portal.
+ * Nothing says where such content waits, so its writer is not left to wait.
+ */
+export function writesThroughContent(
+  root: Node,
+  element: Element,
+  options: HydrationOptions
+): boolean {
+  let writing = writersByHydration.get(options);
+  if (!writing) {
+    writersByHydration.set(options, (writing = indexWriters(root).writing));
+  }
+  if (!writing.size) return false;
+  const walker = element.ownerDocument.createTreeWalker(element, 128);
+  for (let node; (node = walker.nextNode());) {
+    if (
+      isSSRPortalWriterAnchor(node) &&
+      (writing.has(portalKey(node)) || writing.has(''))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const RANGE_START = /^askr-range-start(:[sp])?$/;

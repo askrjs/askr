@@ -1,4 +1,5 @@
 import { isProductionEnvironment } from '../common/env';
+import { belowFold } from '../common/portal';
 import { SSR_RENDER_DATA_ATTR } from '../common/ssr';
 import {
   pageRenderEnvelope,
@@ -428,6 +429,7 @@ function collectDeferredBelowFoldBoundaries(
     const rect = element.getBoundingClientRect();
     if (rect.top >= foldY) {
       element.setAttribute('data-skip-hydrate', 'true');
+      belowFold.add(element);
       boundaries.push(element);
       continue;
     }

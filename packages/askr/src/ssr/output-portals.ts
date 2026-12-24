@@ -44,12 +44,14 @@ export function capturePortalWrites(ctx: RenderContext): () => void {
 }
 
 /**
- * Portal content may write portal content this deep, as in the browser, where
- * each level is one more update of the hosts in a flush.
+ * How deep, and how often in one render, portal content may write portal
+ * content. Both are far past a page that ends: the browser stops a portal whose
+ * host updates more than 50 times in one update.
  */
-const MAX_CONTENT_DEPTH = 50;
+const MAX_CONTENT_DEPTH = 1000;
+const MAX_CONTENT_WRITES = 100_000;
 
-const PORTAL_DEPTH_MESSAGE = `[Askr] Portal content writes more portal content without end: it is ${MAX_CONTENT_DEPTH} levels deep.`;
+const PORTAL_DEPTH_MESSAGE = `[Askr] Portal content writes more portal content without end: it went past ${MAX_CONTENT_DEPTH} levels or ${MAX_CONTENT_WRITES} writes.`;
 
 const HOST_PREFIX = '<!--askr-portal:';
 const HOST_TOKENS = /<!--askr-portal:\d+-->/g;
@@ -71,7 +73,31 @@ function contentDepth(position: SSRPortalPosition): number {
   return depth;
 }
 
+/**
+ * What each pair of positions came to. Positions hold the positions of the
+ * content around them, which many share, so each pair is worked out once.
+ */
+const compared = new WeakMap<
+  SSRPortalPosition,
+  WeakMap<SSRPortalPosition, number>
+>();
+
 function comparePositions(
+  left: SSRPortalPosition,
+  right: SSRPortalPosition
+): number {
+  if (left === right) return 0;
+  let known = compared.get(left);
+  if (!known) compared.set(left, (known = new WeakMap()));
+  let order = known.get(right);
+  if (order === undefined) {
+    order = compareItems(left, right);
+    known.set(right, order);
+  }
+  return order;
+}
+
+function compareItems(
   left: SSRPortalPosition,
   right: SSRPortalPosition
 ): number {
@@ -133,6 +159,8 @@ export function resolvePortals(
     if (!capture(error, writers, token)) throw error;
   };
 
+  let nestedWrites = 0;
+
   // Render what each host shows that has not been rendered yet. Content may
   // write to any portal, also one whose hosts are done, and may render hosts.
   const renderPending = (automatic: boolean): boolean => {
@@ -164,7 +192,11 @@ export function resolvePortals(
             ...(output.writers ?? []),
           ];
           const nested = nestedWritePosition(write);
-          if (nested && contentDepth(nested) >= MAX_CONTENT_DEPTH) {
+          if (
+            nested &&
+            (contentDepth(nested) >= MAX_CONTENT_DEPTH ||
+              ++nestedWrites > MAX_CONTENT_WRITES)
+          ) {
             output.content.set(write, '');
             fail(PORTAL_DEPTH_MESSAGE, writers(), host.token);
             continue;
@@ -239,8 +271,12 @@ export function resolvePortals(
     });
   const resolved = fill(html);
   // Once one is told apart, hydration counts them all. A streamed patch cannot
-  // see the host, which was split to wait for it.
-  const marked = ctx.patch !== undefined || [...labelled].some(isNamedKey);
+  // see the host, which was split to wait for it. Below the fold, hydration
+  // finds what content wrote by the writers' places.
+  const marked =
+    ctx.patch !== undefined ||
+    nestedWrites > 0 ||
+    [...labelled].some(isNamedKey);
   return resolved.replace(SSR_PORTAL_WRITER_TOKEN, (_, key: string) =>
     marked ? createSSRPortalAnchorToken(key) : ''
   );

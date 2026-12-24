@@ -1,5 +1,10 @@
 /** Dormant and deferred node adoption participate in the existing Pass journal. */
-import { heldContent, portalKey, type PortalPart } from '../../common/portal';
+import {
+  belowFold,
+  heldContent,
+  portalKey,
+  type PortalPart,
+} from '../../common/portal';
 import { isFragmentType } from '../../common/jsx';
 import type { Props } from '../../common/props';
 import { reportUncaughtErrorLater } from '../../common/report-error';
@@ -13,6 +18,7 @@ import {
   removeUnrenderedAttributes,
   focusedElement,
   restoreFocus,
+  writesThroughContent,
   type WaitingPart,
 } from './hydration';
 import { isDangerousInnerHTMLPayload } from './prop-values';
@@ -44,6 +50,7 @@ export function deferDormantHost(
 ): boolean {
   const adopted = node.el;
   if (!adopted.hasAttribute(SKIP_HYDRATE)) return false;
+  if (hydrateAtOnce(ctx, adopted)) return false;
   ctx.pass.hasDormantHost ||= mayRenderComponents(node.props.children);
   node.dormant = {
     owner: ctx.owner,
@@ -58,6 +65,27 @@ export function deferDormantHost(
     });
     dormantHosts.set(adopted, node);
   });
+  return true;
+}
+
+/**
+ * Take an element below the fold into this pass after all, when a writer in it
+ * has content that writes to a portal.
+ */
+function hydrateAtOnce(ctx: RenderContext, element: Element): boolean {
+  const options = ctx.hydrate?.cursor.options;
+  if (
+    !options?.root ||
+    !belowFold.has(element) ||
+    !writesThroughContent(options.root, element, options)
+  ) {
+    return false;
+  }
+  // Removed now: the hosts that render in this pass take it as hydrated.
+  const restore = () => element.setAttribute(SKIP_HYDRATE, 'true');
+  element.removeAttribute(SKIP_HYDRATE);
+  ctx.pass.onDiscard(restore);
+  ctx.pass.op(() => ctx.pass.onReversibleCommit(restore));
   return true;
 }
 
