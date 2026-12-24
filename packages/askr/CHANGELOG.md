@@ -50,6 +50,9 @@
 - Throw from a server render when portal content renders its own host, directly or through another portal. The render previously never finished and used memory until the process crashed. An `ErrorBoundary` around a writer takes this error on the server, as in the browser, and the browser reports the same message instead of a `RenderDepthError`.
 - Show portal writers in source order in the browser when they are in different elements. A writer in an ancestor element was shown first, so the order differed from the server's: hydration moved typed text and event handlers to another writer's content, or rejected the page with `verifyMarkup`.
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
+- Show portal content that works after its first render threw. The portal stayed empty until the writer was mounted again.
+- Show the fallback of an `ErrorBoundary` around a portal host when content fails on an update and no boundary of its writer takes it. The error was thrown and the old content stayed. A boundary of the writer still comes first.
+- Keep default portal content off the automatic host when an outer fallback replaces the boundary that had taken over from an explicit `DefaultPortal`.
 
 ## 0.8.0 - 2026-12-23
 

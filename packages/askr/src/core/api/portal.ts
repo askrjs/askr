@@ -23,8 +23,8 @@ import { OWNED_TYPE } from '../view/children';
 import { currentComponent, hookSlot } from './hooks';
 import { relayErrors } from '../component/errors';
 import {
+  enclosingErrorBoundaries,
   holdUntilBoundaryRecovers,
-  nearestErrorBoundary,
 } from './error-boundary';
 import {
   DEFAULT_SSR_PORTAL_KEY,
@@ -98,6 +98,7 @@ export function withoutPortalWritesUnder(owner: Owner, work: () => void): void {
 }
 
 function renderWrite(channel: PortalChannel): JSXElement[] {
+  const host = currentComponent();
   const writes = channel.writes.read();
   const kept = [...writes].filter(
     (write) => !(write.owner && outgoing?.has(write.owner))
@@ -112,7 +113,7 @@ function renderWrite(channel: PortalChannel): JSXElement[] {
           children: {
             $$typeof: ELEMENT_TYPE,
             type: PortalLayer,
-            props: { write, channel },
+            props: { write, channel, host },
           },
         },
         key: `portal:${write.id}`,
@@ -129,15 +130,24 @@ function renderWrite(channel: PortalChannel): JSXElement[] {
 function PortalLayer(props: {
   write: Write;
   channel: PortalChannel;
+  host: ComponentInstance | null;
 }): JSXElement | null {
   const instance = requireInstance('PortalLayer()');
   const slot = hookSlot(instance, 'portalLayer', () => ({ failed: false }));
   getRenderHost()?.adoptPart(instance, props.write.id, props.write.anchor);
   // Read before returning, so that a later write renders the layer again.
   const children = props.write.children.read();
-  relayErrors(instance, props.write.owner, () => {
-    slot.failed = true;
-  });
+  relayErrors(
+    instance,
+    props.write.owner,
+    props.host,
+    () => {
+      slot.failed = true;
+    },
+    // The host's render may be discarded with this layer in it, leaving
+    // nothing to hear the writer's next content.
+    () => failedChannels.add(props.channel)
+  );
   if (slot.failed) {
     // The boundary that accepted normally removes the writer. If the writer
     // survives, the next render tries its content again.
@@ -152,6 +162,9 @@ function PortalLayer(props: {
     key: null,
   } as unknown as JSXElement;
 }
+
+/** Channels whose content failed with no boundary of its writer to take it. */
+const failedChannels = new WeakSet<PortalChannel>();
 
 /** A host inside its own portal's content would render that content again. */
 function refuseCycle(channel: PortalChannel): void {
@@ -180,7 +193,7 @@ function writeChannel(
       imperativeWriters.set(channel, write);
       addWrite(channel, write);
     } else {
-      write.children.write(children);
+      writeContent(channel, write, children);
     }
     return;
   }
@@ -203,7 +216,7 @@ function writeChannel(
   const record = write;
   const apply = () => {
     addWrite(channel, record);
-    record.children.write(children);
+    writeContent(channel, record, children);
   };
   if (getRenderHost()?.isHydrating()) {
     apply();
@@ -237,6 +250,26 @@ function addWrite(channel: PortalChannel, write: Write): void {
   writes.add(write);
   channel.writes.write(writes, true);
   watchOrder(channel);
+}
+
+function writeContent(
+  channel: PortalChannel,
+  write: Write,
+  children: unknown
+): void {
+  write.children.write(children);
+  wakeHosts(channel);
+}
+
+/**
+ * After content failed, render the hosts again at the next change: a host
+ * whose render was discarded may not be subscribed to what changed. The
+ * automatic host then reads only the count of explicit hosts.
+ */
+function wakeHosts(channel: PortalChannel): void {
+  if (!failedChannels.delete(channel)) return;
+  channel.explicitHosts.write(channel.explicitHosts.peek(), true);
+  channel.writes.write(channel.writes.peek(), true);
 }
 
 const reorderers = new WeakMap<PortalChannel, () => void>();
@@ -328,6 +361,7 @@ function removeWrite(channel: PortalChannel, write: Write): void {
   if (!writes.delete(write)) return;
   channel.writes.write(writes, true);
   watchOrder(channel);
+  wakeHosts(channel);
 }
 
 // ---------------------------------------------------------------------------
@@ -458,7 +492,7 @@ export function DefaultPortal(props?: {
       explicitHosts.delete(instance);
       channel.explicitHosts.write(channel.explicitHosts.peek() - 1);
     });
-    const boundary = nearestErrorBoundary(instance);
+    const boundaries = enclosingErrorBoundaries(instance);
     instance.onCleanup(() => {
       if (!counted) return;
       counted = false;
@@ -466,7 +500,7 @@ export function DefaultPortal(props?: {
         channel.explicitHosts.write(channel.explicitHosts.peek() - 1);
       // A host that a boundary fallback discarded keeps the content off the
       // automatic host until the boundary recovers.
-      if (!boundary || !holdUntilBoundaryRecovers(boundary, release)) {
+      if (!holdUntilBoundaryRecovers(boundaries, release)) {
         release();
       }
     });

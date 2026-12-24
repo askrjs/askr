@@ -46,41 +46,53 @@ function restoreBoundaryState(slot: BoundarySlot, previous: BoundaryState) {
 const boundarySlots = new WeakMap<Owner, BoundarySlot>();
 const recoveryHolds = new WeakMap<Owner, Set<() => void>>();
 
-/** The nearest ErrorBoundary above `owner`, or null. */
-export function nearestErrorBoundary(
-  owner: Owner | null
-): ComponentInstance | null {
-  for (let current = owner?.parent ?? null; current; current = current.parent) {
-    if (boundarySlots.has(current)) return current as ComponentInstance;
+/**
+ * The ErrorBoundaries around `owner`, nearest first. Read while `owner` is
+ * alive: disposal takes owners apart before their cleanups run.
+ */
+export function enclosingErrorBoundaries(owner: Owner): ComponentInstance[] {
+  const boundaries: ComponentInstance[] = [];
+  for (let current = owner.parent; current; current = current.parent) {
+    if (boundarySlots.has(current)) {
+      boundaries.push(current as ComponentInstance);
+    }
   }
-  return null;
+  return boundaries;
 }
 
 /**
- * While `boundary` shows its fallback, defer `release` until the boundary
- * commits a recovery or ends. Returns false (and does not call `release`)
- * when the boundary is not showing a fallback.
+ * While one of `boundaries` shows its fallback, defer `release` until that
+ * boundary commits a recovery or ends. One that ends because an outer fallback
+ * replaced it passes its holds on. Returns false (and does not call `release`)
+ * when none is showing a fallback.
  */
 export function holdUntilBoundaryRecovers(
-  boundary: ComponentInstance,
+  boundaries: readonly ComponentInstance[],
   release: () => void
 ): boolean {
-  if (boundary.disposed || !boundarySlots.get(boundary)?.caught) return false;
+  const boundary = boundaries.find(
+    (each) => !each.disposed && boundarySlots.get(each)?.caught
+  );
+  if (!boundary) return false;
   let holds = recoveryHolds.get(boundary);
   if (!holds) {
     holds = new Set();
     recoveryHolds.set(boundary, holds);
-    boundary.onCleanup(() => releaseHolds(boundary));
+    const outer = enclosingErrorBoundaries(boundary);
+    boundary.onCleanup(() => {
+      for (const held of takeHolds(boundary)) {
+        if (!holdUntilBoundaryRecovers(outer, held)) held();
+      }
+    });
   }
   holds.add(release);
   return true;
 }
 
-function releaseHolds(boundary: Owner): void {
-  const holds = recoveryHolds.get(boundary);
-  if (!holds) return;
+function takeHolds(boundary: Owner): Iterable<() => void> {
+  const holds = recoveryHolds.get(boundary) ?? [];
   recoveryHolds.delete(boundary);
-  for (const release of holds) release();
+  return holds;
 }
 
 function errorMessage(error: unknown): string {
@@ -201,7 +213,9 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
 
   if (!slot.caught) {
     if (recoveryHolds.has(instance)) {
-      onCommit(instance, () => releaseHolds(instance));
+      onCommit(instance, () => {
+        for (const release of takeHolds(instance)) release();
+      });
     }
     return {
       $$typeof: ELEMENT_TYPE,

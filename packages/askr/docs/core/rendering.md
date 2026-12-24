@@ -945,7 +945,9 @@ the content components, including their tasks, watches, and resources. Removing
 the host disposes those components as well. A writer that leaves does not
 clear the other writers' layers.
 An error while rendering portal content reaches the writer's nearest
-`ErrorBoundary`, or a boundary around the host when the writer has none.
+`ErrorBoundary`, or a boundary around the host when the writer has none, on the
+first render and on updates. Content that failed is rendered again when a writer
+of that portal next writes.
 While an explicit `DefaultPortal` host is mounted, the automatic host renders
 nothing. When the explicit host unmounts, content returns to the automatic
 host, except while an `ErrorBoundary` fallback has replaced the explicit host:

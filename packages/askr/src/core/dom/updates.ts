@@ -8,7 +8,11 @@
  */
 
 import { reportUncaughtErrorLater } from '../../common/report-error';
-import { clarifyRenderError, routeError } from '../component/errors';
+import {
+  clarifyRenderError,
+  routeError,
+  updateErrorOwner,
+} from '../component/errors';
 import { type ComponentInstance, setRenderHost } from '../component/instance';
 import type { Owner } from '../reactive/owner';
 import { schedule, type Job } from '../reactive/scheduler';
@@ -49,7 +53,7 @@ function rerenderInstance(instance: ComponentInstance): void {
   const node = instance.view as ComponentNode | null;
   if (!node || instance.disposed || !instance.mounted) return;
   if (!instance.computation.stale) return;
-  runPass(instance.parent, (pass) => {
+  runPass(updateErrorOwner(instance), (pass) => {
     // Bring sources up to date; a component whose derived inputs settled to
     // the same values does not run.
     const before = instance.renderCount;
