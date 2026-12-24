@@ -92,6 +92,9 @@ function deliver(
     if (o instanceof ComponentInstance && o.boundary && !o.disposed) {
       if (relays.has(o)) {
         const host = relays.get(o);
+        // The host has left and its content is about to follow: the failure
+        // goes with it, as that of any removed component does.
+        if (host?.disposed) return true;
         if (host && tryHosts) (hosts ??= []).push(host);
         continue;
       }
