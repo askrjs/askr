@@ -1484,8 +1484,13 @@ describe('writers beside one that a streamed boundary still has to run', () => {
       Element.prototype.getBoundingClientRect = rect;
     });
 
-    async function hydrateBelow(Page: () => unknown, skipSelectors?: string[]) {
+    async function hydrateBelow(
+      Page: () => unknown,
+      skipSelectors?: string[],
+      typed?: () => void
+    ) {
       container.innerHTML = renderToStringSync(Page as never);
+      typed?.();
       client = true;
       Element.prototype.getBoundingClientRect = function () {
         return {
@@ -1553,6 +1558,51 @@ describe('writers beside one that a streamed boundary still has to run', () => {
         expect(container.querySelector('#s')).toBe(input);
         expect(input.value).toBe('typed');
         expect(mismatches).toEqual([]);
+      }
+    );
+
+    it.each([
+      ['in one boundary', false],
+      ['in boundaries of their own', true],
+    ])(
+      'should move no text to a writer the server did not have, %s',
+      async (_name, apart) => {
+        const Form = ({ id }: { id: string }) => (
+          <Only.render>
+            <input id={id} />
+          </Only.render>
+        );
+        const Page = () => (
+          <main>
+            <Only />
+            {apart ? (
+              <>
+                {client ? (
+                  <footer class="below">
+                    <Form id="a" />
+                  </footer>
+                ) : null}
+                <footer class="below">
+                  <Form id="b" />
+                </footer>
+              </>
+            ) : (
+              <footer class="below">
+                {client ? <Form id="a" /> : null}
+                <Form id="b" />
+              </footer>
+            )}
+          </main>
+        );
+        await hydrateBelow(Page, undefined, () => {
+          container.querySelector<HTMLInputElement>('#b')!.value = 'typed b';
+        });
+
+        reveal();
+
+        for (const input of container.querySelectorAll('input'))
+          expect(['', `typed ${input.id}`], input.id).toContain(input.value);
+        expect(container.querySelectorAll('input')).toHaveLength(2);
       }
     );
 
@@ -2338,24 +2388,115 @@ describe('writers that differ between the server and the browser', () => {
       </Portal>
     );
   const host = (kind: string) => (kind === 'named' ? <Named /> : null);
-  const type = (ids: string[]) =>
-    ids.map((id) => {
-      field(id).value = `typed ${id}`;
-      return field(id);
-    });
-  const expectKept = (ids: string[], inputs: HTMLInputElement[]) => {
-    ids.forEach((id, index) => {
-      expect(field(id)).toBe(inputs[index]);
-      expect(field(id).value).toBe(`typed ${id}`);
-    });
+  const typeEvery = () => {
+    for (const input of container.querySelectorAll('input'))
+      input.value = `typed ${input.id}`;
+  };
+  /** A field may lose its text, but never shows another field's. */
+  const expectNothingMoved = () => {
+    for (const input of container.querySelectorAll('input'))
+      expect(['', `typed ${input.id}`], input.id).toContain(input.value);
   };
 
+  const between: Record<string, (id: string) => unknown> = {
+    'a heading': (id) => <h3>{id}</h3>,
+    'a rule': () => <hr />,
+    text: () => 'and ',
+    nothing: () => null,
+  };
+
+  async function change(
+    kind: string,
+    separator: string,
+    server: string[],
+    browser: string[],
+    streamed: boolean
+  ) {
+    const client = await served(
+      (onServer, data) => (
+        <main>
+          <div>
+            {(onServer ? server : browser).map((id) => [
+              between[separator]!(id),
+              form(kind, id),
+            ])}
+          </div>
+          {streamed ? (
+            <Resolve value={data as never} pending={<p>wait</p>}>
+              {() => <p>late</p>}
+            </Resolve>
+          ) : null}
+          {host(kind)}
+        </main>
+      ),
+      streamed
+    );
+    typeEvery();
+
+    await hydrate(client);
+
+    expectNothingMoved();
+    expect(
+      Array.from(container.querySelectorAll('input'), (input) => input.id)
+    ).toEqual(browser);
+  }
+
   describe.each(['default', 'named'])('in a %s portal', (kind) => {
+    describe.each([
+      ['buffered', false],
+      ['streamed', true],
+    ])('%s', (_mode, streamed) => {
+      it.each(Object.keys(between))(
+        'should move no text between writers with %s between them',
+        async (separator) => {
+          for (const [server, browser] of [
+            ['ab', 'b'],
+            ['ab', 'a'],
+            ['abc', 'ac'],
+            ['b', 'ab'],
+            ['a', 'ab'],
+            ['ac', 'abc'],
+            ['ab', 'c'],
+          ]) {
+            cleanupApp(container);
+            _resetDefaultPortal();
+            await change(
+              kind,
+              separator,
+              [...server!],
+              [...browser!],
+              streamed
+            );
+          }
+        }
+      );
+
+      it('should move no text for random writers', async () => {
+        let seed = 7;
+        const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+        const pick = () => [...'abcd'].filter(() => random() < 0.5);
+        const separators = Object.keys(between);
+        for (let round = 0; round < 60;) {
+          const server = pick();
+          const browser = pick();
+          // Writers have no names of their own: as many others in their
+          // places look the same.
+          if (server.length === browser.length && `${server}` !== `${browser}`)
+            continue;
+          round++;
+          const separator = separators[Math.floor(random() * 4)]!;
+          cleanupApp(container);
+          _resetDefaultPortal();
+          await change(kind, separator, server, browser, streamed);
+        }
+      });
+    });
+
     it.each([
       ['only the server has', true],
       ['only the browser has', false],
     ])(
-      'should keep the other writers when %s one elsewhere',
+      'should move no text when %s a writer elsewhere',
       async (_name, onServer) => {
         const client = await served(
           (server) => (
@@ -2368,14 +2509,11 @@ describe('writers that differ between the server and the browser', () => {
           ),
           false
         );
-        const inputs = type(['a', 'b']);
+        typeEvery();
 
         await hydrate(client);
 
-        expectKept(['a', 'b'], inputs);
-        expect(container.querySelectorAll('#other')).toHaveLength(
-          onServer ? 0 : 1
-        );
+        expectNothingMoved();
       }
     );
 
@@ -2392,16 +2530,15 @@ describe('writers that differ between the server and the browser', () => {
         ),
         false
       );
-      for (const id of ['gone', 'kept', 'foot'])
-        field(id).value = `typed ${id}`;
+      typeEvery();
 
       await hydrate(client);
 
-      expect(['', 'typed kept']).toContain(field('kept').value);
+      expectNothingMoved();
     });
   });
 
-  it('should keep streamed content of the writers that match', async () => {
+  it('should move no text into streamed content', async () => {
     const client = await served(
       (server, data) => (
         <main>
@@ -2416,11 +2553,11 @@ describe('writers that differ between the server and the browser', () => {
       ),
       true
     );
-    const inputs = type(['late', 'shell']);
+    typeEvery();
 
     await hydrate(client);
 
-    expectKept(['late', 'shell'], inputs);
+    expectNothingMoved();
     expect(container.querySelector('#gone')).toBeNull();
   });
 });

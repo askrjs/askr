@@ -17,6 +17,7 @@ import { CommitMutationError, Pass } from './pass';
 import { reconcileChildren } from './reconcile';
 import { ROOT, collectDom, type RootNode } from './tree';
 import {
+  beginHydration,
   HydrationCursor,
   focusedElement,
   restoreFocus,
@@ -89,6 +90,7 @@ export function createRoot(
     const pass = new Pass();
     const fresh = !mounted;
     const tail = node.tail?.parentNode === container ? node.tail : null;
+    if (fresh && hydrate) beginHydration(container);
     const cursor =
       fresh && hydrate
         ? new HydrationCursor(tail, undefined, {

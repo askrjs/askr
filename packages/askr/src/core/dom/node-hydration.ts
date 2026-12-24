@@ -382,6 +382,7 @@ export function hydrateDeferredComponent(
   const cursor = deferred.cursor.claimingNothing(container);
   cursor.assigned = new Map();
   const waiting: WaitingPart[] = [];
+  let agree: boolean | undefined;
   for (const part of deferred.waiting) {
     const writer =
       part.key === null
@@ -391,6 +392,9 @@ export function hydrateDeferredComponent(
           );
     if (writer) {
       for (const dom of part.nodes) heldContent.delete(dom);
+      // Writers that are not the server's would take each other's content.
+      agree ??= cursor.writersAgree();
+      if (!agree || (part.key === null && writers.length > 1)) continue;
       // Streamed content left with the boundary's activation: claim it from
       // a fragment, unless another host has.
       if (part.away) {

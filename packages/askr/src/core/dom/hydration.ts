@@ -234,14 +234,10 @@ export class HydrationCursor {
         return node;
       }
     }
-    // The client has a writer that the server did not, or has it elsewhere.
-    const root = this.options.root ?? container;
-    let doubt = doubts.get(root);
-    if (!doubt) doubts.set(root, (doubt = { all: false, runs: [] }));
-    // In an element that is new, and so not in the page yet, its neighbours may
-    // have taken others' places.
-    if (container !== root && !root.contains(container)) doubt.all = true;
-    else doubt.runs.push({ start: runStart(container, at), portal });
+    // The client has a writer that the server did not.
+    (portal ? extraWriters : unmarkedWriters).add(
+      this.options.root ?? container
+    );
     return undefined;
   }
 
@@ -339,16 +335,21 @@ export class HydrationCursor {
       if (same) same.push(part);
       else named.set(part.key, [part]);
     }
+    // A range that names no writer holds what the only one wrote. With more
+    // here, or one the server did not have, nothing says whose it is.
+    const unknown = !split && (writers.length > 1 || extraWriters.has(root));
     for (const { id, anchor } of writers) {
       const key = anchor ? portalKey(anchor) : '';
       const streamed = key.includes('/');
-      if (!split && !streamed) continue;
+      if (!split && !streamed) {
+        if (unknown) assigned.set(id, this.claimingNothing(container));
+        continue;
+      }
       // An anchor may have gone to another's writer: claim nothing by name.
-      const { trusts, content } = (index ??= indexWriters(root));
-      const trusted = !anchor || trusts(anchor);
-      const own = trusted || !key ? named.get(key)?.shift() : undefined;
+      const { agree, content } = (index ??= indexWriters(root));
+      const own = agree || !key ? named.get(key)?.shift() : undefined;
       if (own) taken.add(own);
-      const from = streamed && trusted ? content.get(key) : undefined;
+      const from = streamed && agree ? content.get(key) : undefined;
       const part = own ?? (from && patchPart(from, this.options.reported));
       assigned.set(
         id,
@@ -363,6 +364,11 @@ export class HydrationCursor {
     }
     this.assigned = split || assigned.size ? assigned : null;
     return taken;
+  }
+
+  /** Whether the writers under the root are still those the server had. */
+  writersAgree(): boolean {
+    return indexWriters(this.options.root!).agree;
   }
 
   /** A cursor over the server nodes from `from` up to `to`. */
@@ -795,47 +801,21 @@ function alignChildren(
 }
 
 const claimedAnchors = new WeakMap<Node, Node[]>();
-/** Per root: where a writer of the client found no anchor of the server's. */
-const doubts = new WeakMap<
-  Node,
-  { all: boolean; runs: Array<{ start: Node; portal: boolean }> }
->();
+/** Roots where a `<Portal>` found no anchor, and where another writer did. */
+const extraWriters = new WeakSet<Node>();
+const unmarkedWriters = new WeakSet<Node>();
+const attempted = new WeakSet<Node>();
 
-/**
- * The node after which the anchors at `before` in `container` stand: writers
- * between the same content take their anchors in order, so a missing or extra
- * one can shift the others there, and nowhere else.
- */
-function runStart(
-  container: Node,
-  before: Node | null,
-  /** What was found for earlier nodes, so that a long run is walked once. */
-  found?: Map<Node, Node>
-): Node {
-  let back = before ? before.previousSibling : container.lastChild;
-  for (let depth = 0; back; back = back.previousSibling) {
-    const known = !depth && found?.get(back);
-    if (known) return known;
-    if (back.nodeType !== 8) {
-      if (!depth && !isWhitespace(back)) return back;
-    } else if ((back as Comment).data === RANGE_END) depth++;
-    else if (depth) depth -= isRangeStart(back) ? 1 : 0;
-    else if (isRangeMarker(back)) return back;
+/** A root is hydrating: forget what an attempt that failed had claimed. */
+export function beginHydration(root: Node): void {
+  if (!attempted.has(root)) {
+    attempted.add(root);
+    return;
   }
-  return container;
-}
-
-/**
- * Whether no element around `node` has a sibling of its tag, whose content
- * hydration could have taken for this one's.
- */
-function hasOnlyPlace(node: Node, root: Node): boolean {
-  for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
-    for (const other of Array.from(el.parentNode!.children)) {
-      if (other !== el && other.localName === el.localName) return false;
-    }
-  }
-  return true;
+  extraWriters.delete(root);
+  unmarkedWriters.delete(root);
+  const comments = root.ownerDocument!.createTreeWalker(root, 128);
+  while (comments.nextNode()) claimedAnchors.delete(comments.currentNode);
 }
 
 /** What one walk over `root` says about its portal writers. */
@@ -844,57 +824,29 @@ function indexWriters(root: Node) {
   const waiting = new Map<string, Comment>();
   /** The comment before each writer's content, by name. */
   const content = new Map<string, Node>();
-  /** Anchors of the server that no writer of the client took. */
-  const unclaimed: Comment[] = [];
+  let unclaimed = false;
+  let named = false;
   const walker = root.ownerDocument!.createTreeWalker(root, 128);
   for (let node; (node = walker.nextNode() as Comment | null);) {
     if (node.data.startsWith(WRITER_PREFIX)) {
       const key = node.data.slice(WRITER_PREFIX.length);
       if (!content.has(key)) content.set(key, node);
     } else if (isSSRPortalWriterAnchor(node)) {
+      const key = portalKey(node);
+      named ||= isNamedKey(key);
       // One that is not activated yet will take its own.
       if (node.parentElement?.closest('[data-skip-hydrate]')) {
-        waiting.set(portalKey(node), node);
-      } else if (!claimedAnchors.has(node)) unclaimed.push(node);
+        waiting.set(key, node);
+      } else unclaimed ||= !claimedAnchors.has(node);
     }
   }
-  const doubt = doubts.get(root);
-  const agree = !unclaimed.length && !doubt?.all && !doubt?.runs.length;
-  const found = new Map<Node, Node>();
-  const runOf = (anchor: Comment): Node => {
-    const start = runStart(anchor.parentNode!, anchor, found);
-    found.set(anchor, start);
-    return start;
-  };
-  const kind = (anchor: Comment) => !isNamedKey(portalKey(anchor));
-  /** By kind of writer: the runs where one side has a writer to spare. */
-  let doubted: Map<boolean, Set<Node>> | undefined;
-  /**
-   * Whether the writer that took `anchor` is the server's writer there, so
-   * that the content of that name is its own. Where the writers of the two
-   * sides differ, only one that nothing can have shifted is.
-   */
-  const trusts = (anchor: Comment): boolean => {
-    if (agree) return true;
-    if (doubt?.all) return false;
-    if (!doubted) {
-      doubted = new Map([
-        [true, new Set<Node>()],
-        [false, new Set<Node>()],
-      ]);
-      for (const run of doubt?.runs ?? []) {
-        doubted.get(run.portal)!.add(run.start);
-      }
-      for (const other of unclaimed) {
-        doubted.get(kind(other))!.add(runOf(other));
-      }
-    }
-    return (
-      !doubted.get(kind(anchor))!.has(runOf(anchor)) &&
-      hasOnlyPlace(anchor, root)
-    );
-  };
-  return { waiting, content, trusts };
+  // Whether each writer took its own anchor. Otherwise one may have gone to
+  // another's writer. Writers other than `<Portal>` have none unless named.
+  const agree =
+    !unclaimed &&
+    !extraWriters.has(root) &&
+    !(named && unmarkedWriters.has(root));
+  return { waiting, content, agree };
 }
 
 const RANGE_START = /^askr-range-start(:[sp])?$/;

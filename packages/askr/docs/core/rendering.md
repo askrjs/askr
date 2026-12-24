@@ -982,23 +982,18 @@ that only the server or only the client renders does not move the others.
 While a streamed boundary is pending, the server marks where each writer's
 content starts, so each writer adopts its own part. Default-portal content that
 a boundary wrote after the host rendered is streamed where the writer stands,
-and each `<Portal>` adopts its own, wherever that is in the root. A writer that
-only the client has, standing exactly where one only the server has stood, takes
-its content.
+and each `<Portal>` adopts its own, wherever that is in the root.
 
-If the client's writers differ from the server's, a writer still adopts its
-content when nothing can have shifted it: the writers between the same elements
-or text match in number, and no element around it has a sibling of the same tag.
-The others are built anew, as are all of them when a writer the server did not
-render is in an element the server did not render. Streamed content that is
-built anew makes no mismatch report.
-Named portals and `DefaultPortal.render()` have no such streamed content, so
-their writers under `Resolve` cannot be told apart from each other: if the
-server rendered some at the host between two other writers, and the client has
-another number of them there, all of those are built anew, without a report, and
-their typed text is lost. Outside `Resolve`, the host reports the server content
-it builds anew. `verifyMarkup` still compares the page with a server render of the
-client's state.
+Writers have no names that the server and the browser share, so content is kept
+only while both render the same writers. If they differ in number or order, it
+is built anew and typed text is lost: streamed content without a mismatch
+report, and at a host outside `Resolve` with one that names the server's. As many
+other writers in the same places cannot be told from the server's, and take their
+content. Named portals and `DefaultPortal.render()` under `Resolve` have no
+streamed content of their own: if the server rendered some at the host between
+two other writers, and the client has another number of them there, all of those
+are built anew, without a report. `verifyMarkup` still compares the page with a
+server render of the client's state.
 
 After a fully hydrated render, server portal content is removed if the client
 has no writer; `verifyMarkup` reports that difference. Content remains visible
