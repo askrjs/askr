@@ -1,6 +1,7 @@
 import { awaitsWriter, heldContainers } from '../core/dom/nodes';
 import { clarifyRenderOverflow } from '../common/render-depth';
 import { heldContent } from '../common/portal';
+import { isComposing, noteComposition } from '../common/composition';
 import { focusedElement, restoreFocus } from '../core/dom/hydration';
 import { reportUncaughtError } from '../common/report-error';
 
@@ -120,8 +121,10 @@ function restoreControlState(interaction: QueuedHydrationInteraction): void {
       target.checked = controlState.checked;
     }
   } else if (
-    target instanceof HTMLTextAreaElement ||
-    (target instanceof HTMLInputElement && target.type !== 'file')
+    (target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement && target.type !== 'file')) &&
+    // Text being composed is the field's own until the composition ends.
+    !isComposing(target)
   ) {
     target.value = controlState.value;
   }
@@ -145,6 +148,8 @@ function createCaretKeeper() {
     for (const [field, caret] of carets) {
       // Selecting in a field without focus focuses it in some browsers.
       if ((field.getRootNode() as Document).activeElement !== field) continue;
+      // Selecting would end a composition.
+      if (isComposing(field)) continue;
       const { value } = field;
       // Writing a value leaves the caret at its end. Elsewhere, a handler
       // has put it there.
@@ -455,6 +460,11 @@ export function beginHydrationInteractionReplay(
     for (const type of HYDRATION_INTERACTION_TYPES) {
       root.removeEventListener(type, captureInteraction, true);
     }
+    root.removeEventListener('compositionstart', captureComposition, true);
+  }
+
+  function captureComposition(event: Event): void {
+    noteComposition(event.composedPath()[0]!);
   }
 
   function releaseIfFinished(): void {
@@ -612,6 +622,8 @@ export function beginHydrationInteractionReplay(
       return;
     }
 
+    // A composition may have begun before anyone listened for its start.
+    if ((event as InputEvent).isComposing) captureComposition(event);
     const boundary = findDeferredBoundary(target);
     if (!hydratingRoot && !boundary) {
       return;
@@ -665,6 +677,7 @@ export function beginHydrationInteractionReplay(
       root.addEventListener(type, captureInteraction, true);
       installedTypes.push(type);
     }
+    root.addEventListener('compositionstart', captureComposition, true);
   } catch (error) {
     active = false;
     for (const type of installedTypes) {

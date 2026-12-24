@@ -55,6 +55,7 @@ describe('hydration control state replay', () => {
       'input',
       'change',
       'submit',
+      'compositionstart',
     ]);
   });
 

@@ -61,6 +61,7 @@
 - Hydrate many small tables with rows written in them in time proportional to their number.
 - Keep the selection that a handler sets when its interaction is replayed after hydration.
 - Leave links and forms to the browser when no deferred boundary can be activated for them, and try the next boundary when one fails.
+- Keep text composed with an input method from being duplicated when its field hydrates during the composition.
 
 ## 0.8.0 - 2026-12-23
 
