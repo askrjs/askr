@@ -574,17 +574,17 @@ test.each([
   [
     "src/computed.ts",
     'import * as data from "./lib/mock-data";\nexport const call = (key: keyof typeof data) => data[key];\n',
-    "getSessionEmail",
+    "could not determine",
   ],
   [
     "src/re-export.ts",
     'import * as data from "./lib/mock-data";\nexport { data };\n',
-    "getSessionEmail",
+    "could not determine",
   ],
   [
     "src/passed.ts",
     'import * as data from "./lib/mock-data";\nexport const all = Object.values(data);\n',
-    "getSessionEmail",
+    "could not determine",
   ],
   [
     "src/subpath.ts",
@@ -599,9 +599,20 @@ test.each([
   [
     "tests/mocked.test.ts",
     'import { vi } from "vite-plus/test";\nvi.mock("../src/lib/mock-data");\n',
-    "getSessionEmail",
+    "could not determine",
   ],
-  ["src/lazy.ts", 'export const data = import("./lib/mock-data");\n', "getSessionEmail"],
+  ["src/lazy.ts", 'export const data = import("./lib/mock-data");\n', "could not determine"],
+  [
+    "tests/spy.test.ts",
+    'import { vi } from "vite-plus/test";\nconst data = await import("../src/lib/mock-data");\nvi.spyOn(data, "signIn");\n',
+    "signIn",
+  ],
+  [
+    "tests/partial.test.ts",
+    'import { vi } from "vite-plus/test";\nvi.mock("../src/lib/mock-data", async (original) => ({ ...(await original()) }));\n',
+    "could not determine",
+  ],
+  ["src/required.ts", 'export const data = require("./lib/mock-data");\n', "could not determine"],
   ["src/data.ts", 'export * from "./lib/mock-data";\n', "signIn"],
   ["src/alias.ts", 'export { signIn } from "@/lib/mock-data";\n', "signIn"],
 ])("writes nothing when %s still uses a removed mock-data export", async (file, source, name) => {
@@ -668,7 +679,7 @@ test.each([
   ["0.5.2", "0.5"],
   ["~0.5.2", "~0.5"],
   ["^0.5.2 || ^0.8.0", "^0.5 || ^0.8"],
-  [">=0.5.2 <0.6.0", ">=0.5 <0.6"],
+  [">=0.5.2", ">=0.5"],
 ])("gives the added packages every patch release of the askr range %s", async (askr, added) => {
   const root = await scaffold("spa");
   await editManifest(root, (manifest) => {
@@ -683,3 +694,40 @@ test.each([
     "@askrjs/server": added,
   });
 });
+
+test("adds auth when tests name mock-data or use only exports that stay", async () => {
+  const root = await scaffold("startkit");
+  await fs.writeFile(
+    path.join(root, "tests/own.test.ts"),
+    `import { describe, expect, it, vi } from "vite-plus/test";
+
+describe("src/lib/mock-data", () => {
+  it("../src/lib/mock-data", async () => {
+    const data = await import("../src/lib/mock-data");
+    vi.spyOn(data, "getDashboardData");
+    expect(data.nextAppearance).toBeDefined();
+  });
+  it("uses the same name for something else", () => {
+    const data = [1];
+    expect(data).toHaveLength(1);
+  });
+});
+`,
+  );
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(0);
+  expect(output.errors).toEqual([]);
+});
+
+test.each([">=0.8.0 <0.8.5", ">0.7.5", "<=0.8.2", ">=0.5.2 <0.6.0"])(
+  "copies the bounded askr range %s unchanged to the added packages",
+  async (askr) => {
+    const root = await scaffold("spa");
+    await editManifest(root, (manifest) => {
+      manifest.dependencies["@askrjs/askr"] = askr;
+    });
+    expect(await runAddCli([...addGoogle, root], capture().io)).toBe(0);
+    const { dependencies } = JSON.parse((await contents(root))["package.json"]);
+    expect(dependencies["@askrjs/node"]).toBe(askr);
+  },
+);

@@ -152,8 +152,9 @@ function indentation(json: string): string {
  * shared between them, so it names no patch version.
  */
 function siblingRange(range: string): string {
-  // A path, tag or address is not a version range.
-  if (/[:/]/.test(range)) return range;
+  // A path, tag or address is not a version range. Without its patch version, an
+  // upper bound or a bare `>` would exclude releases that the range allows.
+  if (/[:/<]|>(?!=)/.test(range)) return range;
   return range.replace(/(\d+\.\d+)\.\d+(?![\w.-])/g, "$1");
 }
 
@@ -468,7 +469,11 @@ export async function planProviderAuth(
       const use = await findExportUse(root, "src/lib/mock-data", removed, rewritten);
       if (use)
         throw new Error(
-          `Cannot wire auth: ${use.file} still uses ${use.name} from src/lib/mock-data.ts, which this command removes with the demo session. Stop using it there, then run the same command again. Nothing was written.`,
+          `Cannot wire auth: ${
+            use.name
+              ? `${use.file} still uses ${use.name} from src/lib/mock-data.ts, which this command removes with the demo session. Stop using it there`
+              : `could not determine what ${use.file} uses from src/lib/mock-data.ts, and this command removes the demo session exports there. Import what it needs by name, or remove that use`
+          }, then run the same command again. Nothing was written.`,
         );
     } else if (template === "spa") {
       await replace(

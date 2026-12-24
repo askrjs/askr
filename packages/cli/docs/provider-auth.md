@@ -38,7 +38,8 @@ missing one with the range of `@askrjs/askr` without its patch versions, and ref
 In StartKit the command also removes the demo session exports of
 `src/lib/mock-data.ts`, such as `signIn` and `getSessionEmail`. If another
 source file of the project still uses one, the command names that file and
-writes nothing.
+writes nothing. It also stops when it cannot determine what a file uses, such as
+with `require` or `vi.mock` of that module.
 
 ## Server environment
 
