@@ -1,6 +1,12 @@
 import { awaitsWriter, heldContainers } from '../core/dom/nodes';
 import { clarifyRenderOverflow } from '../common/render-depth';
 import { heldContent } from '../common/portal';
+import {
+  endComposition,
+  isComposing,
+  noteComposition,
+  noteRepeated,
+} from '../common/composition';
 import { focusedElement, restoreFocus } from '../core/dom/hydration';
 import { reportUncaughtError } from '../common/report-error';
 
@@ -120,8 +126,10 @@ function restoreControlState(interaction: QueuedHydrationInteraction): void {
       target.checked = controlState.checked;
     }
   } else if (
-    target instanceof HTMLTextAreaElement ||
-    (target instanceof HTMLInputElement && target.type !== 'file')
+    (target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement && target.type !== 'file')) &&
+    // Text being composed is the field's own until the composition ends.
+    !isComposing(target)
   ) {
     target.value = controlState.value;
   }
@@ -145,6 +153,8 @@ function createCaretKeeper() {
     for (const [field, caret] of carets) {
       // Selecting in a field without focus focuses it in some browsers.
       if ((field.getRootNode() as Document).activeElement !== field) continue;
+      // Selecting would end a composition.
+      if (isComposing(field)) continue;
       const { value } = field;
       // Writing a value leaves the caret at its end. Elsewhere, a handler
       // has put it there.
@@ -241,8 +251,11 @@ function isTypedInput(target: EventTarget): boolean {
  */
 function keepsNativeDefault(event: Event, target: EventTarget): boolean {
   if (!(event instanceof KeyboardEvent)) return false;
-  // Keys an input method takes are part of the text being composed.
-  if (event.isComposing || event.key === 'Process') return true;
+  // Keys an input method takes are part of the text being composed. Safari
+  // reports the one that ends a composition by this key code only.
+  if (event.isComposing || event.key === 'Process' || event.keyCode === 229) {
+    return true;
+  }
   // Shortcuts belong to the browser until a handler can claim them.
   if (event.ctrlKey || event.metaKey || event.altKey) return true;
   if (NAVIGATION_KEYS.has(event.key)) return true;
@@ -400,6 +413,8 @@ export function beginHydrationInteractionReplay(
   let onDeferredBoundariesDrained: (() => void) | undefined;
   const keyDefaults = createKeyDefaults(root);
   const carets = createCaretKeeper();
+  /** Where a Space went down that no boundary could be activated for. */
+  let browserPress: EventTarget | null = null;
 
   function isPermanentlySkipped(target: EventTarget): boolean {
     const element =
@@ -455,6 +470,11 @@ export function beginHydrationInteractionReplay(
     for (const type of HYDRATION_INTERACTION_TYPES) {
       root.removeEventListener(type, captureInteraction, true);
     }
+    root.removeEventListener('compositionstart', captureComposition, true);
+  }
+
+  function captureComposition(event: Event): void {
+    noteComposition(event.composedPath()[0]!);
   }
 
   function releaseIfFinished(): void {
@@ -589,6 +609,7 @@ export function beginHydrationInteractionReplay(
       restoreControlState(interaction);
       const { target, event } = interaction;
       if (immediate || !resubmit(event, target)) {
+        noteRepeated(event);
         target.dispatchEvent(event);
         if (interaction.canceled) keyDefaults.perform(event, target);
       }
@@ -612,6 +633,10 @@ export function beginHydrationInteractionReplay(
       return;
     }
 
+    // A composition may have begun before anyone listened for its start, and
+    // may be dropped without saying that it ended.
+    if ((event as InputEvent).isComposing) captureComposition(event);
+    else if (event.type === 'input') endComposition(target);
     const boundary = findDeferredBoundary(target);
     if (!hydratingRoot && !boundary) {
       return;
@@ -631,7 +656,12 @@ export function beginHydrationInteractionReplay(
       labeled.focus();
     }
     // An activated boundary submits the original event itself.
+    const space = isKey && event.key === ' ';
+    // The browser presses on release what it saw go down, and by then the
+    // click may reach handlers.
+    const released = space && event.type === 'keyup' && target === browserPress;
     const keeps =
+      released ||
       keepsNativeDefault(event, target) ||
       // Canceling these would keep a click from focusing its target.
       (isPress && !labeled) ||
@@ -652,6 +682,9 @@ export function beginHydrationInteractionReplay(
       return;
     }
     const answered = replayInteraction(interaction, true);
+    if (space) {
+      browserPress = event.type === 'keydown' && !answered ? target : null;
+    }
     carets.restore();
     // An immediately activated boundary can still cancel the native edit.
     if (interaction.event.defaultPrevented || (answered && !keeps)) {
@@ -665,6 +698,7 @@ export function beginHydrationInteractionReplay(
       root.addEventListener(type, captureInteraction, true);
       installedTypes.push(type);
     }
+    root.addEventListener('compositionstart', captureComposition, true);
   } catch (error) {
     active = false;
     for (const type of installedTypes) {

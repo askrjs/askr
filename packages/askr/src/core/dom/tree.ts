@@ -71,6 +71,8 @@ export interface HostNode extends Base {
     ns: string | null;
     /** How activation treats server markup (strictness, mismatch reports). */
     options: HydrationOptions;
+    /** Whether it is content of a portal's writers. */
+    portal: boolean;
   } | null;
 }
 

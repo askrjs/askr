@@ -4,10 +4,6 @@
 
 ### Changed
 
-- Identify a child without a `key` by its place in the JSX as well as its type. A conditional child that appeared before a sibling of the same type took over its state and DOM node, so typed text moved to another field. Mapped items growing before such a sibling did the same. What you can notice:
-  - Children written at different places of one element or fragment are no longer the same instance. `{a ? <Panel /> : null}{a ? null : <Panel />}` remounts the panel, and so does moving a child from one place to another; give it a `key` to keep it.
-  - A layout that returns JSX of another shape may mount children anew that it kept before: in `f ? <div><h1 />{children}</div> : <div>{children}</div>` with two or more children, toggling `f` remounts them.
-  - A conditional text, such as `{n > 0 ? 'x' : null} text`, adds its own text node and leaves the one beside it alone.
 - Remove `ssrCleanupFns` from the SSR `RenderContext` type. Nothing added to it or ran it; delete any use of the property.
 - Show the `value` or `checked` prop again when a control's own `onInput` or `onChange` handler refuses or masks a change. The field previously kept what the user had entered until an unrelated rerender. Update the state in the handler, not after an `await` or a timer of your own; use `debounceEvent` and friends to delay it, or leave `value` out.
   - The field is written back once the event has been heard everywhere. A text field with an `onChange` handler, on itself or on an element around it, is written back only after `change`. Nothing is written during text composition, and a control without handlers of its own is left alone.
@@ -33,7 +29,11 @@
 - Write global attributes such as `draggable`, `spellcheck`, `translate` and `popover` on a custom element as attributes for boolean and number values too, as the server does. The browser assigned them to the built-in property, which wrote something else: `translate={false}` became `translate="no"`, and `contentEditable={1}` threw. A property the element's class defines is still assigned. `hidden={true}` on a custom element is `hidden="true"` in both; the browser wrote it without a value.
 - Try again to activate the only writer of a `definePortal()` portal after its `deferBelowFold` boundary fails to activate. Its content stayed without handlers, so a form there was only ever submitted by the browser. A boundary that fails no longer keeps the ones after it from being activated for their writer.
 - Leave the focus and the scroll position alone when `deferBelowFold` activates a boundary at once to find the only writer of a `definePortal()` portal. A `focus()` in such a boundary, from a ref or a task, scrolled the page to it.
-- Build portal content anew during hydration when the browser is seen to have other writers than the server. One writer could get the text typed into another's field. When the difference is in an element or deferred boundary that only one side renders, that can still happen.
+- Keep typed text in its own field when the server and the browser render different portal writers. One writer could get the text typed into another's field. An `<input>`, `<textarea>`, `<select>` or `contenteditable` element in portal content whose `id`, `name` or `type` differs from the server's is now built anew, and so is the content where the writers are seen to differ.
+- Keep text composed with an input method from being duplicated when its field hydrates during the composition.
+- Keep the Enter that ends a composition in Safari from submitting a form when it is replayed after hydration.
+- Show each field once when writers below the fold change order between server and browser.
+- Press a button once with Space when its deferred boundary fails to activate on the key press and succeeds on release.
 - Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
 - Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
 - Insert components that start rendering after being empty without scanning every empty sibling that follows. Filling a long list of such components, as when a filter is cleared, took time growing with the square of its length.

@@ -1,4 +1,5 @@
 /** Form value writers synchronize live state and reflected attributes. */
+import { holdsWrite } from '../../common/composition';
 import { tagNamesEqualIgnoreCase } from './element-attributes';
 
 /** Props whose live DOM property must be synced alongside the attribute. */
@@ -289,7 +290,12 @@ export function applyFormControlProp(
       ) {
         return;
       }
-      if (control.value !== stringValue && !sameNumber(control, stringValue)) {
+      const rendered = el.getAttribute('value');
+      if (
+        !holdsWrite(control, rendered !== null && rendered !== stringValue) &&
+        control.value !== stringValue &&
+        !sameNumber(control, stringValue)
+      ) {
         control.value = stringValue;
       }
     }
