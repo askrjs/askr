@@ -815,15 +815,12 @@ export function resolveOwnedRouteRequest(
   return resolveRouteRequestInternal(target, options, assertCurrent);
 }
 
-/**
- * Whether the redirects from `from`, such as a login page's, reach `page`. The
- * browser drops its identity before it opens the login page, so this asks as
- * an anonymous visitor.
- */
+/** Whether the redirects from `from`, such as a login page's, reach `page`. */
 async function leadsBack(
   from: string,
   page: string,
   options: RouteRequestOptions,
+  authContext: AuthContext | undefined,
   assertCurrent: (() => void) | undefined
 ): Promise<boolean> {
   const pathname = (href: string) =>
@@ -836,7 +833,7 @@ async function leadsBack(
         next,
         {
           ...options,
-          authContext: undefined,
+          authContext,
           load: false,
           prefetch: true,
           routeErrors: false,
@@ -1037,11 +1034,17 @@ function resolveRouteRequestInternal(
       // A login page that sends this visitor straight back would repeat the
       // failure without end.
       const failed = targetHref();
-      return leadsBack(
-        (exposed as AccessRedirectDecision).to,
-        failed,
-        options,
-        assertCurrent
+      const loginHref = (exposed as AccessRedirectDecision).to;
+      const leads = (identity: AuthContext | undefined) =>
+        leadsBack(loginHref, failed, options, identity, assertCurrent);
+      // The browser drops its identity before it opens the login page, so the
+      // target is decided for an anonymous visitor. The request for that page
+      // still carries the host's identity, and must not come straight back.
+      const host = options.authContext;
+      return (
+        host?.authenticated
+          ? leads(undefined).then((circle) => circle || leads(host))
+          : leads(undefined)
       ).then((circle) =>
         circle
           ? showError(

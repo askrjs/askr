@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { requireAnonymous } from '@askrjs/auth';
 import {
   allow,
@@ -7,6 +7,7 @@ import {
   group,
   redirect,
   route,
+  type RouteContext,
 } from '../../../src/router';
 import {
   renderRouteRequest,
@@ -172,14 +173,28 @@ describe.each([
     });
   });
 
-  it('should ask the login page what it shows an anonymous visitor', async () => {
+  const awayWhenSignedIn = (to: string) => (context: RouteContext) =>
+    context.auth.authenticated ? redirect(to) : allow();
+
+  it.each([
+    ['directly', '/reports'],
+    ['through another page', '/start'],
+  ])(
+    'should not redirect a signed-in visitor whom the login page sends back %s',
+    async (_name, onward) => {
+      const registry = application({
+        login: { policies: [awayWhenSignedIn(onward)] },
+      });
+
+      await expect(
+        render({ url: '/reports', registry, authContext: signedIn })
+      ).resolves.toMatchObject({ kind: 'render', status: 500 });
+    }
+  );
+
+  it('should redirect a signed-in visitor whom the login page sends elsewhere', async () => {
     const registry = application({
-      login: {
-        policies: [
-          (context) =>
-            context.auth.authenticated ? redirect('/reports') : allow(),
-        ],
-      },
+      login: { policies: [awayWhenSignedIn('/')] },
     });
 
     await expect(
@@ -189,6 +204,44 @@ describe.each([
       to: '/login?next=%2Freports',
     });
   });
+
+  it('should ask the login page about an anonymous visitor too', async () => {
+    const registry = application({
+      login: {
+        policies: [
+          (context) =>
+            context.auth.authenticated ? allow() : redirect('/reports'),
+        ],
+      },
+    });
+
+    await expect(
+      render({ url: '/reports', registry, authContext: signedIn })
+    ).resolves.toMatchObject({ kind: 'render', status: 500 });
+  });
+
+  it.each([
+    ['nobody', undefined, [false]],
+    ['a signed-in visitor', signedIn, [false, true]],
+  ])(
+    'should resolve the login page without its loader for %s',
+    async (_name, authContext, identities) => {
+      const policy = vi.fn<(context: RouteContext) => ReturnType<typeof allow>>(
+        () => allow()
+      );
+      const loader = vi.fn(() => 'form');
+      const registry = application({
+        login: { policies: [policy], loader },
+      });
+
+      await render({ url: '/reports', registry, authContext });
+
+      expect(
+        policy.mock.calls.map(([context]) => context.auth.authenticated)
+      ).toEqual(identities);
+      expect(loader).not.toHaveBeenCalled();
+    }
+  );
 
   it('should treat any other 401 as a failed loader', async () => {
     const registry = application({

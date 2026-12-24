@@ -169,6 +169,13 @@ redirects this visitor back to the failing page. A route's `error` component
 renders it with status `500`; without one the call rejects. The server keeps no
 count between requests.
 
+The login page is checked twice without running loaders: as an anonymous
+visitor, as the browser opens it, and, when the request has a signed-in
+identity, as that identity, which the next request will carry. End the
+application's session when the host answers `interaction-required`. While it
+still reports the visitor signed in, a login page that turns signed-in visitors
+back to the failing page gives the error page instead of the login form.
+
 `loginHref(provider, { returnTo, resource?, scopes? })` creates the server's
 `/auth/login/:provider` URL with one `returnTo`, optional `resource` and repeated
 sorted unique `scope` fields. `returnTo` must be a local absolute path; its query
