@@ -65,17 +65,24 @@ test("should paint the canvas by the declared color scheme", async ({ page }) =>
       document.documentElement.style.colorScheme = colorScheme;
       const h = window.charts;
       const root = h.mount(() => h.components.InteractivePlot(), { width: "320px" });
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      const channels = new Set<string>();
-      for (const canvas of root.querySelectorAll("canvas")) {
-        const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-        for (let index = 0; index < data.length; index += 4)
-          if (data[index + 3] === 255)
-            channels.add(`${data[index]},${data[index + 1]},${data[index + 2]}`);
-      }
+      const seen = () => {
+        const channels = new Set<string>();
+        for (const canvas of root.querySelectorAll("canvas")) {
+          const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+          for (let index = 0; index < data.length; index += 4)
+            if (data[index + 3] === 255)
+              channels.add(`${data[index]},${data[index + 1]},${data[index + 2]}`);
+        }
+        return ["37,99,235", "114,172,255"].filter((color) => channels.has(color));
+      };
+      // The marks may take a while to appear on a slow machine.
+      const deadline = performance.now() + 10_000;
+      while (seen().length === 0 && performance.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      const colors = seen();
       h.cleanupApp(root);
       root.remove();
-      return ["37,99,235", "114,172,255"].filter((color) => channels.has(color));
+      return colors;
     }, scheme);
   expect(await painted("normal")).toEqual(["37,99,235"]);
   expect(await painted("dark")).toEqual(["114,172,255"]);
