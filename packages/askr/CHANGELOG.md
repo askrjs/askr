@@ -71,6 +71,7 @@
 - Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
 - With `deferBelowFold`, answer a click, key, input or submission in portal content below the fold that has its own element below the fold. It was lost until something else activated the writer of that content.
 - With `deferBelowFold`, keep the writers of a portal in source order when one is below the fold and another portal has a writer that renders nothing. The content below the fold was removed when its writer was activated.
+- With `deferBelowFold`, keep the text and focus of a field when portal content written below the fold renders the host of another portal, also while the writer of that host waits too.
 
 ## 0.8.0 - 2026-12-23
 

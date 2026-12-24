@@ -189,3 +189,59 @@ describe('writers of a portal above and below the fold', () => {
     ]);
   });
 });
+
+describe('a portal host in content written below the fold', () => {
+  it('keeps the text typed into its field', async () => {
+    const Panel = definePortal();
+    const Slot = definePortal();
+    await start(() => (
+      <main>
+        <footer class="below">
+          <Panel.render>
+            <Slot />
+          </Panel.render>
+        </footer>
+        <Panel />
+        <Slot.render>
+          <input id="a" />
+        </Slot.render>
+      </main>
+    ));
+    const input = container.querySelector('input');
+
+    scrollDown();
+
+    expect(fields()).toEqual([['a', 'typed a']]);
+    expect(container.querySelector('input')).toBe(input);
+  });
+
+  it('keeps it while the writer of that host waits too', async () => {
+    let clicks = 0;
+    const Panel = definePortal();
+    const Slot = definePortal();
+    await start(() => (
+      <main>
+        <footer class="below">
+          <Panel.render>
+            <p>panel</p>
+            <Slot />
+          </Panel.render>
+        </footer>
+        <Panel />
+        <footer class="below">
+          <Slot.render>
+            <input id="a" />
+            <button onClick={() => clicks++}>go</button>
+          </Slot.render>
+        </footer>
+      </main>
+    ));
+
+    container.querySelector('button')!.click();
+    flushScheduler();
+    scrollDown();
+
+    expect(clicks).toBe(1);
+    expect(fields()).toEqual([['a', 'typed a']]);
+  });
+});

@@ -251,18 +251,28 @@ export class HydrationCursor {
   }
 
   /** Server nodes reserved for a portal host whose writer has not hydrated. */
-  heldNodes(container: Node): Node[] {
+  heldNodes(container: Node, whole = false): Node[] {
     if (!this.stopAt) return [];
     const from = this.next.has(container)
       ? this.next.get(container)!
       : container.firstChild;
-    return this.nodesBetween(from, this.stopAt);
+    return this.nodesBetween(from, this.stopAt, whole);
   }
 
-  private nodesBetween(from: Node | null, to: Node | null): Node[] {
+  /**
+   * `whole` keeps the comments too, but for portal anchors, which stay where
+   * they are: content kept for later is claimed by the ranges inside it.
+   */
+  private nodesBetween(
+    from: Node | null,
+    to: Node | null,
+    whole = false
+  ): Node[] {
     const nodes: Node[] = [];
     for (let node = from; node && node !== to;) {
-      if (node.nodeType !== 8) nodes.push(node);
+      if (node.nodeType !== 8 || (whole && !isSSRPortalHydrationAnchor(node))) {
+        nodes.push(node);
+      }
       node = this.followingSibling(node);
     }
     return nodes;
@@ -412,7 +422,8 @@ export class HydrationCursor {
         if (!anchor || taken.has(part)) return [];
         const nodes = this.nodesBetween(
           this.followingSibling(part.from),
-          part.to
+          part.to,
+          true
         );
         const later = new Set(split.slice(index + 1).map(({ key }) => key));
         return [{ key: part.key, anchor, nodes, later }];
@@ -421,7 +432,7 @@ export class HydrationCursor {
       // A range that names no writer is that of the only one, and no comment
       // says which boundary it waits in.
       this.used.claimed = true;
-      const nodes = this.heldNodes(container);
+      const nodes = this.heldNodes(container, true);
       // Only a `<Portal>` says where it waits: by its anchor, which is not named.
       const own =
         defaultHost && [...waiting].find(([key]) => !isNamedKey(key))?.[1];
@@ -431,10 +442,12 @@ export class HydrationCursor {
       const from = key.includes('/') && content.get(key);
       if (!from) continue;
       const part = patchPart(from);
-      const nodes = this.nodesBetween(part.from.nextSibling, part.to);
+      const nodes = this.nodesBetween(part.from.nextSibling, part.to, true);
       parts.push({ key, anchor, nodes, later: new Set(), away: true });
     }
-    return parts.filter((part) => part.nodes.length);
+    return parts.filter((part) =>
+      part.nodes.some((node) => node.nodeType !== 8)
+    );
   }
 
   /**

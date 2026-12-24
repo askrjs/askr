@@ -1,0 +1,133 @@
+import { afterEach, expect, test } from 'vite-plus/test';
+import { cleanupApp, hydrateSPA } from '@askrjs/askr/boot';
+import { definePortal } from '@askrjs/askr/foundations/structures';
+import type { JSXElement } from '@askrjs/askr/jsx-runtime';
+import { renderToStringSync } from '@askrjs/askr/ssr';
+import { routeRegistryFromTable } from '../router-test-utils';
+import { createTestContainer } from '../../test-utils/render/test-renderer';
+
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+  while (cleanups.length > 0) cleanups.pop()!();
+});
+
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+/** Serve `page`, type into its fields, and start it, deferring below the fold. */
+async function start(page: () => JSXElement): Promise<HTMLDivElement> {
+  const { container, cleanup } = createTestContainer();
+  cleanups.push(() => {
+    cleanupApp(container);
+    cleanup();
+    window.scrollTo(0, 0);
+  });
+  window.history.replaceState({}, '', '/');
+  container.innerHTML = renderToStringSync(page);
+  for (const input of container.querySelectorAll('input')) {
+    input.value = `typed ${input.id}`;
+  }
+  await hydrateSPA({
+    root: container,
+    registry: routeRegistryFromTable([{ path: '/', handler: page }]),
+    hydrate: { deferBelowFold: true },
+  });
+  return container;
+}
+
+const BELOW = { marginTop: '300vh' };
+
+test('a click, a key and a submission reach content two boundaries deep', async () => {
+  const heard: string[] = [];
+  const Modal = definePortal();
+  const root = await start(() => (
+    <main>
+      <footer style={BELOW}>
+        <Modal.render>
+          <p>first</p>
+        </Modal.render>
+        <Modal.render>
+          <form
+            style={BELOW}
+            onSubmit={(event: Event) => {
+              event.preventDefault();
+              heard.push('submit');
+            }}
+          >
+            <input id="a" onKeyDown={() => heard.push('keydown')} />
+            <button type="button" onClick={() => heard.push('click')}>
+              go
+            </button>
+          </form>
+        </Modal.render>
+      </footer>
+      <Modal />
+    </main>
+  ));
+
+  root.querySelector('button')!.click();
+  root
+    .querySelector('input')!
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+  root.querySelector('form')!.requestSubmit();
+  await frame();
+
+  expect(heard).toEqual(['click', 'keydown', 'submit']);
+});
+
+test('a host in content written below the fold keeps typed text', async () => {
+  const Panel = definePortal();
+  const Slot = definePortal();
+  const root = await start(() => (
+    <main>
+      <footer style={BELOW}>
+        <Panel.render>
+          <Slot />
+        </Panel.render>
+      </footer>
+      <Panel />
+      <Slot.render>
+        <input id="a" />
+      </Slot.render>
+    </main>
+  ));
+  const input = root.querySelector('input')!;
+  input.focus({ preventScroll: true });
+
+  root.querySelector('footer')!.scrollIntoView();
+  window.dispatchEvent(new Event('scroll'));
+  await frame();
+
+  expect(root.querySelector('input')).toBe(input);
+  expect(input.value).toBe('typed a');
+  expect(document.activeElement).toBe(input);
+});
+
+test('writers above and below the fold stay in source order', async () => {
+  const Other = definePortal();
+  const Toasts = definePortal();
+  const root = await start(() => (
+    <main>
+      <Other.render>{null}</Other.render>
+      <Toasts.render>
+        <input id="a" />
+      </Toasts.render>
+      <footer style={BELOW}>
+        <Toasts.render>
+          <input id="b" />
+        </Toasts.render>
+      </footer>
+      <Other />
+      <Toasts />
+    </main>
+  ));
+
+  root.querySelector('footer')!.scrollIntoView();
+  window.dispatchEvent(new Event('scroll'));
+  await frame();
+
+  expect(Array.from(root.querySelectorAll('input'), (i) => i.value)).toEqual([
+    'typed a',
+    'typed b',
+  ]);
+});
