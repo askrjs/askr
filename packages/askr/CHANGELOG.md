@@ -11,6 +11,7 @@
 ### Fixed
 
 - Run a `watch()` callback for the new value when the previous cleanup throws. The error is reported and the value was skipped.
+- Run a component that throws inside a function child, `<Show>`, `<Case>` or a `<For>` row once, and report its error once. Without an `ErrorBoundary`, it ran until the flush limit and reported 51 errors. A component that its parent renders again, and that fails in what it renders, no longer renders and fails a second time on its own.
 - Adopt the server's portal content during hydration. With the automatic host, a host after its writers, or a `definePortal()` portal in several layouts, the content was built again, silently dropping typed text, focus and selection.
   - With `deferBelowFold`, hydrated portal writers respond at once while another writer waits below the fold, whose content stays until it is revealed or used: an interaction with it activates its boundary. The only writer of a `definePortal()` portal is activated at once.
   - Hydrating many portal writers takes time in proportion to their number.
