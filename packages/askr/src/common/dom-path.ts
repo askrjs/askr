@@ -73,8 +73,8 @@ function templatesIn(
   root: Node | null,
   out: HTMLTemplateElement[] = []
 ): HTMLTemplateElement[] {
-  const queried = root as ParentNode | null;
-  for (const template of queried?.querySelectorAll('template') ?? []) {
+  const found = (root as ParentNode | null)?.querySelectorAll('template');
+  for (const template of Array.from(found ?? [])) {
     if (!template.content) continue;
     out.push(template);
     templatesIn(template.content, out);
