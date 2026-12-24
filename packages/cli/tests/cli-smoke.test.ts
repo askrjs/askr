@@ -960,6 +960,22 @@ test("should add database environment variables when matching text is only a com
   }
 });
 
+test("should add a database to a package.json that has a byte-order mark", async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-database-bom-"));
+  try {
+    const manifestPath = path.join(tempRoot, "package.json");
+    await fs.writeFile(manifestPath, '\uFEFF{"name":"database-app"}\n');
+    const { io, errors } = createIo();
+    expect(await runAddCli(["database", "sqlite", "--cwd", tempRoot], io)).toBe(0);
+    expect(errors).toHaveLength(0);
+    const written = await fs.readFile(manifestPath, "utf8");
+    expect(written.startsWith("\uFEFF{")).toBe(true);
+    expect(JSON.parse(written.slice(1)).dependencies).toHaveProperty("@askrjs/orm");
+  } finally {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
 test("should ensure concurrent database generators report one complete winner", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "askr-cli-database-race-"));
   try {

@@ -20,6 +20,10 @@
 - `askr/data-cancellation` and the other request cancellation rules no longer
   slow down quadratically in files with many requests that share or name their
   options object.
+- `--fix` keeps CRLF line endings when `askr/import-subpath` splits an import or
+  `askr/framework-config` rewrites `tsconfig.json`.
+- `askr/route-path-syntax` says which paths to write instead of `:name?` and
+  `:name.json`, which it cannot fix.
 
 ## 0.8.0 - 2026-12-23
 

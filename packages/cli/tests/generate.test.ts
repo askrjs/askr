@@ -815,3 +815,48 @@ describe("askr generate", () => {
     expect(await runGenerateCli(["x", "y", "-o", "z"], io)).toBe(1);
   });
 });
+
+describe("an external file that refers to itself", () => {
+  it("names the file and the pointer and says what to change", async () => {
+    const root = await mkdtemp(join(tmpdir(), "askr-self-reference-"));
+    try {
+      const rootDocument = (node: string) =>
+        JSON.stringify({
+          openapi: "3.1.0",
+          info: { title: "Tree", version: "1" },
+          paths: {
+            "/tree": {
+              get: {
+                operationId: "tree",
+                responses: {
+                  "200": {
+                    description: "Tree",
+                    content: { "application/json": { schema: { $ref: node } } },
+                  },
+                },
+              },
+            },
+          },
+        });
+      const node = (self: string) => ({ type: "object", properties: { child: { $ref: self } } });
+      const input = join(root, "openapi.json");
+      await writeFile(join(root, "node.json"), JSON.stringify(node("#")));
+      await writeFile(input, rootDocument("./node.json"));
+
+      const failure = loadOpenApi(input);
+      await expect(failure).rejects.toThrow(/node\.json# /);
+      // The reference into the file has to change too.
+      await expect(failure).rejects.toThrow("node.json#/components/schemas/<name>");
+
+      // What the message asks for.
+      await writeFile(
+        join(root, "node.json"),
+        JSON.stringify({ components: { schemas: { Node: node("#/components/schemas/Node") } } }),
+      );
+      await writeFile(input, rootDocument("./node.json#/components/schemas/Node"));
+      expect(generateFiles(await loadOpenApi(input))["schemas.ts"]).toContain("Node");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

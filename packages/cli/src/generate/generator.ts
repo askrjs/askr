@@ -866,8 +866,11 @@ function pickContent(
   if (entries.length > 1 || sendsBytes) imports.add("content");
   const types = entries.map(([mediaType, value]) => {
     const location = at + pointer("content", mediaType, "schema").slice(1);
-    // Bytes need no schema.
-    if (mediaType === "application/octet-stream" && value.schema === undefined) {
+    // Bytes need no schema, and a response is bytes whatever its schema says.
+    if (
+      mediaType === "application/octet-stream" &&
+      (value.schema === undefined || direction === "response")
+    ) {
       imports.add("arrayBuffer");
       return { mediaType, type: "globalThis.ArrayBuffer", codec: "arrayBuffer()" };
     }
@@ -1330,7 +1333,12 @@ class OpenApiBundler {
       }
       return { $ref: placeholder };
     }
-    if (stack.has(canonical)) throw new GenerationError(`Circular non-schema reference at ${ref}`);
+    if (stack.has(canonical)) {
+      const file = targetUri.startsWith("file:") ? fileURLToPath(targetUri) : targetUri;
+      throw new GenerationError(
+        `Circular reference: ${file}#${fragment} leads back to itself through "$ref": "${ref}". Only a schema under #/components/schemas/ can be recursive: move it there, in that file, and point every reference to it, also from other documents, at ${basename(file)}#/components/schemas/<name>.`,
+      );
+    }
     return this.expand(
       target,
       targetSource.uri,

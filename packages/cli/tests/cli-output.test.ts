@@ -63,6 +63,8 @@ interface Result {
 interface ReadOptions {
   delayMs?: number;
   close?: "stdout" | "stderr";
+  /** Piped to standard input, which is otherwise closed. */
+  input?: string;
 }
 
 const runCli = (args: string[], options?: ReadOptions) => run([entry, ...args], options);
@@ -72,13 +74,14 @@ function run(args: string[], options: ReadOptions = {}): Promise<Result> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), ...args], {
       cwd: root,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       timeout: 90_000,
       killSignal: "SIGKILL",
     });
+    child.stdin?.end(options.input);
     const output = { stdout: "", stderr: "" };
     for (const name of ["stdout", "stderr"] as const) {
-      const stream = child[name];
+      const stream = child[name]!;
       if (options.close === name) {
         stream.destroy();
         continue;
@@ -147,5 +150,35 @@ describe("output through a pipe", { timeout: 120_000 }, () => {
   test("exits when the reader of stderr goes away", async () => {
     const result = await runCli(["x".repeat(100_000)], { close: "stderr" });
     expect(result).toMatchObject({ code: 1, signal: null });
+  });
+});
+
+describe("create without answers", { timeout: 120_000 }, () => {
+  // Standard input is closed, as with `< /dev/null`.
+  test.each([
+    [["create"], "askr create [template] <name>"],
+    [["create", "minimal"], "askr create minimal <name>"],
+  ])("fails and names the missing arguments for %j", async (args, usage) => {
+    const before = await fs.readdir(root);
+    const result = await runCli(args);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(usage);
+    expect(await fs.readdir(root)).toEqual(before);
+  });
+
+  test("keeps an answered template in the command it suggests", async () => {
+    const result = await runCli(["create"], { input: "spa\n" });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("askr create spa <name>");
+  });
+
+  test.each([
+    ["both answers piped at once", ["create"], "spa\npiped-both\n", "piped-both"],
+    ["a last line without a newline", ["create", "spa"], "piped-bare", "piped-bare"],
+  ])("accepts %s", async (_name, args, input, app) => {
+    const result = await runCli([...args, "--no-install"], { input });
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    await fs.access(path.join(root, app, "package.json"));
+    await fs.rm(path.join(root, app), { recursive: true, force: true });
   });
 });

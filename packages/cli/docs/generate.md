@@ -136,6 +136,9 @@ out.
 | `integer`, `number` | `int32`, `int64`, `float`, `double`                                  | `number`              | No range or precision check |
 | Any                 | Any other                                                            | As without the format | No                          |
 
+The body of an `application/octet-stream` response is an `ArrayBuffer`, with or
+without a schema.
+
 For each different format outside this table's first three rows, `askr generate`
 prints one warning that names the first place where it occurs. The same applies
 to `contentEncoding` and `contentMediaType`, which are not checked either.

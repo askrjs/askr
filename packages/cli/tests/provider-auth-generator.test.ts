@@ -452,3 +452,28 @@ export async function serve(app, options) {
     }
   },
 );
+
+test("adds auth to starter files that have a byte-order mark, and keeps it", async () => {
+  const root = await scaffold();
+  const marked = ["package.json", "tsconfig.json", "vite.config.ts", ".askr/blueprint.json"];
+  for (const file of marked) {
+    const target = path.join(root, file);
+    await fs.writeFile(target, `\uFEFF${await fs.readFile(target, "utf8")}`);
+  }
+  const add = async (provider: string) => {
+    const output = capture();
+    const args = ["auth", provider, "--cwd", root, "--origin", "https://app.example"];
+    expect(await runAddCli(args, output.io)).toBe(0);
+    expect(output.errors).toEqual([]);
+  };
+  await add("google");
+  // A second provider reads the configuration that the first one wrote.
+  const state = path.join(root, ".askr/auth.json");
+  await fs.writeFile(state, `\uFEFF${await fs.readFile(state, "utf8")}`);
+  await add("apple");
+  for (const file of [...marked, ".askr/auth.json"]) {
+    expect((await fs.readFile(path.join(root, file), "utf8")).startsWith("\uFEFF"), file).toBe(
+      true,
+    );
+  }
+});
