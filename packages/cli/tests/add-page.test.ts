@@ -85,4 +85,21 @@ describe("add page --force on a registered page", () => {
     await expect(fs.stat(page)).rejects.toThrow();
     expect(await fs.readFile(routes, "utf8")).toBe(content);
   });
+
+  it.each([
+    ['  // route("/app/reports", ReportsPage);'],
+    ['  /* route("/app/reports", ReportsPage); */'],
+  ])("registers a page whose route is commented out: %s", async (commented) => {
+    const { add, routes } = await project();
+    expect(await add()).toBe(0);
+    const registered = await fs.readFile(routes, "utf8");
+    const active = '  route("/app/reports", ReportsPage);';
+    await fs.writeFile(routes, registered.replace(active, commented));
+
+    expect(await add("--force")).toBe(0);
+    const content = await fs.readFile(routes, "utf8");
+    expect(content.split("\n")).toContain(active);
+    expect(content).toContain(commented);
+    expect(content.match(/^import ReportsPage /gm)).toHaveLength(1);
+  });
 });

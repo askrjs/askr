@@ -73,4 +73,40 @@ describe("files that generation did not write", () => {
     expect(await readFile(join(output, ".DS_Store"), "utf8")).toBe("mine");
     expect(await readFile(join(output, "groups/.DS_Store"), "utf8")).toBe("mine");
   });
+
+  it.each([".DS_Store", "Thumbs.db", ".gitkeep", ".gitignore", ".gitattributes"])(
+    "keeps %s through repeated runs, also where the groups are gone",
+    async (name) => {
+      const { output, add } = await generated(grouped);
+      await add(name);
+      await add(`groups/${name}`);
+      await add(`cache/deep/${name}`);
+
+      for (let run = 0; run < 2; run += 1) {
+        await writeGenerated(output, files, false);
+        await expect(writeGenerated(output, files, true)).resolves.toBeUndefined();
+      }
+      for (const kept of [name, `groups/${name}`, `cache/deep/${name}`])
+        expect(await readFile(join(output, kept), "utf8")).toBe("mine");
+    },
+  );
+
+  it("generates into a directory that holds only such files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "askr user files "));
+    roots.push(root);
+    const output = join(root, "client");
+    await mkdir(output);
+    await writeFile(join(output, ".gitkeep"), "");
+
+    await writeGenerated(output, files, false);
+    expect(await readFile(join(output, ".gitkeep"), "utf8")).toBe("");
+  });
+
+  it("accepts unchanged groups when the manifest is damaged", async () => {
+    const { output } = await generated(grouped);
+    await writeFile(join(output, ".askr-generated.json"), "{oops");
+
+    await writeGenerated(output, grouped, false);
+    await expect(writeGenerated(output, grouped, true)).resolves.toBeUndefined();
+  });
 });

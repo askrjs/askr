@@ -168,37 +168,51 @@ async function walk(directory: string): Promise<string[]> {
   return files;
 }
 
+const isDeclaration = (target: string) => /\.d\.[mc]?ts$/.test(target);
+
+/** The declaration that TypeScript reads beside a JavaScript file. */
+const beside = (target: string) =>
+  /\.[mc]?js$/.test(target) ? [target.replace(/\.([mc]?)js$/, ".d.$1ts")] : [];
+
 async function declarationEntrypoints(
   root: string,
   pkg: PackageJson,
 ): Promise<{ name: string; file: string }[]> {
-  const targets: string[] = [];
-  resolveTypes(pkg.exports, targets);
+  const exported: string[] = [];
+  resolveTypes(pkg.exports, exported);
   const declared = pkg.types ?? pkg.typings;
-  if (targets.length === 0 && declared) targets.push(declared);
-  if (targets.length === 0)
-    targets.push("./dist/index.d.ts", "./dist/index.d.mts", "./dist/index.d.cts");
+  // In the order TypeScript tries them: the first group with a file is read.
+  const groups = [
+    exported.filter(isDeclaration),
+    exported.flatMap(beside),
+    ...(declared
+      ? isDeclaration(declared)
+        ? [[declared]]
+        : [beside(declared), [`${declared}.d.ts`], [path.posix.join(declared, "index.d.ts")]]
+      : []),
+    ["./dist/index.d.ts", "./dist/index.d.mts", "./dist/index.d.cts"],
+  ];
   const files = await walk(root);
-  const result: { name: string; file: string }[] = [];
-  for (const target of new Set(targets)) {
-    if (!target.endsWith(".d.ts") && !target.endsWith(".d.mts") && !target.endsWith(".d.cts"))
-      continue;
-    if (target.includes("*")) {
-      const prefix = target.slice(0, target.indexOf("*"));
-      const suffix = target.slice(target.indexOf("*") + 1);
-      for (const file of files)
-        if (file.startsWith(path.resolve(root, prefix)) && file.endsWith(suffix))
-          result.push({ name: target, file });
-    } else {
-      const file = path.resolve(root, target);
-      if (files.includes(file)) result.push({ name: target, file });
+  for (const targets of groups) {
+    const result: { name: string; file: string }[] = [];
+    for (const target of new Set(targets)) {
+      if (target.includes("*")) {
+        const prefix = target.slice(0, target.indexOf("*"));
+        const suffix = target.slice(target.indexOf("*") + 1);
+        for (const file of files)
+          if (file.startsWith(path.resolve(root, prefix)) && file.endsWith(suffix))
+            result.push({ name: target, file });
+      } else {
+        const file = path.resolve(root, target);
+        if (files.includes(file)) result.push({ name: target, file });
+      }
     }
+    if (result.length) return result;
   }
-  if (result.length === 0)
-    throw new Error(
-      `No declaration file found in ${root} (looked for ${[...new Set(targets)].join(", ")}). Build the package, or point a "types" condition in "exports", or "types", at its .d.ts file.`,
-    );
-  return result;
+  const looked = [...new Set(groups.flat())].join(", ");
+  throw new Error(
+    `No declaration file found in ${root} (looked for ${looked}). Build the package, or point a "types" condition in "exports", or "types", at its .d.ts file.`,
+  );
 }
 
 export async function inspectDocs(

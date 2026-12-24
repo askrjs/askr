@@ -14,8 +14,9 @@ export const pascal = (name: string) => {
   let result = name
     .replace(/(^|[^A-Za-z0-9]+)([A-Za-z0-9])/g, (_, _s, c) => c.toUpperCase())
     .replace(/[^A-Za-z0-9_$]/g, "");
-  // A name with no Latin letter keeps its own letters, or all would look alike.
-  if (!/[A-Za-z]/.test(result) && /\p{L}/u.test(name))
+  // A name with letters of another script, or no Latin letter, keeps its letters,
+  // or names would look alike.
+  if (/[^\P{L}\p{Script=Latin}]/u.test(name) || (!/[A-Za-z]/.test(result) && /\p{L}/u.test(name)))
     result = name
       .split(/[^$\p{ID_Continue}]+|_+/u)
       .map((part) => part.replace(/^./u, (c) => c.toUpperCase()))

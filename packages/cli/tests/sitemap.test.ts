@@ -289,6 +289,23 @@ describe("robots.txt and route paths", () => {
     expect(await fs.readFile(robots, "utf8")).toBe(`User-agent: *\n${theirs}\n`);
   });
 
+  it.each([
+    ["robots is turned off", { robots: false }, ""],
+    ["the output is renamed", { output: "map.xml" }, "Sitemap: https://example.com/map.xml\n"],
+  ])("removes its line of an earlier version when %s", async (_case, config, written) => {
+    const outputDir = await outputDirectory();
+    const robots = path.join(outputDir, "robots.txt");
+    await fs.mkdir(path.join(outputDir, ".askr"));
+    await fs.writeFile(
+      path.join(outputDir, ".askr/sitemap-manifest.json"),
+      JSON.stringify({ files: ["sitemap.xml"], robots: "robots.txt" }),
+    );
+    await fs.writeFile(robots, `User-agent: *\n${theirs}\n${own}\n`);
+
+    await generateSitemap(outputDir, "https://example.com", route("/"), config);
+    expect(await fs.readFile(robots, "utf8")).toBe(`User-agent: *\n${theirs}\n${written}`);
+  });
+
   it("leaves a robots.txt that it never wrote to", async () => {
     const outputDir = await outputDirectory();
     const robots = path.join(outputDir, "robots.txt");

@@ -12,7 +12,8 @@ directories carrying the CLI ownership manifest. `--check` performs no writes an
 generated files.
 A new run removes only files that the manifest of an earlier run lists. It stops,
 naming them, when the directory holds other files or folders, so keep your own
-code outside it. `.DS_Store` is kept and ignored.
+code outside it. `.DS_Store`, `Thumbs.db`, `.gitkeep`, `.gitignore` and
+`.gitattributes` are kept and ignored.
 `--json` emits a single machine-readable success or error object.
 
 Normal generation recovers an interrupted publication before checking output
@@ -50,7 +51,11 @@ has `items`, and as an object when it has `properties` or
 `{ minLength: 1 }`, are rejected, as are empty `oneOf`, `anyOf` and `allOf`
 lists.
 
-`discriminator` and `externalDocs` are accepted and do not change validation.
+`externalDocs` is accepted and does not change validation. Beside `oneOf`, a
+`discriminator` picks the member: each referenced member accepts only the values
+of `propertyName` that `mapping` gives it, and otherwise its schema name, unless
+the member lists its own with `const` or `enum`. A mapping to something that is
+not a member is rejected. Elsewhere `discriminator` does not change validation.
 `type: object` beside `allOf` rejects what is not an object. Content of type
 `application/octet-stream` needs no schema and is typed as `ArrayBuffer`.
 
@@ -96,8 +101,8 @@ reject a valid value, and where the compiler itself fails the output is left
 unchecked. A long object type that would be written twice is declared once,
 under a name that starts with `Shared$`.
 
-Types are named after component schemas in PascalCase. A name with no Latin
-letter keeps its own letters. Operation types are named
+Types are named after component schemas in PascalCase. A name with letters of
+another script, or with no Latin letter, keeps all its letters. Operation types are named
 after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
 name or another operation's type gets a numbered suffix (`CreateUserBody_2`).
 Two component schemas whose PascalCase names are equal are rejected, as are

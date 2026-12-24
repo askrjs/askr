@@ -27,12 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line; a full build removes it.
 - `askr generate` no longer deletes files that you added to the output
   directory. It now stops and names them; move them elsewhere and run it again.
-- `askr generate` no longer reports a name collision for a schema whose name has
-  no Latin letters; its type keeps those letters. Types for schemas and
+  `.DS_Store`, `Thumbs.db` and Git files are kept.
+- `askr generate` no longer reports a name collision for schemas whose names differ
+  only in letters of another script than Latin; their types keep those letters. Types for schemas and
   operations named like this may be renamed.
-- `askr generate` accepts `discriminator` and `externalDocs`, `type: object`
+- `askr generate` accepts `discriminator`, which beside `oneOf` picks the member
+  by its tag, `externalDocs`, `type: object`
   beside `allOf`, and `application/octet-stream` content without a schema, which
-  it types as `ArrayBuffer`.
+  it types as `ArrayBuffer`. An `application/octet-stream` request now sends that
+  content type, and validators no longer fail a `no-useless-spread` lint.
 - `askr add page --force` replaces a page that is already registered instead of
   failing with "already registered".
 - `askr generate` no longer fails on the `uri-reference` format of the `Problem`

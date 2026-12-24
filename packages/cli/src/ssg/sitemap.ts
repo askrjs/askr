@@ -373,13 +373,17 @@ function withoutSitemapDirective(contents: string, ours: (address: string) => bo
 }
 
 /**
- * Recognizes the line of the previous run. A manifest without its address was
- * written when a build kept only one `Sitemap:` line, naming its first file.
+ * Recognizes the line of the previous run. An earlier version recorded no
+ * address: it named its first file, under the site URL if that is known.
  */
-function previousDirective(previous: SitemapManifest): (address: string) => boolean {
+function previousDirective(previous: SitemapManifest, siteUrl?: URL): (address: string) => boolean {
   const { sitemapUrl, robots, files } = previous;
   if (sitemapUrl !== undefined) return (address) => address === sitemapUrl;
   if (!robots || !files[0]) return () => false;
+  if (siteUrl) {
+    const written = resolveLocation(files[0], siteUrl);
+    return (address) => address === written;
+  }
   const suffix = new URL(files[0], "file:///").pathname;
   return (address) => address.endsWith(suffix);
 }
@@ -389,6 +393,7 @@ async function updateRobots(
   previous: SitemapManifest,
   configured: SitemapConfig["robots"],
   sitemapUrl?: string,
+  siteUrl?: URL,
 ): Promise<string | undefined> {
   const nextPath =
     configured === false
@@ -399,11 +404,7 @@ async function updateRobots(
   const paths = new Set(
     [previous.robots, nextPath].filter((value): value is string => Boolean(value)),
   );
-  // With the address about to be written known, no old line has to be guessed.
-  const wrote =
-    sitemapUrl !== undefined && previous.sitemapUrl === undefined
-      ? () => false
-      : previousDirective(previous);
+  const wrote = previousDirective(previous, siteUrl);
   for (const relativePath of paths) {
     const destination = outputPath(outputDir, relativePath);
     const existing = await readFile(destination, "utf8").catch(() => undefined);
@@ -570,7 +571,7 @@ export async function generateSitemap(
     async (file) => rm(outputPath(outputDir, file), { force: true }),
   );
   const sitemapUrl = resolveLocation(relativeOutputPath(outputDir, destination), baseUrl);
-  const robots = await updateRobots(outputDir, previous, config.robots, sitemapUrl);
+  const robots = await updateRobots(outputDir, previous, config.robots, sitemapUrl, baseUrl);
   await atomicWrite(
     outputPath(outputDir, MANIFEST_PATH),
     `${JSON.stringify({ files: generatedFiles, ...(robots ? { robots, sitemapUrl } : {}) }, null, 2)}\n`,

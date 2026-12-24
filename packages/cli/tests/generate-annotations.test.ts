@@ -109,12 +109,16 @@ export const response: CopyResponse200 = body;`,
       },
     ]);
     const createApiClient = await loadClient(files);
+    let sent: string | null = null;
     const client = createApiClient({
       baseUrl: "https://example.test",
-      fetch: async () =>
-        new Response("ab", { headers: { "content-type": "application/octet-stream" } }),
+      fetch: async (input: RequestInfo, init?: RequestInit) => {
+        sent = new Request(input, init).headers.get("content-type");
+        return new Response("ab", { headers: { "content-type": "application/octet-stream" } });
+      },
     });
     const result = await client.copy({ body: new ArrayBuffer(1) });
+    expect(sent).toBe("application/octet-stream");
     expect(result.ok && result.data.byteLength).toBe(2);
   }, 30_000);
 });
@@ -144,5 +148,116 @@ export const names: [用户2, 商品2] = ["a", "b"];`,
     const accepts = await responseChecker(files);
     expect(await accepts("order", { owner: { name: "Ada" } })).toBe(true);
     expect(await accepts("order", { owner: {} })).toBe(false);
+  }, 30_000);
+});
+
+describe("discriminator beside oneOf", () => {
+  const animal = (flag: string, extra: Json = {}) =>
+    object({ petType: string, [flag]: { type: "boolean" } }, { required: ["petType"], ...extra });
+  const pets = (discriminator: Json, extra: Json = {}) =>
+    spec(
+      {
+        Cat: animal("meows", extra),
+        Dog: animal("barks", extra),
+        Pet: { oneOf: [ref("Cat"), ref("Dog")], discriminator },
+      },
+      { "/pet": returns("pet", ref("Pet")) },
+    );
+
+  it.each([{}, { additionalProperties: false }])(
+    "picks the member that the tag maps to (%o)",
+    async (extra) => {
+      const files = generateFiles(
+        pets(
+          {
+            propertyName: "petType",
+            mapping: { cat: "#/components/schemas/Cat", kitten: "Cat", dog: "Dog" },
+          },
+          extra,
+        ),
+      );
+
+      await expectClientsToTypecheck([{ files }]);
+      const accepts = await responseChecker(files);
+      expect(await accepts("pet", { petType: "cat", meows: true })).toBe(true);
+      expect(await accepts("pet", { petType: "kitten" })).toBe(true);
+      expect(await accepts("pet", { petType: "dog", barks: true })).toBe(true);
+      expect(await accepts("pet", { petType: "Cat" })).toBe(false);
+      expect(await accepts("pet", { petType: "cow" })).toBe(false);
+      expect(await accepts("pet", { meows: true })).toBe(false);
+      expect(await accepts("pet", { petType: "cat", meows: "yes" })).toBe(false);
+      expect(await accepts("pet", { petType: "cat", extra: 1 })).toBe(
+        !("additionalProperties" in extra),
+      );
+    },
+    30_000,
+  );
+
+  it("uses the schema name where the mapping does not name the member", async () => {
+    const files = generateFiles(pets({ propertyName: "petType", mapping: { kitty: "Cat" } }));
+
+    const accepts = await responseChecker(files);
+    expect(await accepts("pet", { petType: "kitty" })).toBe(true);
+    expect(await accepts("pet", { petType: "Dog" })).toBe(true);
+    expect(await accepts("pet", { petType: "Cat" })).toBe(false);
+  }, 30_000);
+
+  it("keeps the tags of members that differ only in what is not checked", async () => {
+    const member = (format: string) =>
+      object({ petType: string, value: { type: "string", format } }, { required: ["petType"] });
+    const files = generateFiles(
+      spec(
+        {
+          Cat: member("email"),
+          Dog: member("hostname"),
+          Fish: animal("swims"),
+          Pet: {
+            oneOf: [ref("Cat"), ref("Dog"), ref("Fish")],
+            discriminator: { propertyName: "petType", mapping: { cat: "Cat", dog: "Dog" } },
+          },
+        },
+        { "/pet": returns("pet", ref("Pet")) },
+      ),
+    );
+
+    const accepts = await responseChecker(files);
+    expect(await accepts("pet", { petType: "cat", value: "a" })).toBe(true);
+    expect(await accepts("pet", { petType: "Fish", swims: true })).toBe(true);
+    expect(await accepts("pet", { petType: "cow" })).toBe(false);
+  }, 30_000);
+
+  it("refuses a mapping to something that is not a member", () => {
+    const document = pets({ propertyName: "petType", mapping: { cow: "Cow" } });
+
+    expect(() => generateFiles(document)).toThrow(
+      "#/components/schemas/Pet/discriminator/mapping/cow",
+    );
+  });
+});
+
+describe("generated validators", () => {
+  it("passes options without spreading an object literal", () => {
+    const files = generateFiles(
+      spec(
+        { A: object({ a: string }, { additionalProperties: false, maxProperties: 1 }) },
+        { "/a": returns("a", ref("A")) },
+      ),
+    );
+
+    expect(files["api.ts"]).not.toContain("...{");
+  });
+});
+
+describe("schema names that mix scripts", () => {
+  it("keeps apart names that share their Latin letters", async () => {
+    const files = generateFiles(spec({ 用户ID: string, 订单ID: string, Café: string }));
+
+    await expectClientsToTypecheck([
+      {
+        files,
+        consumer: `import type { 用户ID, 订单ID, Caf } from "./schemas";
+export const names: [用户ID, 订单ID, Caf] = ["a", "b", "c"];`,
+      },
+    ]);
   }, 30_000);
 });
