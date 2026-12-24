@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fix `createBins` adding an extra, almost empty bin that held the maximum, for example eleven bins for an interval of `0.1` over `[0, 1]`.
+- Fix time axes around a daylight saving change. Ticks could fall outside the domain or be missing, and a `nice` domain could leave out data. Both occurrences of a repeated hour get ticks, and a skipped time is ticked when the clocks jump. Two-day ticks now restart on the first of each month.
+- Fix a full-circle arc drawing nothing with `padAngle={0}`, such as a pie with one non-zero slice or a gauge at 100%. A full disc or ring is outlined without a line from its centre.
+- Fix `sortRows` leaving rows unsorted when a column holds `NaN`. `NaN`, infinite numbers, invalid dates, `null` and `undefined` now sort last in both directions; a descending sort used to put `null` first.
+- Compile a mounted chart once for each data update or opening of the data table, instead of two or three times. A zoomed chart now compiles twice for a data update rather than three times, and once when a zoom settles. A `summary` function or tick formatter is called correspondingly less often.
+- Stop recompiling every chart on a window resize that changes neither its size, the pixel ratio nor its theme.
+- Stop repainting every mark when an ancestor `style`, `class` or `data-theme` is written without changing how the chart looks, such as a CSS variable updated while scrolling or dragging.
+- Redraw a mounted chart when a web font it uses finishes loading after it mounted, such as one first named by a theme switch.
+
 ## 0.8.0 - 2026-12-23
 
 - Fix unreadable tooltips with Askr themes. Tooltip text now uses `--ak-color-popover-ink`, the colour that pairs with `--ak-color-popover`, and the tooltip border follows `--ak-color-border`. Themes without that token get black or white text to suit the tooltip background.

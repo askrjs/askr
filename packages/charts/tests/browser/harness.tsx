@@ -629,6 +629,14 @@ function PaintExample({
   );
 }
 
+function TextExample({ text }: { text: string }) {
+  return (
+    <Cartesian.Root data={currentCartesianRows} rowKey="id" label="Text" width={320} height={200}>
+      <Cartesian.Text x="day" y="value" text={constant(text)} />
+    </Cartesian.Root>
+  );
+}
+
 export interface ChartsHarness {
   createIsland: typeof createIsland;
   cleanupApp: typeof cleanupApp;
@@ -655,6 +663,7 @@ export interface ChartsHarness {
     TransitionExample: typeof TransitionExample;
     VisualCatalog: typeof VisualCatalog;
     PaintExample: typeof PaintExample;
+    TextExample: typeof TextExample;
   };
 }
 
@@ -691,5 +700,6 @@ function mount(component: () => JSXElement, options: { width?: string } = {}): H
     TransitionExample,
     VisualCatalog,
     PaintExample,
+    TextExample,
   },
 };
