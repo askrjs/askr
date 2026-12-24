@@ -10,9 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Revoke the replacement refresh token when `logout` with `revoke: true` happens while the session
-  is being refreshed. It was discarded but stayed valid at the provider. A logout no longer cancels
-  such a refresh request at once, for providers that support revocation; the request has ten more
-  seconds to answer.
+  is being refreshed. It was discarded but stayed valid at the provider. Such a logout no longer
+  cancels the refresh request at once; the request has ten more seconds to answer. Other logouts
+  cancel it at once, as before.
 
 ## 0.8.0 - 2026-12-23
 

@@ -349,8 +349,10 @@ with `revoke: true` marks the retired record, and a new refresh token that arriv
 revoked instead of being stored. Without `revoke`, and when a session expires, the new token is
 dropped: at some providers revoking one token ends every grant of the user, including a newer
 sign-in and other devices. Revocation runs after the caller has its answer and its failure is not
-reported. A request still open in the signing-out process is given ten seconds to answer, and
-closing the engine or ending the process drops the revocation.
+reported. A request still open in the process that handles a logout with `revoke: true` is
+given ten seconds to answer; a logout without it, an expired session and `close()` cancel the request
+at once. Closing the engine or ending the process drops the revocation. A caller that cancels is
+answered at once, while the refresh, which other callers may share, goes on.
 
 ## Provider capability matrix and honest support status
 

@@ -242,6 +242,7 @@ export async function presetFixture(
   });
   const address = server.address();
   assert.ok(address && typeof address !== "string");
+  const refreshSignals: AbortSignal[] = [];
   const providerFetch: typeof fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     assert.ok(
@@ -250,6 +251,7 @@ export async function presetFixture(
     );
     const headers = new Headers(init?.headers);
     headers.set("x-test-provider-url", url.href);
+    if (String(init?.body).includes("grant_type=refresh_token")) refreshSignals.push(init!.signal!);
     return fetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, {
       ...init,
       headers,
@@ -307,6 +309,7 @@ export async function presetFixture(
     provider,
     engine,
     requests,
+    refreshSignals,
     appRequest,
     start,
     complete,

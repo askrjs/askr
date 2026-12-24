@@ -207,6 +207,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
   const lifetime = new AbortController();
   const discovery = discoveryCache(now);
   const identityExpired = Symbol("identity-expired");
+  const signedOutForRevocation = Symbol("signed-out-for-revocation");
   const identities = new Map<string, { controller: AbortController; expiresAt: number }>();
   const transactions = new Map<string, AbortController>();
   const requests = new WeakMap<Request, RequestState>();
@@ -239,9 +240,9 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
     } else owner.expiresAt = authority.expiresAt;
     return owner.controller.signal;
   };
-  const retireLocal = (authority: Authority) => {
+  const retireLocal = (authority: Authority, reason?: symbol) => {
     const key = `${authority.id}:${authority.epoch}`;
-    identities.get(key)?.controller.abort();
+    identities.get(key)?.controller.abort(reason);
     identities.delete(key);
   };
   const currentProvider = (id: string) => {
@@ -647,9 +648,9 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
     if (!response.ok) throw new ProviderSessionError("provider-unavailable");
   }
   /**
-   * Sends a refresh grant. Where the provider supports revocation, ending the session does not
-   * cancel the request at once: the provider may already have issued a replacement refresh token,
-   * and only the answer names it.
+   * Sends a refresh grant. A logout with `revoke: true` does not cancel the request at once: the
+   * provider may already have issued a replacement refresh token, and only the answer names it.
+   * Every other end of the session, and `close()`, cancels it.
    */
   async function exchangeRefreshToken(
     provider: ProviderDefinition,
@@ -680,7 +681,8 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
     const until = composed(late.signal);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ended = () => {
-      timer = setTimeout(() => late.abort(), abandonedRefreshMs);
+      if (signal.reason !== signedOutForRevocation) late.abort();
+      else timer = setTimeout(() => late.abort(), abandonedRefreshMs);
     };
     signal.addEventListener("abort", ended, { once: true });
     try {
@@ -1656,7 +1658,10 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                   });
                   for (const configured of providers.values())
                     clearTransaction(request, configured, owner);
-                  retireLocal(current.value);
+                  retireLocal(
+                    current.value,
+                    logoutOptions.revoke ? signedOutForRevocation : undefined,
+                  );
                   for (const id of current.value.pending) {
                     const item = await record(id, signal);
                     if (item && !item.retired) await consume(id, item, signal);

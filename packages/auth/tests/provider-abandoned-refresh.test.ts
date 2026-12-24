@@ -54,6 +54,9 @@ describe("logout while a refresh is in progress", () => {
         const other = processes === "one process" ? fixture.engine : fixture.sibling();
         const response = await other.logout(fixture.appRequest(cookie), { revoke });
         expect(response.status).toBe(204);
+        // Only a logout in this process can cancel the request, and only `revoke` keeps it open.
+        const cancelled = !revoke && processes === "one process";
+        expect(fixture.refreshSignals.map((signal) => signal.aborted)).toEqual([cancelled]);
         release();
         expect(await renewal).toBeInstanceOf(Error);
         if (revoke) await vi.waitFor(() => expect(fixture.revoked()).toContain("ROTATED_1"));
@@ -65,12 +68,43 @@ describe("logout while a refresh is in progress", () => {
     }
   }
 
+  it("should answer a cancelled caller at once and keep the shared refresh", async () => {
+    const { fixture, cookie } = await signedIn();
+    const release = fixture.holdRefresh();
+    const caller = new AbortController();
+    const renewal = fixture.engine
+      .token(fixture.appRequest(cookie), "auth0", { ...wanted, signal: caller.signal })
+      .catch((error: unknown) => error);
+    await vi.waitFor(() => expect(fixture.refreshes).toBe(1));
+    caller.abort();
+    expect(await renewal).toMatchObject({ name: "AbortError" });
+    release();
+    expect(await fixture.engine.token(fixture.appRequest(cookie), "auth0", wanted)).toBe(
+      "RENEWED_1",
+    );
+    expect(fixture.refreshes).toBe(1);
+  });
+
+  it("should cancel a refresh kept for revocation when the engine closes", async () => {
+    const { fixture, cookie, renew } = await signedIn();
+    fixture.holdRefresh();
+    const renewal = renew().catch((error: unknown) => error);
+    await vi.waitFor(() => expect(fixture.refreshes).toBe(1));
+    await fixture.engine.logout(fixture.appRequest(cookie), { revoke: true });
+    await fixture.engine.close();
+    expect(fixture.refreshSignals[0]!.aborted).toBe(true);
+    expect(await renewal).toBeInstanceOf(Error);
+  });
+
   it("should drop the replacement refresh token when the session expires", async () => {
     const { fixture, renew } = await signedIn();
     const release = fixture.holdRefresh();
     const renewal = renew().catch((error: unknown) => error);
     await vi.waitFor(() => expect(fixture.refreshes).toBe(1));
     fixture.advance(28_800_000);
+    // Any use of the engine notices the expiry.
+    await fixture.engine.resolve(fixture.appRequest(""));
+    expect(fixture.refreshSignals[0]!.aborted).toBe(true);
     release();
     expect(await renewal).toBeInstanceOf(Error);
     await settle();
