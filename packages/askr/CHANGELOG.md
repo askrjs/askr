@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Ignore every prop whose name starts with `on` in any case and is not an event prop, such as
+  `OnClick`, `ONMOUSEOVER` or `on`, in the browser as on the server. The browser wrote them as
+  attributes, which the server left out, so hydration reported a mismatch. A function under such
+  a name is no longer called.
+
 ## 0.8.0 - 2026-12-23
 
 ### Breaking changes
