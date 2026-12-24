@@ -309,7 +309,8 @@ export async function signedProviderFixture(
             const query = target.searchParams;
             assert.equal(query.get("response_type"), "code");
             assert.equal(query.get("code_challenge_method"), "S256");
-            assert.equal(query.get("redirect_uri"), `${origin}/auth/callback/${provider}`);
+            const redirect = `${origin}/auth/callback/${provider}`;
+            assert.equal(query.get("redirect_uri"), redirect);
             assert.ok(query.get("state"));
             assert.ok(query.get("nonce"));
             assert.ok(query.get("code_challenge"));
@@ -325,7 +326,7 @@ export async function signedProviderFixture(
             const transaction = {
               nonce: query.get("nonce")!,
               challenge: query.get("code_challenge")!,
-              redirect: query.get("redirect_uri")!,
+              redirect,
               scope: query.get("scope")!,
             };
             codes.set(code, transaction);
