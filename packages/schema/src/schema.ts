@@ -528,13 +528,16 @@ function stableValue(value: unknown, activePath: Set<object> = new Set(), depth 
   // Quoted, a string cannot pass for the delimiters and tags around it.
   if (typeof value === "string") return JSON.stringify(value);
   if (!value || typeof value !== "object") return `${typeof value}:${String(value)}`;
+  // A date keeps its time out of reach of its properties.
+  if (value instanceof Date) return `date:${value.getTime()}`;
   if (depth > maxCanonicalizationDepth)
     throw new CanonicalizationBoundaryError("Canonicalization depth exceeded.");
   if (activePath.has(value)) throw new CanonicalizationBoundaryError("Cyclic value.");
   activePath.add(value);
   try {
     if (Array.isArray(value)) {
-      return `[${value.map((item) => stableValue(item, activePath, depth + 1)).join(",")}]`;
+      // Unlike map(), Array.from() reads a hole, as the undefined that parsing sees.
+      return `[${Array.from(value, (item) => stableValue(item, activePath, depth + 1)).join(",")}]`;
     }
     return `{${Object.entries(value as Record<string, unknown>)
       .sort(([left], [right]) => left.localeCompare(right))
