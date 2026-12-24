@@ -469,36 +469,53 @@ function activateVisibleDeferredBoundaries(
 ): { activated: boolean; remaining: number } {
   let activated = false;
   let remaining = 0;
+  // Visible, with nothing to activate yet: content of a writer that waits, at
+  // a host above the fold.
+  let unready: Element[] = [];
+  let progressed = false;
+
+  const tryActivate = (element: Element): void => {
+    try {
+      if (activate(root, element)) {
+        activated = progressed = true;
+        reportedDepthErrors.delete(element);
+      } else {
+        unready.push(element);
+      }
+    } catch (error) {
+      // The renderer restores the marker and provisional state on failure;
+      // the next reveal event is therefore a safe retry point.
+      const clarified = clarifyRenderOverflow(error);
+      if (
+        clarified instanceof RenderDepthError &&
+        !reportedDepthErrors.has(element)
+      ) {
+        reportedDepthErrors.add(element);
+        reportUncaughtErrorLater(clarified);
+      }
+    }
+  };
 
   for (const element of boundaries) {
     if (!element.hasAttribute('data-skip-hydrate')) {
       continue;
     }
+    if (element.getBoundingClientRect().top < foldY) tryActivate(element);
+  }
 
-    const rect = element.getBoundingClientRect();
-    if (rect.top < foldY) {
-      try {
-        if (activate(root, element)) {
-          activated = true;
-          reportedDepthErrors.delete(element);
-        }
-      } catch (error) {
-        // The renderer restores the marker and provisional state on failure;
-        // the next reveal event is therefore a safe retry point.
-        const clarified = clarifyRenderOverflow(error);
-        if (
-          clarified instanceof RenderDepthError &&
-          !reportedDepthErrors.has(element)
-        ) {
-          reportedDepthErrors.add(element);
-          reportUncaughtErrorLater(clarified);
-        }
-      }
+  // A writer activated after its content has handed that content over only
+  // now, so ask again for as long as something else is activated.
+  while (progressed && unready.length > 0) {
+    progressed = false;
+    const again = unready;
+    unready = [];
+    for (const element of again) {
+      if (element.hasAttribute('data-skip-hydrate')) tryActivate(element);
     }
+  }
 
-    if (element.hasAttribute('data-skip-hydrate')) {
-      remaining += 1;
-    }
+  for (const element of boundaries) {
+    if (element.hasAttribute('data-skip-hydrate')) remaining += 1;
   }
 
   return { activated, remaining };

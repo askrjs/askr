@@ -45,6 +45,7 @@
 - With `deferBelowFold`, answer a click, key, input or submission in portal content below the fold that has its own element below the fold. It was lost until something else activated the writer of that content.
 - With `deferBelowFold`, keep the writers of a portal in source order when one is below the fold and another portal has a writer that renders nothing. The content below the fold was removed when its writer was activated.
 - With `deferBelowFold`, keep the text and focus of a field when portal content written below the fold renders the host of another portal, also while the writer of that host waits too.
+- With `deferBelowFold`, activate a boundary in portal content with the scroll that activates its writer, when its host is above the fold. It kept its server markup, not updating, until the page was scrolled again.
 - Press a button once with Space when its deferred boundary fails to activate on the key press and succeeds on release.
 - Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
 - Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.

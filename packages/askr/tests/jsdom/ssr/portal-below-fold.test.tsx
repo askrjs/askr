@@ -4,7 +4,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { cleanupApp, hydrateSPA } from '../../../src/boot';
+import { state } from '../../../src/index';
 import {
+  DefaultPortal,
+  Portal,
   definePortal,
   _resetDefaultPortal,
 } from '../../../src/foundations/structures/portal';
@@ -242,6 +245,82 @@ describe('a portal host in content written below the fold', () => {
     scrollDown();
 
     expect(clicks).toBe(1);
+    expect(fields()).toEqual([['a', 'typed a']]);
+  });
+});
+
+describe('a boundary inside content that a host above the fold shows', () => {
+  /** A writer below the fold, whose footer stands at the host above it. */
+  async function page(levels = 1) {
+    const heard: string[] = [];
+    let set!: (value: number) => void;
+    const footer = (level: number): JSXElement => (
+      <footer class="below">
+        {level > 1 ? (
+          <Portal>{footer(level - 1)}</Portal>
+        ) : (
+          <>
+            <b>{() => tick()}</b>
+            <input id="a" onKeyDown={() => heard.push('key')} />
+            <button onClick={() => heard.push('click')}>go</button>
+          </>
+        )}
+      </footer>
+    );
+    let tick!: () => number;
+    await start(() => {
+      const [value, setValue] = state(0);
+      tick = value;
+      set = setValue;
+      return (
+        <main>
+          <DefaultPortal />
+          <footer class="below">
+            <Portal>{footer(levels)}</Portal>
+          </footer>
+        </main>
+      );
+    });
+    const shown = () => {
+      set(tick() + 1);
+      flushScheduler();
+      return container.querySelector('b')!.textContent;
+    };
+    return { heard, shown };
+  }
+
+  it.each([1, 2])(
+    'should be activated by the scroll that activates its writer (%i)',
+    async (levels) => {
+      const { shown } = await page(levels);
+      const input = container.querySelector('input')!;
+      input.focus();
+
+      scrollDown();
+
+      expect(container.querySelector('[data-skip-hydrate]')).toBeNull();
+      expect(shown()).toBe('1');
+      expect(container.querySelector('input')).toBe(input);
+      expect(input.value).toBe('typed a');
+      expect(document.activeElement).toBe(input);
+    }
+  );
+
+  it.each([
+    ['click', 'button', new MouseEvent('click', { bubbles: true })],
+    ['key', 'input', new KeyboardEvent('keydown', { bubbles: true })],
+  ])('should be activated by a %s', async (name, selector, event) => {
+    const { heard, shown } = await page();
+    // Nothing has revealed or used the content yet.
+    expect(
+      container.querySelector('b')!.closest('[data-skip-hydrate]')
+    ).not.toBeNull();
+
+    container.querySelector(selector)!.dispatchEvent(event);
+    flushScheduler();
+
+    expect(heard).toEqual([name]);
+    expect(shown()).toBe('1');
     expect(fields()).toEqual([['a', 'typed a']]);
   });
 });
