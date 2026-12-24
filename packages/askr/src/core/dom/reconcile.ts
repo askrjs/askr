@@ -35,7 +35,7 @@ import {
   NATIVE,
   collectDom,
   containerOf,
-  contentOf,
+  hostContent,
   endOf,
   firstDom,
   type Parent,
@@ -199,7 +199,7 @@ export function reconcileChildren(
       return node;
     });
     if (parent.kind === HOST) {
-      const el = contentOf(parent.el);
+      const el = hostContent(parent);
       if (ctx.hydrate?.container === el) {
         ctx.pass.op(() =>
           syncChildren(
@@ -422,7 +422,7 @@ function ownsEveryChild(
   if (parent.kind !== HOST || result.length !== 0 || departed.length < 2) {
     return false;
   }
-  const el = contentOf(parent.el);
+  const el = hostContent(parent);
   if (el.childNodes.length !== departed.length) return false;
   for (const dom of departed) if (dom.parentNode !== el) return false;
   return true;

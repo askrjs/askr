@@ -30,7 +30,7 @@ import {
   type HostNode,
   type ComponentNode,
   type RNode,
-  contentOf,
+  hostContent,
   childDocument,
   documentOf,
 } from './tree';
@@ -105,11 +105,11 @@ export function activateDormantHost(
     pass,
     owner: dormant.owner,
     ns: dormant.ns,
-    doc: childDocument(el, documentOf(el)),
+    doc: childDocument(node, documentOf(el)),
     nodes,
     hydrate: {
       cursor,
-      container: contentOf(el),
+      container: hostContent(node),
     },
   };
   const props = node.props;

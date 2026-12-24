@@ -19,7 +19,7 @@ import {
 } from './reconcile';
 import {
   HOST,
-  contentOf,
+  hostContent,
   childDocument,
   type HostNode,
   type Parent,
@@ -120,9 +120,9 @@ export function createHost(
         ctx,
         childNamespace(tag, ns),
         adopted && hydrate
-          ? { cursor: hydrate.cursor, container: contentOf(adopted) }
+          ? { cursor: hydrate.cursor, container: hostContent(node) }
           : null,
-        childDocument(el, ctx.doc)
+        childDocument(node, ctx.doc)
       ),
       node,
       props.children,
@@ -182,7 +182,7 @@ export function patchHost(
   }
   if (!wasManaged && isManaged && node.children.length === 0) {
     ctx.pass.op(() => {
-      const content = contentOf(node.el);
+      const content = hostContent(node);
       const children = Array.from(content.childNodes);
       ctx.pass.onReversibleCommit(() =>
         restoreElementChildren(content, children)
@@ -200,7 +200,7 @@ export function patchHost(
         ctx,
         childNamespace(node.tag, namespaceOf(node.el)),
         ctx.hydrate,
-        childDocument(node.el, ctx.doc)
+        childDocument(node, ctx.doc)
       ),
       node,
       props.children,
@@ -214,7 +214,7 @@ export function patchHost(
       !isTextareaWithValue(node.el, props)
     ) {
       ctx.pass.op(() => {
-        const content = contentOf(node.el);
+        const content = hostContent(node);
         if (!content.firstChild) return;
         const previous = Array.from(content.childNodes);
         ctx.pass.onReversibleCommit(() =>

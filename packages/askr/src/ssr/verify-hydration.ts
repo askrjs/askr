@@ -194,6 +194,13 @@ function significantChildren(parent: Node): Node[] {
   );
 }
 
+/** Where the parser put `element`'s children. SVG's template has no content. */
+function childrenOf(element: Element): Node {
+  return element.localName === 'template'
+    ? ((element as HTMLTemplateElement).content ?? element)
+    : element;
+}
+
 /** An element's opening tag, which carries its attributes. */
 function openingTag(element: Element): string {
   const shallow = element.cloneNode(false) as Element;
@@ -263,7 +270,12 @@ function firstDifference(
         actual: openingTag(ae),
       };
     }
-    const nested = firstDifference(ee, ae, expectedRoot, actualRoot);
+    const nested = firstDifference(
+      childrenOf(ee),
+      childrenOf(ae),
+      expectedRoot,
+      actualRoot
+    );
     if (nested) return nested;
   }
   return null;

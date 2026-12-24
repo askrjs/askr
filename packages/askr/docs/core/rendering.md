@@ -271,9 +271,11 @@ parser puts them, by a client render, an update and hydration alike. A
 
 The content is inert, as in parsed markup: images and media do not load, custom
 elements do not upgrade, and delegated event handlers do not hear events there.
-Refs and handlers work on nodes that you move into the page. To use the content,
-copy it with `document.importNode(template.content, true)`, which copies the
-nodes but none of their handlers or refs.
+To use the content, copy it with `document.importNode(template.content, true)`,
+which copies the nodes but none of their handlers or refs. Handlers and refs
+stay with nodes that you move into the page instead. As with any element, askr
+still expects such nodes where it rendered them, so a later change to a list
+that they belong to can throw.
 
 A client render does not attach declarative shadow roots: a
 `<template shadowrootmode>` that it creates stays a template, with its children

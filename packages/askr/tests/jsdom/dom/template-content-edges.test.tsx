@@ -169,4 +169,46 @@ describe('templates at the edges', () => {
     });
     expect(onMismatch.mock.calls[0]![0].path).toBe('div > template > p');
   });
+
+  it('should find a difference inside the content with verifyMarkup', async () => {
+    let server = true;
+    const App = () => (
+      <div>
+        <template>
+          <p title={server ? 'one' : 'two'}>row</p>
+        </template>
+      </div>
+    );
+    const registry = routes(App);
+    container.innerHTML = renderToString({ url: '/', registry });
+    server = false;
+    await expect(
+      hydrateSPA({ root: container, registry, hydrate: { verifyMarkup: true } })
+    ).rejects.toThrow(/at div > template > p: .*title="two".*title="one"/);
+  });
+
+  it('should create updates outside a template in the page document', async () => {
+    const other = document.implementation.createHTMLDocument('');
+    const root = other.createElement('div');
+    other.body.append(root);
+    let show!: (value: boolean) => void;
+    const created = vi.spyOn(document, 'createElement');
+    await createSPA({
+      root,
+      registry: routes(() => {
+        const shown = state(false);
+        show = (value) => shown.set(value);
+        return <div>{shown() ? <x-late /> : null}</div>;
+      }),
+    });
+    flushScheduler();
+    created.mockClear();
+
+    show(true);
+    flushScheduler();
+
+    expect(root.querySelector('x-late')).not.toBeNull();
+    expect(created).toHaveBeenCalledWith('x-late');
+    cleanupApp(root);
+  });
 });

@@ -154,24 +154,34 @@ export function contentOf(el: Element): Element {
     : el;
 }
 
+/** `contentOf` for a host, which asks the element only when it may matter. */
+export function hostContent(node: HostNode): Element {
+  // The tag can be in upper case.
+  return node.tag.length === 8 ? contentOf(node.el) : node.el;
+}
+
 /**
- * The document new children of `el` are created in, where its siblings use
+ * The document new children of `node` are created in, where its siblings use
  * `inherited`. A template's belong to an inert one, where images do not load
  * and custom elements do not upgrade.
  */
-export function childDocument(el: Element, inherited: Document): Document {
-  const content = contentOf(el);
-  return content === el ? inherited : content.ownerDocument;
+export function childDocument(node: HostNode, inherited: Document): Document {
+  const content = hostContent(node);
+  return content === node.el ? inherited : content.ownerDocument;
 }
 
 /** The document for what a later update renders into `holder`. */
 export function documentOf(holder: Element): Document {
   const owner = holder.ownerDocument;
-  return owner === document || owner.defaultView ? document : owner;
+  if (owner === document || owner.defaultView) return document;
+  // Another document without a window is not a template's.
+  return holder.getRootNode({ composed: true }).nodeType === 11
+    ? owner
+    : document;
 }
 
 export function containerElement(parent: HostNode | RootNode): Element {
-  return parent.kind === HOST ? contentOf(parent.el) : parent.el;
+  return parent.kind === HOST ? hostContent(parent) : parent.el;
 }
 
 /** The element that directly contains `parent`'s DOM. */

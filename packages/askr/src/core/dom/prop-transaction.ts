@@ -9,7 +9,7 @@ import {
 import { CommitMutationError, type Pass } from './pass';
 import { isRangeConstraint } from './prop-policy';
 import { replaceChildrenOf } from './replace-children';
-import { contentOf, type HostNode } from './tree';
+import { hostContent, type HostNode } from './tree';
 
 function snapshot<T>(read: () => T): T {
   try {
@@ -144,7 +144,7 @@ export function queueScalarProp(
       return;
     }
     pass.op(() => {
-      const content = contentOf(node.el);
+      const content = hostContent(node);
       const children = Array.from(content.childNodes);
       pass.onReversibleCommit(() => restoreElementChildren(content, children));
       try {
