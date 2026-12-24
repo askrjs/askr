@@ -5,11 +5,21 @@ export function isEventStream(response: Response): boolean {
   return type === "text/event-stream";
 }
 
-function writeHeaders(response: Response, target: ServerResponse): void {
+/** Headers that describe one HTTP/1.x connection, which HTTP/2 does not allow. */
+const CONNECTION_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+function writeHeaders(response: Response, target: ServerResponse, http2: boolean): void {
   const cookies =
     typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
   response.headers.forEach((value, key) => {
-    if (key !== "set-cookie") target.setHeader(key, value);
+    if (key === "set-cookie" || (http2 && CONNECTION_HEADERS.has(key))) return;
+    target.setHeader(key, value);
   });
   if (cookies.length) target.setHeader("set-cookie", cookies);
 }
@@ -56,8 +66,10 @@ export async function writeNodeResponse(
   }
   try {
     target.statusCode = response.status;
-    target.statusMessage = response.statusText;
-    writeHeaders(response, target);
+    // HTTP/2 has no status message.
+    const http2 = target.req?.httpVersionMajor === 2;
+    if (!http2) target.statusMessage = response.statusText;
+    writeHeaders(response, target, http2);
   } catch (error) {
     void response.body?.cancel(error).catch(() => undefined);
     throw error;

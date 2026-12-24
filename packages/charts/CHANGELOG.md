@@ -14,6 +14,7 @@
 - Stop recompiling every chart on a window resize that changes neither its size, the pixel ratio nor its theme.
 - Stop repainting every mark when an ancestor `style`, `class` or `data-theme` is written without changing how the chart looks, such as a CSS variable updated while scrolling or dragging.
 - Redraw a mounted chart when a web font it uses finishes loading after it mounted, such as one first named by a theme switch.
+- Fix points, areas, arcs and text with `fill={constant("none")}` being drawn black on the canvas. They are now left unfilled, as bars and in the SVG export.
 
 ## 0.8.0 - 2026-12-23
 

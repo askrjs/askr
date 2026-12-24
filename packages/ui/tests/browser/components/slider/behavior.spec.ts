@@ -418,6 +418,92 @@ test('should not show a focus ring after a mouse press', async ({
   expect(await ringed(thumb)).toBe(false);
 });
 
+test('should show a focus ring from the first key after a press', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+  const track = root.locator('[data-slider-track]');
+  const outline = () =>
+    thumb.evaluate((node) => getComputedStyle(node).outlineStyle);
+  const ring = async () => {
+    await expect(thumb).toHaveAttribute('data-focus-visible', 'true');
+    await expect.poll(outline).not.toBe('none');
+  };
+  const noRing = async () => {
+    await expect(thumb).not.toHaveAttribute('data-focus-visible');
+  };
+
+  await pressTrackAt(page, track, 0.5);
+  await noRing();
+  await page.keyboard.press('ArrowRight');
+  await ring();
+
+  await pressTrackAt(page, track, 0.4);
+  await noRing();
+  await page.keyboard.press('ArrowRight');
+  await ring();
+
+  await thumb.blur();
+  await noRing();
+});
+
+test('should show the ring after another component added its fallback', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+  // What a required Switch adds when it stands in, ahead of the slider.
+  await page.evaluate(() => {
+    const style = document.createElement('style');
+    style.setAttribute(
+      'data-askr-fallback-styles',
+      '[data-slot="switch"][data-focus-visible]'
+    );
+    document.head.prepend(style);
+  });
+
+  await pressTrackAt(page, root.locator('[data-slider-track]'), 0.5);
+  await page.keyboard.press('ArrowRight');
+
+  await expect
+    .poll(() => thumb.evaluate((node) => getComputedStyle(node).outlineStyle))
+    .toBe('solid');
+});
+
+test('should add one fallback ring in a shadow root for several keys', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+  await root.locator('[data-slot="slider"]').evaluate((slider) => {
+    const host = document.createElement('div');
+    slider.before(host);
+    host.attachShadow({ mode: 'open' }).append(slider);
+  });
+
+  await thumb.focus();
+  for (let press = 0; press < 3; press += 1) {
+    await page.keyboard.press('ArrowRight');
+  }
+
+  await expect(thumb).toHaveAttribute('data-focus-visible', 'true');
+  expect(
+    await thumb.evaluate(
+      (node) =>
+        (node.getRootNode() as ShadowRoot).querySelectorAll(
+          'style[data-askr-fallback-styles]'
+        ).length
+    )
+  ).toBe(1);
+});
+
 for (const how of ['pointercancel', 'disabled'] as const) {
   test(`should stop dragging after ${how}`, async ({
     page,

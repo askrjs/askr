@@ -95,6 +95,39 @@ const documents: [string, number, (size: number) => Json][] = [
     },
   ]),
   [
+    "a oneOf of many members with a format that is not checked",
+    200,
+    (size) => {
+      const schemas: Json = {};
+      const members = [];
+      for (let i = 0; i < size; i++) {
+        schemas[`C${i}`] = object({
+          kind: { type: "string", enum: [`k${i}`] },
+          at: { type: "string", format: "custom" },
+        });
+        members.push(ref(`C${i}`));
+      }
+      schemas.X = { oneOf: members };
+      return spec(schemas);
+    },
+  ],
+  [
+    "a oneOf of members that differ only deep inside",
+    200,
+    (size) => {
+      const members = [];
+      for (let i = 0; i < size; i++) {
+        let member: Json = object({ kind: { type: "string", enum: [`k${i}`] } });
+        for (let depth = 0; depth < 5; depth++) member = object({ data: member });
+        members.push({
+          ...member,
+          properties: { ...member.properties, at: { type: "string", format: "custom" } },
+        });
+      }
+      return spec({ X: { oneOf: members } });
+    },
+  ],
+  [
     "objects nested inline that mix properties and maps",
     9,
     (size) => {

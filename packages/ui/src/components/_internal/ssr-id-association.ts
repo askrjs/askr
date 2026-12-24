@@ -8,6 +8,8 @@ export const ssrAttributeRootProps = { [ATTRIBUTE_ROOT]: true };
 export type SsrIdRegistration = {
   cell: { value: string | undefined };
   register: (id: unknown, signal: AbortSignal) => void;
+  /** Set by the owner: checks after a commit that the part did render. */
+  verify?: () => void;
 };
 
 /** Keep resolved part IDs until their render owner is discarded or cleaned up. */
@@ -66,8 +68,15 @@ export function registerRenderedPartId(
   registration: SsrIdRegistration,
   rendered: boolean
 ) {
-  if (rendered) registerSsrPartId(props, registration);
-  else registration.register(undefined, getSignal());
+  if (!rendered) {
+    registration.register(undefined, getSignal());
+    return;
+  }
+  registerSsrPartId(props, registration);
+  // An `asChild` component may render nothing; only the commit can tell.
+  if (typeof document !== 'undefined') {
+    queueMicrotask(() => registration.verify?.());
+  }
 }
 
 /** Defer only a library-derived ARIA reference, never a caller attribute. */

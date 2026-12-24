@@ -20,6 +20,11 @@
 - Input with very many unknown keys parses faster: one parse makes at most 100
   "Did you mean" suggestions, however the objects are nested. Every unknown key
   is still reported.
+- `uniqueItems` stops at the first repeated item, and compares nothing once
+  other issues already reach `maxIssues`.
+- `uniqueItems` compares `Date` values by their time, and a hole in an array as
+  `undefined`. Distinct dates were rejected, and a hole beside `undefined` was
+  accepted. `allOf` now reports differing dates as conflicting.
 
 ## 0.8.0 - 2026-12-23
 

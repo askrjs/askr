@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
 
 type Archive = { name: string; version: string; filename: string; integrity: string };
 
@@ -44,13 +43,7 @@ async function run(command: string) {
       ["stage", "publish", file, "--ignore-scripts", "--access", "public", "--tag", tag],
       { stdio: "inherit" },
     );
-  } else if (command === "wait") {
-    const packages: Archive[] = JSON.parse(process.env.PACKAGES!);
-    for (const pkg of packages) {
-      console.log("Waiting for", pkg.name, pkg.version);
-      while (!(await published(pkg, sha))) await delay(30_000);
-    }
-  } else throw new Error("Expected check, stage or wait");
+  } else throw new Error("Expected check or stage");
 }
 
 if (import.meta.main) await run(process.argv[2]);

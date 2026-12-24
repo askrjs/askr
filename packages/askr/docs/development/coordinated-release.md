@@ -29,15 +29,19 @@ website against packed candidates before release and the registry after release.
 2. Run **Publish packages** manually on `main`. It takes the shared version
    from the manifests and selects `latest` for stable versions or `next` for
    prereleases. It packs the public workspaces once and checks for conflicts.
-3. Each package stages independently. Wait for the entire matrix to succeed
-   before approving packages. Review the version, distribution tag, commit,
-   and tarball for each stage.
+3. Each package stages independently. When all of them are staged, the
+   workflow tags the release commit `vX.Y.Z` and ends. The tag marks what was
+   staged; it does not mean that the version is public yet.
+4. Wait for the entire run to succeed, including the tag, before approving
+   packages. Review the version, distribution tag, commit, and tarball for
+   each stage.
 
-## Approve and tag
+## Approve
 
 Run `npm run publish:order` to see dependency groups. Approve in that order,
 confirming each group is public before approving its dependents. Approval
-publishes a package and requires maintainer 2FA.
+publishes a package and requires maintainer 2FA. The workflow does not wait
+for it, so there is no deadline.
 
 ```sh
 npm stage list "$PACKAGE"
@@ -45,10 +49,6 @@ npm stage view "$STAGE_ID"
 npm stage download "$STAGE_ID"
 npm stage approve "$STAGE_ID"
 ```
-
-The tag job waits up to 30 minutes. Every public package must match both
-the workflow commit and the SHA-512 integrity of its prepared tarball
-before the workflow pushes one `vX.Y.Z` tag.
 
 ## Recover a partial release
 
@@ -58,9 +58,12 @@ before the workflow pushes one `vX.Y.Z` tag.
 - If a request timed out after npm accepted it, inspect the pending stage
   with the CLI. Workflow credentials cannot list pending stages. Verify it
   before approval or reject it with `npm stage reject "$STAGE_ID"` and retry.
-- If approval ran past the deadline, finish approval and rerun the tag job.
 - A different public tarball or commit is a collision. Stop, investigate,
-  and prepare a new coordinated version. Never move an existing tag.
+  and prepare a new coordinated version. Never move the tag of a version
+  that has a public package.
+- If you reject every stage of a version, delete its tag with
+  `git push origin --delete vX.Y.Z` before staging that version again from
+  another commit. The tag job fails while the old tag exists.
 
 ## Trusted publishing
 
