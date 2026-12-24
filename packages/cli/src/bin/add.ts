@@ -5,7 +5,7 @@ import path from "node:path";
 import { runAndExit } from "./exit";
 import { isDirectExecution } from "./is-direct-execution";
 import { getCliVersion } from "./package-version";
-import { writeFileChanges } from "../file-changes";
+import { keepLineEndings, writeFileChanges } from "../file-changes";
 import { planProviderAuth } from "../generate/auth";
 import {
   actionImports,
@@ -189,6 +189,26 @@ async function assertProjectFilePaths(
         throw new Error(`Generated output is not a regular file: ${current}`);
     }
   }
+}
+
+/** Writes each file with the line endings of the one it replaces. */
+function keepingLineEndings(writeChanges: WriteChanges): WriteChanges {
+  return async (changes, options) =>
+    writeChanges(
+      await Promise.all(
+        changes.map(async (change) => ({
+          ...change,
+          content: keepLineEndings(
+            change.content,
+            await fs.readFile(change.filePath, "utf8").catch((error) => {
+              if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+              throw error;
+            }),
+          ),
+        })),
+      ),
+      options,
+    );
 }
 
 function slugifySegment(value: string): string {
@@ -878,7 +898,7 @@ async function addDatabase(
       },
       {
         filePath: manifestFile,
-        content: `${bom}${JSON.stringify(manifest, null, 2)}\n`,
+        content: `${bom}${JSON.stringify(manifest, null, /^([ \t]+)"/m.exec(manifestContent)?.[1] ?? 2)}\n`,
         expectedContent: manifestContent,
       },
     ]);
@@ -899,6 +919,7 @@ export async function runAddCli(
   writeChanges: WriteChanges = writeFileChanges,
 ): Promise<number> {
   const parsed = parseArgs(args);
+  const write = keepingLineEndings(writeChanges);
 
   if (parsed.errors.length > 0) {
     for (const message of parsed.errors) {
@@ -918,15 +939,15 @@ export async function runAddCli(
   }
 
   if (parsed.command === "page") {
-    return addPage(parsed, io, writeChanges);
+    return addPage(parsed, io, write);
   }
 
   if (parsed.command === "action") {
-    return addAction(parsed, io, writeChanges);
+    return addAction(parsed, io, write);
   }
 
   if (parsed.command === "database") {
-    return addDatabase(parsed, io, writeChanges);
+    return addDatabase(parsed, io, write);
   }
 
   if (parsed.command === "auth") {
@@ -936,7 +957,7 @@ export async function runAddCli(
           "Auth generation does not overwrite custom wiring with --force; review it manually.",
         );
       const plan = await planProviderAuth(path.resolve(parsed.cwd), parsed.name, parsed.origins);
-      await writeChanges(plan.changes);
+      await write(plan.changes);
       for (const message of plan.messages) io.log(message);
       return 0;
     } catch (error) {

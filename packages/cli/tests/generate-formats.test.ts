@@ -406,6 +406,32 @@ describe("the work of comparing oneOf branches", () => {
   );
 });
 
+describe("oneOf over a very long chain of components", () => {
+  it("should be read without running out of stack", () => {
+    const length = 20_000;
+    const schemas: Json = {};
+    for (const [side, format] of [
+      ["A", "a"],
+      ["B", "b"],
+    ]) {
+      for (let i = 0; i < length; i++)
+        schemas[`${side}${i}`] = {
+          type: "object",
+          properties: { next: { $ref: `#/components/schemas/${side}${i + 1}` } },
+        };
+      schemas[`${side}${length}`] = { type: "string", format };
+    }
+    schemas.Value = {
+      oneOf: [{ $ref: "#/components/schemas/A0" }, { $ref: "#/components/schemas/B0" }],
+    };
+
+    const { components } = relaxUncheckedOneOf({ components: { schemas } });
+
+    // The two differ only in the unchecked format at the end of the chains.
+    expect(components.schemas.Value).toEqual({ anyOf: schemas.Value.oneOf });
+  }, 60_000);
+});
+
 describe("operations that only redirect", () => {
   const redirect = (operationId: string, status = "303") => ({
     operationId,

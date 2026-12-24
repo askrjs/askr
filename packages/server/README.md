@@ -446,8 +446,9 @@ api
   .ok(User);
 ```
 
-Path parameters, query parameters and headers arrive as text. The schema is
-offered that text first, so a parser that reads text itself receives it
+Path parameters, query parameters, headers and the fields of url-encoded and
+multipart bodies (declared request bodies and action forms) arrive as text. The
+schema is offered that text first, so a parser that reads text itself receives it
 unchanged. Only the values it rejects are converted, to the types their JSON
 Schema advertises, and parsed again:
 
@@ -456,17 +457,19 @@ Schema advertises, and parsed again:
 | `integer`           | `0`, `-12`; no sign `+`, leading zeros, decimals, exponents or unsafe sizes |
 | `number`            | JSON number syntax, such as `-1.5e2`, with a finite value                   |
 | `boolean`           | exactly `true` or `false`                                                   |
-| `array`             | repeated query keys, or comma-separated headers and path parameters         |
+| `array`             | repeated query keys or form fields, or comma-separated headers and paths    |
 | `string` or a union | unchanged whenever a string is allowed                                      |
 
 Numeric and boolean `enum` and `literal` values follow the same spellings, and
 `optional`, `nullable`, unions, `additionalProperties` and named schema
-components are supported. A single query value becomes a one-item array.
-Anything else is left for the schema to reject with `422`, including `""`,
+components are supported. A single query value or form field becomes a one-item
+array, and so does a single uploaded file where an array is declared; files are
+otherwise untouched. A checkbox sends `on` unless it sets `value="true"`, and
+sends nothing when unchecked. Anything else is left for the schema to reject with `422`, including `""`,
 surrounding spaces and a repeated scalar query parameter; no text converts to
 `null`. A strict `headers` object reads only the headers it declares. A request
 that needs conversion runs the schema more than once, so parsers and transforms
-must not have side effects. Request bodies are never converted, and neither are
+must not have side effects. JSON bodies are never converted, and neither are
 `ctx.bind()`, `ctx.params` or `ctx.query`.
 
 Malformed declared transport input returns `400`. A body marked

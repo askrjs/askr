@@ -30,6 +30,7 @@ import {
   recordBooleanControlUndo,
 } from './prop-transaction';
 import { enclosingSelect, resyncSelect } from './prop-select';
+import { checkChoiceBeforeChange } from './prop-value-form';
 import { isControl, trackControl } from './controlled';
 
 /** Remove a committed binding provisionally and restore it if the pass aborts. */
@@ -134,6 +135,9 @@ export function bind(
   const binding: Computation<void> = new Computation<void>(
     node.owner,
     () => {
+      // The select whose selection writing this option prop moves.
+      let select: HostNode | null = null;
+      let done: (() => void) | null = null;
       try {
         // Scopes are lexical: read them from the component that rendered
         // the element, not from whatever happens to be running.
@@ -144,6 +148,13 @@ export function bind(
           : null;
         if (propertyUndo && installing && !fresh) {
           pass.onReversibleCommit(propertyUndo);
+        }
+        if (tag === 'option' && (key === 'value' || key === 'selected')) {
+          select = enclosingSelect(node.parent);
+          // Before the write, which would pass for a script's selection.
+          if (key === 'selected' && select && 'value' in select.props) {
+            done = checkChoiceBeforeChange(select.el as HTMLSelectElement);
+          }
         }
         try {
           if (
@@ -174,11 +185,9 @@ export function bind(
         }
         const changed = !Object.is(last, value);
         last = value;
-        // A bound option value changes the select's matching option.
-        if (changed && tag === 'option' && key === 'value') {
-          const select = enclosingSelect(node.parent);
-          if (select) resyncSelect(select);
-        }
+        // A bound option value changes the select's matching option, and a
+        // bound `selected` moves its selection.
+        if (changed && select) resyncSelect(select);
         // A bound limit can change without a render. The reflected value
         // retains the requested amount even when the live value was clamped.
         if (
@@ -194,6 +203,8 @@ export function bind(
         appliedByBinding.set(binding, value);
       } catch (error) {
         if (!deliverToBoundary(node.owner, error)) throw error;
+      } finally {
+        done?.();
       }
     },
     effectScheduler('effect', (node.owner?.depth ?? 0) + 1),

@@ -252,6 +252,9 @@ function isControlFlowAncestor(node: ts.Node, boundary: ts.Node): boolean {
         ts.SyntaxKind.AmpersandAmpersandToken,
         ts.SyntaxKind.BarBarToken,
         ts.SyntaxKind.QuestionQuestionToken,
+        ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+        ts.SyntaxKind.BarBarEqualsToken,
+        ts.SyntaxKind.QuestionQuestionEqualsToken,
       ].includes(current.operatorToken.kind)
     ) {
       return true;

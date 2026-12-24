@@ -24,6 +24,7 @@ import type { DialogProps } from './dialog.types';
 import { OverlayPortalHost } from '../_internal/overlay-portal-host';
 import {
   controlledPartId,
+  dropUnrenderedPart,
   syncControlsAssociation,
 } from '../_internal/id-association';
 import {
@@ -127,6 +128,13 @@ export function Dialog(props: DialogProps) {
   const triggerNodeOwner = {};
   const contentNodeOwner = {};
   const position: DialogPositionOptions = resolveDialogPositionOptions();
+  const verifyContent = () =>
+    dropUnrenderedPart(
+      overlayNodes.trigger,
+      overlayNodes.content,
+      contentAssociations.controls,
+      ssrContent.cell
+    );
   const syncLabelAttributes = (detached?: boolean) => {
     syncDialogLabelAttributes(
       overlayNodes.content,
@@ -138,7 +146,8 @@ export function Dialog(props: DialogProps) {
       overlayNodes.trigger,
       overlayNodes.content,
       contentAssociations.controls,
-      detached
+      detached,
+      verifyContent
     );
   };
   const syncLabelAttributesSoon = (detached?: boolean) => {
@@ -157,6 +166,8 @@ export function Dialog(props: DialogProps) {
     },
   });
 
+  const ssrCommittedContent = withCommittedIdSync(ssrContent);
+  ssrCommittedContent.verify = verifyContent;
   const rootContext: DialogRootContextValue = {
     dialogId,
     get open() {
@@ -180,7 +191,7 @@ export function Dialog(props: DialogProps) {
     descriptionId,
     ssrTitle: withCommittedIdSync(ssrTitle),
     ssrDescription: withCommittedIdSync(ssrDescription),
-    ssrContent: withCommittedIdSync(ssrContent),
+    ssrContent: ssrCommittedContent,
     getContentId: () => controlledPartId(overlayNodes.content, ssrContent.cell),
     getTitleId: () =>
       overlayNodes.title?.isConnected

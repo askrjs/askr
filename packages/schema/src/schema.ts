@@ -528,13 +528,16 @@ function stableValue(value: unknown, activePath: Set<object> = new Set(), depth 
   // Quoted, a string cannot pass for the delimiters and tags around it.
   if (typeof value === "string") return JSON.stringify(value);
   if (!value || typeof value !== "object") return `${typeof value}:${String(value)}`;
+  // A date keeps its time out of reach of its properties.
+  if (value instanceof Date) return `date:${value.getTime()}`;
   if (depth > maxCanonicalizationDepth)
     throw new CanonicalizationBoundaryError("Canonicalization depth exceeded.");
   if (activePath.has(value)) throw new CanonicalizationBoundaryError("Cyclic value.");
   activePath.add(value);
   try {
     if (Array.isArray(value)) {
-      return `[${value.map((item) => stableValue(item, activePath, depth + 1)).join(",")}]`;
+      // Unlike map(), Array.from() reads a hole, as the undefined that parsing sees.
+      return `[${Array.from(value, (item) => stableValue(item, activePath, depth + 1)).join(",")}]`;
     }
     return `{${Object.entries(value as Record<string, unknown>)
       .sort(([left], [right]) => left.localeCompare(right))
@@ -543,6 +546,16 @@ function stableValue(value: unknown, activePath: Set<object> = new Set(), depth 
   } finally {
     activePath.delete(value);
   }
+}
+
+function hasRepeatedItem(values: readonly unknown[]): boolean {
+  const seen = new Set<string>();
+  for (const value of values) {
+    const stable = stableValue(value);
+    if (seen.has(stable)) return true;
+    seen.add(stable);
+  }
+  return false;
 }
 
 function parsedValuesEqual(left: unknown, right: unknown): boolean {
@@ -861,9 +874,10 @@ function array<T>(items: Schema<T>, options: ArrayOptions = {}): Schema<T[]> {
     if (options.maxItems !== undefined && value.length > options.maxItems) {
       return bad([issue(path, "too_big", `Expected at most ${options.maxItems} items.`)]);
     }
-    if (options.uniqueItems) {
+    // Comparing reads every item, so it is skipped when no further issue is wanted.
+    if (options.uniqueItems && issues.length < limit) {
       try {
-        if (new Set(value.map((item) => stableValue(item))).size !== value.length) {
+        if (hasRepeatedItem(value)) {
           issues.push(issue(path, "not_unique", "Expected unique items."));
         }
       } catch (error) {

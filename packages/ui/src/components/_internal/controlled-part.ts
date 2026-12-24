@@ -1,5 +1,9 @@
 import { state } from '@askrjs/askr';
-import { controlledPartId, syncControlsAssociation } from './id-association';
+import {
+  controlledPartId,
+  dropUnrenderedPart,
+  syncControlsAssociation,
+} from './id-association';
 import {
   createSsrIdRegistration,
   type SsrIdRegistration,
@@ -21,12 +25,21 @@ export function createControlledPart(): ControlledPart {
     automatic: boolean;
   }>({ trigger: null, content: null, automatic: true })();
   const ssrContent = state(createSsrIdRegistration())();
+  const verify = () =>
+    dropUnrenderedPart(
+      nodes.trigger,
+      nodes.content,
+      nodes.automatic,
+      ssrContent.cell
+    );
+  ssrContent.verify = verify;
   const sync = (detached?: boolean) =>
     syncControlsAssociation(
       nodes.trigger,
       nodes.content,
       nodes.automatic,
-      detached
+      detached,
+      verify
     );
 
   return {

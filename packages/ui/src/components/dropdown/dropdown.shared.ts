@@ -31,6 +31,8 @@ export type DropdownRootContextValue = {
   };
   open: boolean;
   setOpen: (open: boolean) => void;
+  /** Whether it is open now, not at the render that made this value. */
+  isOpen: () => boolean;
   contentId: string;
   controlledContentId: () => string | undefined;
   portal: OverlayPortal;

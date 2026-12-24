@@ -10,6 +10,32 @@ import type { SchemaSnapshot, SnapshotColumn, SnapshotTable } from "./tooling-im
 const TOOLING_LOCK = "4707438161740730";
 const userSchema = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'";
 
+/** What follows a key: names, quoted text and parenthesized options, up to the next key. */
+// A doubled quote reads as two quoted texts side by side. Matching it in that one way only
+// keeps the expression linear.
+const KEY_CLAUSES = /^(?:"[^"]*"|'[^']*'|\((?:'[^']*'|[^'()])*\)|[^"'(),])*/;
+
+/**
+ * Each key of an index with its collation, operator class, direction and null order. PostgreSQL
+ * writes them only in the whole definition, after the key as it writes it alone.
+ */
+export function indexKeys(
+  definition: string,
+  method: string,
+  expressions: readonly string[],
+): string[] {
+  const start = ` USING ${method} (`;
+  let rest = definition.slice(definition.indexOf(start) + start.length);
+  return expressions.map((expression) => {
+    if (!rest.startsWith(expression))
+      throw new Error(`Cannot read the keys of the index: ${definition}`);
+    const clauses = KEY_CLAUSES.exec(rest.slice(expression.length))![0];
+    // Past the comma and space before the next key.
+    rest = rest.slice(expression.length + clauses.length + 2);
+    return expression + clauses;
+  });
+}
+
 async function rows<T>(
   client: CheckedOutClient,
   text: string,
@@ -127,6 +153,7 @@ async function introspect(client: CheckedOutClient): Promise<SchemaSnapshot> {
       identity: string;
       generatedMode: string;
       collation: string | null;
+      qualifiedCollation: string | null;
     }>(
       client,
       `
@@ -137,7 +164,9 @@ async function introspect(client: CheckedOutClient): Promise<SchemaSnapshot> {
         CASE WHEN a.attgenerated = '' THEN pg_get_expr(d.adbin, d.adrelid, false) END AS "default",
         CASE WHEN a.attgenerated <> '' THEN pg_get_expr(d.adbin, d.adrelid, false) END AS generated,
         a.attidentity AS identity, a.attgenerated AS "generatedMode", CASE WHEN a.attcollation <> t.typcollation THEN
-          (SELECT quote_ident(o.collname) FROM pg_collation o WHERE o.oid = a.attcollation) END AS collation
+          (SELECT quote_ident(o.collname) FROM pg_collation o WHERE o.oid = a.attcollation) END AS collation,
+        CASE WHEN a.attcollation <> t.typcollation THEN
+          (SELECT quote_ident(n.nspname) || '.' || quote_ident(o.collname) FROM pg_collation o JOIN pg_namespace n ON n.oid = o.collnamespace WHERE o.oid = a.attcollation) END AS "qualifiedCollation"
       FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
       WHERE a.attrelid = $1::oid AND a.attnum > 0 AND NOT a.attisdropped
     `,
@@ -194,8 +223,9 @@ async function introspect(client: CheckedOutClient): Promise<SchemaSnapshot> {
       );
     const otherReferences: NonNullable<SnapshotTable["otherReferences"]>[number][] = [];
     const snapshotColumns: SnapshotColumn[] = columns.map((column) => {
-      const columnFeature = (feature: string, meaning: string) =>
+      const columnFeature = (feature: string, meaning: string, collation?: string) =>
         features.push({
+          ...(collation === undefined ? {} : { collation }),
           feature,
           meaning,
           column: column.name,
@@ -203,7 +233,11 @@ async function introspect(client: CheckedOutClient): Promise<SchemaSnapshot> {
           onColumn: true,
         });
       if (column.collation !== null)
-        columnFeature(`COLLATE ${column.collation}`, `column ${column.name} has its own collation`);
+        columnFeature(
+          `COLLATE ${column.collation}`,
+          `column ${column.name} has its own collation`,
+          column.qualifiedCollation!,
+        );
       if (column.identity) columnFeature("IDENTITY", `column ${column.name} is an identity column`);
       if (column.generatedMode !== "" && column.generatedMode !== "s")
         columnFeature(
@@ -319,7 +353,7 @@ async function introspect(client: CheckedOutClient): Promise<SchemaSnapshot> {
       const declares: TableConstraint = {
         kind: "index",
         name: index.name,
-        expressions: index.expressions,
+        expressions: indexKeys(index.definition, index.method, index.expressions),
         unique: index.unique,
         method: index.method,
         ...(index.where === null ? {} : { where: index.where }),

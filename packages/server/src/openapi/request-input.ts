@@ -42,7 +42,7 @@ async function readBody(
   declaration: ApiBodyInput,
   required: boolean,
 ): Promise<
-  | { readonly success: true; readonly data: unknown }
+  | { readonly success: true; readonly data: unknown; readonly form?: boolean }
   | { readonly success: false; readonly detail: string }
 > {
   if (request.bodyUsed && !hasBufferedRequestBody(request)) {
@@ -76,11 +76,16 @@ async function readBody(
     if (type === "application/x-www-form-urlencoded") {
       return {
         success: true,
+        form: true,
         data: entries(new URLSearchParams(await readRequestText(request)).entries()),
       };
     }
     if (type === "multipart/form-data") {
-      return { success: true, data: entries((await readRequestFormData(request)).entries()) };
+      return {
+        success: true,
+        form: true,
+        data: entries((await readRequestFormData(request)).entries()),
+      };
     }
     return {
       success: false,
@@ -105,10 +110,12 @@ export async function readOperationInput<Input extends ApiInput>(
   if (input.params) sources.params = context.params;
   if (input.query) sources.query = entries(context.query.entries());
   if (input.headers) sources.headers = Object.fromEntries(context.headers.entries());
+  let form = false;
   if (input.body) {
     const body = await readBody(context.request, input.body, bodyRequired);
     if (!body.success) return { success: false, status: 400, detail: body.detail };
     sources.body = body.data;
+    form = body.form === true;
   }
 
   const data: Record<string, unknown> = {};
@@ -118,8 +125,11 @@ export async function readOperationInput<Input extends ApiInput>(
     if (!value) continue;
     const received = sources[source] as Record<string, unknown>;
     let result;
-    if (source === "body") result = value.safeParse(sources.body, clientParseOptions);
-    else if (source === "headers") {
+    if (source === "body") {
+      result = form
+        ? parseSource(value, received, components, "form", undefined, clientParseOptions)
+        : value.safeParse(received, clientParseOptions);
+    } else if (source === "headers") {
       const declared = () => declaredHeaders(context.headers, value.jsonSchema);
       result = parseSource(value, received, components, "header", declared);
     } else {

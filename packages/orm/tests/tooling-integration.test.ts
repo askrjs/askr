@@ -535,10 +535,10 @@ export default defineDatabase({ driver: postgres({ url: ${JSON.stringify(targetU
         `export { default } from "./${file}";\n`,
       );
     },
-    async run(command: "validate" | "generate") {
+    async run(command: "validate" | "generate" | "migration create") {
       messages.length = 0;
       warnings.length = 0;
-      return runDatabaseCli([command], {
+      return runDatabaseCli(command.split(" "), {
         cwd: root,
         io: {
           log: (value: unknown = "") => messages.push(String(value)),
@@ -546,6 +546,11 @@ export default defineDatabase({ driver: postgres({ url: ${JSON.stringify(targetU
         },
         onWarning: (warning) => warnings.push(warning),
       });
+    },
+    /** Writes SQL into the newest migration, as a person does after `migration create`. */
+    async writeSql(sql: string) {
+      const file = path.join(migrations, (await fs.readdir(migrations)).sort().at(-1)!);
+      await fs.appendFile(file, `\n${sql}\n`);
     },
     async migrations() {
       const files = (await fs.readdir(migrations)).sort();
@@ -727,6 +732,188 @@ const t = table("t", { id: integer().primaryKey(), a: integer(), ${columns} }, {
       }
     },
   );
+
+  it.each([
+    ["direction", "a DESC", "a DESC"],
+    ["null order", "a NULLS FIRST", "a NULLS FIRST"],
+    ["operator class", "a text_pattern_ops", "a text_pattern_ops"],
+    ["collation", 'a COLLATE "C"', 'a COLLATE "C"'],
+    ["all of an expression", 'lower(a) COLLATE "C" text_pattern_ops DESC', null],
+    ["direction after a comma in an expression", "coalesce(a, ', DESC') DESC", null],
+  ])("compares the %s of an index", async (_name, inHistory, declared) => {
+    const expression = declared ?? inHistory;
+    const project = await historyProject(
+      `CREATE TABLE t (id integer PRIMARY KEY, a text); CREATE INDEX i ON t (${inHistory}, id)`,
+    );
+    const declare = (first: string) =>
+      project.declare(
+        `import { index } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [index([${JSON.stringify(first)}, "id"], { name: "i" })] });`,
+        "t",
+      );
+    try {
+      await declare(expression);
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect(await project.migrations()).toHaveLength(1);
+      await declare(expression.startsWith("a ") ? "a" : "lower(a)");
+      expect(await project.run("generate")).toBe(1);
+      expect(project.output()).toContain("Changing constraints or indexes on t");
+    } finally {
+      await project.remove();
+    }
+  });
+
+  // A definition cannot declare the column's collation, only what an index key says.
+  it.each([
+    ["a", "a", 'a COLLATE "POSIX"'],
+    ["a", 'a COLLATE "C"', 'a COLLATE "default"'],
+    ['a COLLATE "C"', "a", 'a COLLATE "POSIX"'],
+    ['a COLLATE "C"', 'a COLLATE "C"', 'a COLLATE "default"'],
+    ['a COLLATE "default"', 'a COLLATE "default"', "a"],
+    ['a COLLATE "POSIX" DESC', 'a COLLATE "POSIX" DESC', "a DESC"],
+    ["lower(a)", "lower(a)", 'lower(a) COLLATE "POSIX"'],
+    ["lower(a)", 'lower(a) COLLATE "C"', 'lower(a) COLLATE "default"'],
+    ['lower(a) COLLATE "default"', 'lower(a) COLLATE "default"', "lower(a)"],
+  ])(
+    "matches the index key %s of a column with its own collation by %s",
+    async (inHistory, matching, differing) => {
+      const project = await historyProject(
+        `CREATE TABLE t (id integer PRIMARY KEY, a text COLLATE "C"); CREATE INDEX i ON t (${inHistory})`,
+      );
+      const declare = (key: string) =>
+        project.declare(
+          `import { index } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [index([${JSON.stringify(key)}], { name: "i" })] });`,
+          "t",
+        );
+      try {
+        await declare(matching);
+        expect(await project.run("generate"), project.output()).toBe(0);
+        expect(await project.run("validate"), project.output()).toBe(0);
+        expect(await project.migrations()).toHaveLength(1);
+        await declare(differing);
+        for (const command of ["generate", "validate"] as const) {
+          expect(await project.run(command)).toBe(1);
+          // The report names the index and which side has which key.
+          expect(project.output()).toMatch(/"name":"i"[^}]*\} only in the migrations/);
+          expect(project.output()).toMatch(/"name":"i"[^}]*\} only in the definition/);
+        }
+      } finally {
+        await project.remove();
+      }
+    },
+  );
+
+  it("matches an index key of a renamed column with its own collation", async () => {
+    const project = await historyProject(
+      'CREATE TABLE t (id integer PRIMARY KEY, a text COLLATE "C"); CREATE INDEX i ON t (a)',
+    );
+    try {
+      await project.declare(
+        `import { index } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), b: text().renamedFrom("a") }, { constraints: [index(['b COLLATE "C"'], { name: "i" })] });`,
+        "t",
+      );
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect((await project.migrations()).at(-1)).toContain('RENAME COLUMN "a" TO "b"');
+    } finally {
+      await project.remove();
+    }
+  });
+
+  it("tells what a type change of a column with its own collation would affect", async () => {
+    const project = await historyProject(
+      'CREATE TABLE t (id integer PRIMARY KEY, a text COLLATE "C")',
+    );
+    try {
+      await project.declare(
+        `const t = table("t", { id: integer().primaryKey(), a: integer().convertUsing("a::integer") });`,
+        "t",
+      );
+      expect(await project.run("generate")).toBe(1);
+      expect(project.output()).toMatch(/t\.a would affect.*COLLATE "C"/);
+    } finally {
+      await project.remove();
+    }
+  });
+
+  it("changes an index by hand in the order its errors give", async () => {
+    // What earlier releases generated for `index(["a DESC"])`.
+    const project = await historyProject(
+      'CREATE TABLE t (id integer PRIMARY KEY, a text); CREATE INDEX "i" ON t (a)',
+    );
+    const declare = (key: string) =>
+      project.declare(
+        `import { index } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [index([${JSON.stringify(key)}], { name: "i" })] });`,
+        "t",
+      );
+    const order = /migration create.*still matches.*generate/;
+    try {
+      await declare("a DESC");
+      expect(await project.run("generate")).toBe(1);
+      expect(project.output()).toMatch(order);
+      expect(await project.run("migration create")).toBe(1);
+      expect(project.output()).toMatch(order);
+      expect(await project.migrations()).toHaveLength(1);
+
+      await declare("a");
+      expect(await project.run("migration create"), project.output()).toBe(0);
+      await project.writeSql('DROP INDEX "i"; CREATE INDEX "i" ON "t" (a DESC);');
+      await declare("a DESC");
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect(await project.run("validate"), project.output()).toBe(0);
+      expect(await project.migrations()).toHaveLength(2);
+    } finally {
+      await project.remove();
+    }
+  });
+
+  it.each([
+    [
+      "an extension's type",
+      "CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public",
+      "public.citext",
+    ],
+    ["a domain", "CREATE DOMAIN public.label AS text", "public.label"],
+    ["a domain in capitals", "CREATE DOMAIN label AS text", "PUBLIC.Label"],
+  ])(
+    "matches the default collation of an index key on %s declared with its schema",
+    async (_name, create, type) => {
+      const column = type.toLowerCase();
+      const project = await historyProject(
+        `${create}; CREATE TABLE t (id integer PRIMARY KEY, a ${column} COLLATE "C"); CREATE INDEX i ON t (a COLLATE "default" DESC)`,
+      );
+      try {
+        await project.declare(
+          `import { index } from "../../src/index.ts";
+import { postgresType } from "../../src/postgres.ts";
+const t = table("t", { id: integer().primaryKey(), a: postgresType(${JSON.stringify(type)}) }, { constraints: [index(['a COLLATE "default" DESC'], { name: "i" })] });`,
+          "t",
+        );
+        expect(await project.run("generate"), project.output()).toBe(0);
+        expect(await project.migrations()).toHaveLength(1);
+      } finally {
+        await project.remove();
+      }
+    },
+  );
+
+  it("writes the direction and collation of a new table's index", async () => {
+    const project = await historyProject("CREATE TABLE unrelated (id integer PRIMARY KEY)");
+    try {
+      await project.declare(
+        `import { index } from "../../src/index.ts";
+const unrelated = table("unrelated", { id: integer().primaryKey() });
+const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [index(['a COLLATE "C" DESC'], { name: "i" })] });`,
+        "unrelated, t",
+      );
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect((await project.migrations()).at(-1)).toMatch(/a COLLATE "C" DESC/);
+    } finally {
+      await project.remove();
+    }
+  });
 
   it("keeps a foreign key to a partitioned table that the definition leaves out", async () => {
     const project = await historyProject(`

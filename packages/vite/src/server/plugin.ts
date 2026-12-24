@@ -22,16 +22,18 @@ export interface AskrServerPlugin {
  * this middleware, including its rules for loopback names, IP literals and
  * leading-dot entries, and leaves the check off where Vite does (`true`, or
  * HTTPS). `createNodeHandler` only matches exact names, so it is given the host
- * Vite already accepted.
+ * Vite already accepted. Over HTTPS Vite speaks HTTP/2, which names that host in
+ * `:authority` instead.
  */
 function createDocumentHandler(server: ViteDevServer, options: AskrServerOptions): NodeHandler {
   const app = createDevelopmentApp(server, options);
   const baseUrl = server.config?.server?.origin;
   return (request, response, next) => {
+    const host = request.headers[":authority"] ?? request.headers.host;
     createNodeHandler(app, {
       baseUrl,
-      // A request without a Host header is refused before the list is read.
-      allowedHosts: [request.headers.host || "localhost"],
+      // A request that names no host is refused before the list is read.
+      allowedHosts: [(typeof host === "string" && host) || "localhost"],
     })(request, response, next);
   };
 }
