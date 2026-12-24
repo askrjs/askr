@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Fixed
 
 - Stop the README naming a peer range of `@askrjs/askr` that the package no longer has.

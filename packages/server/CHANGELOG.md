@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Breaking
 
 - `cors` lets the application's own same-origin requests through when their

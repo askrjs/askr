@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
 ### Fixed
 
 - Paint `AppleLogo` and `GitHubLogo` in the `color` prop, which had no visible effect. The other logos keep their brand colors. A value that can't be a color, because it holds `;`, braces, a backslash, a comment or `url(...)`, is ignored.

@@ -302,6 +302,10 @@ puts portal content where its `Resolve` is, so for such a page the server HTML
 is compared with a server render streamed alike, and the client output with a
 whole one. Selective hydration skips that check while deferred regions remain.
 
+On a streamed page with portals, the check can still report a difference that is
+not there when an `ErrorBoundary` around a `Resolve` caught an error on the
+server. Pass `hydrate: { verifyMarkup: false }` for such a page.
+
 The error names the first differing node by its DOM path below the root and
 what differed:
 

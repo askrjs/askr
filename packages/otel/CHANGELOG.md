@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
+- Align the package version with the coordinated Askr release.
+
 ## 0.8.0 - 2026-12-23
 
 - Align the package version with the coordinated Askr release.

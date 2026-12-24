@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/fetch",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Function-first typed HTTP contracts and clients for Askr.",
   "keywords": [
     "askr",
@@ -66,7 +66,7 @@
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
-    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0"
+    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0"
   },
   "engines": {
     "node": ">=26.0.0"

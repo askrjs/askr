@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-24
+
 ### Fixed
 
 - The `askrServer()` dev server renders pages over HTTPS. HTTP/2 requests were

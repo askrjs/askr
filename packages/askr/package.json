@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/askr",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "A TypeScript UI runtime with getter-based state, fine-grained bindings, transactional commits with rollback, and one route graph for SPA, SSR, and SSG.",
   "keywords": [
     "askr",
@@ -154,8 +154,8 @@
     "verify": "npm run lint && npm run typecheck && npm run test:publint && npm run test:checks && npm run test:types && npm run test:installed && npm run test:coverage && npm run pack:check"
   },
   "devDependencies": {
-    "@askrjs/auth": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
-    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
+    "@askrjs/auth": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0",
+    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/user-event": "14.6.15",
     "jsdom": "^31.3.0",
@@ -163,8 +163,8 @@
     "tsd": "^0.33.0"
   },
   "peerDependencies": {
-    "@askrjs/auth": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
-    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0"
+    "@askrjs/auth": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0",
+    "@askrjs/schema": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0"
   },
   "peerDependenciesMeta": {
     "@askrjs/auth": {

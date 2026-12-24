@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/otel",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Redaction-safe OpenTelemetry instrumentation for the Askr platform.",
   "keywords": [
     "askr",

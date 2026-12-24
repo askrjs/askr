@@ -974,7 +974,8 @@ failures reach the boundaries around it in that content, then its writer's.
 A response that streams is the exception, since its hosts are filled in parts.
 When it has portal content that writes to a portal, each host is filled once:
 what content writes to a host already filled is not in the server's HTML, and
-hydration adds it. `verifyMarkup` does not report this.
+hydration adds it. `verifyMarkup` does not report this, unless a `Resolve` stands
+in the content that writes.
 
 Where the server did render such content in a page that does not stream, it
 ends the markup with `<!--askr-nested-portals-->`, which tells hydration to look

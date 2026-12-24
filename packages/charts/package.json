@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/charts",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Typed Canvas 2D plots and SVG export for Askr applications.",
   "keywords": [
     "askr",
@@ -82,14 +82,14 @@
     "verify:node": "npm run lint && npm run typecheck && npm run test:node && npm run test:types && npm run test:installed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
-    "@askrjs/askr": "^0.5.2 || ^0.7.0 || ^0.8.0",
-    "@askrjs/ui": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
-    "@askrjs/vite": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0",
+    "@askrjs/askr": "^0.5.2 || ^0.7.0 || ^0.8.0 || ^0.9.0",
+    "@askrjs/ui": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0",
+    "@askrjs/vite": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0",
     "@types/jsdom": "^30.0.0",
     "jsdom": "^31.3.0"
   },
   "peerDependencies": {
-    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0"
+    "@askrjs/askr": ">=0.5.0 <0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0"
   },
   "engines": {
     "node": ">=26.0.0"
