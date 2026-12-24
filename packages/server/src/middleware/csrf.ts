@@ -1,5 +1,5 @@
 import type { Middleware } from "../contracts";
-import { readRequestFormData } from "../body-limit";
+import { readRequestBytes, readRequestFormData } from "../body-limit";
 
 /** Options for {@link csrf}. */
 export interface CsrfOptions {
@@ -111,6 +111,7 @@ export function csrf(options: CsrfOptions): Middleware {
   const field = options.formField ?? "_csrf";
   return async (context, next) => {
     if (["GET", "HEAD", "OPTIONS", "TRACE"].includes(context.request.method)) return next();
+    let malformed = false;
     const failure = await csrfValidationFailure(context, {
       secret: options.secret,
       sessionId: (value) => options.sessionId?.(value) ?? value.auth.session?.id,
@@ -124,11 +125,15 @@ export function csrf(options: CsrfOptions): Middleware {
           )
         )
           return undefined;
-        const values = await readRequestFormData(value.request);
-        const token = values.get(field);
+        // A body that cannot be read throws here; past this, only parsing can fail.
+        await readRequestBytes(value.request);
+        const values = await readRequestFormData(value.request).catch(() => undefined);
+        malformed = !values;
+        const token = values?.get(field);
         return typeof token === "string" ? token : undefined;
       },
     });
+    if (malformed) return context.badRequest("Request body contains invalid form data.");
     if (failure) return failure;
     return next();
   };

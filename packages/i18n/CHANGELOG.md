@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- Stop comparing the parameter counts of messages at runtime. `createI18n` threw
+  "Invalid i18n message signature" for well-typed catalogs, such as a source
+  `(count, unit: string = "items")` translated as `(count, unit?: string)`. The
+  types still check parameters. Untyped callers are no longer told of a message
+  whose parameters differ.
+
 ## 0.8.0 - 2026-12-23
 
 - Align the package version with the coordinated Askr release.

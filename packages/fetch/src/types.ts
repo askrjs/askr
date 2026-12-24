@@ -163,7 +163,7 @@ export interface ClientOptions {
   fetch?: (request: Request) => Promise<Response>;
   headers?: HeadersInit;
   credentials?: RequestCredentials;
-  /** Request timeout in milliseconds. */
+  /** Request timeout in milliseconds; `Infinity` means none. */
   timeout?: number;
   /** Middleware chain applied to every request, in order. */
   middleware?: readonly Middleware[];

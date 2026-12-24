@@ -149,7 +149,7 @@ async function runProbe(
   }
 }
 
-function withoutHeadBody(response: Response, request: Request): Response {
+export function withoutHeadBody(response: Response, request: Request): Response {
   if (request.method === "HEAD") discardResponseBody(response);
   return request.method === "HEAD"
     ? new Response(null, {

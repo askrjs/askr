@@ -1,5 +1,10 @@
 import type { ServerResponse } from "node:http";
 
+export function isEventStream(response: Response): boolean {
+  const type = response.headers.get("content-type")?.split(";", 1)[0]!.trim().toLowerCase();
+  return type === "text/event-stream";
+}
+
 function writeHeaders(response: Response, target: ServerResponse): void {
   const cookies =
     typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
@@ -74,6 +79,8 @@ export async function writeNodeResponse(
   };
   target.once("close", onClose);
   try {
+    // A subscriber waits for the headers to open, and the first event can be far off.
+    if (isEventStream(response)) target.flushHeaders();
     for (;;) {
       if (disconnected) return;
       const part = await reader.read();

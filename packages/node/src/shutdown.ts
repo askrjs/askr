@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { ListenOptions } from "./contracts.js";
+import { isEventStream } from "./response.js";
 
 /** How long a closing server waits for in-flight requests before it aborts them. */
 const defaultShutdownTimeout = 5_000;
@@ -20,11 +21,6 @@ function shutdownTimeout(options: ListenOptions): number {
   if (!Number.isSafeInteger(value) || value < 0 || value > 2_147_483_647)
     throw new TypeError("shutdownTimeout must be an integer from 0 to 2147483647.");
   return value;
-}
-
-function isEventStream(result: Response): boolean {
-  const type = result.headers.get("content-type")?.split(";", 1)[0]!.trim().toLowerCase();
-  return type === "text/event-stream";
 }
 
 /**
