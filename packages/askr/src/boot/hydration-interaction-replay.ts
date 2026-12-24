@@ -442,21 +442,22 @@ export function beginHydrationInteractionReplay(
     if (!(target instanceof Node)) {
       return undefined;
     }
-    for (const boundary of deferredBoundaries) {
-      if (
-        boundary.hasAttribute('data-skip-hydrate') &&
-        boundary.contains(target)
-      ) {
-        return failed?.has(boundary) ? undefined : boundary;
-      }
-    }
-    // Portal content kept for a writer in a boundary wakes that boundary.
+    // Portal content kept for a writer in a boundary wakes that boundary. This
+    // comes first: nothing inside such content can be activated before that.
     for (let node: Node | null = target; node; node = node.parentNode) {
       const anchor = heldContent.get(node);
       if (anchor) return findDeferredBoundary(anchor, failed);
       // Unnamed content: the boundaries are asked in turn for its writer.
       if (anchor === null) {
         return boundariesAwaitingWriter().find((next) => !failed?.has(next));
+      }
+    }
+    for (const boundary of deferredBoundaries) {
+      if (
+        boundary.hasAttribute('data-skip-hydrate') &&
+        boundary.contains(target)
+      ) {
+        return failed?.has(boundary) ? undefined : boundary;
       }
     }
     return undefined;
