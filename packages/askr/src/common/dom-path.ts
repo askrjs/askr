@@ -39,11 +39,21 @@ export function domPath(
   cache?: SiblingPositions
 ): string {
   const segments: string[] = [];
+  let templates: HTMLTemplateElement[] | null = null;
   for (
     let current: Node | null = node;
-    current && current !== root && current.parentNode;
+    current &&
+    current !== root &&
+    (current.parentNode || current.nodeType === 11);
     current = current.parentNode
   ) {
+    // A template's content has no parent: go on from the template.
+    if (current.nodeType === 11) {
+      templates ??= templatesIn(root);
+      const content: Node = current;
+      current = templates.find((each) => each.content === content) ?? current;
+      if (current === content) break;
+    }
     if (current.nodeType === 1) {
       const element = current as Element;
       const tag = element.localName;
@@ -56,6 +66,20 @@ export function domPath(
     }
   }
   return segments.reverse().join(' > ');
+}
+
+/** The templates below `root`, those in other templates' content included. */
+function templatesIn(
+  root: Node | null,
+  out: HTMLTemplateElement[] = []
+): HTMLTemplateElement[] {
+  const queried = root as ParentNode | null;
+  for (const template of queried?.querySelectorAll('template') ?? []) {
+    if (!template.content) continue;
+    out.push(template);
+    templatesIn(template.content, out);
+  }
+  return out;
 }
 
 const TEXT_LIMIT = 40;

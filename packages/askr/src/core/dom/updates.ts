@@ -26,7 +26,13 @@ import {
 import { adoptPart, claimWriterAnchor } from './node-hydration';
 import { Pass } from './pass';
 import { reconcileChildren, withOwner } from './reconcile';
-import { isBefore, type ComponentNode, type DynamicNode } from './tree';
+import {
+  containerOf,
+  documentOf,
+  isBefore,
+  type ComponentNode,
+  type DynamicNode,
+} from './tree';
 
 function runPass(owner: Owner | null, render: (pass: Pass) => void): void {
   const pass = new Pass();
@@ -69,7 +75,9 @@ function rerenderInstance(instance: ComponentInstance): void {
     const ctx = createRenderContext(
       pass,
       instance.parent,
-      namespaceAt(node.parent!)
+      namespaceAt(node.parent!),
+      null,
+      documentOf(containerOf(node.parent!))
     );
     renderAfterUpdate(ctx, node);
   });
@@ -137,7 +145,9 @@ function rerenderDynamic(node: DynamicNode): void {
     const ctx = createRenderContext(
       pass,
       node.instance,
-      namespaceAt(node.parent!)
+      namespaceAt(node.parent!),
+      null,
+      documentOf(containerOf(node.parent!))
     );
     updateDynamic(ctx, node);
   });

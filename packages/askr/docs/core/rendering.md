@@ -263,6 +263,23 @@ with `For`, instead of nesting them.
 During deferred selective hydration, an unhandled depth error is reported as
 an uncaught error. The boundary stays dormant so a later reveal can retry it.
 
+### Templates
+
+The children of a `<template>` are rendered into its `content`, where the HTML
+parser puts them, by a client render, an update and hydration alike. A
+`<template>` in SVG or MathML has no `content` and is an ordinary element.
+
+The content is inert, as in parsed markup: images and media do not load, custom
+elements do not upgrade, and delegated event handlers do not hear events there.
+Refs and handlers work on nodes that you move into the page. To use the content,
+copy it with `document.importNode(template.content, true)`, which copies the
+nodes but none of their handlers or refs.
+
+A client render does not attach declarative shadow roots: a
+`<template shadowrootmode>` that it creates stays a template, with its children
+in `content`. Only the HTML parser turns one in server markup into a shadow
+root, which hydration does not take over.
+
 ### Imperative widget hosts
 
 Use `imperativeChildren` when a third-party widget owns all descendants of an

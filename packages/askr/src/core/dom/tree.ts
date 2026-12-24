@@ -141,8 +141,37 @@ export function isContainer(parent: Parent): parent is HostNode | RootNode {
   return parent.kind === HOST || parent.kind === ROOT;
 }
 
+/**
+ * The node that holds `el`'s children: `el` itself, except for an HTML
+ * `<template>`, whose children the parser puts in its `content`. A template in
+ * SVG or MathML has none and is an ordinary element. Every read or write of a
+ * host's child nodes goes through this.
+ */
+export function contentOf(el: Element): Element {
+  // A `content` fragment has all of `ParentNode`, which is what callers use.
+  return el.localName === 'template'
+    ? (((el as HTMLTemplateElement).content as unknown as Element) ?? el)
+    : el;
+}
+
+/**
+ * The document new children of `el` are created in, where its siblings use
+ * `inherited`. A template's belong to an inert one, where images do not load
+ * and custom elements do not upgrade.
+ */
+export function childDocument(el: Element, inherited: Document): Document {
+  const content = contentOf(el);
+  return content === el ? inherited : content.ownerDocument;
+}
+
+/** The document for what a later update renders into `holder`. */
+export function documentOf(holder: Element): Document {
+  const owner = holder.ownerDocument;
+  return owner === document || owner.defaultView ? document : owner;
+}
+
 export function containerElement(parent: HostNode | RootNode): Element {
-  return parent.el;
+  return parent.kind === HOST ? contentOf(parent.el) : parent.el;
 }
 
 /** The element that directly contains `parent`'s DOM. */

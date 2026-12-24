@@ -35,6 +35,7 @@ import {
   NATIVE,
   collectDom,
   containerOf,
+  contentOf,
   endOf,
   firstDom,
   type Parent,
@@ -62,6 +63,8 @@ export interface RenderContext {
   readonly owner: Owner | null;
   /** Namespace for new elements. */
   readonly ns: string | null;
+  /** Document for new nodes; see {@link documentOf}. */
+  readonly doc: Document;
   readonly nodes: NodeKinds;
   /** Set while hydrating: claims server nodes inside `container`. */
   readonly hydrate: { cursor: HydrationCursor; container: Node } | null;
@@ -122,6 +125,7 @@ export function withOwner(
         pass: ctx.pass,
         owner,
         ns: ctx.ns,
+        doc: ctx.doc,
         nodes: ctx.nodes,
         hydrate: ctx.hydrate,
       };
@@ -131,11 +135,12 @@ export function withOwner(
 export function childContext(
   ctx: RenderContext,
   ns: string | null,
-  hydrate: RenderContext['hydrate']
+  hydrate: RenderContext['hydrate'],
+  doc: Document
 ): RenderContext {
-  return ns === ctx.ns && hydrate === ctx.hydrate
+  return ns === ctx.ns && hydrate === ctx.hydrate && doc === ctx.doc
     ? ctx
-    : { pass: ctx.pass, owner: ctx.owner, ns, nodes: ctx.nodes, hydrate };
+    : { pass: ctx.pass, owner: ctx.owner, ns, doc, nodes: ctx.nodes, hydrate };
 }
 
 function typeOf(node: RNode): unknown {
@@ -194,8 +199,8 @@ export function reconcileChildren(
       return node;
     });
     if (parent.kind === HOST) {
-      if (ctx.hydrate?.container === parent.el) {
-        const el = parent.el;
+      const el = contentOf(parent.el);
+      if (ctx.hydrate?.container === el) {
         ctx.pass.op(() =>
           syncChildren(
             ctx.pass,
@@ -207,7 +212,7 @@ export function reconcileChildren(
         );
       } else {
         for (const node of result) {
-          for (const dom of collectDom(node)) parent.el.appendChild(dom);
+          for (const dom of collectDom(node)) el.appendChild(dom);
         }
       }
     }
@@ -344,7 +349,7 @@ export function reconcileChildren(
       if (ownsEveryChild(parent, result, departed)) {
         // Every child of the host is being removed and none belongs to
         // anyone else, so one write replaces N removals.
-        (parent as { el: Element }).el.replaceChildren();
+        containerOf(parent).replaceChildren();
       } else {
         for (const dom of departed) dom.parentNode?.removeChild(dom);
       }
@@ -417,7 +422,7 @@ function ownsEveryChild(
   if (parent.kind !== HOST || result.length !== 0 || departed.length < 2) {
     return false;
   }
-  const el = parent.el;
+  const el = contentOf(parent.el);
   if (el.childNodes.length !== departed.length) return false;
   for (const dom of departed) if (dom.parentNode !== el) return false;
   return true;
