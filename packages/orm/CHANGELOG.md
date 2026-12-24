@@ -32,6 +32,9 @@
 - Split wide `insertMany` and `upsertMany` batches to SQLite's limit of 32,766 parameters. Batches of 1,000 rows with more than 32 columns failed with `too many SQL variables`.
 - Keep the PostgreSQL migration ledger in its schema when a migration sets `search_path`.
   `apply()` failed with `relation "_askr_migrations" does not exist`, or wrote to another schema's ledger.
+- Say what is wrong with a `_askr_migrations` table that lacks a ledger column or a unique `id`,
+  and what to do. It is left as it is. `apply()` and `plan()` failed with a database error
+  about a column, or `apply()` only after running a migration.
 
 ## 0.8.0 - 2026-12-23
 

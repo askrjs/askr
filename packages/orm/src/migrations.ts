@@ -87,6 +87,16 @@ CREATE TABLE IF NOT EXISTS ${ledger} (
   "duration_ms" double precision
 )`.trim();
 
+const LEDGER_COLUMNS = [
+  "id",
+  "parent",
+  "checksum",
+  "state",
+  "started_at",
+  "finished_at",
+  "duration_ms",
+];
+
 function validateManifest(manifest: MigrationManifest): void {
   const ids = new Set<string>();
   let parent: string | null = null;
@@ -117,12 +127,43 @@ async function ledgerName(adapter: DatabaseAdapter, options: QueryOptions): Prom
   return schema ? `${schema}.${LEDGER}` : LEDGER;
 }
 
+/** The columns of the ledger, and whether each one is unique by itself. */
+const LEDGER_SHAPE = {
+  sqlite: `SELECT c."name" AS "name", EXISTS (SELECT 1 FROM pragma_index_list('_askr_migrations') i WHERE i."unique" = 1 AND i."partial" = 0 AND (SELECT count(*) FROM pragma_index_info(i."name")) = 1 AND (SELECT "name" FROM pragma_index_info(i."name")) = c."name") AS "unique" FROM pragma_table_info('_askr_migrations') c`,
+  postgres: `SELECT a.attname AS "name", EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisunique AND i.indpred IS NULL AND i.indnkeyatts = 1 AND i.indkey[0] = a.attnum) AS "unique" FROM pg_attribute a WHERE a.attrelid = to_regclass(quote_ident(current_schema()) || '."_askr_migrations"') AND a.attnum > 0 AND NOT a.attisdropped`,
+};
+
+/**
+ * Refuses a table of the ledger's name that cannot hold the history, such as one that was only
+ * partly created by hand or by a restore. It is left as it is: replacing it could lose history.
+ */
+async function assertLedgerShape(adapter: DatabaseAdapter, options: QueryOptions): Promise<void> {
+  // An adapter that does not name its dialect cannot be asked about its tables.
+  if (!adapter.dialect) return;
+  const { rows } = await adapter.execute<{ name: string; unique: boolean | number }>(
+    { text: LEDGER_SHAPE[adapter.dialect], values: [] },
+    options,
+  );
+  if (rows.length === 0) return;
+  const missing = LEDGER_COLUMNS.filter((column) => !rows.some((row) => row.name === column));
+  const problem = missing.length
+    ? `it lacks ${missing.map((column) => `"${column}"`).join(", ")}`
+    : rows.some((row) => row.name === "id" && row.unique)
+      ? undefined
+      : `"id" is not unique`;
+  if (problem)
+    throw new Error(
+      `The migration ledger "_askr_migrations" is incomplete: ${problem}. If it holds no rows, drop it and run migration apply again. Otherwise restore it from a backup, or repair it by hand.`,
+    );
+}
+
 async function createLedger(
   adapter: DatabaseAdapter,
   ledger: string,
   options: QueryOptions,
 ): Promise<readonly AppliedMigration[]> {
   await adapter.execute({ text: ledgerSql(ledger), values: [] }, options);
+  await assertLedgerShape(adapter, options);
   return readLedger(adapter, ledger, options);
 }
 
@@ -140,6 +181,7 @@ async function history(
   const text = LEDGER_MISSING[adapter.dialect ?? "postgres"];
   const { rows } = await adapter.execute({ text, values: [] }, options);
   if (rows.length > 0) return [];
+  await assertLedgerShape(adapter, options);
   return readLedger(adapter, LEDGER, options);
 }
 
