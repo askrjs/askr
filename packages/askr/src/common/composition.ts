@@ -1,16 +1,17 @@
 /**
  * Fields in a composition of an input method that began while their handlers
  * were not attached. Writing one would end the composition and leave the text
- * composed so far in it. Each is true once a new value was held back.
+ * composed so far in it. Each has the text that it showed when a new value was
+ * held back, or `null`.
  */
-const composing = new WeakMap<EventTarget, boolean>();
+const composing = new WeakMap<EventTarget, string | null>();
 /** Input events that repeat what was typed earlier. */
 const repeated = new WeakSet<Event>();
 const ENDS = ['compositionend', 'focusout', 'input'];
 
 export function noteComposition(field: EventTarget): void {
   if (composing.has(field)) return;
-  composing.set(field, false);
+  composing.set(field, null);
   // On the field, which outlasts the listeners that noted it.
   for (const type of ENDS) field.addEventListener(type, hear);
 }
@@ -29,7 +30,7 @@ export function endComposition(field: EventTarget): void {
   composing.delete(field);
   for (const type of ENDS) field.removeEventListener(type, hear);
   // After the handlers of the last input, and what they render.
-  if (held) setTimeout(() => show(field as HTMLInputElement));
+  if (held !== null) setTimeout(() => show(field as HTMLInputElement, held));
 }
 
 export function isComposing(field: EventTarget): boolean {
@@ -39,7 +40,7 @@ export function isComposing(field: EventTarget): boolean {
 /** Whether to leave `field` alone; `changed` when its value is a new one. */
 export function holdsWrite(field: EventTarget, changed: boolean): boolean {
   if (!composing.has(field)) return false;
-  if (changed) composing.set(field, true);
+  if (changed) composing.set(field, (field as HTMLInputElement).value);
   return true;
 }
 
@@ -49,9 +50,12 @@ function hear(event: Event): void {
   endComposition(event.currentTarget!);
 }
 
-/** Show the value rendered last, which the attribute holds. */
-function show(field: HTMLInputElement): void {
+/**
+ * Show the value rendered last, which the attribute holds, unless the user has
+ * typed more than the text it was rendered for.
+ */
+function show(field: HTMLInputElement, held: string): void {
   const value = field.getAttribute('value');
-  if (composing.has(field) || value === null || field.value === value) return;
+  if (composing.has(field) || value === null || field.value !== held) return;
   field.value = value;
 }
