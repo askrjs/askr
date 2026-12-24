@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { renderToStringSync } from "@askrjs/askr/ssr";
 import { createLogo } from "../src/create-logo";
+import { AppleLogo, GitHubLogo } from "../src";
 import type { LogoNode } from "../src/types";
 import { mount, unmount } from "./logos/test-utils";
 
@@ -135,5 +136,56 @@ describe("createLogo", () => {
     expect(path.getAttribute("clip-rule")).toBe("evenodd");
     expect(path.getAttribute("stroke-width")).toBe("2");
     expect(path.hasAttribute("fillRule")).toBe(false);
+  });
+});
+
+describe("logo color", () => {
+  let container: HTMLElement | undefined;
+
+  afterEach(() => {
+    unmount(container);
+  });
+
+  const pathColor = () => getComputedStyle(container!.querySelector("path")!).color;
+
+  it.each([
+    ["GitHubLogo", GitHubLogo],
+    ["AppleLogo", AppleLogo],
+  ])("should paint %s in the color prop", (_name, Logo) => {
+    container = mount(() => (
+      <div style="color: rgb(0, 0, 255)">
+        <Logo color="rgb(255, 0, 0)" />
+      </div>
+    ));
+    expect(pathColor()).toBe("rgb(255, 0, 0)");
+  });
+
+  it.each([
+    "red; position:fixed; background-image:url(https://attacker.test/a.png)",
+    "red;",
+    "red} path{fill:blue",
+    "red /* ; */",
+    "url(https://attacker.test/a.svg#p)",
+    "u\\72l(https://attacker.test/a.svg#p)",
+  ])("should write nothing for a color prop of %s", (color) => {
+    const styles = (markup: ParentNode) =>
+      [...markup.querySelectorAll("g")].map((group) => group.getAttribute("style"));
+    container = mount(() => <GitHubLogo color={color} />);
+    const server = document.createElement("div");
+    server.innerHTML = renderToStringSync(() => <GitHubLogo color={color} />);
+
+    expect(styles(container)).toEqual([]);
+    expect(styles(server)).toEqual([]);
+    for (const markup of [container!, server])
+      expect(markup.querySelector("svg")!.getAttribute("stroke")).toBe("currentColor");
+  });
+
+  it("should follow the surrounding text color without a color prop", () => {
+    container = mount(() => (
+      <div style="color: rgb(0, 0, 255)">
+        <GitHubLogo />
+      </div>
+    ));
+    expect(pathColor()).toBe("rgb(0, 0, 255)");
   });
 });

@@ -20,6 +20,10 @@ export type TooltipRootContextValue = {
   setOpen: (open: boolean) => void;
   openFromFocus: () => void;
   releaseFocusAdoption: () => void;
+  /** Closes after a grace delay, unless keyboard focus holds the tooltip open. */
+  scheduleClose: () => void;
+  cancelClose: () => void;
+  getContentNode: () => HTMLElement | null;
   getTriggerNode: () => HTMLElement | null;
   contentId: string;
   ssrContent: SsrIdRegistration;

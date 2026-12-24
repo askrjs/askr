@@ -152,3 +152,47 @@ describe("logout while a refresh is in progress", () => {
     expect(fixture.revoked()).toEqual([]);
   });
 });
+
+describe("two logouts for one session", () => {
+  const asks = [
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ] as const;
+  for (const [first, second] of asks) {
+    for (const processes of ["one process", "two processes"]) {
+      it(`should answer both logouts in ${processes}, revoke ${first} then ${second}`, async () => {
+        const { fixture, cookie } = await signedIn();
+        const other = processes === "one process" ? fixture.engine : fixture.sibling();
+        const request = fixture.appRequest(cookie);
+        const again = fixture.appRequest(cookie);
+        const responses = await Promise.all([
+          fixture.engine.logout(request, { revoke: first }),
+          other.logout(again, { revoke: second }),
+        ]);
+        expect(responses.map((response) => response.status)).toEqual([204, 204]);
+        for (const [engine, one] of [
+          [fixture.engine, request],
+          [other, again],
+        ] as const) {
+          const sent = await engine.finalize(one, new Response(null));
+          expect(sent.headers.getSetCookie().join()).toContain("Max-Age=0");
+        }
+        expect(fixture.revoked()).toEqual(first || second ? ["REFRESH_1"] : []);
+      });
+    }
+  }
+
+  for (const provider of [undefined, "auth0"]) {
+    it(`should answer a logout with revoke after the session ended, provider ${provider}`, async () => {
+      const { fixture, cookie } = await signedIn();
+      await fixture.engine.logout(fixture.appRequest(cookie));
+      const response = await fixture.engine.logout(fixture.appRequest(cookie), {
+        revoke: true,
+        ...(provider ? { provider } : {}),
+      });
+      expect(response.status).toBe(204);
+    });
+  }
+});

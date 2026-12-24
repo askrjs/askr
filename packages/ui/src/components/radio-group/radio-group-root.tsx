@@ -53,24 +53,39 @@ function RadioGroupRootView(props: {
 }) {
   const { name, disabled, value } = props;
   const root = readRadioGroupRootContext();
-  const nav = rovingFocus({
-    currentIndex: root.currentIndex,
-    itemCount: Math.max(root.itemCount, 1),
-    orientation: root.orientation,
-    loop: root.loop,
-    isDisabled: (index) => root.disabledIndexes.includes(index),
-    onNavigate: (index) => {
-      const next = root.items.find((item) => item.index === index)?.value;
+  // Arrows move from the focused radio, which is not the selected one when the
+  // parent refuses or delays a change.
+  const handleKeyDown = (event: KeyboardEvent) => {
+    const focused = getCompositeCollection(root.groupId)
+      .items()
+      .find((item) => item.node.contains(event.target as Node));
+    rovingFocus({
+      currentIndex: focused?.metadata.index ?? root.currentIndex,
+      itemCount: Math.max(root.itemCount, 1),
+      orientation: root.orientation,
+      loop: root.loop,
+      isDisabled: (index) => root.disabledIndexes.includes(index),
+      onNavigate: (index) => {
+        const next = root.items.find((item) => item.index === index)?.value;
 
-      root.setCurrentIndex(index);
-      root.focusItem(index);
+        root.setCurrentIndex(index);
+        root.focusItem(index);
 
-      if (next !== undefined) {
-        root.setValue(next);
-      }
-    },
-  });
-  const finalProps = nav.container;
+        if (next !== undefined) {
+          root.setValue(next);
+        }
+      },
+    }).container.onKeyDown({
+      key: event.key,
+      defaultPrevented: event.defaultPrevented,
+      preventDefault: () => event.preventDefault(),
+      stopPropagation: () => event.stopPropagation(),
+      // Only the target, so that the direction is read at the radio: `dir` can
+      // be set on the group, inside the element that listens.
+      target: event.target,
+    } as unknown as KeyboardEvent);
+  };
+  const finalProps = { onKeyDown: handleKeyDown };
 
   return (
     <div {...finalProps}>

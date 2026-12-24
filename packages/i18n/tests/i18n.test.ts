@@ -269,9 +269,9 @@ describe("createI18n", () => {
     expect(() =>
       createI18n("en", {
         en: { greeting: (name: string) => name },
-        fr: { greeting: () => "bonjour" } as { greeting: (name: string) => string },
+        fr: { greeting: "bonjour" } as never,
       }),
-    ).toThrow("Invalid i18n message signature");
+    ).toThrow("Invalid i18n message signature: fr.greeting");
 
     const source = { label: () => "owned" };
     const owned = createI18n("en", { en: source });
@@ -355,5 +355,35 @@ describe("createI18n", () => {
       expect(() => messages.locale()).toThrow("readScope() can only be called");
       expect(() => messages.text("total", 2)).toThrow("readScope() can only be called");
     }
+  });
+});
+
+describe("messages with parameter defaults", () => {
+  it("should accept a default for a parameter the source leaves optional", () => {
+    const messages = createI18n("en", {
+      en: { items: (count: number, unit?: string) => `${count} ${unit ?? "items"}` },
+      fr: { items: (count: number, unit: string = "articles") => `${count} ${unit}` },
+    });
+
+    expect(messages.format("fr", "items", 2)).toBe("2 articles");
+    expect(messages.format("fr", "items", 2, "colis")).toBe("2 colis");
+  });
+
+  it("should accept an optional parameter for one the source gives a default", () => {
+    const messages = createI18n("en", {
+      en: { items: (count: number, unit: string = "items") => `${count} ${unit}` },
+      fr: { items: (count: number, unit?: string) => `${count} ${unit ?? "articles"}` },
+    });
+
+    expect(messages.format("fr", "items", 2)).toBe("2 articles");
+  });
+
+  it("should accept a translation that needs fewer parameters", () => {
+    const messages = createI18n("en", {
+      en: { greeting: (name: string) => `Hello ${name}` },
+      fr: { greeting: () => "Bonjour" } as { greeting: (name: string) => string },
+    });
+
+    expect(messages.format("fr", "greeting", "Ada")).toBe("Bonjour");
   });
 });

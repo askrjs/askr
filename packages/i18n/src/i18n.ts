@@ -231,9 +231,8 @@ export function createI18n<
       );
     }
     for (const key of sourceKeys) {
-      const sourceMessage = sourceCatalog[key];
-      const message = catalog[key];
-      if (typeof message !== "function" || message.length !== sourceMessage.length) {
+      // Parameters are left to the types: `length` stops before a parameter with a default.
+      if (typeof catalog[key] !== "function") {
         throw new Error(`Invalid i18n message signature: ${locale}.${key}.`);
       }
     }

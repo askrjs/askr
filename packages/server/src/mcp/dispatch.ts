@@ -2,6 +2,7 @@ import type {
   McpContent,
   McpContext,
   McpPrimitiveOptions,
+  McpToolOptions,
   McpRequestEnvironment,
   McpToolResult,
 } from "./types";
@@ -204,12 +205,16 @@ export async function dispatchMethod<Dependencies>(
     );
     if (!result) return failure(id, errorCode.params, "Invalid cursor");
     return success(id, {
-      tools: result.values.map((value) => ({
-        name: value.name,
-        ...value.options,
-        inputSchema: value.input.jsonSchema,
-        ...(value.output ? { outputSchema: value.output.jsonSchema } : {}),
-      })),
+      tools: result.values.map((value) => {
+        // The protocol names them `inputSchema` and `outputSchema`.
+        const { input: _input, output: _output, ...options } = value.options as McpToolOptions;
+        return {
+          name: value.name,
+          ...options,
+          inputSchema: value.input.jsonSchema,
+          ...(value.output ? { outputSchema: value.output.jsonSchema } : {}),
+        };
+      }),
       ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
     });
   }

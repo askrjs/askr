@@ -188,3 +188,19 @@ describe("safeRedirect", () => {
     expect(safeRedirect("/fallback")(value)).toBe("/fallback");
   });
 });
+
+describe("Askr application composer action options", () => {
+  it("should sign action tokens with the configured random secret", () => {
+    const randomSecret = vi.fn(() => "a-secret-from-the-application");
+
+    createAskrApp({
+      name: "Test",
+      version: "1",
+      dependencies: {},
+      pages: createRouteRegistry(() => route("/", () => "page")),
+      actions: { randomSecret, handlers: [] },
+    });
+
+    expect(randomSecret).toHaveBeenCalledOnce();
+  });
+});

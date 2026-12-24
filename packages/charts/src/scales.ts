@@ -364,9 +364,16 @@ function niceNumericDomain(start: number, stop: number, count: number): readonly
   const step = tickStep(minimum, maximum, count);
   if (step === 0) return [start, stop];
 
-  const niceMinimum = roundTick(Math.floor(minimum / step) * step, step);
-  const niceMaximum = roundTick(Math.ceil(maximum / step) * step, step);
-  return reversed ? [niceMaximum, niceMinimum] : [niceMinimum, niceMaximum];
+  // A bound that is a multiple of the step divides to a hair off one: 0.3 / 0.1 is below 3.
+  const slack = (index: number) => Math.max(1e-12, Math.abs(index) * 1e-15);
+  const index = (value: number, direction: 1 | -1) =>
+    value / step + direction * slack(value / step);
+  const niceMinimum = roundTick(Math.floor(index(minimum, 1)) * step, step);
+  const niceMaximum = roundTick(Math.ceil(index(maximum, -1)) * step, step);
+  // Near the precision of the values, rounding can leave data out or overflow: keep the bound.
+  const low = Number.isFinite(niceMinimum) && niceMinimum <= minimum ? niceMinimum : minimum;
+  const high = Number.isFinite(niceMaximum) && niceMaximum >= maximum ? niceMaximum : maximum;
+  return reversed ? [high, low] : [low, high];
 }
 
 function logTicks(start: number, stop: number, count: number, base: number): readonly number[] {
@@ -398,6 +405,12 @@ function logTicks(start: number, stop: number, count: number, base: number): rea
     for (let power = firstPower; power <= lastPower; power += powerStep) {
       ticks.push(base ** power);
     }
+  }
+
+  // Less than one power of the base can hold one multiple or none: tick it linearly.
+  if (ticks.length < 2 && maximum / minimum < base) {
+    const linear = numericTicks(minimum, maximum, count);
+    if (linear.length > ticks.length) ticks.splice(0, ticks.length, ...linear);
   }
 
   if (reversed) ticks.reverse();

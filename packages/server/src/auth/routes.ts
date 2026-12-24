@@ -190,7 +190,7 @@ export function registerAuthRoutes<Dependencies, P extends Principal>(
             ? await options.register(context, input)
             : await options.authenticate(context, input);
         if (!principal) return context.unauthorized("Email or password is incorrect.");
-        return success(context, options, operation, principal, status);
+        return await success(context, options, operation, principal, status);
       } catch (error) {
         if (error instanceof AuthRouteError) return context.problem(error.status, error.message);
         throw error;

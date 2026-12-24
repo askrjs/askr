@@ -12,6 +12,15 @@
   `\w`, `\d` or `\s` in a class is no longer literal: write `[\w.-]` or
   `[\w\-.]` instead of `[\w-.]`.
 
+### Fixes
+
+- `uniqueItems` no longer rejects distinct arrays or objects whose strings
+  resemble their delimiters, such as `["a,string:b"]` and `["a", "b"]`. `allOf`
+  now reports such values as conflicting instead of picking one.
+- Input with very many unknown keys parses faster: one parse makes at most 100
+  "Did you mean" suggestions, however the objects are nested. Every unknown key
+  is still reported.
+
 ## 0.8.0 - 2026-12-23
 
 ### Breaking changes

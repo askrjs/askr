@@ -1,7 +1,7 @@
 import type { Router, ServerApp, ServerAppOptions, ServerContext } from "./contracts";
 import { BindingError } from "./binding";
 import { anonymousAuthContext, createServerAuthContext, createServerContext } from "./context";
-import { dispatchRequest } from "./dispatch";
+import { dispatchRequest, withoutHeadBody } from "./dispatch";
 import { problem } from "./http/responses";
 import {
   configureRequestLimit,
@@ -126,7 +126,8 @@ export function createServerApp(input: Router | ServerAppOptions = {}): ServerAp
         errorResponse: respondToError,
       });
     } catch (error) {
-      return respondToError(error, context);
+      // Dispatch drops the body of a HEAD response; an error that escapes it has not been through.
+      return withoutHeadBody(await respondToError(error, context), request);
     }
   };
 

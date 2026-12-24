@@ -18,6 +18,7 @@ import { rovingFocus } from '../_internal/roving-focus';
 import {
   compositeItemFocusProps,
   repairFocusForDisabledItem,
+  repairFocusForRemovedItem,
 } from '../_internal/focus';
 import { createCompositeOrderHandle } from '../_internal/composite-order';
 import { resolvePartId } from '../_internal/id';
@@ -54,6 +55,38 @@ import {
   claimVirtualCompositePlacement,
   resolveVirtualCompositePlacement,
 } from '../_internal/virtual-composite';
+
+const pendingHovers = new WeakMap<EventTarget, ReturnType<typeof setTimeout>>();
+
+function cancelHoverIntent(event: PointerEvent) {
+  clearTimeout(pendingHovers.get(event.currentTarget!));
+}
+
+/**
+ * Waits before an open submenu gives way to the item under the pointer, so that
+ * crossing items on the way into the submenu leaves it open. Any other change to
+ * what is open in the meantime drops the request.
+ */
+function followHoverIntent(
+  event: PointerEvent,
+  getOpenPath: () => string[],
+  apply: () => void
+) {
+  cancelHoverIntent(event);
+  // A tap has no travel to protect.
+  if (event.pointerType === 'touch') {
+    apply();
+    return;
+  }
+  const node = event.currentTarget as HTMLElement;
+  const openPath = getOpenPath();
+  pendingHovers.set(
+    node,
+    setTimeout(() => {
+      if (node.isConnected && getOpenPath() === openPath) apply();
+    }, 200)
+  );
+}
 
 function MenubarSubScopeView(props: { children?: unknown }) {
   return <>{props.children}</>;
@@ -142,7 +175,10 @@ export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
     interactionProps.onKeyUp?.(event);
   };
   const registrationOwner = {};
+  const focusNode = state<{ current: HTMLElement | null }>({ current: null })();
   const setNode = (node: HTMLElement | null) => {
+    const previousNode = focusNode.current;
+    focusNode.current = node;
     const virtualPlacement =
       scopedVirtualPlacement ??
       (node ? resolveVirtualCompositePlacement(node) : null);
@@ -164,6 +200,16 @@ export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
       registrationOwner,
       virtualPlacement ? undefined : orderHandle
     );
+    if (!node && previousNode) {
+      repairFocusForRemovedItem({
+        collection,
+        index: resolvedIndex,
+        setSize: virtualPlacement?.setSize ?? placement.setSize,
+        loop: true,
+        node: previousNode,
+        setCurrentIndex: content.setCurrentIndex,
+      });
+    }
     content.restoreItemFocus(resolvedIndex, node);
     repairFocusForDisabledItem({
       collection,
@@ -203,6 +249,19 @@ export function MenubarItem(props: MenubarItemProps | MenubarItemAsChildProps) {
         );
       }
     },
+    onPointerEnter: (event: PointerEvent) => {
+      // An open submenu of a sibling closes.
+      if (root.getOpenPath().length > content.path.length) {
+        const item = event.currentTarget as HTMLElement;
+        followHoverIntent(event, root.getOpenPath, () => {
+          // First, so that the closing submenu does not send focus back to
+          // its trigger.
+          item.focus({ preventScroll: true });
+          root.setOpenPath(content.path);
+        });
+      }
+    },
+    onPointerLeave: cancelHoverIntent,
   });
 
   if (asChild) {
@@ -347,7 +406,10 @@ export function MenubarSubTrigger(
   });
   const focusRepairProps = compositeItemFocusProps();
   const registrationOwner = {};
+  const focusNode = state<{ current: HTMLElement | null }>({ current: null })();
   const setNode = (node: HTMLElement | null) => {
+    const previousNode = focusNode.current;
+    focusNode.current = node;
     if (node)
       sub.idAssociation.automatic.controls =
         (rest as Record<string, unknown>)['aria-controls'] === undefined;
@@ -382,6 +444,16 @@ export function MenubarSubTrigger(
       registrationOwner,
       virtual ? undefined : orderHandle
     );
+    if (!node && previousNode) {
+      repairFocusForRemovedItem({
+        collection,
+        index: resolvedIndex,
+        setSize: virtualPlacement?.setSize ?? sub.placement.setSize,
+        loop: true,
+        node: previousNode,
+        setCurrentIndex: content.setCurrentIndex,
+      });
+    }
     content.restoreItemFocus(resolvedIndex, node);
     repairFocusForDisabledItem({
       collection,
@@ -446,14 +518,21 @@ export function MenubarSubTrigger(
         content.setCurrentIndex(surfaceIndex);
       }
     },
-    onPointerEnter: () => {
-      const path = [...sub.path];
-      pointerOpen.record(!disabled && !isOpen() ? path : null);
-      if (!disabled) {
-        content.setCurrentIndex(surfaceIndex);
-        root.setOpenPath(path);
-      }
+    onPointerEnter: (event: PointerEvent) => {
+      const open = () => {
+        const path = [...sub.path];
+        pointerOpen.record(!disabled && !isOpen() ? path : null);
+        if (!disabled) {
+          content.setCurrentIndex(surfaceIndex);
+          root.setOpenPath(path);
+        }
+      };
+      const siblingOpen =
+        root.getOpenPath().length > content.path.length && !isOpen();
+      if (siblingOpen) followHoverIntent(event, root.getOpenPath, open);
+      else open();
     },
+    onPointerLeave: cancelHoverIntent,
   });
   registerSsrPartId(finalProps, sub.idAssociation.ssrTriggerId);
   setSsrIdAssociation(

@@ -218,7 +218,8 @@ async function declarationEntrypoints(
 export async function inspectDocs(
   root = process.cwd(),
 ): Promise<{ snapshot: DocsSnapshot; diagnostics: DocsDiagnostic[] }> {
-  const pkg = JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8")) as PackageJson;
+  const manifest = await fs.readFile(path.join(root, "package.json"), "utf8");
+  const pkg = JSON.parse(manifest.replace(/^\uFEFF/, "")) as PackageJson;
   const entries = await declarationEntrypoints(root, pkg);
   const program = ts.createProgram(
     entries.map((entry) => entry.file),

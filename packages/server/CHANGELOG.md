@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Answer MCP `-32601 Method not found` for a `resources/*` or `prompts/*` method
   that the server does not have, such as `resources/subscribe`. It ran the
   resource or prompt handler. Call `resources/read` or `prompts/get` instead.
+- OpenAPI definitions reject two paths that differ only in parameter names, such
+  as `/a/{id}` and `/a/{name}`, which OpenAPI forbids. `createRouter()` and
+  `toOpenApiDocument()` throw. Give the parameter the same name in both.
 
 ### Added
 
@@ -47,6 +50,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Larger requests answered 413.
 - Without `maxRequestBytes` on `registerMcpRoutes`, a request body sent without
   `Content-Length` now keeps a lower application limit.
+- `csrf()` answers 400, not 500, to a `multipart/form-data` body that cannot be
+  parsed.
+- `createAskrApp` passes `actions.randomSecret` on to the action registry. It was
+  ignored.
+- Answer an `AuthRouteError` thrown by `issuer.issue` or `redirect` with its
+  status, as one thrown by `register` or `authenticate` is. It answered 500.
+- `app.fetch` answers a failed `HEAD` request without a body.
+- MCP `tools/list` sends each tool schema once. It repeated them under `input`
+  and `output`, which are not part of the protocol. Read `inputSchema` and
+  `outputSchema`.
 
 ## 0.8.0 - 2026-12-23
 

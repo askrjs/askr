@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Show the focus ring on a required `Switch` while its submission input holds
+  the focus. A theme copied from the template needs the same `forms/switch.css`
+  rule.
 - Raise muted text in the default light theme to 4.5:1 on tinted surfaces such
   as pill tracks, input group addons, footers, menus and popovers.
   `--ak-color-text-muted` changes from `oklch(0.556 0 0)` to
@@ -14,6 +17,8 @@
 - Darken the text of a hovered or focused destructive dropdown item so that it
   reaches 4.5:1 in the light theme. A theme copied from the template keeps the
   old `overlays/dropdown.css` rule until you change it.
+- Point the `MenubarSubTrigger` chevron to the side where the submenu opens in
+  right-to-left text; it pointed up. Copied theme templates need the same rule.
 - Publish generated layout styles faster when a page uses many different values.
 
 ## 0.8.0 - 2026-12-23

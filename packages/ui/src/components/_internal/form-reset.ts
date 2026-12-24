@@ -4,6 +4,8 @@ import { watch } from '@askrjs/askr/resources';
 type FormResetEntry = {
   node: Element | null;
   document: Document | null;
+  /** A reset event stays inside its shadow tree. */
+  shadowRoot: Node | null;
   onReset: () => void;
   handleReset: ((event: Event) => void) | null;
   cleanupSignal: AbortSignal | null;
@@ -13,8 +15,12 @@ function detachFormReset(entry: FormResetEntry) {
   if (entry.document && entry.handleReset) {
     entry.document.removeEventListener('reset', entry.handleReset, true);
   }
+  if (entry.shadowRoot && entry.handleReset) {
+    entry.shadowRoot.removeEventListener('reset', entry.handleReset, true);
+  }
   entry.node = null;
   entry.document = null;
+  entry.shadowRoot = null;
 }
 
 function belongsToForm(node: Element, form: HTMLFormElement) {
@@ -30,6 +36,7 @@ export function formResetRef<T extends Element = HTMLElement>(
   const entry = state<FormResetEntry>({
     node: null,
     document: null,
+    shadowRoot: null,
     onReset,
     handleReset: null,
     cleanupSignal: null,
@@ -42,18 +49,26 @@ export function formResetRef<T extends Element = HTMLElement>(
   );
 
   if (!entry.handleReset) {
+    const applyReset = (event: Event, form: EventTarget | null) => {
+      const FormConstructor = entry.document?.defaultView?.HTMLFormElement;
+      if (
+        !event.defaultPrevented &&
+        FormConstructor &&
+        form instanceof FormConstructor &&
+        entry.node &&
+        belongsToForm(entry.node, form as HTMLFormElement)
+      ) {
+        entry.onReset();
+      }
+    };
     entry.handleReset = (event) => {
+      // The DOM clears the target of an event in a shadow tree after dispatch.
+      const form = event.target;
       queueMicrotask(() => {
-        const FormConstructor = entry.document?.defaultView?.HTMLFormElement;
-        if (
-          !event.defaultPrevented &&
-          FormConstructor &&
-          event.target instanceof FormConstructor &&
-          entry.node &&
-          belongsToForm(entry.node, event.target as HTMLFormElement)
-        ) {
-          entry.onReset();
-        }
+        // For a user's click, microtasks run between the listeners, so one
+        // that cancels the reset may still be to come.
+        if (event.eventPhase) setTimeout(() => applyReset(event, form));
+        else applyReset(event, form);
       });
     };
   }
@@ -77,6 +92,13 @@ export function formResetRef<T extends Element = HTMLElement>(
     entry.document = nextDocument;
     if (entry.document && entry.handleReset) {
       entry.document.addEventListener('reset', entry.handleReset, true);
+      // The node can still be detached from its tree while refs attach.
+      queueMicrotask(() => {
+        const root = node?.getRootNode();
+        if (entry.node !== node || !root || !('host' in root)) return;
+        entry.shadowRoot = root;
+        root.addEventListener('reset', entry.handleReset!, true);
+      });
     }
   };
 }

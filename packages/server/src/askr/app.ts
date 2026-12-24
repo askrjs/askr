@@ -164,11 +164,9 @@ export function createAskrApp<Dependencies, P extends Principal = Principal>(
   if (provider && providerOptions)
     registerProviderRoutes(api, provider, { ...providerOptions, providers });
   if (manual?.routes) registerAuthRoutes(api, manual.routes);
+  const { handlers, ...registryOptions } = options.actions ?? { handlers: [] };
   const actions = options.actions
-    ? defineServerActions(
-        { dependencies: options.dependencies, csrf: options.actions.csrf },
-        ...options.actions.handlers,
-      )
+    ? defineServerActions({ ...registryOptions, dependencies: options.dependencies }, ...handlers)
     : undefined;
   const router = (api.createRouter as (dependencies: Dependencies) => Router)(options.dependencies);
   // Not a route on `router`: it would count in method negotiation, so unknown

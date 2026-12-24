@@ -73,6 +73,9 @@ function createBuilder(add: (route: ApiRoute) => void): RouteBuilder {
  * (`get`, `post`, `put`, `patch`, `delete`, `options`, `head`, `trace`, `connect`, `ws`) and a
  * `use` method for registering middleware.
  *
+ * A Web `Request` cannot carry `TRACE` or `CONNECT`, so `@askrjs/node` never reaches a route
+ * declared with `trace` or `connect`.
+ *
  * @returns A new router instance.
  */
 export function createRouter(): Router {

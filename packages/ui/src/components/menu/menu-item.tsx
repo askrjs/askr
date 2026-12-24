@@ -12,6 +12,7 @@ import { pressable } from '@askrjs/askr/foundations/interactions';
 import {
   compositeItemFocusProps,
   repairFocusForDisabledItem,
+  repairFocusForRemovedItem,
 } from '../_internal/focus';
 import {
   getMenuCollection,
@@ -96,6 +97,7 @@ export function MenuItem(props: MenuItemProps | MenuItemAsChildProps) {
     interactionProps.onKeyUp?.(event);
   };
   const registrationOwner = {};
+  const focusNode = state<{ current: HTMLElement | null }>({ current: null })();
   const focusRepairProps = compositeItemFocusProps();
   const finalProps = mergeComponentProps(callerProps, {
     ...interactionProps,
@@ -114,6 +116,18 @@ export function MenuItem(props: MenuItemProps | MenuItemAsChildProps) {
           placement.setSize = virtualPlacement.setSize;
         }
         const resolvedIndex = virtualPlacement?.index ?? itemIndex;
+        const previousNode = focusNode.current;
+        focusNode.current = node;
+        if (!node && previousNode) {
+          repairFocusForRemovedItem({
+            collection,
+            index: resolvedIndex,
+            setSize: virtualPlacement?.setSize ?? placement.setSize,
+            loop: root.loop,
+            node: previousNode,
+            setCurrentIndex: root.setCurrentIndex,
+          });
+        }
         registerCollectionNode(
           placement,
           collection,

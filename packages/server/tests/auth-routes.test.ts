@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { registerAuthRoutes } from "../src/auth";
+import { AuthRouteError, registerAuthRoutes } from "../src/auth";
 import { createServerApp } from "./test-app";
 import { createApi } from "../src/openapi";
 import { schema } from "@askrjs/schema";
@@ -169,5 +169,17 @@ describe("authentication routes", () => {
     expect(response.status).toBe(204);
     expect(revoke).toHaveBeenCalledOnce();
     expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+});
+
+describe("authentication route errors", () => {
+  it("should answer an AuthRouteError from the issuer with its status", async () => {
+    const { app, issue } = authApplication();
+    issue.mockRejectedValue(new AuthRouteError(429, "Too many sessions."));
+
+    const response = await app.fetch(login({ email: "user@example.test", password: "secret" }));
+
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({ detail: "Too many sessions." });
   });
 });

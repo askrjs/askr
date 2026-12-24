@@ -100,14 +100,21 @@ function safeLogoNode(displayName: string, logoNode: LogoNode): LogoNode {
 export function createLogo(displayName: string, logoNode: LogoNode) {
   const safeNode = safeLogoNode(displayName, logoNode);
   function Logo(props: LogoProps) {
-    const children = createSvgFragment(Fragment, {
-      children: safeNode.map(([tag, attrs], index) =>
-        createDynamicSvgNode(tag, attrs as Record<string, unknown>, index),
-      ),
-    });
+    const shapes = safeNode.map(([tag, attrs], index) =>
+      createDynamicSvgNode(tag, attrs as Record<string, unknown>, index),
+    );
+    // The root only takes `color` as its stroke; shapes filled with `currentColor` need it too.
+    // Anything that could end the declaration would add others to the style, and a
+    // reference such as `url(...)` would be loaded. Neither is a color.
+    const color = /[;{}\\]|\/\*|url\(/i.test(props.color ?? "") ? undefined : props.color;
+    const children =
+      color === undefined
+        ? createSvgFragment(Fragment, { children: shapes })
+        : createDynamicSvgNode("g", { style: `color:${color}`, children: shapes });
 
     return IconBase({
       ...props,
+      color,
       iconName: displayName,
       children,
     });

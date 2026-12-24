@@ -2107,6 +2107,41 @@ function normalizeRouteLiteral(pathname: string): string {
   return pathname.replace(/\/{2,}/g, "/").replace(/(^|\/):([A-Za-z_$][\w$-]*)(?=\/|$)/g, "$1{$2}");
 }
 
+function lineEnding(source: string): string {
+  return source.includes("\r\n") ? "\r\n" : "\n";
+}
+
+/**
+ * Says what to write for `:name?` and `:name.ext`. Neither has a rewrite that
+ * matches the same URLs with the same parameters, so there is no fix.
+ */
+function partialParameterRemediation(pathname: string): string | undefined {
+  const segments = pathname.split("/");
+  const colons = segments.flatMap((segment, index) => (segment.includes(":") ? [index] : []));
+  const odd = colons.flatMap((index) => {
+    const match = /^:([A-Za-z_$][\w$-]*)(\?|\.[\w.-]+)$/.exec(segments[index]);
+    return match ? [{ index, name: match[1], suffix: match[2] }] : [];
+  });
+  if (odd.length !== 1) return undefined;
+  const [{ index, name, suffix }] = odd;
+  const write = (...replacement: string[]): string | undefined => {
+    const written = [...segments];
+    written.splice(index, 1, ...replacement);
+    const result =
+      normalizeRouteLiteral(written.join("/")) || (pathname.startsWith("/") ? "/" : "");
+    return result && !result.includes(":") && !routeSegmentProblem(result) ? result : undefined;
+  };
+  const present = write(`{${name}}`);
+  if (!present) return undefined;
+  if (suffix !== "?") {
+    return `A parameter fills a whole segment. Use '${present}'; {${name}} then includes '${suffix}'.`;
+  }
+  const absent = write();
+  return absent
+    ? `There are no optional parameters. Declare two routes, '${absent}' and '${present}'.`
+    : undefined;
+}
+
 function routeSegmentProblem(pathname: string): readonly [string, string] | null {
   const segments = pathname.split("/").filter(Boolean);
   const seenParameters = new Set<string>();
@@ -2253,7 +2288,8 @@ const routePathRule: AnalyzeRule = {
         const safe = !/\/{2,}|:([^/{}]+)/.test(replacement) && !routeSegmentProblem(replacement);
         const remediation = safe
           ? `Use '${replacement}'.`
-          : "Write every parameter as a whole {name} segment and separate segments with one slash.";
+          : (partialParameterRemediation(literal.text) ??
+            "Write every parameter as a whole {name} segment and separate segments with one slash.");
         diagnostics.push(
           diagnostic(
             context,
@@ -4141,7 +4177,10 @@ const frameworkConfigRule: AnalyzeRule = {
             expectedContent: tsconfigSource,
             start: 0,
             end: tsconfigSource.length,
-            replacement: `${JSON.stringify(parsed, null, 2)}\n`,
+            replacement: `${JSON.stringify(parsed, null, 2)}\n`.replaceAll(
+              "\n",
+              lineEnding(tsconfigSource),
+            ),
           };
         } catch {
           // JSONC and extended configs remain report-only.
@@ -5132,7 +5171,7 @@ const importSubpathRule: AnalyzeRule = {
                   expectedContent: sourceFile.text,
                   start: statement.getStart(sourceFile),
                   end: statement.getEnd(),
-                  replacement: lines.join("\n"),
+                  replacement: lines.join(lineEnding(sourceFile.text)),
                 },
           ),
         );

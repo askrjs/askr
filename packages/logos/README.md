@@ -42,7 +42,8 @@ Pass a `title` for meaningful branding and omit it when the mark is purely
 decorative. The logos inherit the same sizing and accessibility behavior as the
 rest of the Askr icon surface.
 
-Apple and GitHub follow the surrounding text color via `currentColor`.
+Apple and GitHub follow the surrounding text color via `currentColor`, or take the
+`color` prop.
 Facebook, Google, and Microsoft keep their brand colors so the marks stay
 recognizable.
 

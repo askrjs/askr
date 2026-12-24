@@ -102,8 +102,13 @@ function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Some editors save one. It is not part of the content, but the file keeps it. */
+function byteOrderMark(content: string | null): string {
+  return content?.startsWith("\uFEFF") ? "\uFEFF" : "";
+}
+
 function readState(value: string, template: Template): AuthState {
-  const parsed: unknown = JSON.parse(value);
+  const parsed: unknown = JSON.parse(value.slice(byteOrderMark(value).length));
   if (
     !object(parsed) ||
     Object.keys(parsed).sort().join(",") !== "origins,providers,schemaVersion,template" ||
@@ -293,7 +298,7 @@ export async function planProviderAuth(
     throw new Error(
       "Provider auth supports known `askr create` starters; review custom project wiring manually.",
     );
-  const blueprint: unknown = JSON.parse(blueprintText);
+  const blueprint: unknown = JSON.parse(blueprintText.slice(byteOrderMark(blueprintText).length));
   if (!object(blueprint) || typeof blueprint.appName !== "string") {
     throw new Error("Provider auth requires a valid Askr project blueprint.");
   }
@@ -331,11 +336,12 @@ export async function planProviderAuth(
     const replace = async (relative: string, transform: (content: string) => string) => {
       const current = await readOwned(root, relative);
       const expected = await original(relative);
-      if (current !== expected)
+      const mark = byteOrderMark(current);
+      if (current?.slice(mark.length) !== expected)
         throw new Error(
           `Starter file changed: ${relative}. Review custom wiring before adding auth.`,
         );
-      await append(relative, transform(expected));
+      await append(relative, mark + transform(expected));
     };
     const routeFile =
       template === "spa"
@@ -565,7 +571,7 @@ export async function planProviderAuth(
       environmentFile,
       `${environment}${environment && !environment.endsWith("\n") ? "\n" : ""}${missing.map((name) => `${name}=`).join("\n")}\n`,
     );
-  await append(".askr/auth.json", `${JSON.stringify(state, null, 2)}\n`);
+  await append(".askr/auth.json", `${byteOrderMark(stateText)}${JSON.stringify(state, null, 2)}\n`);
   const name = providerNames[selected.provider];
   const identityScopes =
     selected.provider === "apple"

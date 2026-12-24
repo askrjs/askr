@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Follow the `color-scheme` that the page declares when there is no `data-theme`, as with Askr themes on a dark system, where series, grid and axis colors stayed light. A page that declares `color-scheme: dark`, or `light dark` on a dark system, now gets dark charts, also without themes; a page that declares none stays light.
+- Take chart gaps and padding from the Askr spacing scale (`--ak-space-sm`, `--ak-space-md` and `--ak-space-lg`); the stylesheet read names that themes do not define. With themes the gap grows from 12px to 14px and the padding shrinks from 20px to 18px.
+- Fix a `nice` linear domain that already ends on ticks widening by one step, such as `[0.3, 0.7]` becoming `[0.2, 0.7]`.
+- Fix a log axis over a narrow domain, such as `[2.1, 2.2]`, having no ticks or one. It is then ticked linearly.
 - Fix `createBins` adding an extra, almost empty bin that held the maximum, for example eleven bins for an interval of `0.1` over `[0, 1]`.
 - Fix time axes around a daylight saving change. Ticks could fall outside the domain or be missing, and a `nice` domain could leave out data. Both occurrences of a repeated hour get ticks, and a skipped time is ticked when the clocks jump. Two-day ticks now restart on the first of each month.
 - Fix a full-circle arc drawing nothing with `padAngle={0}`, such as a pie with one non-zero slice or a gauge at 100%. A full disc or ring is outlined without a line from its centre.

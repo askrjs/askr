@@ -70,6 +70,8 @@ export function TooltipContent(
     'data-side': position.side,
     'data-align': position.align,
     'data-side-offset': String(position.sideOffset),
+    onPointerEnter: () => root.cancelClose(),
+    onPointerLeave: () => root.scheduleClose(),
   });
   motion.bind(finalProps);
   registerSsrPartId(finalProps, root.ssrContent);

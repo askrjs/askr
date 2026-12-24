@@ -120,7 +120,7 @@ export function HoverCardContent(
       if (!content) {
         return;
       }
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.isComposing) {
         event.preventDefault();
         root.requestTriggerFocus();
         root.setOpen(false);

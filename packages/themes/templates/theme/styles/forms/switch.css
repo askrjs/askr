@@ -21,6 +21,12 @@
     transform var(--ak-duration-fast) var(--ak-ease-standard);
 }
 
+/* A required switch whose submission input holds the focus. */
+[data-slot="switch"]:where([data-focus-visible]) {
+  outline: var(--ak-focus-ring-width) solid var(--ak-color-focus-ring);
+  outline-offset: var(--ak-focus-ring-offset);
+}
+
 :where([data-slot="switch"])::after {
   content: "";
   display: block;
@@ -74,7 +80,7 @@
   }
 
   /* Zoom scales the ring too (and rounds it up), so divide it back to the shared 3px ring. */
-  :where([data-slot="switch"]):focus-visible {
+  :where([data-slot="switch"]):is(:focus-visible, [data-focus-visible]) {
     outline-width: calc(var(--ak-focus-ring-width) / 1.5);
     outline-offset: calc(var(--ak-focus-ring-offset) / 1.5);
   }

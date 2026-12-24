@@ -147,6 +147,27 @@ describe("request protection", () => {
     expect(response.status).toBe(204);
   });
 
+  it.each([
+    ["without a boundary", "multipart/form-data", "name=Ada"],
+    ["with a broken part", "multipart/form-data; boundary=x", "--x\r\nbroken"],
+  ])("should answer a multipart body %s with 400", async (_name, type, body) => {
+    const handler = vi.fn();
+    const app = createServerApp({
+      auth: { resolve: async () => user },
+      middleware: [csrf({ secret: "test-secret" })],
+      routes: [{ method: "POST", path: "/action", handler }],
+    });
+    const response = await app.fetch(
+      new Request("http://example.test/action", {
+        method: "POST",
+        headers: { "content-type": type },
+        body,
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it("should let bind reuse URL-encoded and multipart bytes buffered by csrf", async () => {
     const secret = "test-secret";
     const token = await createCsrfToken(secret, "session-1");

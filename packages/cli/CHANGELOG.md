@@ -38,6 +38,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   content type, and validators no longer fail a `no-useless-spread` lint.
 - `askr add page --force` replaces a page that is already registered instead of
   failing with "already registered".
+- `askr create` fails and names the missing arguments when standard input ends
+  before its questions are answered, as with `< /dev/null`, instead of exiting
+  with code 0 having created nothing.
+- `askr add database`, `askr docs check` and `docs snapshot` read a
+  `package.json` that starts with a byte-order mark, and `askr add auth` reads
+  starter files that have one. The files that are written keep the mark.
+- `askr generate` types an `application/octet-stream` response with a schema,
+  such as `format: binary`, as the `ArrayBuffer` that the client returns, not as
+  `string`. Code that used it as a string no longer type-checks.
+- `askr generate` names the file and the pointer when a reference outside
+  `components/schemas` leads back to itself, such as an external schema file
+  that uses `$ref: "#"`, and says where a recursive schema has to be.
 
 ## [0.8.0] - 2026-12-23
 

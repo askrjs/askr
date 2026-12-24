@@ -1,5 +1,5 @@
 import { watch } from '@askrjs/askr/resources';
-import { focusFirstDescendant } from './focus';
+import { focusScopeContent } from './focus';
 
 /** On a retained reopen, target the content after all hidden ancestors commit. */
 export function syncPersistentOverlayFocus(
@@ -12,7 +12,7 @@ export function syncPersistentOverlayFocus(
       if (!isOpen || previous !== false) return;
       const content = getContentNode();
       if (content && !content.contains(content.ownerDocument.activeElement)) {
-        if (!focusFirstDescendant(content)) content.focus();
+        focusScopeContent(content);
       }
     }
   );

@@ -105,14 +105,19 @@ not choose a prerelease or a deprecated release unless it is the tag target or
 the declared version; a prerelease in either place also admits other prereleases
 of the same version. The output names the newest release passed over this way.
 
-| Current specification    | `askr update` result                                      | `askr upgrade` result                              |
-| ------------------------ | --------------------------------------------------------- | -------------------------------------------------- |
-| Exact version            | Exact target                                              | Exact target                                       |
-| Caret, tilde, or x-range | Preserve its style around the target                      | Rebase the same style                              |
-| One bounded interval     | Keep its lower bound and expand the compatibility ceiling | Rebase to `>=target <next-breaking-boundary`       |
-| Simple OR union          | Change only its highest clause                            | Replace the union using its highest clause's style |
-| Wildcard or tracking tag | No manifest change                                        | No manifest change                                 |
-| Complex or hyphen range  | Manual review                                             | Manual review                                      |
+| Current specification    | `askr update` result                         | `askr upgrade` result                              |
+| ------------------------ | -------------------------------------------- | -------------------------------------------------- |
+| Exact version            | Exact target                                 | Exact target                                       |
+| Caret, tilde, or x-range | Preserve its style around the target         | Rebase the same style                              |
+| One bounded interval     | Rebase to `>=target <next-breaking-boundary` | Rebase to `>=target <next-breaking-boundary`       |
+| Simple OR union          | Change only its highest clause               | Replace the union using its highest clause's style |
+| Wildcard or tracking tag | No manifest change                           | No manifest change                                 |
+| Complex or hyphen range  | Manual review                                | Manual review                                      |
+
+A rewritten bounded interval gets a new floor and a new ceiling; a ceiling you
+had set higher, such as `<3` around a `1.x` target, is replaced too. A
+`peerDependencies` range that already admits the chosen version is left as it
+is, so its floor stays.
 
 `update`, `outdated`, and normal `upgrade` solve required peer dependencies
 jointly within each workspace.
@@ -161,10 +166,11 @@ the target used by force mode.
 
 The command loads npm's project, user, global, environment, proxy, TLS, cache,
 scoped-registry, and authentication configuration with npm's own configuration
-stack. It invokes the installed `npm` executable in read-only `npm view` mode;
-an `npm_execpath` supplied by pnpm or Yarn is not reused. Registry metadata is
-revalidated online, fetched at most once per package, and limited to eight
-concurrent requests.
+stack, then reads the registry itself; it does not run an `npm` executable.
+Metadata is requested once per package in each run and follows npm's cache
+rules: a cached copy is used while the registry's cache headers allow it, and
+the `prefer-online`, `prefer-offline` and `offline` settings apply. `maxsockets`
+limits how many packages are requested at once (15 by default).
 
 Any required registry, tag, configuration, or write failure exits `1`. Registry,
 configuration and staging failures leave manifests unchanged. If replacement

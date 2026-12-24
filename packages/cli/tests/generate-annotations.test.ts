@@ -123,6 +123,33 @@ export const response: CopyResponse200 = body;`,
   }, 30_000);
 });
 
+describe("application/octet-stream with a binary schema", () => {
+  it("types a response as the ArrayBuffer that the client returns", async () => {
+    const binary = {
+      content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
+    };
+    const files = generateFiles(
+      spec({}, { "/file": { get: { operationId: "download", responses: { "200": binary } } } }),
+    );
+
+    await expectClientsToTypecheck([
+      {
+        files,
+        consumer: `import type { DownloadResponse200 } from "./operations";
+export const size = (response: DownloadResponse200) => response.byteLength;`,
+      },
+    ]);
+    const createApiClient = await loadClient(files);
+    const client = createApiClient({
+      baseUrl: "https://example.test",
+      fetch: async () =>
+        new Response("ab", { headers: { "content-type": "application/octet-stream" } }),
+    });
+    const result = await client.download();
+    expect(result.ok && result.data.byteLength).toBe(2);
+  }, 30_000);
+});
+
 describe("schema names without Latin letters", () => {
   it("keeps names apart and uses them for the types", async () => {
     const files = generateFiles(

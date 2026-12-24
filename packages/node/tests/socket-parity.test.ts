@@ -1,9 +1,11 @@
+import { createServer } from "node:http";
 import { createConnection, type AddressInfo, type Server } from "node:net";
 import { schema } from "@askrjs/schema";
 import { createServerApp } from "@askrjs/server";
 import { createApi } from "@askrjs/server/openapi";
+import { createRouter } from "@askrjs/server/router";
 import { describe, expect, it } from "vite-plus/test";
-import { listen } from "../src/index.js";
+import { createNodeHandler, listen } from "../src/index.js";
 
 /** Reports whether the application saw a body, and what it contained. */
 const echo = {
@@ -145,5 +147,44 @@ describe("declared inputs over a socket", () => {
       const response = await exchange(port, head("GET", ["X-Page: 2", "User-Agent: test"]));
       expect(payload(response)).toEqual({ "x-page": 2 });
     });
+  });
+});
+
+describe("event stream headers", () => {
+  const router = createRouter().get("/events", (context) => context.sse().response);
+
+  it("should reach the client before the first event", async () => {
+    await withApp(createServerApp(router), async (port) => {
+      const response = await fetch(`http://127.0.0.1:${port}/events`, {
+        signal: AbortSignal.timeout(2_000),
+      });
+      expect(response.headers.get("content-type")).toContain("text/event-stream");
+      await response.body!.cancel();
+    });
+  });
+
+  it("should still let a writeHead hook in front add a header", async () => {
+    const handle = createNodeHandler(createServerApp(router), {
+      baseUrl: "http://127.0.0.1",
+    });
+    // As `compression` and `on-headers` do, decide about headers when they are written.
+    const server = createServer((request, response) => {
+      const writeHead = response.writeHead;
+      response.writeHead = ((...args: Parameters<typeof writeHead>) => {
+        response.setHeader("x-hooked", "yes");
+        return writeHead.apply(response, args);
+      }) as typeof writeHead;
+      void handle(request, response);
+    });
+    try {
+      const response = await fetch(`http://127.0.0.1:${await address(server)}/events`, {
+        signal: AbortSignal.timeout(2_000),
+      });
+      expect(response.headers.get("x-hooked")).toBe("yes");
+      await response.body!.cancel();
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

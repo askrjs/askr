@@ -57,6 +57,7 @@ export function validateApi<Dependencies>(
   const errors: string[] = [];
   const operationIds = new Map<string, string>();
   const routeKeys = new Set<string>();
+  const templates = new Map<string, string>();
   const securitySchemes = new Set(Object.keys(options.securitySchemes ?? {}));
 
   for (const name of schemas.keys()) {
@@ -95,6 +96,13 @@ export function validateApi<Dependencies>(
     const routeKey = `${route.method.toLowerCase()} ${route.path}`;
     if (routeKeys.has(routeKey)) errors.push(`${label}: duplicate method/path pair`);
     routeKeys.add(routeKey);
+
+    // OpenAPI allows one path per shape, whatever its parameters are called.
+    const template = route.path.replace(/\{[^{}]+\}/g, "{}");
+    const other = templates.get(template) ?? route.path;
+    templates.set(template, other);
+    if (other !== route.path)
+      errors.push(`${label}: ${route.path} and ${other} differ only in parameter names`);
 
     const expected = pathParameters(route.path).sort();
     const actual = route.parameters

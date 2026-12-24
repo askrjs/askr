@@ -76,14 +76,14 @@ describe('MonacoEditor beforeMount', () => {
   it('runs beforeMount again when the editor is recreated', async () => {
     const fake = createFakeMonaco();
     const beforeMount = vi.fn(async () => {});
-    let overrideServices = {};
+    let overflowWidgetsDomNode = document.createElement('div');
     const view = editorWith(() => ({
       monaco: fake.monaco,
       beforeMount,
-      overrideServices,
+      options: { overflowWidgetsDomNode },
     }));
     await settle();
-    overrideServices = {};
+    overflowWidgetsDomNode = document.createElement('div');
     await view.rerender();
 
     expect(beforeMount).toHaveBeenCalledTimes(2);
@@ -273,7 +273,7 @@ describe('MonacoEditor after a failure', () => {
     const fake = createFakeMonaco();
     let message: string | null = 'first';
     let path = 'file:///a.ts';
-    let overrideServices = {};
+    let overflowWidgetsDomNode = document.createElement('div');
     const create = fake.monaco.editor.create;
     vi.spyOn(fake.monaco.editor, 'create').mockImplementation((...args) => {
       if (message) throw new Error(message);
@@ -283,7 +283,7 @@ describe('MonacoEditor after a failure', () => {
     const view = editorWith(() => ({
       monaco: fake.monaco,
       path,
-      overrideServices,
+      options: { overflowWidgetsDomNode },
       onError,
     }));
     await settle();
@@ -302,9 +302,72 @@ describe('MonacoEditor after a failure', () => {
     await view.rerender();
     expect(fake.editors).toHaveLength(1);
     message = 'second';
-    overrideServices = {};
+    overflowWidgetsDomNode = document.createElement('div');
     await view.rerender();
     expect(onError).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['updateOptions', 'layout', 'setTheme'] as const)(
+    'stops when onError stores the error of a failing %s in state',
+    async (step) => {
+      const fake = createFakeMonaco();
+      let failing = false;
+      const attempts = vi.fn();
+      const fail = () => {
+        if (!failing) return;
+        attempts();
+        throw new Error(`${step} failed`);
+      };
+      const create = fake.monaco.editor.create;
+      vi.spyOn(fake.monaco.editor, 'create').mockImplementation((...args) => {
+        const editor = create(...args);
+        if (step !== 'setTheme')
+          vi.spyOn(editor, step).mockImplementation(fail);
+        return editor;
+      });
+      if (step === 'setTheme') {
+        vi.spyOn(fake.monaco.editor, 'setTheme').mockImplementation(fail);
+      }
+      const onError = rerenderingOnError(() => view);
+      let theme = 'vs';
+      const view = editorWith(() => ({
+        monaco: fake.monaco,
+        theme,
+        // Inline, so every render asks for an update.
+        options: { dimension: { width: 100, height: 100 } },
+        onError,
+      }));
+      await settle();
+      failing = true;
+      theme = 'vs-dark';
+      await view.rerender();
+      await settle();
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      await view.rerender();
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(attempts.mock.calls.length).toBeGreaterThan(1);
+
+      failing = false;
+      await view.rerender();
+      failing = true;
+      theme = 'hc-black';
+      await view.rerender();
+      expect(onError).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('keeps one editor while overrideServices is written inline', async () => {
+    const fake = createFakeMonaco();
+    const view = editorWith(() => ({
+      monaco: fake.monaco,
+      overrideServices: { service: {} },
+    }));
+    await settle();
+    for (let index = 0; index < 3; index += 1) await view.rerender();
+
+    expect(fake.editors).toHaveLength(1);
+    expect(fake.editors[0]!.disposed).toBe(false);
   });
 
   it('calls the loader again with what it now closes over', async () => {

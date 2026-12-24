@@ -179,3 +179,65 @@ describe("allOf of strict objects", () => {
     expect(issuesOf(schema.allOf(replaced).safeParse({ a: "a" }))).toEqual([refused]);
   });
 });
+
+describe("key suggestions for input with many unknown keys", () => {
+  const user = schema.object({ email: schema.string() });
+  const contact = schema.object({ email: schema.optional(schema.string()) });
+  const suggestions = (result: ReturnType<Schema["safeParse"]>) =>
+    issuesOf(result).filter((issue) => issue.message.includes("Did you mean")).length;
+  const typos = Array.from({ length: 200 }, () => ({ emial: "a" }));
+  const flat = {
+    emial: "a",
+    ...Object.fromEntries(Array.from({ length: 200 }, (_, index) => [`k${index}`, 0])),
+    emai: "b",
+  };
+
+  it.each([
+    ["object", user],
+    ["allOf", schema.allOf(schema.object({}), user)],
+  ])("should suggest only for the first unknown keys of an %s", (_name, value) => {
+    const issues = issuesOf(value.safeParse(flat));
+    const messageFor = (key: string) => issues.find((issue) => issue.path[0] === key)?.message;
+
+    expect(messageFor("emial")).toBe('Unknown key. Did you mean "email"?');
+    expect(messageFor("emai")).toBe("Unknown key.");
+    // Every unknown key is still reported.
+    expect(issues.filter((issue) => issue.code === "unrecognized_key")).toHaveLength(202);
+  });
+
+  it.each([
+    ["array", schema.array(contact), typos],
+    ["record", schema.record(contact), { ...typos }],
+    ["array of allOf", schema.array(schema.allOf(schema.object({}), contact)), typos],
+    [
+      "nullable in an object",
+      schema.object({ list: schema.nullable(schema.array(contact)) }),
+      {
+        list: typos,
+      },
+    ],
+  ])("should share 100 suggestions across an %s", (_name, value, input) => {
+    expect(suggestions(value.safeParse(input))).toBe(100);
+    // The next parse has its own.
+    expect(suggestions(value.safeParse(input))).toBe(100);
+    expect(issuesOf(value.safeParse(input))).toHaveLength(200);
+  });
+
+  it.each([
+    ["anyOf", schema.anyOf(contact, schema.object({ name: schema.string() }))],
+    ["oneOf", schema.oneOf(contact, schema.object({ name: schema.string() }))],
+  ])("should keep suggestions that %s attempts do not report", (_name, union) => {
+    const value = schema.object({ list: schema.array(union), user: contact });
+
+    expect(suggestions(value.safeParse({ list: typos, user: { emial: "a" } }))).toBe(1);
+  });
+
+  it("should keep suggestions for keys that another allOf member knows", () => {
+    const named = schema.object({ name: schema.string() });
+    const item = schema.allOf(schema.allOf(contact, schema.object({})), named);
+    const value = schema.object({ list: schema.array(item), user: contact });
+    const list = Array.from({ length: 200 }, () => ({ name: "a" }));
+
+    expect(suggestions(value.safeParse({ list, user: { emial: "a" } }))).toBe(1);
+  });
+});

@@ -48,6 +48,10 @@ export type MonacoEditorProps = Omit<
   children?: never;
   role?: JSX.IntrinsicElements['div']['role'];
   options?: MonacoEditorOptions;
+  /**
+   * Read when the editor is created. Give the editor a new `key` to create it with others; Monaco
+   * itself applies overrides only when the first editor of the page is created.
+   */
   overrideServices?: Monaco.editor.IEditorOverrideServices;
   model?: MonacoTextModel | null;
   value?: string;

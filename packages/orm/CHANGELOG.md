@@ -16,6 +16,9 @@
 
 ### Fixed
 
+- Write nothing from `migrations.plan()` and `migration status`. They created the ledger table, and two first plans at once failed on PostgreSQL with `duplicate key value violates unique constraint`.
+- Close the PostgreSQL connection that `apply()` used instead of returning it to the pool. A `SET` in a migration stayed in effect for later queries. A `SET` in your own `session()` still stays on the pooled connection; use `SET LOCAL` in a transaction, or `RESET` it.
+- Generate PostgreSQL views in dependency order when an array string holds a `]`.
 - Wait for another process's write in a SQLite `insertMany` or `upsertMany` whose first rows set no columns. It failed with `database is locked` despite a busy timeout.
 - Bind JavaScript booleans on SQLite, as `1` and `0`. Writing or comparing a `boolean()` column with `true` or `false` threw.
 - Give an expired `timeoutMs`, and an `AbortSignal.timeout()`, the `timeout` error category.
