@@ -37,6 +37,9 @@
 - Keep text composed with an input method from being duplicated when its field hydrates during the composition.
 - Keep the Enter that ends a composition in Safari from submitting a form when it is replayed after hydration.
 - Show each field once when writers below the fold change order between server and browser.
+- With `deferBelowFold`, answer a click, key, input or submission in portal content below the fold that has its own element below the fold. It was lost until something else activated the writer of that content.
+- With `deferBelowFold`, keep the writers of a portal in source order when one is below the fold and another portal has a writer that renders nothing. The content below the fold was removed when its writer was activated.
+- With `deferBelowFold`, keep the text and focus of a field when portal content written below the fold renders the host of another portal, also while the writer of that host waits too.
 - Press a button once with Space when its deferred boundary fails to activate on the key press and succeeds on release.
 - Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
 - Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
@@ -69,9 +72,6 @@
 - Redirect a server-rendered request whose loader needs sign-in or consent, under `createSessionAuth()`, to the login page or provider login the browser would open. `renderRouteRequest()` rendered the route's `error` component with status `500`, or rejected. A host that handled that failure itself now receives a `redirect` result.
 - Write a refused change back to a controlled field that a portal or `ref` shows in a closed shadow root, or in an iframe without an app root, when its `onChange` or capture handler runs. It kept what the visitor had entered. Plain `onInput` handlers still do not run there.
 - Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
-- With `deferBelowFold`, answer a click, key, input or submission in portal content below the fold that has its own element below the fold. It was lost until something else activated the writer of that content.
-- With `deferBelowFold`, keep the writers of a portal in source order when one is below the fold and another portal has a writer that renders nothing. The content below the fold was removed when its writer was activated.
-- With `deferBelowFold`, keep the text and focus of a field when portal content written below the fold renders the host of another portal, also while the writer of that host waits too.
 
 ## 0.8.0 - 2026-12-23
 
