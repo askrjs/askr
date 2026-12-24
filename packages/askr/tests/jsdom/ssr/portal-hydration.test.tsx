@@ -11,6 +11,7 @@ import {
   expect,
   it,
   vi,
+  onTestFinished,
 } from 'vite-plus/test';
 import { JSDOM } from 'jsdom';
 import { ErrorBoundary } from '../../../src/components';
@@ -57,6 +58,14 @@ beforeEach(() => {
 });
 
 afterEach(() => cleanup());
+
+/** Collect the errors that askr reports as uncaught during this test. */
+function collectReports(): string[] {
+  const reports: string[] = [];
+  vi.stubGlobal('reportError', (error: Error) => reports.push(error.message));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  return reports;
+}
 
 function forgetExecutionModel(): void {
   delete (globalThis as Record<symbol, unknown>)[
@@ -1633,6 +1642,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
             </footer>
           </main>
         );
+        const reports = collectReports();
         const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
         fails = true;
         await hydrateBelow(Page);
@@ -1647,6 +1657,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
         expect(type === 'click' ? clicks : submits).toBe(1);
         expect(container.querySelector('#s')).toBe(input);
         expect(input.value).toBe('typed');
+        expect(reports).toEqual(['not yet']);
         errors.mockRestore();
       }
     );
@@ -1668,6 +1679,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
           </footer>
         </main>
       );
+      const reports = collectReports();
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       fails = true;
       await hydrateBelow(Page);
@@ -1676,6 +1688,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
       flushScheduler();
 
       expect(clicks).toBe(1);
+      expect(reports).toEqual(['broken']);
       errors.mockRestore();
     });
 
@@ -1702,6 +1715,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
           </footer>
         </main>
       );
+      const reports = collectReports();
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       fails = true;
       await hydrateBelow(Page);
@@ -1711,6 +1725,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
       flushScheduler();
 
       expect(clicks).toBe(1);
+      expect(reports).toEqual(['broken', 'not yet']);
       errors.mockRestore();
     });
 
@@ -1733,6 +1748,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
             </footer>
           </main>
         );
+        const reports = collectReports();
         const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
         await hydrateBelow(Page);
         let sent: SubmitEvent | undefined;
@@ -1756,6 +1772,7 @@ describe('writers beside one that a streamed boundary still has to run', () => {
           expect(sent?.defaultPrevented).toBe(false);
         }
         window.removeEventListener('submit', onSubmit, true);
+        expect(reports).toEqual(['broken']);
         errors.mockRestore();
       }
     );
