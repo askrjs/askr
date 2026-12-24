@@ -232,8 +232,9 @@ export class HydrationCursor {
     const root = this.options.root ?? container;
     let doubt = doubts.get(root);
     if (!doubt) doubts.set(root, (doubt = { all: false, runs: [] }));
-    // In an element that is new, its neighbours may have taken others' places.
-    if (container !== root && !adoptedElements.has(container)) doubt.all = true;
+    // In an element that is new, and so not in the page yet, its neighbours may
+    // have taken others' places.
+    if (container !== root && !root.contains(container)) doubt.all = true;
     else doubt.runs.push({ start: runStart(container, at), portal });
     return undefined;
   }
@@ -533,13 +534,15 @@ export class HydrationCursor {
     expected: ReadonlyArray<{ tag: string; ns: string | null } | null>
   ): void {
     // A plan sees the parser's `tbody` and not the rows in it.
-    const wrapped = Array.from((container as Element).children ?? []).some(
-      (child) =>
-        expected.some(
-          (token) => token && isParserWrapper(container, child, token.tag)
-        )
-    );
-    if (wrapped) return;
+    if ((container as Element).localName === 'table') {
+      const tags = ['tr', 'col'].filter((tag) =>
+        expected.some((token) => token?.tag === tag)
+      );
+      const wrapped = Array.from((container as Element).children).some(
+        (child) => tags.some((tag) => isParserWrapper(container, child, tag))
+      );
+      if (wrapped) return;
+    }
     const server: Node[] = [];
     let node = this.peek(container);
     while (node && node !== this.stopAt) {
@@ -598,7 +601,6 @@ export class HydrationCursor {
       this.mismatch(container, node, `<${tag}>`);
       return null;
     }
-    adoptedElements.add(el);
     this.advance(container, el);
     return el;
   }
@@ -782,8 +784,6 @@ function alignChildren(
 }
 
 const claimedAnchors = new WeakMap<Node, Node[]>();
-/** Elements that hydration took from the server's markup. */
-const adoptedElements = new WeakSet<Node>();
 /** Per root: where a writer of the client found no anchor of the server's. */
 const doubts = new WeakMap<
   Node,
