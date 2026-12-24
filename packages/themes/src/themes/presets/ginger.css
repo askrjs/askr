@@ -37,7 +37,7 @@
   --ak-color-disabled-text: #aa9584;
   --ak-color-selected: #ffe0bf;
   --ak-color-selected-border: #df9b5c;
-  --ak-color-hover: rgba(198, 95, 26, 0.08);
+  --ak-color-hover: rgba(198, 95, 26, 0.082);
   --ak-color-active: rgba(198, 95, 26, 0.14);
   --ak-color-backdrop: rgba(48, 34, 23, 0.46);
   --ak-color-fg: var(--ak-color-text);

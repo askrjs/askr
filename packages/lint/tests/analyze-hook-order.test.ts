@@ -252,6 +252,13 @@ const cases: Record<string, string> = {
     } catch {
       state(0); // bad
     }`,
+  "right side of a logical assignment": `
+    let a: any = x, b: any = x, c: any = x;
+    a ??= state(0); // bad
+    b ||= state(0); // bad
+    c &&= foo(state(0)); // bad
+    x[state(0)()] ??= 1;
+    x[0] += state(0)();`,
   "every hook": `
     if (x) return null;
     state(0); // bad

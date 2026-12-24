@@ -14,6 +14,8 @@ export interface TableFeature {
   readonly blocks?: boolean;
   /** For a column feature, where a change to the column itself would lose it. */
   readonly onColumn?: boolean;
+  /** For a column with its own collation, the collation's qualified name. */
+  readonly collation?: string;
   /** The other end of a foreign key. */
   readonly references?: {
     readonly schema: string;

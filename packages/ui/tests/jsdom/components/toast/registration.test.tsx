@@ -266,7 +266,7 @@ describe('Toast rendered by a child of ToastHost', () => {
     expect(errors).toEqual([]);
   });
 
-  it('should show one toast per id and follow whichever rerendered last', async () => {
+  it('should show one toast per id and leave it to the one mounted last', async () => {
     const Saved = (props: { label: string }) => {
       const count = state(0);
       return (
@@ -292,7 +292,7 @@ describe('Toast rendered by a child of ToastHost', () => {
     expect(titles()).toEqual(['two 0']);
 
     await click('#one');
-    expect(titles()).toEqual(['one 1']);
+    expect(titles()).toEqual(['two 0']);
     await click('#two');
     expect(titles()).toEqual(['two 1']);
     expect(errors).toEqual([]);

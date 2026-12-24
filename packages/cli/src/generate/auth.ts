@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { FileChange } from "../file-changes";
+import { keepLineEndings, type FileChange } from "../file-changes";
 import { findTemplateDir } from "../template-path";
+import { findExportUse, removedExports } from "./export-use";
 
 const PROVIDERS = ["auth0", "microsoft", "google", "apple"] as const;
 type Provider = (typeof PROVIDERS)[number];
@@ -107,6 +108,11 @@ function byteOrderMark(content: string | null): string {
   return content?.startsWith("\uFEFF") ? "\uFEFF" : "";
 }
 
+/** A checkout may convert line endings, which changes nothing about a file. */
+function lines(content: string): string {
+  return content.replace(/\r\n/g, "\n");
+}
+
 function readState(value: string, template: Template): AuthState {
   const parsed: unknown = JSON.parse(value.slice(byteOrderMark(value).length));
   if (
@@ -134,6 +140,22 @@ function readState(value: string, template: Template): AuthState {
   )
     throw new Error("The owned auth configuration is not canonical; review it before adding auth.");
   return { schemaVersion: 1, template, providers, origins };
+}
+
+/** The indentation of a JSON file, to write it back as it was. */
+function indentation(json: string): string {
+  return /^([ \t]+)"/m.exec(json)?.[1] ?? "  ";
+}
+
+/**
+ * The range for a package released with `@askrjs/askr`. Patch releases are not
+ * shared between them, so it names no patch version.
+ */
+function siblingRange(range: string): string {
+  // A path, tag or address is not a version range. Without its patch version, an
+  // upper bound or a bare `>` would exclude releases that the range allows.
+  if (/[:/<]|>(?!=)/.test(range)) return range;
+  return range.replace(/(\d+\.\d+)\.\d+(?![\w.-])/g, "$1");
 }
 
 function providerFile(provider: Provider): string {
@@ -314,13 +336,18 @@ export async function planProviderAuth(
   const changes: FileChange[] = [];
   const append = async (relative: string, content: string) => {
     const current = await readOwned(root, relative);
-    if (current !== content)
-      changes.push({ filePath: path.join(root, relative), content, expectedContent: current });
+    const next = keepLineEndings(content, current);
+    if (current !== next)
+      changes.push({
+        filePath: path.join(root, relative),
+        content: next,
+        expectedContent: current,
+      });
   };
   const before = previous ? generated(previous) : {};
   for (const [relative, content] of Object.entries(generated(state))) {
     const current = await readOwned(root, relative);
-    if (current !== (before[relative] ?? null))
+    if ((current === null ? null : lines(current)) !== (before[relative] ?? null))
       throw new Error(
         `Generated auth file changed or is not owned: ${relative}. Review custom wiring before adding auth.`,
       );
@@ -329,7 +356,7 @@ export async function planProviderAuth(
   if (!previous) {
     const templateDir = await findTemplateDir(template);
     const original = async (relative: string) =>
-      (await fs.readFile(path.join(templateDir, relative), "utf8")).replace(
+      lines(await fs.readFile(path.join(templateDir, relative), "utf8")).replace(
         /\{\{\s*appName\s*\}\}/g,
         blueprint.appName as string,
       );
@@ -337,11 +364,44 @@ export async function planProviderAuth(
       const current = await readOwned(root, relative);
       const expected = await original(relative);
       const mark = byteOrderMark(current);
-      if (current?.slice(mark.length) !== expected)
+      if (current === null || lines(current.slice(mark.length)) !== expected)
         throw new Error(
           `Starter file changed: ${relative}. Review custom wiring before adding auth.`,
         );
       await append(relative, mark + transform(expected));
+    };
+    // Versions move with CLI releases and dependency updates, so the manifest is
+    // edited in place. Only the scripts that are replaced must be the starter's.
+    const wireManifest = async (current: string | null, starter: string) => {
+      const mark = byteOrderMark(current);
+      const manifest: unknown = current === null ? null : JSON.parse(current.slice(mark.length));
+      if (
+        !object(manifest) ||
+        !object(manifest.dependencies) ||
+        typeof manifest.dependencies["@askrjs/askr"] !== "string"
+      )
+        throw new Error(
+          "Cannot wire auth into package.json: expected @askrjs/askr in dependencies. Nothing was written.",
+        );
+      const dependencies = manifest.dependencies;
+      const range = dependencies["@askrjs/askr"] as string;
+      for (const name of ["@askrjs/auth", "@askrjs/node", "@askrjs/server"])
+        dependencies[name] ??= siblingRange(range);
+      const scripts = object(manifest.scripts) ? manifest.scripts : {};
+      const starterScripts = JSON.parse(starter).scripts;
+      for (const [name, command] of [
+        ["build", "vp build && vp build --ssr server.ts --outDir dist/server"],
+        ["preview", "node dist/server/server.js"],
+      ]) {
+        if (![undefined, command, starterScripts[name]].includes(scripts[name] as string))
+          throw new Error(
+            `Cannot wire auth into package.json: its "${name}" script was changed and would be replaced with "${command}". Restore the starter's script or wire auth by hand. Nothing was written.`,
+          );
+        scripts[name] = command;
+      }
+      manifest.scripts = scripts;
+      const indent = indentation(current!.slice(mark.length));
+      await append("package.json", `${mark}${JSON.stringify(manifest, null, indent)}\n`);
     };
     const routeFile =
       template === "spa"
@@ -379,8 +439,9 @@ export async function planProviderAuth(
           ],
         ]),
       );
-      await replace("src/lib/mock-data.ts", (content) =>
-        applyEdits("src/lib/mock-data.ts", content, [
+      let removed: string[] = [];
+      await replace("src/lib/mock-data.ts", (content) => {
+        const edited = applyEdits("src/lib/mock-data.ts", content, [
           [/const sessionStorageKey = ["']startkit:session["'];\n/, ""],
           [/let sessionEmail: string \| null = null;\n/, ""],
           [/\s+sessionEmail = readStorage\(sessionStorageKey\) \?\? sessionEmail;\n/, "\n"],
@@ -389,8 +450,10 @@ export async function planProviderAuth(
             "",
           ],
           ["  signOut();\n", ""],
-        ]),
-      );
+        ]);
+        removed = removedExports("mock-data.ts", content, edited);
+        return edited;
+      });
       await replace("tests/resources.test.ts", (content) =>
         applyEdits("tests/resources.test.ts", content, [
           ["  isAuthenticated,\n", ""],
@@ -399,6 +462,19 @@ export async function planProviderAuth(
           [/\n {2}it\(["']should sign in and sign out session state["'],[\s\S]*?\n {2}\}\);\n/, ""],
         ]),
       );
+      // Every file that this command rewrites no longer needs what it removes.
+      const rewritten = new Set(
+        changes.map((change) => path.relative(root, change.filePath).split(path.sep).join("/")),
+      );
+      const use = await findExportUse(root, "src/lib/mock-data", removed, rewritten);
+      if (use)
+        throw new Error(
+          `Cannot wire auth: ${
+            use.name
+              ? `${use.file} still uses ${use.name} from src/lib/mock-data.ts, which this command removes with the demo session. Stop using it there`
+              : `could not determine what ${use.file} uses from src/lib/mock-data.ts, and this command removes the demo session exports there. Import what it needs by name, or remove that use`
+          }, then run the same command again. Nothing was written.`,
+        );
     } else if (template === "spa") {
       await replace(
         routeFile,
@@ -501,7 +577,7 @@ export async function planProviderAuth(
       await append(
         "server.ts",
         withProviderOrigin(
-          await fs.readFile(path.join(await findTemplateDir("ssr"), "server.ts"), "utf8"),
+          lines(await fs.readFile(path.join(await findTemplateDir("ssr"), "server.ts"), "utf8")),
         ),
       );
       const hydration =
@@ -545,18 +621,7 @@ export async function planProviderAuth(
       config.compilerOptions.types.push("node");
       return `${JSON.stringify(config, null, 2)}\n`;
     });
-    await replace("package.json", (content) => {
-      const manifest = JSON.parse(content);
-      const range = manifest.dependencies["@askrjs/askr"];
-      Object.assign(manifest.dependencies, {
-        "@askrjs/auth": range,
-        "@askrjs/node": range,
-        "@askrjs/server": range,
-      });
-      manifest.scripts.build = "vp build && vp build --ssr server.ts --outDir dist/server";
-      manifest.scripts.preview = "node dist/server/server.js";
-      return `${JSON.stringify(manifest, null, 2)}\n`;
-    });
+    await wireManifest(await readOwned(root, "package.json"), await original("package.json"));
   }
   const environmentFile = ".env.example";
   const environment = (await readOwned(root, environmentFile)) ?? "";

@@ -230,6 +230,22 @@ test.describe('Switch - required', () => {
     });
   }
 
+  test('should not stay hidden while nothing focuses it after its form is moved', async ({
+    render,
+    page,
+  }) => {
+    await render('requiredSwitch', {});
+    await send(page).click();
+    await expectStandIn(page);
+
+    await page.locator('form').evaluate((form) => {
+      form.parentElement!.append(form);
+    });
+
+    await expectAtRest(page);
+    await expect(host(page)).not.toHaveAttribute('data-focus-visible');
+  });
+
   test('should leave no ring after a click on the label of a span switch', async ({
     render,
     page,

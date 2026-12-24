@@ -4,6 +4,10 @@
 
 ### Changed
 
+- Identify a child without a `key` by its place in the JSX as well as its type. A conditional child that appeared before a sibling of the same type took over its state and DOM node, so typed text moved to another field. Mapped items growing before such a sibling did the same. What you can notice:
+  - Children written at different places of one element or fragment are no longer the same instance. `{a ? <Panel /> : null}{a ? null : <Panel />}` remounts the panel, and so does moving a child from one place to another; give it a `key` to keep it.
+  - A layout that returns JSX of another shape may mount children anew that it kept before: in `f ? <div><h1 />{children}</div> : <div>{children}</div>` with two or more children, toggling `f` remounts them.
+  - A conditional text, such as `{n > 0 ? 'x' : null} text`, adds its own text node and leaves the one beside it alone.
 - Remove `ssrCleanupFns` from the SSR `RenderContext` type. Nothing added to it or ran it; delete any use of the property.
 - Show the `value` or `checked` prop again when a control's own `onInput` or `onChange` handler refuses or masks a change. The field previously kept what the user had entered until an unrelated rerender. Update the state in the handler, not after an `await` or a timer of your own; use `debounceEvent` and friends to delay it, or leave `value` out.
   - The field is written back once the event has been heard everywhere. A text field with an `onChange` handler, on itself or on an element around it, is written back only after `change`. Nothing is written during text composition, and a control without handlers of its own is left alone.
@@ -48,9 +52,10 @@
 - Apply `updateRouteQuery()` from the cleanup of a component that a navigation to the same pathname removes. The update was dropped.
 - Write the URL of the page on screen when a navigation started from one of its refs fails. The previous URL stayed in the address bar.
 - Throw from a server render when portal content renders its own host, directly or through another portal. The render previously never finished and used memory until the process crashed. An `ErrorBoundary` around a writer takes this error on the server, as in the browser, and the browser reports the same message instead of a `RenderDepthError`.
+- Render on the server what portal content writes to a portal, in the browser's order. The content was missing from the page until it hydrated, when written to the default portal from default-portal content, or to a portal whose hosts had already been filled. Server rendering now throws for content that writes more portal content without end, past 1000 levels or 100000 writes.
 - Show portal writers in source order in the browser when they are in different elements. A writer in an ancestor element was shown first, so the order differed from the server's: hydration moved typed text and event handlers to another writer's content, or rejected the page with `verifyMarkup`.
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
-- Render on the server what portal content writes to a portal, in the browser's order. The content was missing from the page until it hydrated, when written to the default portal from default-portal content, or to a portal whose hosts had already been filled. Server rendering now throws for content that writes more portal content without end, past 1000 levels or 100000 writes.
+- Keep the user's choice in a `<select value={undefined}>` when a component that renders one of its options changes that option's `selected`. The choice was dropped, leaving the first option or nothing selected. A select with a `value` now also keeps showing it when only an option's `selected` changes.
 
 ## 0.8.0 - 2026-12-23
 

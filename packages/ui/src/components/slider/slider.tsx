@@ -14,6 +14,7 @@ import {
   dynamicAttributeSelector,
   removeDynamicStyleRuleWhenUnused,
   setCommittedDynamicStyleRule,
+  setFallbackStyleRule,
 } from '../_internal/dynamic-style';
 import { setInlineStyle } from '../_internal/inline-style';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
@@ -162,6 +163,8 @@ function beginSliderDrag(
   if (event.button !== 0 || entry.dragMove || entry.dragEnd) {
     return false;
   }
+  // A ring shown for a key goes with the next press.
+  entry.thumb?.removeAttribute('data-focus-visible');
 
   const ownerWindow = entry.track?.ownerDocument.defaultView ?? window;
   const pointerId = event.pointerId;
@@ -467,6 +470,7 @@ export function SliderThumb(props: SliderThumbProps): JSX.Element;
 export function SliderThumb(props: SliderThumbAsChildProps): JSX.Element;
 export function SliderThumb(props: SliderThumbProps | SliderThumbAsChildProps) {
   const { asChild, children, ref, ...rest } = props;
+  const nonce = cspNonce();
   const root = readSliderRootContext();
   const entry = getSliderEntry(root.identity);
   const percentage = rangePercentage(root.value, root.min, root.max);
@@ -508,6 +512,9 @@ export function SliderThumb(props: SliderThumbProps | SliderThumbAsChildProps) {
     // What preventing the press would also have stopped.
     onSelectStart: (event: Event) => event.preventDefault(),
     onDragStart: (event: Event) => event.preventDefault(),
+    onBlur: (event: FocusEvent) => {
+      (event.currentTarget as Element).removeAttribute('data-focus-visible');
+    },
     onKeyDown: (event: KeyboardEvent) => {
       if (event.defaultPrevented || root.disabled) {
         return;
@@ -545,6 +552,15 @@ export function SliderThumb(props: SliderThumbProps | SliderThumbAsChildProps) {
         return;
       }
       event.preventDefault();
+      // A script's focus after a press keeps `:focus-visible` off for keys too.
+      const thumb = event.currentTarget as HTMLElement;
+      setFallbackStyleRule(
+        thumb.getRootNode() as Document | ShadowRoot,
+        ':where([data-slot="slider-thumb"][data-focus-visible])',
+        { outline: '2px solid Highlight' },
+        nonce
+      );
+      thumb.setAttribute('data-focus-visible', 'true');
       liveRoot.setValue(
         snapRangeValue(nextValue, liveRoot.min, liveRoot.max, liveRoot.step)
       );

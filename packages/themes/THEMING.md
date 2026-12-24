@@ -1119,6 +1119,8 @@ All official themes are tested for WCAG AA compliance:
 - Inverse text on primary: 4.5:1 minimum
 
 The automated test suite (`tests/unit/contrast.test.ts`) validates these pairs across all themes in both light and dark modes.
+In the default theme and every preset, the `--ak-color-hover` fill also stays
+visible: at least 1.1:1 on the overlay surface and 1.05:1 on the muted surface.
 
 The default light and dark modes additionally publish this canonical semantic
 pairing matrix. Ratios apply to browser-resolved colors after alpha and element

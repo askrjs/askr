@@ -30,6 +30,19 @@
 - Reject `client.queries.*` calls with `DatabaseError`, like the table methods. They rejected with the driver's error, which stays on `cause`.
 - Treat `or()` with no predicates as false, and run `offset()` without `limit()` on SQLite. Both produced SQL that the database rejected. An empty `and()` is still rejected, so that a lost filter cannot match every row.
 - Split wide `insertMany` and `upsertMany` batches to SQLite's limit of 32,766 parameters. Batches of 1,000 rows with more than 32 columns failed with `too many SQL variables`.
+- Keep the PostgreSQL migration ledger in its schema when a migration sets `search_path`.
+  `apply()` failed with `relation "_askr_migrations" does not exist`, or wrote to another schema's ledger.
+- Say what is wrong with a `_askr_migrations` table that lacks a ledger column or a unique `id`,
+  and what to do. It is left as it is. `apply()` and `plan()` failed with a database error
+  about a column, or `apply()` only after running a migration.
+- Compare the direction, null order, operator class and collation of PostgreSQL index keys, and
+  write them into generated migrations. Earlier releases dropped them: `index(["a DESC"])`
+  generated an index on `(a)` and reported it in sync. `generate` and `validate` now report such
+  an index. To fix it, take the words out of the key, run `migration create`, write SQL in the
+  new migration that drops the index and creates it again with them, for example
+  `DROP INDEX "i"; CREATE INDEX "i" ON "t" (a DESC);`, put the words back in the key, and run
+  `generate`. Where the index in the database has words that the definition lacks, add them to the
+  key instead.
 
 ## 0.8.0 - 2026-12-23
 
