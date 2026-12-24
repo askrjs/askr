@@ -102,19 +102,27 @@ export class HydrationCursor {
      * Take the writers that the content of hosts added; false when a host has
      * none to take.
      */
-    readonly settling: Array<() => boolean> = []
+    readonly settling: Array<() => boolean> = [],
+    /** Work for once every host has rendered all it is going to. */
+    readonly finishing: Array<() => void> = []
   ) {}
 
   /** Run the deferred renders, including those that they add. */
   runDeferred(): void {
     let again = true;
-    for (let i = 0; again;) {
+    for (let i = 0, j = 0; again;) {
       while (i < this.deferred.length) this.deferred[i++]();
       again = false;
       for (const settle of this.settling) again = settle() || again;
+      // Finishing may defer more, which comes first.
+      if (!again && j < this.finishing.length) {
+        this.finishing[j++]();
+        again = true;
+      }
     }
     this.deferred.length = 0;
     this.settling.length = 0;
+    this.finishing.length = 0;
   }
 
   get strict(): boolean {
@@ -476,7 +484,8 @@ export class HydrationCursor {
       this.successors,
       this.options,
       this.deferred,
-      this.settling
+      this.settling,
+      this.finishing
     );
   }
 

@@ -275,7 +275,7 @@ export function resolvePortals(
   // finds what content wrote by the writers' places.
   const marked =
     ctx.patch !== undefined ||
-    nestedWrites > 0 ||
+    (nestedWrites > 0 && labelled.size > 0) ||
     [...labelled].some(isNamedKey);
   return resolved.replace(SSR_PORTAL_WRITER_TOKEN, (_, key: string) =>
     marked ? createSSRPortalAnchorToken(key) : ''

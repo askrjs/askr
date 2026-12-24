@@ -290,7 +290,13 @@ export function deferComponentHydration(
     render();
     // Portal content that hydrates from here on may still write here.
     outer.settling.push(() => adoptAdded());
-    // What a writer below the fold wrote stays until that writer writes.
+    outer.finishing.push(keepWaiting);
+  });
+
+  // What a writer below the fold wrote stays until that writer writes. Content
+  // that another host shows may be what stands below the fold.
+  const keepWaiting = (): void => {
+    if (instance.disposed) return;
     const waiting = ctx.pass.hasDormantHost
       ? (range ?? outer).waitingParts(
           container,
@@ -312,7 +318,7 @@ export function deferComponentHydration(
         writers,
       };
     }
-  });
+  };
 
   /**
    * Mount the writers that portal content added since this host rendered, each
@@ -326,7 +332,7 @@ export function deferComponentHydration(
       return true;
     }
     const cursor = range ?? outer.claimingNothing(container);
-    cursor.assignParts(container, writers());
+    taken = cursor.assignParts(container, writers());
     const inner = { ...ctx, hydrate: { cursor, container } };
     const previous = replaying;
     replaying = instance;
