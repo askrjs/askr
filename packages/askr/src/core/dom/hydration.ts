@@ -831,7 +831,7 @@ function runStart(
  */
 function hasOnlyPlace(node: Node, root: Node): boolean {
   for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
-    for (const other of el.parentNode!.children) {
+    for (const other of Array.from(el.parentNode!.children)) {
       if (other !== el && other.localName === el.localName) return false;
     }
   }
