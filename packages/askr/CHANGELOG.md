@@ -53,6 +53,7 @@
 - Keep rows written directly in a `<table>` when a page hydrates. The browser puts them in a `tbody`, and hydration built them again, dropping typed text, focus and selection. It now moves the server rows to the `<table>`, where a client render has them.
 - Send the streamed content of a `Resolve` inside a `<template>`. It kept its `pending` content.
 - Keep the caret where the user left it in a text field or textarea typed into before hydration. Replaying the typing moved it to the end. `email` and `number` inputs have no selection to restore.
+- Write global attributes such as `draggable`, `spellcheck`, `translate` and `popover` on a custom element as attributes for boolean and number values too, as the server does. The browser assigned them to the built-in property, which wrote something else: `translate={false}` became `translate="no"`, and `contentEditable={1}` threw. A property the element's class defines is still assigned. The server now writes `hidden={true}` on a custom element as `hidden="true"`, as on other elements.
 
 ## 0.8.0 - 2026-12-23
 

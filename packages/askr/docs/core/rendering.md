@@ -381,7 +381,11 @@ On a custom element, a boolean, number or function value is assigned to the
 property when the element has one by that name at write time (`name in el`, so
 an upgraded element gets a typed value) and is written as an attribute
 otherwise, for example before the element is defined. Strings always stay
-attributes. `prop:` and `attr:` are explicit overrides, and a function given
+attributes. So do the global attributes every element has a property for, such
+as `draggable`, `spellcheck`, `translate`, `popover`, `hidden` and `title`,
+unless the element's class defines the property itself: the server writes the
+attribute, and the built-in property would write something else. `prop:` and
+`attr:` are explicit overrides, and a function given
 `prop:` on a custom element is assigned as-is (a formatter, a callback), not
 called as a reactive binding. On a built-in element `prop:name={() => ...}`
 remains a binding.

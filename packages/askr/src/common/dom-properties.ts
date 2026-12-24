@@ -37,6 +37,28 @@ export function isKnownBooleanProperty(key: string): boolean {
 }
 
 /**
+ * Names that are both a global HTML attribute and a property of every element.
+ * The property reads a value its own way (`translate = false` writes
+ * `translate="no"`), which the server, writing the attribute, does not.
+ */
+const GLOBAL_ATTRIBUTE_PROPERTIES = new Set(
+  'accessKey autocapitalize autocorrect autofocus contentEditable dir draggable enterKeyHint hidden id inert inputMode lang nonce popover role slot spellcheck tabIndex title translate writingSuggestions'.split(
+    ' '
+  )
+);
+
+/** Whether `key` is such a property that `el`'s own class does not define. */
+function isInheritedGlobalAttribute(el: Element, key: string): boolean {
+  if (!GLOBAL_ATTRIBUTE_PROPERTIES.has(key)) return false;
+  const platform = (el.ownerDocument.defaultView ?? globalThis).HTMLElement
+    ?.prototype;
+  for (let at = el; at && at !== platform; at = Object.getPrototypeOf(at)) {
+    if (Object.prototype.hasOwnProperty.call(at, key)) return false;
+  }
+  return true;
+}
+
+/**
  * The DOM property a prop is written to, or `null` when it is an attribute.
  *
  * Custom elements (a tag name containing `-`) receive object and array values
@@ -44,7 +66,8 @@ export function isKnownBooleanProperty(key: string): boolean {
  * non-string value (a boolean, number or function too) is assigned as a
  * property when the element has one by that name (`key in el`), so an upgraded
  * element gets typed values; strings stay attributes, and so does anything
- * the element has no property for.
+ * the element has no property for, and a global attribute such as `draggable`
+ * that the element's class does not define itself.
  */
 export function getDomPropertyName(
   tagName: string,
@@ -68,7 +91,14 @@ export function getDomPropertyName(
     isCustomElementName(tagName)
   ) {
     if (typeof value === 'object') return key;
-    if (typeof value !== 'string' && el && key in el) return key;
+    if (
+      typeof value !== 'string' &&
+      el &&
+      key in el &&
+      !isInheritedGlobalAttribute(el, key)
+    ) {
+      return key;
+    }
   }
 
   return null;
