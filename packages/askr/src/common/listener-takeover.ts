@@ -109,3 +109,8 @@ export function composeTakeOver(
   target[PARTS] = [first as Listener, second as Listener];
   target[TAKE_OVER] = (previous) => inherit(target, previous as Listener);
 }
+
+/** Whether `listener` is, or runs, one that holds state, such as a timer. */
+export function holdsState(listener: EventListener): boolean {
+  return holders(listener as Listener).length > 0;
+}

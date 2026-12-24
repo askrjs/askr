@@ -6,6 +6,7 @@ import { Slot } from '@askrjs/askr/foundations/structures';
 import { focusable } from '@askrjs/askr/foundations/interactions';
 import {
   composeHandlers,
+  composeRefs,
   mergeProps,
 } from '@askrjs/askr/foundations/utilities';
 import type { Ref } from '@askrjs/askr/foundations/utilities';
@@ -91,8 +92,16 @@ export function DebouncedInput(props: DebouncedInputProps) {
     onInput,
     type = 'search',
     disabled = false,
+    value,
+    ref,
     ...rest
   } = props;
+
+  // `value` is usually updated only once the input settles. Show what has been
+  // typed since it last changed, so the field is not held to the old value.
+  const typed = state<{ from: unknown; text: string } | null>(null);
+  const draft = typed();
+  const shown = draft && Object.is(draft.from, value) ? draft.text : value;
 
   const isDisabled = disabled === true;
   const signal = getSignal();
@@ -147,7 +156,44 @@ export function DebouncedInput(props: DebouncedInputProps) {
     }
   );
 
-  task(() => cancelPending);
+  watch(
+    () => value,
+    () => {
+      const current = typed();
+      if (current && !Object.is(current.from, value)) typed.set(null);
+    }
+  );
+
+  // The renderer reflects what it shows into the `value` attribute, which a
+  // form reset returns to. Keep the draft out of it.
+  const field = state<{ input: HTMLInputElement | null }>({ input: null })();
+  watch(
+    () => ({ value, shown }),
+    (next) => {
+      if (field.input && next.value !== undefined && next.value !== null) {
+        field.input.defaultValue = String(next.value);
+      }
+    }
+  );
+
+  task(() => {
+    // `reset` does not leave a shadow root, so listen in the field's own tree.
+    const root = field.input?.getRootNode();
+    const onReset = (event: Event) => {
+      if (event.target !== field.input?.form) return;
+      // Once the form has had the chance to refuse.
+      setTimeout(() => {
+        if (event.defaultPrevented) return;
+        cancelPending();
+        typed.set(null);
+      });
+    };
+    root?.addEventListener('reset', onReset, true);
+    return () => {
+      root?.removeEventListener('reset', onReset, true);
+      cancelPending();
+    };
+  });
 
   const emitSettled = (event: Event) => {
     const inputEvent = event as InputEvent;
@@ -157,6 +203,12 @@ export function DebouncedInput(props: DebouncedInputProps) {
       return;
     }
 
+    if (value !== undefined && value !== null) {
+      typed.set({
+        from: value,
+        text: (inputEvent.target as HTMLInputElement).value,
+      });
+    }
     emit(inputEvent);
   };
   // Composed, not called from a closure, so a debounced or throttled `onInput`
@@ -168,6 +220,18 @@ export function DebouncedInput(props: DebouncedInputProps) {
   );
 
   return (
-    <Input {...rest} disabled={isDisabled} type={type} onInput={handleInput} />
+    <Input
+      {...rest}
+      {...(value === undefined ? {} : { value: shown })}
+      ref={composeRefs(
+        ref as Ref<HTMLInputElement> | undefined,
+        (input: HTMLInputElement | null) => {
+          field.input = input;
+        }
+      )}
+      disabled={isDisabled}
+      type={type}
+      onInput={handleInput}
+    />
   );
 }

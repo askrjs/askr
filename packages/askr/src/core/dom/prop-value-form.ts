@@ -124,7 +124,7 @@ export function adoptSelectChoice(
 function checkChoice(select: HTMLSelectElement): void {
   const choice = choices.get(select);
   if (!choice || choice.picked.length === 0) return;
-  const options = new Set(select.options);
+  const options = new Set(Array.from(select.options));
   const present = new Set<HTMLOptionElement>();
   for (const [option, value] of choice.picked) {
     if (!options.has(option) || option.value !== value) continue;
@@ -172,7 +172,7 @@ export function applyAbsentSelectValue(select: HTMLSelectElement): void {
   const kept = new Set<HTMLOptionElement>();
   // An option with an empty value is the placeholder for "nothing chosen".
   const placeholder = new Set<HTMLOptionElement>();
-  const options = new Set(select.options);
+  const options = new Set(Array.from(select.options));
   const byValue = new Map<string, HTMLOptionElement>();
   for (const option of options) {
     const value = option.value;

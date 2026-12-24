@@ -50,6 +50,35 @@ export function SettingsForm() {
 }
 ```
 
+## Controlled fields
+
+A control with a `value` or `checked` prop shows that prop. When its `onInput`
+or `onChange` handler leaves the state as it was, for example by stripping the
+digits it was given, the control is written again and the caret stays where the
+refused text was typed.
+
+The write waits until the event has been heard everywhere, so the state can also
+be set by a handler on an element around the control, or by a listener on
+`document` or `window`. Set it while the event is being dispatched.
+
+- A text field with an `onChange` handler, on itself or on an element around it,
+  is written back after `change`, not after each `input`.
+  So a field inside a form that has its own `onChange`, for autosave or a
+  "changed" flag, shows a refused letter until the field is left. The other way
+  round, text the form had yet to store would be lost. If the field should be
+  corrected at each letter, listen with `onInput` on the form instead.
+- An element around the control with `onChange={debounceEvent(...)}`, or another
+  such wrapper, switches the write-back off for it, also after the field is left.
+- Nothing is written while text is being composed with an input method.
+- A control without handlers of its own is left alone.
+- To delay an update, wrap the handler in `debounceEvent`, `throttleEvent` or
+  `rafEvent`, or leave `value` out.
+
+State that is set later than that arrives after the field was written back:
+after an `await`, your own timer, or a promise. So does state that a `change`
+listener added with `addEventListener` sets for a text field that only has
+`onInput`, because the field is written back after `input`.
+
 ## Validation
 
 - Validate required fields before submit.

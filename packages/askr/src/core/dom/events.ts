@@ -24,6 +24,7 @@ import { reportUncaughtError } from '../../common/report-error';
 import { runWithOwner, type Owner } from '../reactive/owner';
 import { batch } from '../reactive/scheduler';
 import { outsideRendering } from '../component/render-state';
+import { noteChangeListener, watchControls } from './controlled';
 
 declare const __ASKR_DEVELOPMENT_BUILD__: boolean;
 
@@ -215,6 +216,7 @@ function containers(): Element[] {
 /** Delegate events rendered under `root` at `root`, until released. */
 export function registerEventRoot(root: Element): () => void {
   roots.set(root, (roots.get(root) ?? 0) + 1);
+  watchControls(root);
   for (const eventName of delegatedUsage.keys()) listen(root, eventName);
   let released = false;
   return () => {
@@ -468,6 +470,7 @@ export function setListener(
     },
   };
   listeners.set(propName, listener);
+  if (event.eventName === 'change') noteChangeListener(el, listener, true);
   el.addEventListener(event.eventName, listener.wrapped!, options);
   const descendants = DESCENDANT_EVENT[event.eventName];
   if (plain && descendants && (roots.size > 0 || fallbackContainer())) {
@@ -495,6 +498,7 @@ export function removeListener(
   const listener = listeners.get(propName);
   if (!listener) return;
   listeners.delete(propName);
+  if (listener.eventName === 'change') noteChangeListener(el, listener, false);
   if (listener.companion) undelegate(el, listener.companion);
   if (!listener.wrapped) {
     undelegate(el, listener);

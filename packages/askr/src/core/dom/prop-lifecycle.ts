@@ -18,6 +18,7 @@ import { CommitMutationError, type Pass } from './pass';
 import type { HostNode } from './tree';
 import { reportTeardown } from './teardown';
 import {
+  isBinding,
   isSimpleAttribute,
   isInputValue,
   isRangeConstraint,
@@ -29,6 +30,7 @@ import {
   recordBooleanControlUndo,
 } from './prop-transaction';
 import { enclosingSelect, resyncSelect } from './prop-select';
+import { isControl, trackControl } from './controlled';
 
 /** Remove a committed binding provisionally and restore it if the pass aborts. */
 export function retireBindingForCommit(
@@ -76,6 +78,16 @@ export function lastApplied(binding: Computation<void> | undefined): unknown {
 export function setHandler(node: HostNode, key: string, value: unknown): void {
   const event = parseEventProp(key)!;
   if (typeof value === 'function') {
+    if (
+      (event.eventName === 'input' || event.eventName === 'change') &&
+      isControl(node.el)
+    ) {
+      trackControl(node, (prop) => {
+        const applied = node.props[prop];
+        if (!isBinding(prop, applied, node.tag)) return applied;
+        return lastApplied(node.bindings?.get(prop));
+      });
+    }
     setListener(
       (node.listeners ??= new Map()),
       node.el,

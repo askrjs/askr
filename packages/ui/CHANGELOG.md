@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A `DebouncedInput` with a `value` keeps what is typed until that `value`
+  changes. It could previously lose the text when something else rerendered
+  before the value had settled. Resetting its form drops the typed text and shows
+  the `value`.
 - **Breaking:** a `MenubarSubContent` opens beside its trigger, to the right, or
   to the left in right-to-left text, instead of below it over the rest of the
   parent menu. Pass `side="bottom"` to keep the old placement.
