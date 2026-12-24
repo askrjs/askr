@@ -18,11 +18,14 @@ async function expectStandIn(page: Page) {
   await expect(input).toHaveAccessibleName('Accept');
   await expect(input).not.toHaveAttribute('aria-hidden');
   await expect(input).not.toBeChecked();
+  // One switch for assistive technology, not two.
+  await expect(page.getByRole('switch')).toHaveCount(1);
   await expect(host(page)).not.toHaveCSS('outline-style', 'none');
 }
 
 async function expectAtRest(page: Page) {
   await expect(submission(page)).toHaveAttribute('aria-hidden', 'true');
+  await expect(host(page)).not.toHaveAttribute('aria-hidden');
   await expect(page.getByRole('switch')).toHaveCount(1);
 }
 
@@ -141,6 +144,124 @@ test.describe('Switch - required', () => {
     await expectStandIn(page);
     await page.keyboard.press('Shift+Tab');
     await expect(field(page, 'Last')).toBeFocused();
+  });
+
+  test('should keep standing in through a render', async ({
+    render,
+    run,
+    page,
+  }) => {
+    await render('changingSwitch');
+    await send(page).click();
+    await expectStandIn(page);
+
+    await run('change', { title: 'second' });
+
+    await expect(host(page)).toHaveAttribute('title', 'second');
+    await expectStandIn(page);
+  });
+
+  const changes = {
+    disabled: [{ disabled: true }, { disabled: false }],
+    'not required': [{ required: false }, { required: true }],
+    'without a name': [{ name: undefined }, { name: 'terms' }],
+  };
+  for (const [label, [away, back]] of Object.entries(changes)) {
+    test(`should not stay hidden after becoming ${label}`, async ({
+      render,
+      run,
+      page,
+    }) => {
+      await render('changingSwitch');
+      await send(page).click();
+      await expectStandIn(page);
+
+      for (const next of [away, back]) {
+        await run('change', next);
+        await expect(host(page)).not.toHaveAttribute('aria-hidden');
+        await expect(host(page)).not.toHaveAttribute('data-focus-visible');
+      }
+    });
+  }
+
+  for (const [label, away, back] of [
+    [
+      'its fieldset is disabled',
+      (node: HTMLFieldSetElement) => void (node.disabled = true),
+      (node: HTMLFieldSetElement) => void (node.disabled = false),
+    ],
+    [
+      'it was hidden from view',
+      (node: HTMLFieldSetElement) => void (node.style.display = 'none'),
+      (node: HTMLFieldSetElement) => void (node.style.display = ''),
+    ],
+  ] as const) {
+    test(`should not stay hidden once ${label}`, async ({ render, page }) => {
+      await render('changingSwitch');
+      await send(page).click();
+      await expectStandIn(page);
+
+      await page.locator('fieldset').evaluate(away);
+      await page.locator('fieldset').evaluate(back);
+      await send(page).focus();
+
+      await expectAtRest(page);
+    });
+  }
+
+  for (const way of ['focused', 'pressed']) {
+    test(`should not stay hidden when ${way} after its form is moved`, async ({
+      render,
+      page,
+    }) => {
+      await render('requiredSwitch', {});
+      await send(page).click();
+      await expectStandIn(page);
+
+      // Firefox and WebKit drop the focus here without a `blur`.
+      await page.locator('form').evaluate((form) => {
+        form.parentElement!.append(form);
+      });
+      if (way === 'focused') await host(page).focus();
+      else await host(page).click();
+
+      await expectAtRest(page);
+      await expect(host(page)).not.toHaveAttribute('data-focus-visible');
+    });
+  }
+
+  test('should leave no ring after a click on the label of a span switch', async ({
+    render,
+    page,
+  }) => {
+    await render('requiredSwitch', { host: 'span' });
+
+    // Room beside the switch: a press on the label, not on the switch in it.
+    await page.locator('label').evaluate((label) => {
+      label.style.paddingLeft = '40px';
+    });
+    await page.locator('label').click({ position: { x: 3, y: 3 } });
+
+    await expect(host(page)).toHaveAttribute('aria-checked', 'true');
+    await expect(submission(page)).not.toBeFocused();
+    await expectAtRest(page);
+    await expect(host(page)).not.toHaveAttribute('data-focus-visible');
+  });
+
+  test("should give way to a page's own ring in a layer", async ({
+    render,
+    page,
+  }) => {
+    await render('requiredSwitch', {});
+    await page.addStyleTag({
+      content:
+        '@layer app { [data-slot="switch"][data-focus-visible] { outline: 4px dashed red; } }',
+    });
+
+    await send(page).click();
+
+    await expectStandIn(page);
+    await expect(host(page)).toHaveCSS('outline-style', 'dashed');
   });
 
   test('should say that it is required', async ({ render, page }) => {
