@@ -122,4 +122,37 @@ describe('portal content that fails as its host mounts', () => {
       expect(container.textContent).toBe('content');
     }
   );
+
+  it('should give one boundary both failures of writers into a nested portal', () => {
+    const Outer = definePortal();
+    const Inner = definePortal();
+    let bad!: Cell<boolean>;
+    function Failing() {
+      if (bad()) throw new Error('boom');
+      return <b>content</b>;
+    }
+    const Around = () => Outer.render({ children: <Inner /> });
+    const Writer = () => Inner.render({ children: <Failing /> });
+    // The outer host renders after the writers' content has had its turn.
+    const Deep = (props: { levels: number }): unknown =>
+      props.levels ? <Deep levels={props.levels - 1} /> : <Outer />;
+    mount(() => {
+      bad = state(false);
+      return (
+        <div>
+          <Deep levels={8} />
+          <ErrorBoundary fallback={<u>failed</u>}>
+            <Around />
+          </ErrorBoundary>
+          <Writer />
+          <Writer />
+        </div>
+      );
+    });
+    expect(container.textContent).toBe('contentcontent');
+
+    change(() => bad.set(true));
+
+    expect(container.textContent).toBe('failed');
+  });
 });

@@ -71,6 +71,7 @@
 - Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
 - Show only the fallback when a `<DefaultPortal />` inside an `ErrorBoundary` fails as it first mounts. The automatic host kept showing the old content beside it.
 - Show a portal host that failed to mount once a writer of that portal writes again. It stayed blank until something mounted it again. The components above the host render again then.
+- Give an `ErrorBoundary` every failure when several writers into a nested portal fail together. A later one was also thrown after the fallback had replaced the host.
 
 ## 0.8.0 - 2026-12-23
 
