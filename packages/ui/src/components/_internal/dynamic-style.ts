@@ -259,11 +259,9 @@ export function setFallbackStyleRule(
   nonce?: string
 ) {
   const parent = 'head' in root ? root.head : root;
-  const added = parent.querySelectorAll(
-    ':scope > style[data-askr-fallback-styles]'
-  );
-  for (const style of added) {
-    if (style.getAttribute('data-askr-fallback-styles') === selector) return;
+  // Not `:scope >`, which matches nothing in a shadow root.
+  for (const child of Array.from(parent.children)) {
+    if (child.getAttribute('data-askr-fallback-styles') === selector) return;
   }
   const element = parent.ownerDocument!.createElement('style');
   element.setAttribute('data-askr-fallback-styles', selector);

@@ -210,4 +210,43 @@ describe('Toast shown with an id already in use', () => {
 
     expect(titles()).toEqual(['first']);
   });
+
+  it('should not restore the older toast after the owner unmounts the closed one', async () => {
+    const Owner = () => {
+      const shown = state(false);
+      return (
+        <>
+          <button id="show" onClick={() => shown.set(true)}>
+            Show
+          </button>
+          <Toast key="older" id="save">
+            <ToastTitle>first</ToastTitle>
+          </Toast>
+          {shown() ? (
+            <Toast
+              key="newer"
+              id="save"
+              open
+              onOpenChange={(next) => shown.set(next)}
+            >
+              <ToastTitle>second</ToastTitle>
+              <ToastClose>Close</ToastClose>
+            </Toast>
+          ) : null}
+        </>
+      );
+    };
+    container = mount(
+      <ToastHost duration={Infinity}>
+        <ToastViewport />
+        <Owner />
+      </ToastHost>
+    );
+    await settle();
+    await click('#show');
+
+    await click('[data-toast-close="true"]');
+
+    expect(titles()).toEqual([]);
+  });
 });

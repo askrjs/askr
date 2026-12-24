@@ -475,6 +475,35 @@ test('should show the ring after another component added its fallback', async ({
     .toBe('solid');
 });
 
+test('should add one fallback ring in a shadow root for several keys', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+  await root.locator('[data-slot="slider"]').evaluate((slider) => {
+    const host = document.createElement('div');
+    slider.before(host);
+    host.attachShadow({ mode: 'open' }).append(slider);
+  });
+
+  await thumb.focus();
+  for (let press = 0; press < 3; press += 1) {
+    await page.keyboard.press('ArrowRight');
+  }
+
+  await expect(thumb).toHaveAttribute('data-focus-visible', 'true');
+  expect(
+    await thumb.evaluate(
+      (node) =>
+        (node.getRootNode() as ShadowRoot).querySelectorAll(
+          'style[data-askr-fallback-styles]'
+        ).length
+    )
+  ).toBe(1);
+});
+
 for (const how of ['pointercancel', 'disabled'] as const) {
   test(`should stop dragging after ${how}`, async ({
     page,

@@ -7,6 +7,8 @@ export type ToastDeclaration = {
   order: number;
   controlled: boolean;
   dismissed: boolean;
+  /** Set for the update that answers a request to close. */
+  closing?: ToastRegistration[];
 };
 
 /** What the `Toast`s of one id share. */

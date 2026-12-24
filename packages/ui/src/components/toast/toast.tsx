@@ -208,6 +208,13 @@ function ToastRegistrationView(props: {
     // A controlled owner may refuse; nothing is dismissed until it has closed.
     if (!nextOpen) entry.closing = [...slot.declarations];
     openState.set(nextOpen);
+    if (nextOpen) return;
+    // An owner may answer by unmounting the toast. The update it scheduled
+    // runs before this microtask.
+    declaration.closing = entry.closing;
+    queueMicrotask(() => {
+      declaration.closing = undefined;
+    });
   };
   const setNode = (node: HTMLElement | null) => {
     if (
@@ -473,6 +480,9 @@ export function ToastHost(props: ToastHostProps) {
     registration: ToastRegistration
   ) => {
     const { slot } = registration;
+    for (const { declaration } of registration.declaration.closing ?? []) {
+      declaration.dismissed = true;
+    }
     slot.declarations = slot.declarations.filter(
       (entry) => entry !== registration
     );
