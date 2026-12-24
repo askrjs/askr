@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is being refreshed. It was discarded but stayed valid at the provider. Such a logout no longer
   cancels the refresh request at once; the request has ten more seconds to answer. Other logouts
   cancel it at once, as before.
+- Succeed when a session is logged out twice at once. The second logout failed with
+  `invalid-transaction`. A logout with no session and no `provider` also no longer fails on
+  `revoke` or `providerLogout`, and one that names a `provider` no longer fails because the session
+  has ended.
 
 ## 0.8.0 - 2026-12-23
 

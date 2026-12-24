@@ -11,7 +11,8 @@ Thin Askr wrappers for the [Lucide](https://lucide.dev) SVG icon set.
 npm install @askrjs/lucide
 ```
 
-Requires `@askrjs/askr` `>=0.5.0 <0.6.0` as a peer dependency.
+Requires `@askrjs/askr` as a peer dependency, in a version that the package's
+`peerDependencies` allow.
 The repo toolchain expects Node `26+` for local builds and tests.
 
 ## Usage

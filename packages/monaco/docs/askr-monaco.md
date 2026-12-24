@@ -25,6 +25,11 @@ while its load is pending and once it has loaded: a re-render that passes anothe
 function does not restart it. To switch loaders on purpose, give the editor a
 new `key`.
 
+`overrideServices` is read when the editor is created, so it may be written
+inline: a re-render that passes another object changes nothing. Monaco itself
+applies overrides only when the first editor of the page is created; a new `key`
+recreates the editor but does not replace services that Monaco already has.
+
 `beforeMount` is called once for each editor that is created. Re-renders while it
 is pending wait for that call.
 

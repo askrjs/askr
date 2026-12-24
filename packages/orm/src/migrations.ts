@@ -99,12 +99,28 @@ function validateManifest(manifest: MigrationManifest): void {
   }
 }
 
-async function history(
+async function createLedger(
   adapter: DatabaseAdapter,
   options: QueryOptions,
 ): Promise<readonly AppliedMigration[]> {
   await adapter.execute({ text: LEDGER_SQL, values: [] }, options);
   return readLedger(adapter, options);
+}
+
+/** A row when the ledger is not where `LEDGER_SQL` would create it. */
+const LEDGER_MISSING = {
+  sqlite: `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE "type" = 'table' AND "name" = '_askr_migrations')`,
+  postgres: `SELECT 1 WHERE to_regclass(quote_ident(current_schema()) || '."_askr_migrations"') IS NULL`,
+};
+
+/** Reads the history without writing: a database without a ledger has applied nothing. */
+async function history(
+  adapter: DatabaseAdapter,
+  options: QueryOptions,
+): Promise<readonly AppliedMigration[]> {
+  const text = LEDGER_MISSING[adapter.dialect ?? "postgres"];
+  const { rows } = await adapter.execute({ text, values: [] }, options);
+  return rows.length > 0 ? [] : readLedger(adapter, options);
 }
 
 async function readLedger(
@@ -370,7 +386,7 @@ export function createMigrationsApi(
           async (session) => {
             options.onEvent?.({ type: "lock-acquired" });
             const applied: string[] = [];
-            const plan = await buildPlan(manifest, await history(session, options));
+            const plan = await buildPlan(manifest, await createLedger(session, options));
             for (const migration of plan.pending) {
               try {
                 if (await applyOne(session, migration, options)) applied.push(migration.id);

@@ -359,7 +359,15 @@ class PgAdapter implements DatabaseAdapter {
     }
   }
 
-  async session<T>(callback: (adapter: PgAdapter) => Promise<T>): Promise<T> {
+  session<T>(callback: (adapter: PgAdapter) => Promise<T>): Promise<T> {
+    return this.pinned(callback);
+  }
+
+  /** With `discard`, the connection is closed afterwards instead of returning to the pool. */
+  private async pinned<T>(
+    callback: (adapter: PgAdapter) => Promise<T>,
+    discard?: Error,
+  ): Promise<T> {
     if (this.client) return callback(this);
     if (!this.pool) throw new Error("PostgreSQL sessions require a pool.");
     const client = await this.connect();
@@ -370,7 +378,7 @@ class PgAdapter implements DatabaseAdapter {
       return value;
     } finally {
       await adapter.scope.queue.drained();
-      client.release();
+      client.release(discard);
     }
   }
 
@@ -379,7 +387,9 @@ class PgAdapter implements DatabaseAdapter {
     options: MigrationLockOptions = {},
   ): Promise<T> {
     assertLockTimeout(options.lockTimeoutMs);
-    return this.session(async (session) => {
+    // A migration may `SET` anything, and resetting it would also undo what a pool hook set.
+    const discard = new Error("A migration's connection is not reused.");
+    return this.pinned(async (session) => {
       await session.acquireMigrationLock(options);
       try {
         options.signal?.throwIfAborted();
@@ -387,7 +397,7 @@ class PgAdapter implements DatabaseAdapter {
       } finally {
         await session.client!.cleanup(`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`);
       }
-    });
+    }, discard);
   }
 
   /**

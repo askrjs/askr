@@ -6,6 +6,7 @@ import { group, route, navigate } from "@askrjs/askr/router";
 import { mountScenario, settle, stubViewport, type MountedScenario } from "../shared/dom";
 import {
   NavbarStaticLayout,
+  NavbarBenchLayout,
   SidebarBenchLayout,
   ThemeBenchLayout,
   buildRouteTransitionPage,

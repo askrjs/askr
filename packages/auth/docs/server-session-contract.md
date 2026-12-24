@@ -354,6 +354,14 @@ given ten seconds to answer; a logout without it, an expired session and `close(
 at once. Closing the engine or ending the process drops the revocation. A caller that cancels is
 answered at once, while the refresh, which other callers may share, goes on.
 
+Logging out a session that has already ended succeeds, also when two logouts run at once. If the
+two differ in `revoke`, the one that asks for it revokes the tokens the session held. A refresh
+still in flight is only revoked when the logout that retired the record asked for it. A logout that
+reads the session after it ended has no tokens left to revoke.
+Only the logout that revokes reports a failed revocation: with two logouts with `revoke` at once
+and a provider answering 503, one rejects and the other returns 204. After the session ended,
+`providerLogout` without a `provider` returns 204 and no redirect.
+
 ## Provider capability matrix and honest support status
 
 All four presets remain **pending live qualification** under Auth#71 until

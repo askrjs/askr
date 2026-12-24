@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DatabaseAdapter } from "../src/adapter";
 import { createDatabaseClient } from "../src/client";
 import {
@@ -132,6 +132,11 @@ describe("SQLite migration runners", { timeout: 120_000 }, () => {
     await started;
     const survivor = (await runner(file, migrations)).apply();
     survivor.catch(() => undefined);
+    // The runner says that it started just before it writes the entry that says so.
+    if (!transactional)
+      await vi.waitFor(() => expect(ledger(file)).toEqual([{ id: "00", state: "applying" }]), {
+        timeout: 30_000,
+      });
     await pause(200);
     child.kill("SIGKILL");
     if (transactional) {

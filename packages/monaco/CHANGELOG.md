@@ -16,6 +16,12 @@
   next render, but `onError` is not called again for the same step with an error
   of the same name and message, until that step has worked or `path`, `model` or
   `monaco` has changed.
+- A failing `updateOptions`, `layout` or `setTheme` is reported to `onError`
+  once in the same way, so storing that error in state no longer loops.
+- An inline `overrideServices` object no longer recreates the editor on every
+  render. Behaviour change: it is read when the editor is created, so passing
+  another one does not recreate it. Monaco applies overrides only for the first
+  editor of a page.
 
 ## 0.8.0 - 2026-12-23
 
