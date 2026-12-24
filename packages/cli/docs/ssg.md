@@ -111,6 +111,13 @@ Larger route sets are deterministically partitioned and `sitemap.xml` becomes a
 sitemap index. `robots.txt` is created or updated by default while preserving
 unrelated directives, including `Sitemap:` lines with other addresses. Set
 `robots: false` to remove the managed `Sitemap:` line.
+
+The managed line is the one whose whole address was recorded by the previous
+build, so lines that you write for another host or path stay. Output of an
+earlier CLI records no address: its line is recognized only as
+`siteUrl` followed by the sitemap file name. With another `siteUrl`, or with
+`sitemap: false` and no `siteUrl`, an incremental build leaves that old line, and
+you remove it yourself.
 Generated sitemap files are tracked in `.askr/sitemap-manifest.json`, allowing
 obsolete chunks and changed output paths to be cleaned safely.
 

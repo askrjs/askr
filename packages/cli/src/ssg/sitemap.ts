@@ -373,19 +373,15 @@ function withoutSitemapDirective(contents: string, ours: (address: string) => bo
 }
 
 /**
- * Recognizes the line of the previous run. An earlier version recorded no
- * address: it named its first file, under the site URL if that is known.
+ * Recognizes the line of the previous run by its whole address. An earlier
+ * version recorded none: it named its first file under the site URL. Without the
+ * site URL, such a line cannot be told from a hand-written one, so it stays.
  */
 function previousDirective(previous: SitemapManifest, siteUrl?: URL): (address: string) => boolean {
   const { sitemapUrl, robots, files } = previous;
-  if (sitemapUrl !== undefined) return (address) => address === sitemapUrl;
-  if (!robots || !files[0]) return () => false;
-  if (siteUrl) {
-    const written = resolveLocation(files[0], siteUrl);
-    return (address) => address === written;
-  }
-  const suffix = new URL(files[0], "file:///").pathname;
-  return (address) => address.endsWith(suffix);
+  const written =
+    sitemapUrl ?? (robots && files[0] && siteUrl ? resolveLocation(files[0], siteUrl) : undefined);
+  return (address) => address === written;
 }
 
 async function updateRobots(
@@ -425,12 +421,14 @@ async function updateRobots(
   return nextPath;
 }
 
-export async function removeGeneratedSitemap(outputDir: string): Promise<void> {
+export async function removeGeneratedSitemap(outputDir: string, siteUrl?: string): Promise<void> {
   const previous = await readManifest(outputDir);
   await mapConcurrent(previous.files, 32, async (file) =>
     rm(outputPath(outputDir, file), { force: true }),
   );
-  await updateRobots(outputDir, previous, false);
+  // No sitemap is wanted, so a `siteUrl` that is no URL is not an error here.
+  const baseUrl = siteUrl && URL.canParse(siteUrl) ? resolveSiteUrl(siteUrl) : undefined;
+  await updateRobots(outputDir, previous, false, undefined, baseUrl);
   await rm(outputPath(outputDir, MANIFEST_PATH), { force: true });
 }
 

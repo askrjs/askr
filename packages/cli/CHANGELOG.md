@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   remove.
 - `askr add` keeps the CRLF line endings of the files it changes, and `add auth`
   no longer takes a CRLF checkout of a starter for a changed one.
+- With `sitemap: false`, `askr ssg` no longer removes hand-written `Sitemap:`
+  lines of other hosts or paths from `robots.txt` in output of an earlier CLI.
+  Without `siteUrl` it keeps that CLI's own line too.
 
 ## [0.8.0] - 2026-12-23
 

@@ -285,9 +285,28 @@ describe("robots.txt and route paths", () => {
     );
     await fs.writeFile(robots, `User-agent: *\n${theirs}\n${own}\n`);
 
-    await removeGeneratedSitemap(outputDir);
+    await removeGeneratedSitemap(outputDir, "https://example.com");
     expect(await fs.readFile(robots, "utf8")).toBe(`User-agent: *\n${theirs}\n`);
   });
+
+  it.each([undefined, "https://example.com"])(
+    "keeps hand-written lines for other hosts and paths when no address was recorded (siteUrl %s)",
+    async (siteUrl) => {
+      const outputDir = await outputDirectory();
+      const robots = path.join(outputDir, "robots.txt");
+      await fs.mkdir(path.join(outputDir, ".askr"));
+      await fs.writeFile(
+        path.join(outputDir, ".askr/sitemap-manifest.json"),
+        JSON.stringify({ files: ["sitemap.xml"], robots: "robots.txt" }),
+      );
+      const hand =
+        "Sitemap: https://cdn.example.com/sitemap.xml\nSitemap: https://example.com/blog/sitemap.xml\n";
+      await fs.writeFile(robots, `User-agent: *\n${hand}`);
+
+      await removeGeneratedSitemap(outputDir, siteUrl);
+      expect(await fs.readFile(robots, "utf8")).toBe(`User-agent: *\n${hand}`);
+    },
+  );
 
   it.each([
     ["robots is turned off", { robots: false }, ""],
