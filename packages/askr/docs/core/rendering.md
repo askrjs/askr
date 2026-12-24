@@ -974,9 +974,12 @@ failures reach the boundaries around it in that content, then its writer's.
 A response that streams is the exception, since its hosts are filled in parts.
 When it has portal content that writes to a portal, each host is filled once:
 what content writes to a host already filled is not in the server's HTML, and
-hydration adds it, which may report a mismatch and build nodes near it anew. A
-page with two hosts of one portal, one of them in portal content, or with a
-`Resolve` below the fold, may then rebuild fields or show writers out of order.
+hydration adds it as it would any content the server left out, which may report
+a mismatch and build nodes near it anew.
+
+Where the server did render such content in a page that does not stream, it
+ends the markup with `<!--askr-nested-portals-->`, which tells hydration to look
+for it. Keep the comment in the hydration root.
 
 A server render throws when content writes content without end: past 1000 levels
 or 100000 such writes in all. No `ErrorBoundary` takes this failure. The browser

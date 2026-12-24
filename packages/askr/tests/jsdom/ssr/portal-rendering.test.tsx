@@ -281,7 +281,7 @@ describe('SSR portal rendering', () => {
     ));
 
     expect(html).toBe(
-      '<main><!--askr-range-start--><section><!--askr-range-start--><em>nested</em><!--askr-range-end--></section><!--askr-range-end--></main>'
+      '<main><!--askr-range-start--><section><!--askr-range-start--><em>nested</em><!--askr-range-end--></section><!--askr-range-end--></main><!--askr-nested-portals-->'
     );
   });
 

@@ -34,6 +34,9 @@ export const heldContent = new WeakMap<Node, Comment | null>();
 /** Elements left to hydrate later because they stand below the fold. */
 export const belowFold = new WeakSet<Element>();
 
+/** The comment a server render leaves when it rendered nested portal content. */
+export const SSR_NESTED_PORTALS = 'askr-nested-portals';
+
 /** A writer as hydration matches it against the server's range. */
 export interface PortalPart {
   readonly id: number;

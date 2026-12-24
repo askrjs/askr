@@ -32,6 +32,7 @@ import {
   type PortalPart,
   portalKey,
   isNamedKey,
+  SSR_NESTED_PORTALS,
 } from '../../common/portal';
 import { RENDERER_BOOKKEEPING_ATTRS } from '../../common/hydration-bookkeeping';
 import { getRenderedAttributeName } from './element-attributes';
@@ -40,6 +41,8 @@ import type { Pass } from './pass';
 import { CommitMutationError } from './pass';
 
 export interface HydrationOptions {
+  /** The server rendered what portal content wrote to a portal. */
+  readonly nestedPortals?: boolean;
   /** Verify mode: adopted elements lose every attribute the client omits. */
   readonly strict: boolean;
   /** Told about each server node that does not match what the client renders. */
@@ -61,6 +64,19 @@ export interface WaitingPart {
   readonly later: ReadonlySet<string>;
   /** Streamed content, which stands in the boundary and not in the host. */
   readonly away?: boolean;
+}
+
+/**
+ * Whether the server rendered what portal content wrote. Its render leaves a
+ * comment then; without it hydration has no such content to look for.
+ */
+export function rendersNestedPortals(root: Node): boolean {
+  for (let node = root.lastChild; node; node = node.previousSibling) {
+    if (node.nodeType === 8 && (node as Comment).data === SSR_NESTED_PORTALS) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export const DEFAULT_HYDRATION_OPTIONS: HydrationOptions = { strict: false };
@@ -352,14 +368,9 @@ export class HydrationCursor {
   /**
    * Give writers their server nodes. In a range the server split, a writer
    * claims the part with its name, and a writer in a streamed patch the content
-   * of that name there, which goes to one host only. Returns the names taken
-   * from this range.
+   * of that name there. Returns the names taken from this range.
    */
-  assignParts(
-    container: Node,
-    writers: readonly PortalPart[],
-    host: object
-  ): Set<object> {
+  assignParts(container: Node, writers: readonly PortalPart[]): Set<object> {
     this.portal = true;
     const split = this.split;
     const assigned = new Map<number, HydrationCursor>();
@@ -384,15 +395,13 @@ export class HydrationCursor {
         continue;
       }
       // An anchor may have gone to another's writer: claim nothing by name.
-      const { agree, content } = (index ??= indexWriters(root));
+      const { agree, content } = (index ??= indexWriters(
+        root,
+        this.options.nestedPortals
+      ));
       const own = agree || !key ? named.get(key)?.shift() : undefined;
       if (own) taken.add(own);
-      let from = streamed && agree ? content.get(key) : undefined;
-      // Two hosts must not adopt, and so move between them, the same nodes.
-      if (!own && from && (partHosts.get(from) ?? host) !== host) {
-        from = undefined;
-      }
-      if (from) partHosts.set(from, host);
+      const from = streamed && agree ? content.get(key) : undefined;
       const part = own ?? (from && patchPart(from, this.options.reported));
       assigned.set(
         id,
@@ -411,7 +420,7 @@ export class HydrationCursor {
 
   /** Whether the writers under the root are still those the server had. */
   writersAgree(): boolean {
-    return indexWriters(this.options.root!).agree;
+    return indexWriters(this.options.root!, this.options.nestedPortals).agree;
   }
 
   /** A cursor over the server nodes from `from` up to `to`. */
@@ -437,7 +446,7 @@ export class HydrationCursor {
     defaultHost: boolean
   ): WaitingPart[] {
     const root = this.options.root ?? container;
-    const { waiting, content } = indexWriters(root);
+    const { waiting, content } = indexWriters(root, this.options.nestedPortals);
     let parts: WaitingPart[] = [];
     if (this.split) {
       parts = this.split.flatMap((part, index, split) => {
@@ -492,7 +501,11 @@ export class HydrationCursor {
       run = {
         at: this.next.get(container),
         ranges,
-        full: ranges.filter((range) => range.holdsContent(container)),
+        full: ranges.filter((range) =>
+          this.options.nestedPortals
+            ? range.holdsContent(container)
+            : range.peek(container)
+        ),
         hosts: [],
       };
       (this.runs ??= new Map()).set(container, run);
@@ -954,7 +967,7 @@ export function beginHydration(root: Node): void {
 }
 
 /** What one walk over `root` says about its portal writers. */
-function indexWriters(root: Node) {
+function indexWriters(root: Node, nestedPortals: boolean | undefined) {
   /** The anchors of the writers that wait to be activated, by name. */
   const waiting = new Map<string, Comment>();
   /** The comment before each writer's content, by name. */
@@ -971,7 +984,8 @@ function indexWriters(root: Node) {
   const inContent = new Set<Node>();
   const walker = root.ownerDocument!.createTreeWalker(root, 128);
   for (let node; (node = walker.nextNode() as Comment | null);) {
-    if (RANGE_START.test(node.data)) ranges.push('');
+    // Ranges are only followed for content that content wrote.
+    if (nestedPortals && RANGE_START.test(node.data)) ranges.push('');
     else if (node.data === RANGE_END) ranges.pop();
     else if (node.data.startsWith(WRITER_PREFIX)) {
       const key = node.data.slice(WRITER_PREFIX.length);
@@ -1011,9 +1025,6 @@ function indexWriters(root: Node) {
   return { waiting, content, agree, writing, inContent };
 }
 
-/** The host that took the content of each writer of a streamed patch. */
-const partHosts = new WeakMap<Node, object>();
-
 const writersByHydration = new WeakMap<
   HydrationOptions,
   ReturnType<typeof indexWriters>
@@ -1030,7 +1041,7 @@ export function writesThroughContent(
 ): boolean {
   let index = writersByHydration.get(options);
   if (!index) {
-    writersByHydration.set(options, (index = indexWriters(root)));
+    writersByHydration.set(options, (index = indexWriters(root, true)));
   }
   const { writing, inContent } = index;
   if (!writing.size) return false;

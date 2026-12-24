@@ -19,6 +19,7 @@ import { ROOT, collectDom, type RootNode } from './tree';
 import {
   beginHydration,
   HydrationCursor,
+  rendersNestedPortals,
   focusedElement,
   restoreFocus,
   syncChildren,
@@ -97,6 +98,7 @@ export function createRoot(
             strict: false,
             ...options.hydrateOptions,
             root: container,
+            nestedPortals: rendersNestedPortals(container),
           })
         : null;
     const ctx = createRenderContext(

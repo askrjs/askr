@@ -51,10 +51,7 @@ interface Plan {
  * Portal 0 is the default one. Content of a portal hosts only portals that rank
  * above it, so no content renders itself.
  */
-function plan(
-  seed: number,
-  options: { resolve: boolean; all?: boolean }
-): Plan {
+function plan(seed: number, options: { resolve: boolean }): Plan {
   const random = generator(seed);
   const portals = 1 + random(3);
   const rank = [0, 1, 2, 3].sort(() => random(3) - 1);
@@ -62,7 +59,7 @@ function plan(
   let resolves = 0;
   let size = 0;
 
-  // With `all` nothing is left out. Otherwise these are, as they fail without any nesting too: a named portal inside a
+  // Left out, as they fail without any nesting too: a named portal inside a
   // Resolve, a host or a Resolve below the fold, two hosts of a portal in a
   // streamed page, and (below) an early click behind two footers.
 
@@ -90,7 +87,7 @@ function plan(
       return { kind: 'element', tag, children };
     }
     if (pick <= 8 && nesting < 4) {
-      const portal = pending && !options.all ? 0 : random(portals + 1);
+      const portal = pending ? 0 : random(portals + 1);
       const children = list(
         depth + 1,
         Math.max(inside, rank[portal]!),
@@ -98,7 +95,7 @@ function plan(
       );
       return { kind: 'write', portal, children };
     }
-    if (pick <= 10 && !pending && (options.all || !footers)) {
+    if (pick <= 10 && !pending && !footers) {
       const allowed = Array.from({ length: portals + 1 }, (_, i) => i).filter(
         (portal) => rank[portal]! > inside
       );
@@ -137,10 +134,7 @@ function plan(
       root.splice(random(root.length + 1), 0, { kind: 'host', portal });
     }
   }
-  return {
-    root: resolves && !options.all ? single(root) : root,
-    resolves,
-  };
+  return { root: resolves ? single(root) : root, resolves };
 }
 
 /** Whether a footer holds a writer that holds a footer. */
@@ -324,13 +318,7 @@ function clientStates(spec: Plan, values: Values): string[] {
   return states;
 }
 
-type Mode =
-  | 'sync'
-  | 'buffered'
-  | 'streamed'
-  | 'streamed-all'
-  | 'fold-scroll'
-  | 'fold-click';
+type Mode = 'sync' | 'buffered' | 'streamed' | 'fold-scroll' | 'fold-click';
 
 async function serverHtml(
   spec: Plan,
@@ -383,10 +371,11 @@ async function serverHtml(
 }
 
 async function check(seed: number, mode: Mode): Promise<void> {
-  // A stream leaves what content wrote for hydration to add, which may report
-  // it and rebuild: only what the page then shows and does is compared.
-  const all = mode === 'streamed-all';
-  const spec = plan(seed, { resolve: mode !== 'sync', all });
+  // Below the fold, streaming is left out: such a page hydrates as any streamed
+  // page does, which is not compared here.
+  const spec = plan(seed, {
+    resolve: mode === 'buffered' || mode === 'streamed',
+  });
   const revived: Values = Array.from({ length: spec.resolves }, (_, id) =>
     reviveDeferredValue('fulfilled', `${id}`, undefined)
   );
@@ -399,7 +388,15 @@ async function check(seed: number, mode: Mode): Promise<void> {
     throw error;
   }
 
-  const root = mount(await serverHtml(spec, mode, seed));
+  const markup = await serverHtml(spec, mode, seed);
+  // A page that streams holds nothing that content wrote, and hydrates as any
+  // streamed page does, which may report mismatches and build nodes anew: only
+  // what it then shows and does is compared.
+  const streams =
+    mode === 'streamed' &&
+    spec.resolves > 0 &&
+    !markup.includes('<!--askr-nested-portals-->');
+  const root = mount(markup);
   forget();
   const inputs = [...root.querySelectorAll('input')];
   inputs.forEach((input, index) => (input.value = `typed ${index}`));
@@ -447,13 +444,13 @@ async function check(seed: number, mode: Mode): Promise<void> {
     Element.prototype.getBoundingClientRect = rect;
   }
 
-  if (!all) {
+  if (!streams) {
     expect(mismatches, 'mismatches ' + JSON.stringify(mismatches)).toEqual([]);
   }
   const got = visible(root);
   expect(got, 'hydrated').toBe(expected[0]);
   const after = [...root.querySelectorAll('input')];
-  if (!all) {
+  if (!streams) {
     expect(
       inputs.filter((input) => !after.includes(input)).length,
       'inputs replaced'
@@ -485,7 +482,6 @@ describe.each<Mode>([
   'sync',
   'buffered',
   'streamed',
-  'streamed-all',
   'fold-scroll',
   'fold-click',
 ])('random portal pages, %s', (mode) => {

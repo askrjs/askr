@@ -79,7 +79,8 @@ export function deferDormantHost(
 function hydrateAtOnce(ctx: RenderContext, element: Element): boolean {
   const options = ctx.hydrate?.cursor.options;
   if (
-    !options?.root ||
+    !options?.nestedPortals ||
+    !options.root ||
     !belowFold.has(element) ||
     !writesThroughContent(options.root, element, options)
   ) {
@@ -272,7 +273,7 @@ export function deferComponentHydration(
   let taken = new Set<object>();
   const render = () => {
     const cursor = range ?? outer.claimingNothing(container);
-    taken = cursor.assignParts(container, writers(), instance);
+    taken = cursor.assignParts(container, writers());
     const previous = replaying;
     const mark = ctx.pass.mark();
     replaying = instance;
@@ -300,24 +301,32 @@ export function deferComponentHydration(
     outer.settling.push(() => adoptAdded());
     outer.finishing.push(keepWaiting);
   };
+  // Portal content that renders later may still write here.
+  const renderStale = (): void => {
+    if (instance.disposed || !instance.computation.stale) return;
+    range ??= take();
+    render();
+  };
   outer.deferred.push(() => {
     if (instance.disposed) return;
     range = take();
+    if (!outer.options.nestedPortals) {
+      render();
+      if (!keepWaiting() && !node.children.length) {
+        outer.deferred.push(renderStale);
+      }
+      return;
+    }
     // Without a server range, the automatic host may have to yield to an
-    // explicit one that portal content has yet to render. A writer in a
-    // streamed patch finds its content there, in its turn.
-    const patched = () =>
-      writers().some(
-        ({ anchor }) => !!anchor && portalKey(anchor).includes('/')
-      );
-    if (!range && defaultHost && !patched()) outer.finishing.push(hydrate);
+    // explicit one that portal content has yet to render.
+    if (!range && defaultHost) outer.finishing.push(hydrate);
     else hydrate();
   });
 
   // What a writer below the fold wrote stays until that writer writes. Content
   // that another host shows may be what stands below the fold.
-  const keepWaiting = (): void => {
-    if (instance.disposed) return;
+  const keepWaiting = (): boolean => {
+    if (instance.disposed) return false;
     const waiting = ctx.pass.hasDormantHost
       ? (range ?? outer).waitingParts(
           container,
@@ -339,6 +348,7 @@ export function deferComponentHydration(
         writers,
       };
     }
+    return waiting.length > 0;
   };
 
   /**
@@ -353,7 +363,7 @@ export function deferComponentHydration(
       return true;
     }
     const cursor = range ?? outer.claimingNothing(container);
-    taken = cursor.assignParts(container, writers(), instance);
+    taken = cursor.assignParts(container, writers());
     const inner = { ...ctx, hydrate: { cursor, container } };
     const previous = replaying;
     replaying = instance;
@@ -575,7 +585,11 @@ export function hydrateDeferredComponent(
           // The server's comments stay beside their content, where writers
           // that are yet to come look for their anchors.
           let following = dom.nextSibling;
-          while (following !== before && following?.nodeType === 8) {
+          while (
+            deferred.cursor.options.nestedPortals &&
+            following !== before &&
+            following?.nodeType === 8
+          ) {
             following = following.nextSibling;
           }
           if (dom.parentNode !== container || following !== before) {

@@ -4,6 +4,7 @@ import {
   isNamedKey,
   PORTAL_CYCLE_MESSAGE,
   SSR_PORTAL_WRITER_TOKEN,
+  SSR_NESTED_PORTALS,
 } from '../common/portal';
 import {
   atPortalPosition,
@@ -93,12 +94,13 @@ function compareWrites(left: SSRPortalWrite, right: SSRPortalWrite): number {
 }
 
 /**
- * Renders that stream and whose portal content writes portal content. A stream
- * fills its hosts in parts, which hydration can only take when each host is
- * filled once, so what content writes to a filled host is left for hydration to
- * add.
+ * How a render fills its hosts. Each is filled once, in the order of its
+ * portal, unless content wrote content that this leaves out: such a page is
+ * rendered again, to fill hosts until nothing is left to write. A stream fills
+ * its hosts in parts, which hydration can only take when each is filled once,
+ * so a page that turns out to stream then is rendered once more and stays so.
  */
-const fillOnce = new WeakSet<RenderContext>();
+const passes = new WeakMap<RenderContext, 'nested' | 'stream'>();
 
 function compareOwners(left: SSRPortalWrite, right: SSRPortalWrite): number {
   return comparePortalWriterOrder(
@@ -156,7 +158,8 @@ export function resolvePortals(
   };
 
   let nestedWrites = 0;
-  const once = fillOnce.has(ctx);
+  const pass = passes.get(ctx);
+  const once = pass !== 'nested';
   const sortWrites = once ? compareOwners : compareWrites;
 
   // Render what each host shows that has not been rendered yet. Content may
@@ -218,8 +221,14 @@ export function resolvePortals(
   // An automatic host yields to an explicit one, which content may render.
   while (renderPending(false) || renderPending(true));
   const streams = ctx.patch !== undefined || ctx.deferredBoundaries.length > 0;
-  if (!once && streams && nestedWrites > 0) {
-    fillOnce.add(ctx);
+  const leftOut = (): boolean =>
+    [...ctx.ssrPortals.slots.values()].some(
+      (slot) =>
+        slot.hosts.length > 0 &&
+        [...slot.writers.values()].some(nestedWritePosition)
+    );
+  if (streams ? !once : !pass && leftOut()) {
+    passes.set(ctx, streams ? 'stream' : 'nested');
     return null;
   }
 
@@ -249,7 +258,7 @@ export function resolvePortals(
       const shown = [...(once ? output.content.keys() : slot.writers.values())];
       const split =
         !patch &&
-        (streams && filled
+        (once && filled
           ? filled.split
           : shown.length > 1 || ctx.deferredBoundaries.length > 0);
       // Content rendered after a filled host may have rendered an explicit one.
@@ -292,7 +301,11 @@ export function resolvePortals(
     ctx.patch !== undefined ||
     (!once && nestedWrites > 0 && (labelled.size > 0 || portalWriter())) ||
     [...labelled].some(isNamedKey);
-  return resolved.replace(SSR_PORTAL_WRITER_TOKEN, (_, key: string) =>
+  const output = resolved.replace(SSR_PORTAL_WRITER_TOKEN, (_, key: string) =>
     marked ? createSSRPortalAnchorToken(key) : ''
   );
+  // Tells hydration to look for what content wrote.
+  return !once && nestedWrites > 0
+    ? `${output}<!--${SSR_NESTED_PORTALS}-->`
+    : output;
 }
