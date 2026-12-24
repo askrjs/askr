@@ -258,23 +258,40 @@ export function handleBoundaryKeyDown(
     return;
   }
 
-  const step = event.key === 'Home' ? 1 : -1;
+  const moved = focusBoundaryItem(
+    event.key === 'Home' ? 1 : -1,
+    target as Element,
+    event.currentTarget as Element,
+    options
+  );
+  if (moved) event.preventDefault();
+}
+
+/**
+ * Focuses the first (`step` 1) or last (-1) enabled item, scrolling a
+ * virtualized list to it. `from` holds focus and `container` holds the list.
+ */
+export function focusBoundaryItem(
+  step: 1 | -1,
+  from: Element,
+  container: Element,
+  options: BoundaryOptions
+): boolean {
   const first = pickIndex(
     options,
     step === 1 ? 0 : options.itemCount - 1,
     step
   );
-  if (first.index === undefined) return;
-  event.preventDefault();
+  if (first.index === undefined) return false;
 
-  const element = target as Element;
   const viewport = first.mounted
     ? null
-    : (element.closest<HTMLElement>(VIEWPORT) ??
-      (event.currentTarget as Element).querySelector<HTMLElement>(VIEWPORT));
+    : (from.closest<HTMLElement>(VIEWPORT) ??
+      container.querySelector<HTMLElement>(VIEWPORT));
   if (viewport && rowHeightOf(viewport) > 0) {
-    searchRows(options, viewport, element, first.index, step);
+    searchRows(options, viewport, from, first.index, step);
   } else {
     options.onNavigate(first.index);
   }
+  return true;
 }

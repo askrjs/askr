@@ -62,6 +62,19 @@ export function claimOpenAutoFocus(
   return true;
 }
 
+const lastItemFocusRequests = new WeakSet<object>();
+
+/** Sets which end of a menu its next open focuses. */
+export function requestLastItemFocus(identity: object, last: boolean): void {
+  if (last) lastItemFocusRequests.add(identity);
+  else lastItemFocusRequests.delete(identity);
+}
+
+/** Whether this open was asked to focus the last item; asks only once. */
+export function takeLastItemFocus(identity: object): boolean {
+  return lastItemFocusRequests.delete(identity);
+}
+
 export function focusCollectionItemWithRestore<
   TMetadata extends { index: number },
 >(

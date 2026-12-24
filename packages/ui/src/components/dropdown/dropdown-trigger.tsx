@@ -6,6 +6,7 @@ import {
 import { Slot } from '@askrjs/askr/foundations/structures';
 import { composeRefs, type Ref } from '@askrjs/askr/foundations/utilities';
 import { mergeComponentProps } from '../_internal/component-props';
+import { requestLastItemFocus } from '../_internal/focus';
 import { setSsrIdAssociation } from '../_internal/ssr-id-association';
 import { pressable } from '@askrjs/askr/foundations/interactions';
 import { registerOverlayNode } from '../_internal/overlay';
@@ -58,6 +59,7 @@ export function DropdownTrigger(
     disabled,
     onPress: (event) => {
       runCancelablePress(event, onPress, () => {
+        requestLastItemFocus(root.overlayIdentity, false);
         root.setOpen(!root.open);
       });
     },
@@ -72,6 +74,10 @@ export function DropdownTrigger(
       (event.key === 'ArrowDown' || event.key === 'ArrowUp')
     ) {
       event.preventDefault();
+      requestLastItemFocus(
+        root.overlayIdentity,
+        !root.open && event.key === 'ArrowUp'
+      );
       root.setOpen(true);
     }
   };

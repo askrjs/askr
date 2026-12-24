@@ -7,6 +7,7 @@ import {
   setCompositeOrderHandle,
   type CompositeOrderHandle,
 } from './composite-order';
+import { ownCollection, storedCollection } from './collection-owners';
 import { extractTextContent } from './jsx';
 
 export type MenuItemMetadata = {
@@ -124,22 +125,16 @@ function schedulePageOrder(
 }
 
 export function getMenuCollection(id: string) {
-  const existing = menuCollections.get(id);
-
-  if (existing) {
-    return existing;
-  }
-
-  const created = createCollection<HTMLElement, MenuCollectionMetadata>();
-  menuCollections.set(id, created);
-  return created;
+  return storedCollection(menuCollections, id, () =>
+    createCollection<HTMLElement, MenuCollectionMetadata>()
+  );
 }
 
 export function observeMenuCollection(
   id: string,
   mode: 'count' | 'full' = 'full'
 ) {
-  const collection = getMenuCollection(id);
+  const collection = ownCollection(menuCollections, id, getMenuCollection(id));
   const version = state(0);
   version();
   const signal = getSignal();

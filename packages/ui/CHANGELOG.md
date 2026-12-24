@@ -23,6 +23,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Inside a shadow root, a press inside a dialog, popover or other overlay no
+  longer counts as outside it and closes it, and a press on the trigger of an
+  open menu or select closes it.
+- A `Slider` whose `max` is not on the step grid stops at the last step below
+  it, as a native range input does.
+- Menus, selects, accordions, radio groups and toggle groups no longer keep
+  memory for each `id` after they are removed.
+- `ArrowUp` on the trigger of a closed `Dropdown` opens it on the last item
+  instead of the first.
+- All four arrow keys move through a `RadioGroup` in either orientation, as with
+  native radio buttons.
+- Arrow keys pressed in another control inside a `RadioGroup`, such as a text
+  input, stay with that control instead of changing the selection.
+- A controlled `HoverCard` calls `onOpenChange(true)` once when its trigger
+  takes focus, instead of twice.
+- More than 50 toasts added in one update all show, instead of stopping at 50
+  with a `MAX_FLUSH_DEPTH` error.
 - `RadioGroup` arrows follow `dir` set on the group itself.
 - Form controls inside a shadow root now reset with their form.
 - Closing a dialog opened from a `Dropdown` or `Menubar` item returns focus to the

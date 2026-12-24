@@ -8,6 +8,21 @@ function focusedText(page: Page) {
 }
 
 test.describe('Dropdown - Behavior', () => {
+  for (const virtual of [false, true]) {
+    test(`should open on the last item with ArrowUp${virtual ? ' in a virtual list' : ''}`, async ({
+      page,
+      render,
+      root,
+    }) => {
+      await render('closedLongMenu', { virtual });
+      await root
+        .getByRole('button', { name: 'Open long menu' })
+        .press('ArrowUp');
+
+      await expect.poll(focusedText(page)).toBe(virtual ? 'Item 99' : 'Item 2');
+    });
+  }
+
   test('should preserve child refs across asChild parts when wrapper refs are omitted', async ({
     render,
     run,

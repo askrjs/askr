@@ -117,10 +117,9 @@ export function Popover(props: PopoverProps) {
     },
     getTriggerNode: () => overlayNodes.trigger,
     getContentNode: () => overlayNodes.content,
-    isTriggerTarget: (target: EventTarget | null) =>
-      typeof Node !== 'undefined' &&
-      target instanceof Node &&
-      Boolean(overlayNodes.trigger?.contains(target)),
+    isTriggerPress: (event: Event) =>
+      overlayNodes.trigger !== null &&
+      event.composedPath().includes(overlayNodes.trigger),
     setContentNode: (node: HTMLElement | null, automaticLabel: boolean) => {
       registerOverlayNode(overlayIdentity, 'content', node, contentNodeOwner);
       if (node) associations.label = automaticLabel;

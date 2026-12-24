@@ -4,13 +4,8 @@ import { getOverlayNodes } from './overlay';
 /** A press on a trigger belongs to the trigger, not to the outside world. */
 export function keepTriggerPress(identity: object, event: PointerEvent): void {
   const trigger = getOverlayNodes(identity).trigger;
-  const target = event.target;
-  if (
-    trigger &&
-    target &&
-    'nodeType' in target &&
-    trigger.contains(target as Node)
-  ) {
+  // Inside a shadow root `event.target` is only the host.
+  if (trigger && event.composedPath().includes(trigger)) {
     event.preventDefault();
   }
 }
