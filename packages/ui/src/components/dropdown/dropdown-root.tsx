@@ -109,6 +109,9 @@ export function Dropdown(props: DropdownProps) {
     if (mounted) focus();
     else queueMicrotask(focus);
   };
+  // Handlers outlive the render that made them, so they ask here.
+  const latest = state({ open: false })();
+  latest.open = openState();
   const setOpen = (nextOpen: boolean) => {
     resetTypeahead(overlayIdentity);
     openState.set(nextOpen);
@@ -117,6 +120,7 @@ export function Dropdown(props: DropdownProps) {
     ...rootContextBase,
     open: openState(),
     setOpen,
+    isOpen: () => latest.open,
     contentId,
     controlledContentId: () =>
       controlledPartId(
