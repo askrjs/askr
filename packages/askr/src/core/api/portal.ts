@@ -25,6 +25,7 @@ import { relayErrors } from '../component/errors';
 import {
   enclosingErrorBoundaries,
   holdUntilBoundaryRecovers,
+  onCaughtDiscard,
   showsFallback,
 } from './error-boundary';
 import {
@@ -493,19 +494,27 @@ export function DefaultPortal(props?: {
     const boundaries = enclosingErrorBoundaries(instance).filter(
       (boundary) => !showsFallback(boundary)
     );
+    const release = () =>
+      channel.explicitHosts.write(channel.explicitHosts.peek() - 1);
+    // A host that a boundary fallback discarded keeps the content off the
+    // automatic host until the boundary recovers.
+    const hold = () => {
+      if (!holdUntilBoundaryRecovers(boundaries, release)) release();
+    };
     recordUndo(() => {
       counted = false;
       explicitHosts.delete(instance);
-      channel.explicitHosts.write(channel.explicitHosts.peek() - 1);
+      release();
+      // A host that failed to mount is undone before its boundary catches.
+      onCaughtDiscard(boundaries, () => {
+        channel.explicitHosts.write(channel.explicitHosts.peek() + 1);
+        hold();
+      });
     });
     instance.onCleanup(() => {
       if (!counted) return;
       counted = false;
-      const release = () =>
-        channel.explicitHosts.write(channel.explicitHosts.peek() - 1);
-      // A host that a boundary fallback discarded keeps the content off the
-      // automatic host until the boundary recovers.
-      if (!holdUntilBoundaryRecovers(boundaries, release)) release();
+      hold();
     });
   }
   if (deferWhileHydrating(channel, true)) return null;
