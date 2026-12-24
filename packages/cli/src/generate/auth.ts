@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { FileChange } from "../file-changes";
+import { keepLineEndings, type FileChange } from "../file-changes";
 import { findTemplateDir } from "../template-path";
 import { findExportUse, removedExports } from "./export-use";
 
@@ -106,6 +106,11 @@ function object(value: unknown): value is Record<string, unknown> {
 /** Some editors save one. It is not part of the content, but the file keeps it. */
 function byteOrderMark(content: string | null): string {
   return content?.startsWith("\uFEFF") ? "\uFEFF" : "";
+}
+
+/** A checkout may convert line endings, which changes nothing about a file. */
+function lines(content: string): string {
+  return content.replace(/\r\n/g, "\n");
 }
 
 function readState(value: string, template: Template): AuthState {
@@ -315,13 +320,18 @@ export async function planProviderAuth(
   const changes: FileChange[] = [];
   const append = async (relative: string, content: string) => {
     const current = await readOwned(root, relative);
-    if (current !== content)
-      changes.push({ filePath: path.join(root, relative), content, expectedContent: current });
+    const next = keepLineEndings(content, current);
+    if (current !== next)
+      changes.push({
+        filePath: path.join(root, relative),
+        content: next,
+        expectedContent: current,
+      });
   };
   const before = previous ? generated(previous) : {};
   for (const [relative, content] of Object.entries(generated(state))) {
     const current = await readOwned(root, relative);
-    if (current !== (before[relative] ?? null))
+    if ((current === null ? null : lines(current)) !== (before[relative] ?? null))
       throw new Error(
         `Generated auth file changed or is not owned: ${relative}. Review custom wiring before adding auth.`,
       );
@@ -330,7 +340,7 @@ export async function planProviderAuth(
   if (!previous) {
     const templateDir = await findTemplateDir(template);
     const original = async (relative: string) =>
-      (await fs.readFile(path.join(templateDir, relative), "utf8")).replace(
+      lines(await fs.readFile(path.join(templateDir, relative), "utf8")).replace(
         /\{\{\s*appName\s*\}\}/g,
         blueprint.appName as string,
       );
@@ -338,7 +348,7 @@ export async function planProviderAuth(
       const current = await readOwned(root, relative);
       const expected = await original(relative);
       const mark = byteOrderMark(current);
-      if (current?.slice(mark.length) !== expected)
+      if (current === null || lines(current.slice(mark.length)) !== expected)
         throw new Error(
           `Starter file changed: ${relative}. Review custom wiring before adding auth.`,
         );
@@ -546,7 +556,7 @@ export async function planProviderAuth(
       await append(
         "server.ts",
         withProviderOrigin(
-          await fs.readFile(path.join(await findTemplateDir("ssr"), "server.ts"), "utf8"),
+          lines(await fs.readFile(path.join(await findTemplateDir("ssr"), "server.ts"), "utf8")),
         ),
       );
       const hydration =

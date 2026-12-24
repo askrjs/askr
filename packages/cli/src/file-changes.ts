@@ -10,6 +10,11 @@ export interface FileChange {
   readonly expectedContent?: string | null;
 }
 
+/** `content` with the line endings of the file it replaces, if that file uses CRLF. */
+export function keepLineEndings(content: string, current: string | null): string {
+  return current?.includes("\r\n") ? content.replace(/\r?\n/g, "\r\n") : content;
+}
+
 interface StagedChange extends FileChange {
   readonly backupPath: string | null;
   readonly temporaryPath: string;

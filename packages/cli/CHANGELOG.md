@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr add auth` in a StartKit project stops, and names the file, when your own
   code still uses a demo session export of `src/lib/mock-data.ts` that it would
   remove.
+- `askr add` keeps the CRLF line endings of the files it changes, and `add auth`
+  no longer takes a CRLF checkout of a starter for a changed one.
 
 ## [0.8.0] - 2026-12-23
 
