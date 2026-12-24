@@ -26,9 +26,10 @@ export const OWN_ORDER = Symbol('askr.portal-order');
 
 /**
  * Server nodes kept for a writer that waits to be activated, each with that
- * writer's anchor, which stands inside the boundary to activate.
+ * writer's anchor, which stands inside the boundary to activate, or null when
+ * no comment says which boundary that is.
  */
-export const heldContent = new WeakMap<Node, Comment>();
+export const heldContent = new WeakMap<Node, Comment | null>();
 
 /** Elements left to hydrate later because they stand below the fold. */
 export const belowFold = new WeakSet<Element>();

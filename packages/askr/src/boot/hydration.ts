@@ -140,19 +140,32 @@ export function applyDeferredStreamPatches(rootElement: Element): void {
 
   // Boundary comments by their text (`askr:<id>`, `/askr:<id>`).
   const markers = new Map<string, ChildNode[]>();
-  function indexMarkers(parent: Node) {
+  // A template's content is a tree of its own: the template that holds each.
+  const templates = new Map<Node, Element>();
+  function indexMarkers(parent: ParentNode) {
     const comments = document.createTreeWalker(parent, NodeFilter.SHOW_COMMENT);
     while (comments.nextNode()) {
       const comment = comments.currentNode as Comment;
       add(markers, comment.data, comment);
     }
+    for (const template of parent.querySelectorAll('template')) {
+      // A patch is applied from its content, not to it.
+      if (template.hasAttribute('data-askr-deferred-patch')) continue;
+      templates.set(template.content, template);
+      indexMarkers(template.content);
+    }
+  }
+  function inRoot(node: Node): boolean {
+    if (rootElement.contains(node)) return true;
+    const template = templates.get(node.getRootNode());
+    return !!template && inRoot(template);
   }
   // Replacing a placeholder can detach earlier candidates or introduce a new
   // nested target before an existing one. Preserve the first live match.
   function firstLive(data: string, after?: Node): ChildNode | undefined {
     let first: ChildNode | undefined;
     for (const candidate of markers.get(data) ?? []) {
-      if (!rootElement.contains(candidate)) continue;
+      if (!inRoot(candidate)) continue;
       if (
         after &&
         !(

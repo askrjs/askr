@@ -169,6 +169,20 @@ export const SHAPES: Record<string, (slot: Slot) => unknown> = {
       {slot(() => row('a'), row('wait'))}
     </table>
   ),
+  'inside-a-template': (slot) => (
+    <template>
+      {slot(
+        () => (
+          <p>a</p>
+        ),
+        <p>wait</p>
+      )}
+      <table>
+        {slot(() => row('b'), row('wait'))}
+        {row('after')}
+      </table>
+    </template>
+  ),
 };
 
 /** The number of boundaries the shapes hold together. */

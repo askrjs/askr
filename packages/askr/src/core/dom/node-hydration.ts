@@ -313,7 +313,7 @@ export function deferComponentHydration(
         )
       : [];
     for (const { nodes, anchor } of waiting) {
-      if (anchor) for (const dom of nodes) heldContent.set(dom, anchor);
+      for (const dom of nodes) heldContent.set(dom, anchor);
     }
     if (waiting.length) {
       holdFor(outer.options.root ?? container, node);
@@ -380,6 +380,13 @@ const holders = new WeakMap<Node, Set<ComponentNode>>();
 function holdFor(root: Node, node: ComponentNode): void {
   const hosts = holders.get(root) ?? new Set();
   holders.set(root, hosts.add(node));
+}
+
+/** Where the hosts under `root` show content of writers that wait. */
+export function heldContainers(root: Node): Element[] {
+  return Array.from(holders.get(root) ?? []).flatMap(
+    (node) => (node.deferredHydration?.container as Element) ?? []
+  );
 }
 
 /**
@@ -463,6 +470,7 @@ export function hydrateDeferredComponent(
   const cursor = deferred.cursor.claimingNothing(container);
   cursor.assigned = new Map();
   const waiting: WaitingPart[] = [];
+  let agree: boolean | undefined;
   for (const part of deferred.waiting) {
     const writer =
       part.key === null
@@ -472,6 +480,9 @@ export function hydrateDeferredComponent(
           );
     if (writer) {
       for (const dom of part.nodes) heldContent.delete(dom);
+      // Writers that are not the server's would take each other's content.
+      agree ??= cursor.writersAgree();
+      if (!agree || (part.key === null && writers.length > 1)) continue;
       // Streamed content left with the boundary's activation: claim it from
       // a fragment, unless another host has.
       if (part.away) {
