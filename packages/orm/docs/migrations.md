@@ -12,7 +12,8 @@ headers are:
 
 The first migration uses parent `none`. Files sort by ULID and form one linear
 chain. The generated manifest embeds the complete SQL, id, parent,
-transactional flag, risk marker, and SHA-256 checksum.
+transactional flag, risk marker, and SHA-256 checksum. The checksum ignores line
+endings (CRLF and LF).
 
 The target ledger is `_askr_migrations`. Planning rejects:
 
@@ -39,7 +40,9 @@ askr database migration resolve 01J... --database app --rolled-back
 
 Generated diffs fail closed for table/column drops, renames, required-column
 additions, enum value removal/reordering, type conversions, and constraint
-changes unless the definition carries supported explicit intent. Use
+changes unless the definition carries supported explicit intent. PostgreSQL
+diffs do set and drop column defaults and add a foreign key to an existing column;
+changing or removing a foreign key is manual. Use
 `migration create` for data movement or unsupported PostgreSQL objects.
 
 ## Concurrent runners
@@ -160,8 +163,12 @@ Opening a database never applies migrations. Programmatic `plan()` and
 `apply()` use the same manifest, ledger checks, session lock, and transaction
 rules as the CLI, but never prompt.
 
-Migration replay uses the driver's complete-script boundary: quoted semicolons
-remain SQL text and are never split by an application parser. If a transactional
+Migration replay uses the driver's complete-script boundary: the script is sent
+whole. The one exception is a non-transactional PostgreSQL migration that
+PostgreSQL refuses because a statement, such as `CREATE INDEX CONCURRENTLY`,
+cannot run inside the transaction it makes of a whole script. Its statements are
+then sent one at a time, so those before a failing one stay applied. A script
+with its own `BEGIN` or `COMMIT` is never sent again. If a transactional
 statement fails, all preceding DDL/data and the applied ledger entry roll back.
 A failed rollback quarantines the connection. PostgreSQL discards the poisoned
 pool client; SQLite closes the failed adapter and rolls back its remaining writes.

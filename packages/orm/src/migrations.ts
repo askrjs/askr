@@ -1,7 +1,8 @@
 import type { SqlQuery } from "./sql";
 import { assertLockTimeout, UNQUEUED_READ, type UnqueuedReader } from "./migration-options";
 import type { DatabaseAdapter, MigrationLockHolder, QueryOptions } from "./adapter";
-import { normalizeDatabaseError } from "./errors";
+import { DatabaseError, normalizeDatabaseError } from "./errors";
+import { splitStatements } from "./sql-statements";
 
 /** A single migration bundled into a {@link MigrationManifest} by codegen. */
 export interface BundledMigration {
@@ -120,10 +121,36 @@ async function readLedger(
   return result.rows as unknown as readonly AppliedMigration[];
 }
 
-function buildPlan(
+// Web Crypto, typed here so that the runtime entry needs neither Node's nor the DOM's types.
+const web = globalThis as unknown as {
+  readonly crypto: {
+    readonly subtle: { digest(name: string, data: Uint8Array): Promise<ArrayBuffer> };
+  };
+  readonly TextEncoder: new () => { encode(text: string): Uint8Array };
+};
+
+async function sha256(text: string): Promise<string> {
+  const digest = await web.crypto.subtle.digest("SHA-256", new web.TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Whether a recorded checksum belongs to this migration. A checkout may change line endings, and
+ * earlier releases recorded the checksum of the file as it was, with LF or CRLF.
+ */
+async function sameChecksum(bundled: BundledMigration, recorded: string): Promise<boolean> {
+  if (bundled.checksum === recorded) return true;
+  const unix = bundled.sql.replaceAll("\r\n", "\n");
+  const forms = [bundled.sql, unix, unix.replaceAll("\n", "\r\n")];
+  const checksums = await Promise.all(forms.map(sha256));
+  // A bundled checksum that matches no form of its SQL was not made from it, so only it counts.
+  return checksums.includes(bundled.checksum) && checksums.includes(recorded);
+}
+
+async function buildPlan(
   manifest: MigrationManifest,
   applied: readonly AppliedMigration[],
-): MigrationPlan {
+): Promise<MigrationPlan> {
   validateManifest(manifest);
   if (applied.some((entry) => entry.state !== "applied")) {
     const failed = applied.find((entry) => entry.state !== "applied")!;
@@ -134,7 +161,7 @@ function buildPlan(
   if (applied.length > manifest.migrations.length) {
     throw new Error("Target history contains migrations missing from the bundled manifest.");
   }
-  applied.forEach((entry, index) => {
+  for (const [index, entry] of applied.entries()) {
     const bundled = manifest.migrations[index];
     if (!bundled || bundled.id !== entry.id) {
       throw new Error(`Migration history is missing, reordered, or forked at ${entry.id}.`);
@@ -142,10 +169,10 @@ function buildPlan(
     if (bundled.parent !== entry.parent) {
       throw new Error(`Migration ${entry.id} has a different parent than the bundled history.`);
     }
-    if (bundled.checksum !== entry.checksum) {
+    if (!(await sameChecksum(bundled, entry.checksum))) {
       throw new Error(`Migration ${entry.id} checksum drift detected.`);
     }
-  });
+  }
   return {
     applied,
     pending: manifest.migrations.slice(applied.length).map((entry) => ({
@@ -190,7 +217,7 @@ async function alreadyApplied(
       `Migration ${entry.id} is ${entry.state}; inspect the database and run migration resolve.`,
     );
   }
-  if (entry.checksum !== migration.checksum) {
+  if (!(await sameChecksum(migration, entry.checksum))) {
     throw new Error(`Migration ${entry.id} checksum drift detected.`);
   }
   return true;
@@ -218,10 +245,11 @@ async function applyOne(
     if (await alreadyApplied(adapter, migration, options)) return false;
     await recordState(adapter, migration, "applying", null, options);
     try {
-      await executeScript(adapter, migration.sql, options);
-      await recordState(adapter, migration, "applied", performance.now() - started, options);
+      await executeStandalone(adapter, migration.sql, options);
+      // What the script did is recorded even if the signal has aborted since.
+      await recordState(adapter, migration, "applied", performance.now() - started, {});
     } catch (error) {
-      await recordState(adapter, migration, "failed", performance.now() - started, options).catch(
+      await recordState(adapter, migration, "failed", performance.now() - started, {}).catch(
         () => undefined,
       );
       throw error;
@@ -230,6 +258,58 @@ async function applyOne(
   const durationMs = performance.now() - started;
   options.onEvent?.({ type: "applied", migration: migration.id, durationMs });
   return true;
+}
+
+const TRANSACTION_CONTROL = new Set(["abort", "begin", "commit", "end", "rollback", "start"]);
+
+/**
+ * Runs a script that has no transaction around it. PostgreSQL still runs a script sent whole as
+ * one transaction, which statements such as `CREATE INDEX CONCURRENTLY` refuse. Such a script
+ * is sent again one statement at a time, unless it controls transactions itself and so may have
+ * committed something already.
+ */
+async function executeStandalone(
+  adapter: DatabaseAdapter,
+  sql: string,
+  options: QueryOptions,
+): Promise<void> {
+  try {
+    await executeScript(adapter, sql, options);
+  } catch (error) {
+    const refused =
+      adapter.dialect === "postgres" && (error as { readonly code?: unknown }).code === "25001";
+    const statements = refused ? splitStatements(sql) : [];
+    if (
+      statements.length < 2 ||
+      statements.some((statement) => TRANSACTION_CONTROL.has(statement.keyword))
+    )
+      throw error;
+    for (const [index, statement] of statements.entries()) {
+      try {
+        await executeScript(adapter, statement.sql, options);
+      } catch (failure) {
+        if (options.signal?.aborted) throw failure;
+        throw inStatement(failure, index + 1, statements.length);
+      }
+    }
+  }
+}
+
+/** Says where a script that was sent one statement at a time stopped. */
+function inStatement(failure: unknown, position: number, count: number): DatabaseError {
+  const { message, category, cause, code, constraint, table, column } =
+    normalizeDatabaseError(failure);
+  return new DatabaseError(
+    `Statement ${position} of ${count} failed: ${message}. The statements before it stay applied.`,
+    {
+      category,
+      cause,
+      ...(code === undefined ? {} : { code }),
+      ...(constraint === undefined ? {} : { constraint }),
+      ...(table === undefined ? {} : { table }),
+      ...(column === undefined ? {} : { column }),
+    },
+  );
 }
 
 async function executeScript(
@@ -254,7 +334,7 @@ async function isSettled(adapter: DatabaseAdapter, manifest: MigrationManifest):
       },
     };
     const applied = await readLedger(ledger as DatabaseAdapter, {});
-    return buildPlan(manifest, applied).pending.length === 0;
+    return (await buildPlan(manifest, applied)).pending.length === 0;
   } catch {
     // No ledger yet, or a migration that is still running: decide under the lock.
     return false;
@@ -269,7 +349,7 @@ export function createMigrationsApi(
   return {
     async plan(options = {}) {
       try {
-        return buildPlan(manifest, await history(adapter, options));
+        return await buildPlan(manifest, await history(adapter, options));
       } catch (error) {
         throw normalizeDatabaseError(error);
       }
@@ -290,7 +370,7 @@ export function createMigrationsApi(
           async (session) => {
             options.onEvent?.({ type: "lock-acquired" });
             const applied: string[] = [];
-            const plan = buildPlan(manifest, await history(session, options));
+            const plan = await buildPlan(manifest, await history(session, options));
             for (const migration of plan.pending) {
               try {
                 if (await applyOne(session, migration, options)) applied.push(migration.id);

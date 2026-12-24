@@ -17,6 +17,7 @@ import { createPostgresTooling } from "./postgres-tooling";
 import { assertLockTimeout } from "./migration-options";
 import { waitForMigrationLock } from "./migration-lock";
 import { expectedOnAbort, SerialQueue } from "./serial-queue";
+import { LARGE_INTEGER_FIELDS, DateTimeValue, type DecodedQueryOptions } from "./column-values";
 export { jsonb, postgresEnum, postgresType, timestampTz, bytea } from "./schema";
 
 const MIGRATION_LOCK_KEY = "4707438161740729";
@@ -26,6 +27,25 @@ export interface PostgresOptions {
   readonly url?: string | (() => string);
   readonly shadowUrl?: string | (() => string);
   readonly pool?: Omit<PoolConfig, "connectionString">;
+}
+
+/** The type ids of `date`, `timestamp` and `timestamptz`. */
+const DATE_TIME_TYPES = new Set([1082, 1114, 1184]);
+
+type TypeParsers = typeof import("pg").types;
+/** The loaded `pg`, whose parsers serve a pool that configures none. */
+let pg: typeof import("pg");
+
+/** The pool's type parsers, keeping the text of each date and time beside what they read. */
+function withDateTimeText(pool: PoolType): Pick<TypeParsers, "getTypeParser"> {
+  const types = (pool as unknown as { options: { types?: TypeParsers } }).options.types ?? pg.types;
+  return {
+    getTypeParser: ((id: number, format?: "text") => {
+      const parse = types.getTypeParser(id, format);
+      if (!DATE_TIME_TYPES.has(id) || format === ("binary" as string)) return parse;
+      return (text: string) => new DateTimeValue(text, parse(text));
+    }) as TypeParsers["getTypeParser"],
+  };
 }
 
 const URLS = {
@@ -66,6 +86,7 @@ function createScope(inTransaction: boolean, parent?: Scope): Scope {
 }
 
 class PgAdapter implements DatabaseAdapter {
+  readonly dialect = "postgres";
   readonly identity: string;
   private closed = false;
   /** Streams that each hold a connection of their own from the pool. */
@@ -91,17 +112,23 @@ class PgAdapter implements DatabaseAdapter {
     return this.scope;
   }
 
+  private typesFor(options: DecodedQueryOptions) {
+    const pool = this.pool ?? this.client?.pool;
+    return options[LARGE_INTEGER_FIELDS] && pool ? { types: withDateTimeText(pool) } : {};
+  }
+
   async execute<Row>(query: SqlQuery, options: QueryOptions = {}): Promise<ExecutionResult<Row>> {
     if (options.signal?.aborted) throw options.signal.reason;
     this.scope.ended.throwIfAborted();
-    const result = await this.request(
-      this.executor.query({
+    const result = await this.send(
+      {
         text: query.text,
         values: query.values,
         ...(options.preparedName ? { name: options.preparedName } : {}),
-        ...(options.signal ? { signal: options.signal } : {}),
+        ...this.typesFor(options),
         ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
-      }),
+      },
+      options.signal,
     );
     return { rows: result.rows as Row[], rowCount: result.rowCount ?? result.rows.length };
   }
@@ -109,22 +136,57 @@ class PgAdapter implements DatabaseAdapter {
   async executeScript(sql: string, options: QueryOptions = {}): Promise<void> {
     if (options.signal?.aborted) throw options.signal.reason;
     this.scope.ended.throwIfAborted();
-    await this.request(
-      this.executor.query({
-        text: sql,
-        ...(options.signal ? { signal: options.signal } : {}),
-        ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}),
-      }),
+    await this.send(
+      { text: sql, ...(options.timeoutMs ? { query_timeout: options.timeoutMs } : {}) },
+      options.signal,
     );
+  }
+
+  private async send(config: unknown, signal: AbortSignal | undefined): Promise<QueryResult> {
+    if (this.client) return this.request(this.client.query(config, signal));
+    if (!signal) return this.request(this.executor.query(config));
+    // Cancelling takes knowing which connection runs the statement.
+    const client = await this.connect(signal);
+    let abandoned: unknown;
+    try {
+      return await client.query(config, signal);
+    } catch (error) {
+      // `pg` gives up on a `query_timeout` while the server still runs the statement.
+      if ((error as Error).message === "Query read timeout") abandoned = error;
+      throw error;
+    } finally {
+      client.release(abandoned);
+    }
+  }
+
+  /** Checks a connection out of the pool, giving up the wait when `signal` aborts. */
+  private async connect(signal?: AbortSignal): Promise<CheckedOutClient> {
+    const pool = this.pool!;
+    const pending = this.request(pool.connect());
+    if (!signal) return new CheckedOutClient(await pending, pool);
+    let abort!: () => void;
+    const aborted = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      return new CheckedOutClient(await Promise.race([pending, aborted]), pool);
+    } catch (error) {
+      void pending.then(
+        (client) => client.release(),
+        () => undefined,
+      );
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
   }
 
   async *stream<Row>(query: SqlQuery, options: QueryOptions = {}): AsyncIterable<Row> {
     if (options.signal?.aborted) throw options.signal.reason;
     this.scope.ended.throwIfAborted();
     if (!this.client && !this.pool) throw new Error("PostgreSQL streaming requires a pool.");
-    const owned = this.client
-      ? undefined
-      : new CheckedOutClient(await this.request(this.pool!.connect()));
+    const owned = this.client ? undefined : await this.connect();
     const client = this.client ?? owned;
     if (!client) throw new Error("PostgreSQL streaming requires a pinned client.");
     let abort: (() => void) | undefined;
@@ -139,7 +201,7 @@ class PgAdapter implements DatabaseAdapter {
       if (options.signal?.aborted) throw options.signal.reason;
       const { default: QueryStream } = await import("pg-query-stream");
       if (options.signal?.aborted) throw options.signal.reason;
-      cursor = new QueryStream(query.text, [...query.values]);
+      cursor = new QueryStream(query.text, [...query.values], this.typesFor(options));
       rows = await client.openStream<Row>(cursor, end, this.scope.ended);
     } catch (error) {
       owned?.release();
@@ -194,7 +256,7 @@ class PgAdapter implements DatabaseAdapter {
     options: TransactionOptions,
   ): Promise<T> {
     if (!this.pool) throw new Error("PostgreSQL transactions require a pool.");
-    const owned = new CheckedOutClient(await this.request(this.pool.connect()));
+    const owned = await this.connect();
     try {
       return await this.begin(owned, undefined, callback, options);
     } finally {
@@ -218,7 +280,7 @@ class PgAdapter implements DatabaseAdapter {
       parent.queue.run(async () => {
         parent.ended.throwIfAborted();
         return parent.inTransaction
-          ? this.savepoint(client, parent, callback)
+          ? this.savepoint(client, parent, callback, options)
           : this.begin(client, parent, callback, options);
       }, signal),
     );
@@ -251,10 +313,13 @@ class PgAdapter implements DatabaseAdapter {
     client: CheckedOutClient,
     parent: Scope,
     callback: (adapter: DatabaseAdapter) => Promise<T>,
+    options: TransactionOptions,
   ): Promise<T> {
     const savepoint = `askr_${Math.random().toString(36).slice(2)}`;
     await client.query(`SAVEPOINT ${savepoint}`);
     try {
+      // PostgreSQL restores the setting when the savepoint ends.
+      if (options.readOnly) await client.query("SET LOCAL transaction_read_only = on");
       parent.ended.throwIfAborted();
       const value = await this.level(client, parent, callback);
       parent.ended.throwIfAborted();
@@ -297,7 +362,7 @@ class PgAdapter implements DatabaseAdapter {
   async session<T>(callback: (adapter: PgAdapter) => Promise<T>): Promise<T> {
     if (this.client) return callback(this);
     if (!this.pool) throw new Error("PostgreSQL sessions require a pool.");
-    const client = new CheckedOutClient(await this.request(this.pool.connect()));
+    const client = await this.connect();
     const adapter = new PgAdapter(client, this.identity, undefined, client);
     try {
       const value = await callback(adapter);
@@ -379,6 +444,7 @@ async function createPool(
       cause: error,
     });
   }
+  pg = module;
   try {
     await import("pg-query-stream");
   } catch (error) {

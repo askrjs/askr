@@ -33,7 +33,10 @@ export class CheckedOutClient {
     this.stream?.fail(this.failure);
   };
 
-  constructor(private readonly client: PoolClient) {
+  constructor(
+    private readonly client: PoolClient,
+    readonly pool: Pool,
+  ) {
     // A connection can fail before its caller gets it; the caller still receives that error.
     const error = lost.get(client);
     if (error) this.failure = normalizeDatabaseError(error);
@@ -59,16 +62,50 @@ export class CheckedOutClient {
     }
   }
 
-  query(config: unknown): Promise<QueryResult> {
+  /** Runs a statement. Aborting `signal` cancels it on the server. */
+  query(config: unknown, signal?: AbortSignal): Promise<QueryResult> {
     return this.turn(async () => {
+      signal?.throwIfAborted();
+      let cancelling: Promise<void> | undefined;
+      const cancel = () => {
+        cancelling = this.cancel();
+      };
+      signal?.addEventListener("abort", cancel, { once: true });
       try {
         const result = await this.client.query(config as never);
         this.assertHealthy();
         return result;
       } catch (error) {
-        throw this.recordStatementFailure(error);
+        const failure = this.recordStatementFailure(error);
+        // A statement that finished first has its own outcome, which may be a committed write.
+        throw cancelling && failure.code === "57014" ? signal!.reason : failure;
+      } finally {
+        signal?.removeEventListener("abort", cancel);
+        // The connection is not reused while a cancel request may still reach it.
+        await cancelling;
       }
     });
+  }
+
+  /** Asks the server, on a connection outside the pool, to stop what this one is running. */
+  private async cancel(): Promise<void> {
+    const { Client, options } = this.pool as unknown as {
+      Client: new (
+        options: unknown,
+      ) => PoolClient & { connect(): Promise<void>; end(): Promise<void> };
+      options: unknown;
+    };
+    const canceller = new Client(options);
+    canceller.on("error", () => undefined);
+    try {
+      await canceller.connect();
+      const { processID } = this.client as unknown as { processID: number };
+      await canceller.query("SELECT pg_cancel_backend($1)", [processID]);
+    } catch {
+      // The statement then runs to its end and reports its own outcome.
+    } finally {
+      await canceller.end().catch(() => undefined);
+    }
   }
 
   /** Remembers the failure that aborted a transaction, not the 25P02 errors that follow it. */
