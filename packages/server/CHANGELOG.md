@@ -60,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP `tools/list` sends each tool schema once. It repeated them under `input`
   and `output`, which are not part of the protocol. Read `inputSchema` and
   `outputSchema`.
+- Convert the text fields of url-encoded and multipart bodies to the types a
+  declared body schema advertises, by the rules that apply to query parameters,
+  for API operations and for action forms. They were rejected with 422. Repeated
+  fields fill declared arrays, and a single field or file becomes a one-item
+  array. JSON bodies are unchanged. A schema that converts text itself still
+  receives the text first.
 
 ## 0.8.0 - 2026-12-23
 

@@ -1,3 +1,4 @@
+import { parseSource } from "../openapi/input-types";
 import { clientParseOptions } from "../client-issues";
 import type { ActionDescriptor } from "@askrjs/askr/actions";
 import type { ServerContext } from "../contracts";
@@ -77,6 +78,8 @@ async function readSubmission(
       readonly id?: string;
       readonly csrf?: string;
       readonly values: Record<string, unknown>;
+      /** Whether the values arrived as text, in a url-encoded or multipart form. */
+      readonly form?: boolean;
     }
   | { readonly success: false; readonly response: Response }
 > {
@@ -116,7 +119,7 @@ async function readSubmission(
         csrfHeaderValue ?? (typeof values[csrfField] === "string" ? values[csrfField] : undefined);
       delete values._askr_action;
       delete values[csrfField];
-      return { success: true, id, csrf: token, values };
+      return { success: true, id, csrf: token, values, form: true };
     }
     return {
       success: false,
@@ -197,10 +200,17 @@ export function defineServerActions<Dependencies>(
       const run = async (): Promise<ActionExecution> => {
         const csrfResponse = await csrfFailure(context, csrf, normalizedSubmission.csrf);
         if (csrfResponse) return { kind: "response", response: csrfResponse };
-        const input = entry.descriptor.input.safeParse(
-          normalizedSubmission.values,
-          clientParseOptions,
-        );
+        const declared = entry.descriptor.input;
+        const input = submission.form
+          ? (parseSource(
+              declared,
+              submission.values,
+              new Map(),
+              "form",
+              undefined,
+              clientParseOptions,
+            ) as ReturnType<typeof declared.safeParse>)
+          : declared.safeParse(submission.values, clientParseOptions);
         if (!input.success) {
           const invalid = invalidAction(normalizedSubmission, input.issues);
           if (!enhanced) return invalid;
