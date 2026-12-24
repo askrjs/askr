@@ -120,6 +120,11 @@ Current behavior:
 - Matching selectors are marked with `data-skip-hydrate="true"`.
 - Marked subtrees preserve their server HTML and do not receive event listeners or reactive prop wiring.
 - This is intended for content that should remain static.
+- A `<Portal>` or `definePortal()` writer inside such a subtree never runs.
+  Portal content that it wrote on the server stays visible, even where the host
+  is elsewhere on the page, but does not respond: it has no listeners, and its
+  forms are sent by the browser. Do not skip an element that writes content the
+  user can use.
 
 ### 4. Combined Strategy
 
