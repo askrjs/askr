@@ -79,6 +79,13 @@ export function DropdownTrigger(
         !root.open && event.key === 'ArrowUp'
       );
       root.setOpen(true);
+      // A controlled owner may refuse. The request ends with this key press,
+      // or a later open from code would focus the last item.
+      queueMicrotask(() => {
+        if (!root.isOpen()) {
+          requestLastItemFocus(root.overlayIdentity, false);
+        }
+      });
     }
   };
   const setNode = (node: HTMLElement | null) => {

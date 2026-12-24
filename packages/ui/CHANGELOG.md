@@ -103,6 +103,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `aria-activedescendant`. Rows now have an `id`.
 - Keyboard navigation reaches items outside the mounted window of a
   `VirtualList` with `getRowHeight`.
+- A controlled `Dropdown` that refuses to open on `ArrowUp` no longer focuses its last item when it is later opened another way. An `onOpenChange` that opens it later, after an `await` or a timer, now focuses the first item.
+- Show one `Tooltip` at a time. One opened by focus stayed open beside one opened by the pointer. A tooltip that opens, also from code or from a late `onOpenChange`, now closes the others and calls `onOpenChange(false)` on controlled ones; `Tooltip` content may still hold another tooltip.
+- Drop the `aria-controls` of a trigger when `asChild` content renders nothing, instead of naming an element that does not exist. This covers `Accordion`, `Collapsible`, `Dialog`, `Popover`, `HoverCard`, `Dropdown`, `Menubar` and `Select`. Server-rendered markup still carries the attribute until the page starts.
+- Treat a `Toast` mounted with an `id` already in use as an update of that toast: its duration starts over, and it is shown again if the earlier one was dismissed, where it stayed hidden. The `Toast` mounted last keeps the row when an older one renders, and unmounting it gives the row back to one still declared and not dismissed.
+- Show a required `Switch` to assistive technology again as soon as a move in the document takes the focus from its submission input. In Firefox and WebKit it stayed `aria-hidden` until the switch was focused.
+- A `Slider` shows its focus ring from the first key after a press, which Chromium and Firefox did not. The thumb carries `data-focus-visible` until the next press or blur.
 
 ## [0.8.0] - 2026-12-23
 

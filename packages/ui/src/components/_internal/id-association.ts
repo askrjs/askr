@@ -19,12 +19,38 @@ export function syncControlsAssociation(
   trigger: Element | null | undefined,
   content: Element | null | undefined,
   automatic: boolean,
-  detached = false
+  detached = false,
+  verify?: () => void
 ) {
+  // A trigger that renders again would read the rendered ID once more.
+  if (detached && verify) queueMicrotask(verify);
   if (!trigger || !automatic || (!content && !detached)) return;
   if (content?.isConnected && content.id) {
     trigger.setAttribute('aria-controls', content.id);
   } else {
+    trigger.removeAttribute('aria-controls');
+  }
+}
+
+/**
+ * Forget the rendered content ID, and drop `aria-controls`, when the content
+ * committed no element.
+ */
+export function dropUnrenderedPart(
+  trigger: Element | null | undefined,
+  content: Element | null | undefined,
+  automatic: boolean,
+  rendered: { value: string | undefined }
+) {
+  const id = rendered.value;
+  if (!trigger || content || !id) return;
+  // A child that does not pass its ref on may still have rendered the ID.
+  const root = trigger.getRootNode() as Partial<Document>;
+  if (root.getElementById?.(id) ?? trigger.ownerDocument.getElementById(id)) {
+    return;
+  }
+  rendered.value = undefined;
+  if (automatic && trigger.getAttribute('aria-controls') === id) {
     trigger.removeAttribute('aria-controls');
   }
 }
