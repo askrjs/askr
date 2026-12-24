@@ -21,6 +21,9 @@
 - Show portal content that works after its first render threw. The portal stayed empty until the writer was mounted again.
 - Show the fallback of an `ErrorBoundary` around a portal host when content fails on an update and no boundary of its writer takes it. The error was thrown and the old content stayed. A boundary of the writer still comes first.
 - Keep default portal content off the automatic host when an outer fallback replaces the boundary that had taken over from an explicit `DefaultPortal`.
+- Show only the fallback when a `<DefaultPortal />` inside an `ErrorBoundary` fails as it first mounts. The automatic host kept showing the old content beside it.
+- Show a portal host that failed to mount once a writer of that portal writes again. It stayed blank until something mounted it again. The components above the host render again then.
+- Give an `ErrorBoundary` every failure when several writers into a nested portal fail together. A later one was also thrown after the fallback had replaced the host.
 - Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.
 - Stop losing keys and submissions while `hydrateSPA` is loading. Tab, arrow keys, Home, End, Page Up, Page Down, Escape, input method keys and shortcuts with Ctrl, Meta or Alt were canceled, and a click did not focus its target (a press on the text of a `<label>` focuses only a text, textarea or date control before replay). These now act natively, and Tab is no longer replayed to handlers. Enter and Space now activate the button, link, checkbox or form once handlers are ready, unless a handler cancels them, and a queued form submission now submits the form. A replayed event that throws is reported instead of dropping the events after it.
 - Refuse a full static generation into an earlier one that holds a `.git`. It replaced the directory and deleted the repository. Incremental generation still updates such a directory.
@@ -69,9 +72,6 @@
 - Redirect a server-rendered request whose loader needs sign-in or consent, under `createSessionAuth()`, to the login page or provider login the browser would open. `renderRouteRequest()` rendered the route's `error` component with status `500`, or rejected. A host that handled that failure itself now receives a `redirect` result.
 - Write a refused change back to a controlled field that a portal or `ref` shows in a closed shadow root, or in an iframe without an app root, when its `onChange` or capture handler runs. It kept what the visitor had entered. Plain `onInput` handlers still do not run there.
 - Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
-- Show only the fallback when a `<DefaultPortal />` inside an `ErrorBoundary` fails as it first mounts. The automatic host kept showing the old content beside it.
-- Show a portal host that failed to mount once a writer of that portal writes again. It stayed blank until something mounted it again. The components above the host render again then.
-- Give an `ErrorBoundary` every failure when several writers into a nested portal fail together. A later one was also thrown after the fallback had replaced the host.
 
 ## 0.8.0 - 2026-12-23
 
