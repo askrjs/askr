@@ -662,12 +662,15 @@ describe('hydrating inner portal content', () => {
       container.innerHTML = served.getElementById('root')!.innerHTML;
       expect(
         [...container.querySelectorAll('input')].map((input) => input.id).sort()
-      ).toEqual(['a', 'b']);
+        // A patch fills its host once, so hydration adds what content wrote.
+      ).toEqual(around === 'outer' ? ['a'] : ['a', 'b']);
 
-      await adoptsInputs(
-        page(reviveDeferredValue('fulfilled', 'b', undefined)),
-        [...container.querySelectorAll('input')].map((input) => input.id)
-      );
+      const kept = [...container.querySelectorAll('input')];
+      const loaded = page(reviveDeferredValue('fulfilled', 'b', undefined));
+      expect(await hydrate(loaded)).toEqual([]);
+      const after = [...container.querySelectorAll('input')];
+      expect(after.map((input) => input.id).sort()).toEqual(['a', 'b']);
+      for (const input of kept) expect(after).toContain(input);
     }
   );
 });
@@ -940,7 +943,7 @@ describe('deeply nested portal content', () => {
 
 describe('streamed portal content that writes to a portal', () => {
   it.each(['before', 'after'])(
-    'should stream it in order with the host %s the boundary',
+    'should leave it for hydration to add, with the host %s the boundary',
     async (side) => {
       let release!: () => void;
       const late = defer(
@@ -974,10 +977,14 @@ describe('streamed portal content that writes to a portal', () => {
       const { document: served } = new JSDOM(`<div id="root">${html}</div>`, {
         runScripts: 'dangerously',
       }).window;
-      const order = [
-        ...served.getElementById('root')!.querySelectorAll('u, i'),
-      ].map((node) => node.textContent);
-      expect(order).toEqual(
+      container.innerHTML = served.getElementById('root')!.innerHTML;
+      const order = () =>
+        [...container.querySelectorAll('u, i')].map((node) => node.textContent);
+      expect(order()).toEqual(['outer']);
+
+      await hydrate(page(reviveDeferredValue('fulfilled', 'b', undefined)));
+
+      expect(order()).toEqual(
         side === 'before' ? ['inner', 'outer'] : ['outer', 'inner']
       );
     }
@@ -1042,4 +1049,69 @@ describe('a writer in portal content below the fold, in named markup', () => {
 
     expect(container.querySelector('b')!.textContent).toBe('1');
   });
+});
+describe('two default hosts and a writer in a streamed patch', () => {
+  it('should show its content at both', async () => {
+    const value = reviveDeferredValue('fulfilled', 'v', undefined);
+    const page = () => (
+      <main>
+        <DefaultPortal />
+        <Resolve value={value as never} pending="wait">
+          {() => (
+            <Portal>
+              <Named.render></Named.render>
+              <input />
+            </Portal>
+          )}
+        </Resolve>
+        <DefaultPortal />
+      </main>
+    );
+    container.innerHTML =
+      '<main><!--askr-range-start:s--><!--askr-range-end--><!--askr-portal-anchor:T:0/0-->' +
+      '<!--askr-range-start:p--><!--askr-writer:T:0/0--><!--askr-portal-anchor:T:0/w1--><input><!--askr-range-end-->' +
+      '<!--askr-range-start:s--><!--askr-range-end--></main>';
+
+    await hydrate(page);
+
+    expect(container.querySelectorAll('input')).toHaveLength(2);
+  });
+});
+
+describe('portal content that writes more portal content without end', () => {
+  function More(props: { count: number; guarded?: boolean }): unknown {
+    const write = () => (
+      <Portal>
+        <More {...props} />
+      </Portal>
+    );
+    return Array.from({ length: props.count }, () =>
+      props.guarded ? (
+        <ErrorBoundary fallback={<b>failed</b>}>{write()}</ErrorBoundary>
+      ) : (
+        write()
+      )
+    );
+  }
+
+  it.each([
+    ['ten more at each level', { count: 10 }],
+    ['two at each level, each in a boundary', { count: 2, guarded: true }],
+    ['one at each level, in a boundary', { count: 1, guarded: true }],
+  ])(
+    'should fail the whole render for %s',
+    (_, props) => {
+      const started = performance.now();
+
+      expect(() =>
+        renderToStringSync(() => (
+          <main>
+            <More {...props} />
+          </main>
+        ))
+      ).toThrow('writes more portal content without end');
+      expect(performance.now() - started).toBeLessThan(5000);
+    },
+    10_000
+  );
 });

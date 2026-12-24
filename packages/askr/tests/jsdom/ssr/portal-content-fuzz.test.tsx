@@ -51,7 +51,10 @@ interface Plan {
  * Portal 0 is the default one. Content of a portal hosts only portals that rank
  * above it, so no content renders itself.
  */
-function plan(seed: number, options: { resolve: boolean }): Plan {
+function plan(
+  seed: number,
+  options: { resolve: boolean; all?: boolean }
+): Plan {
   const random = generator(seed);
   const portals = 1 + random(3);
   const rank = [0, 1, 2, 3].sort(() => random(3) - 1);
@@ -59,7 +62,7 @@ function plan(seed: number, options: { resolve: boolean }): Plan {
   let resolves = 0;
   let size = 0;
 
-  // Left out, as they fail without any nesting too: a named portal inside a
+  // With `all` nothing is left out. Otherwise these are, as they fail without any nesting too: a named portal inside a
   // Resolve, a host or a Resolve below the fold, two hosts of a portal in a
   // streamed page, and (below) an early click behind two footers.
 
@@ -87,7 +90,7 @@ function plan(seed: number, options: { resolve: boolean }): Plan {
       return { kind: 'element', tag, children };
     }
     if (pick <= 8 && nesting < 4) {
-      const portal = pending ? 0 : random(portals + 1);
+      const portal = pending && !options.all ? 0 : random(portals + 1);
       const children = list(
         depth + 1,
         Math.max(inside, rank[portal]!),
@@ -95,7 +98,7 @@ function plan(seed: number, options: { resolve: boolean }): Plan {
       );
       return { kind: 'write', portal, children };
     }
-    if (pick <= 10 && !pending && !footers) {
+    if (pick <= 10 && !pending && (options.all || !footers)) {
       const allowed = Array.from({ length: portals + 1 }, (_, i) => i).filter(
         (portal) => rank[portal]! > inside
       );
@@ -134,7 +137,10 @@ function plan(seed: number, options: { resolve: boolean }): Plan {
       root.splice(random(root.length + 1), 0, { kind: 'host', portal });
     }
   }
-  return { root: resolves ? single(root) : root, resolves };
+  return {
+    root: resolves && !options.all ? single(root) : root,
+    resolves,
+  };
 }
 
 /** Whether a footer holds a writer that holds a footer. */
@@ -318,7 +324,13 @@ function clientStates(spec: Plan, values: Values): string[] {
   return states;
 }
 
-type Mode = 'sync' | 'buffered' | 'streamed' | 'fold-scroll' | 'fold-click';
+type Mode =
+  | 'sync'
+  | 'buffered'
+  | 'streamed'
+  | 'streamed-all'
+  | 'fold-scroll'
+  | 'fold-click';
 
 async function serverHtml(
   spec: Plan,
@@ -336,7 +348,7 @@ async function serverHtml(
     )
   );
   const page = pageFor(spec, values, controls);
-  if (!spec.resolves && mode !== 'streamed') {
+  if (!spec.resolves && !mode.startsWith('streamed')) {
     return renderToStringSync(page as never);
   }
   const random = generator(seed + 1);
@@ -371,7 +383,10 @@ async function serverHtml(
 }
 
 async function check(seed: number, mode: Mode): Promise<void> {
-  const spec = plan(seed, { resolve: mode !== 'sync' });
+  // A stream leaves what content wrote for hydration to add, which may report
+  // it and rebuild: only what the page then shows and does is compared.
+  const all = mode === 'streamed-all';
+  const spec = plan(seed, { resolve: mode !== 'sync', all });
   const revived: Values = Array.from({ length: spec.resolves }, (_, id) =>
     reviveDeferredValue('fulfilled', `${id}`, undefined)
   );
@@ -432,18 +447,22 @@ async function check(seed: number, mode: Mode): Promise<void> {
     Element.prototype.getBoundingClientRect = rect;
   }
 
-  expect(mismatches, 'mismatches ' + JSON.stringify(mismatches)).toEqual([]);
+  if (!all) {
+    expect(mismatches, 'mismatches ' + JSON.stringify(mismatches)).toEqual([]);
+  }
   const got = visible(root);
   expect(got, 'hydrated').toBe(expected[0]);
   const after = [...root.querySelectorAll('input')];
-  expect(
-    inputs.filter((input) => !after.includes(input)).length,
-    'inputs replaced'
-  ).toBe(0);
-  inputs.forEach((input, index) =>
-    expect(input.value, 'typed value').toBe(`typed ${index}`)
-  );
-  if (focused) expect(document.activeElement, 'focus').toBe(focused);
+  if (!all) {
+    expect(
+      inputs.filter((input) => !after.includes(input)).length,
+      'inputs replaced'
+    ).toBe(0);
+    inputs.forEach((input, index) =>
+      expect(input.value, 'typed value').toBe(`typed ${index}`)
+    );
+    if (focused) expect(document.activeElement, 'focus').toBe(focused);
+  }
   if (early) {
     expect(controls.clicks, 'early click').toEqual([Number(early.dataset.id)]);
   }
@@ -466,6 +485,7 @@ describe.each<Mode>([
   'sync',
   'buffered',
   'streamed',
+  'streamed-all',
   'fold-scroll',
   'fold-click',
 ])('random portal pages, %s', (mode) => {

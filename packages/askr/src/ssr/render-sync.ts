@@ -87,7 +87,7 @@ import type { RouteAppRenderInput } from './route-render';
 import { StringSink } from './sink';
 import { BufferedSink, PortalSink, type SinkTarget } from './output-buffer';
 import { ReferenceAttributes } from './output-reference';
-import { capturePortalWrites, resolvePortals } from './output-portals';
+import { captureSlotWrites, resolvePortals } from './output-portals';
 import { hasHostBefore, setHostStandsBefore } from '../common/ssr-portals';
 import {
   dropCollectedData,
@@ -288,7 +288,7 @@ function renderProtected(
   renderFallback: (output: unknown) => void
 ): boolean {
   const { ctx, boundaries } = state();
-  const restorePortals = capturePortalWrites(ctx);
+  const restorePortals = captureSlotWrites(ctx);
   // Numbers and a reference: a boundary that succeeds allocates nothing here.
   const styles = ctx.ssrStyles.size;
   const deferred = ctx.deferredBoundaries.length;
@@ -1028,7 +1028,8 @@ function finalizeOutput(html: string, ctx: RenderContext): string {
       )
   );
   // Output that is to be rendered again is never written.
-  return render.boundaries.retry
+  if (resolved === null) render.boundaries.retry = true;
+  return resolved === null || render.boundaries.retry
     ? ''
     : render.referenceAttributes.resolve(resolved);
 }

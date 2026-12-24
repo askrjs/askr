@@ -15,6 +15,7 @@ import {
   countResourceVerificationSnapshots,
   dropResourceVerificationSnapshots,
 } from '../common/render-context';
+import { isEndlessPortalContent } from '../common/ssr-portals';
 import { ComponentInstance } from '../core/component/instance';
 import { Owner } from '../core/reactive/owner';
 import type { RenderContext } from './context';
@@ -127,6 +128,7 @@ export class ServerBoundaries {
 
   /** Hand `error` to `instance`, which reports it only once over all passes. */
   accept(instance: ComponentInstance, error: unknown): boolean {
+    if (isEndlessPortalContent(error)) return false;
     const place = this.placeOf(instance);
     this.caught.add(instance);
     this.labels.set(instance, `${place}f`);
@@ -142,6 +144,7 @@ export class ServerBoundaries {
    * of `owners` that has one not already showing its fallback.
    */
   capture(error: unknown, ...owners: Array<Owner | null>): boolean {
+    if (isEndlessPortalContent(error)) return false;
     for (const owner of owners) {
       for (let current = owner; current; current = current.parent) {
         if (

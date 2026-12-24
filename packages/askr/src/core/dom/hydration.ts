@@ -117,7 +117,11 @@ export class HydrationCursor {
     for (let i = 0, j = 0; again;) {
       while (i < this.deferred.length) this.deferred[i++]();
       again = false;
-      for (const settle of this.settling) again = settle() || again;
+      for (const settle of this.settling) {
+        again = settle() || again;
+        // A host it rendered has to render before another adds writers to it.
+        while (i < this.deferred.length) this.deferred[i++]();
+      }
       // Finishing may defer more, which comes first.
       if (!again && j < this.finishing.length) {
         this.finishing[j++]();
@@ -339,9 +343,14 @@ export class HydrationCursor {
   /**
    * Give writers their server nodes. In a range the server split, a writer
    * claims the part with its name, and a writer in a streamed patch the content
-   * of that name there. Returns the names taken from this range.
+   * of that name there, which goes to one host only. Returns the names taken
+   * from this range.
    */
-  assignParts(container: Node, writers: readonly PortalPart[]): Set<object> {
+  assignParts(
+    container: Node,
+    writers: readonly PortalPart[],
+    host: object
+  ): Set<object> {
     const split = this.split;
     const assigned = new Map<number, HydrationCursor>();
     const taken = new Set<object>();
@@ -368,7 +377,12 @@ export class HydrationCursor {
       const { agree, content } = (index ??= indexWriters(root));
       const own = agree || !key ? named.get(key)?.shift() : undefined;
       if (own) taken.add(own);
-      const from = streamed && agree ? content.get(key) : undefined;
+      let from = streamed && agree ? content.get(key) : undefined;
+      // Two hosts must not adopt, and so move between them, the same nodes.
+      if (!own && from && (partHosts.get(from) ?? host) !== host) {
+        from = undefined;
+      }
+      if (from) partHosts.set(from, host);
       const part = own ?? (from && patchPart(from, this.options.reported));
       assigned.set(
         id,
@@ -909,6 +923,9 @@ function indexWriters(root: Node) {
     !(named && unmarkedWriters.has(root));
   return { waiting, content, agree, writing, inContent };
 }
+
+/** The host that took the content of each writer of a streamed patch. */
+const partHosts = new WeakMap<Node, object>();
 
 const writersByHydration = new WeakMap<
   HydrationOptions,

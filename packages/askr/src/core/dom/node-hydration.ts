@@ -266,7 +266,7 @@ export function deferComponentHydration(
   let taken = new Set<object>();
   const render = () => {
     const cursor = range ?? outer.claimingNothing(container);
-    taken = cursor.assignParts(container, writers());
+    taken = cursor.assignParts(container, writers(), instance);
     const previous = replaying;
     const mark = ctx.pass.mark();
     replaying = instance;
@@ -287,6 +287,9 @@ export function deferComponentHydration(
   const hydrate = (): void => {
     if (instance.disposed) return;
     render();
+    // A host with nothing yet takes its turn again, before the queue's later
+    // renders add more writers: with one, the server content is that writer's.
+    if (!node.children.length) outer.deferred.push(() => void adoptAdded());
     // Portal content that hydrates from here on may still write here.
     outer.settling.push(() => adoptAdded());
     outer.finishing.push(keepWaiting);
@@ -295,8 +298,13 @@ export function deferComponentHydration(
     if (instance.disposed) return;
     range = take();
     // Without a server range, the automatic host may have to yield to an
-    // explicit one that portal content has yet to render.
-    if (!range && defaultHost) outer.finishing.push(hydrate);
+    // explicit one that portal content has yet to render. A writer in a
+    // streamed patch finds its content there, in its turn.
+    const patched = () =>
+      writers().some(
+        ({ anchor }) => !!anchor && portalKey(anchor).includes('/')
+      );
+    if (!range && defaultHost && !patched()) outer.finishing.push(hydrate);
     else hydrate();
   });
 
@@ -339,7 +347,7 @@ export function deferComponentHydration(
       return true;
     }
     const cursor = range ?? outer.claimingNothing(container);
-    taken = cursor.assignParts(container, writers());
+    taken = cursor.assignParts(container, writers(), instance);
     const inner = { ...ctx, hydrate: { cursor, container } };
     const previous = replaying;
     replaying = instance;

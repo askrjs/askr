@@ -7,6 +7,7 @@ import {
 } from '../common/portal';
 import {
   atPortalPosition,
+  capturePortalWrites,
   portalHostPosition,
   nestedWritePosition,
   type SSRPortalPosition,
@@ -19,14 +20,11 @@ import type {
 import type { Owner } from '../core/reactive/owner';
 import type { RenderContext } from './context';
 
-export function capturePortalWrites(ctx: RenderContext): () => void {
-  const saved = new Map<object, Map<unknown, SSRPortalWrite>>();
-  for (const [key, slot] of ctx.ssrPortals.slots) {
-    saved.set(key, new Map(slot.writers));
-  }
+/** Take back the portal writes of a boundary subtree that failed. */
+export function captureSlotWrites(ctx: RenderContext): () => void {
+  const restore = capturePortalWrites(ctx);
   return () => {
-    for (const [key, slot] of ctx.ssrPortals.slots) {
-      slot.writers = new Map(saved.get(key) ?? []);
+    for (const slot of restore()) {
       const ordered = [...slot.writers.values()].sort((left, right) =>
         comparePortalWriterOrder(
           left.owner as Owner | null,
@@ -43,35 +41,8 @@ export function capturePortalWrites(ctx: RenderContext): () => void {
   };
 }
 
-/**
- * How deep, and how often in one render, portal content may write portal
- * content. Both are far past a page that ends: the browser stops a portal whose
- * host updates more than 50 times in one update.
- */
-const MAX_CONTENT_DEPTH = 1000;
-const MAX_CONTENT_WRITES = 100_000;
-
-const PORTAL_DEPTH_MESSAGE = `[Askr] Portal content writes more portal content without end: it went past ${MAX_CONTENT_DEPTH} levels or ${MAX_CONTENT_WRITES} writes.`;
-
 const HOST_PREFIX = '<!--askr-portal:';
 const HOST_TOKENS = /<!--askr-portal:\d+-->/g;
-
-const depths = new WeakMap<SSRPortalPosition, number>();
-
-/** How many writes of portal content led to the write at `position`. */
-function contentDepth(position: SSRPortalPosition): number {
-  let depth = depths.get(position);
-  if (depth === undefined) {
-    depth = 0;
-    for (const item of position) {
-      if (typeof item !== 'number') {
-        depth = Math.max(depth, contentDepth(item) + 1);
-      }
-    }
-    depths.set(position, depth);
-  }
-  return depth;
-}
 
 /**
  * What each pair of positions came to. Positions hold the positions of the
@@ -121,6 +92,23 @@ function compareWrites(left: SSRPortalWrite, right: SSRPortalWrite): number {
   return comparePositions(a ?? [left.order], b ?? [right.order]);
 }
 
+/**
+ * Renders that stream and whose portal content writes portal content. A stream
+ * fills its hosts in parts, which hydration can only take when each host is
+ * filled once, so what content writes to a filled host is left for hydration to
+ * add.
+ */
+const fillOnce = new WeakSet<RenderContext>();
+
+function compareOwners(left: SSRPortalWrite, right: SSRPortalWrite): number {
+  return comparePortalWriterOrder(
+    left.owner as Owner | null,
+    right.owner as Owner | null,
+    left.order,
+    right.order
+  );
+}
+
 /** A host that stands in the output. */
 interface HostOutput {
   /**
@@ -133,16 +121,24 @@ interface HostOutput {
   readonly content: Map<SSRPortalWrite, string>;
   /** It shows its own portal's content, which is a failure. */
   cycle?: boolean;
+  /**
+   * What was so when it was first rendered, which is what a stream goes by:
+   * boundaries that later content holds are not known to it.
+   */
+  filled?: { split: boolean; used: boolean };
 }
 
-/** Replace portal host tokens with their portal's final content. */
+/**
+ * Replace portal host tokens with their portal's final content, or return null
+ * to have the tree rendered again.
+ */
 export function resolvePortals(
   html: string,
   ctx: RenderContext,
   renderWrite: (write: SSRPortalWrite, hostToken: string) => string,
   /** Hand a failure to a boundary of a writer; false when none takes it. */
   capture: (error: Error, writers: unknown[], hostToken: string) => boolean
-): string {
+): string | null {
   const outputs = new Map<string, HostOutput>();
   const place = (
     markup: string,
@@ -160,6 +156,8 @@ export function resolvePortals(
   };
 
   let nestedWrites = 0;
+  const once = fillOnce.has(ctx);
+  const sortWrites = once ? compareOwners : compareWrites;
 
   // Render what each host shows that has not been rendered yet. Content may
   // write to any portal, also one whose hosts are done, and may render hosts.
@@ -167,18 +165,24 @@ export function resolvePortals(
     let rendered = false;
     for (const slot of ctx.ssrPortals.slots.values()) {
       for (const host of slot.hosts) {
-        if (host.automatic !== automatic) continue;
+        if (!once && host.automatic !== automatic) continue;
         // A host that a boundary fallback discarded shows nothing, so nothing
         // renders for it; an explicit one still counts as the host.
         const output = outputs.get(host.token);
-        if (!output || output.cycle) continue;
-        if (automatic && slot.hosts.some((other) => !other.automatic)) continue;
+        if (!output || output.cycle || (once && output.filled)) continue;
+        if (host.automatic && slot.hosts.some((other) => !other.automatic)) {
+          continue;
+        }
         // It would show the content that rendered it, which renders it again.
         if (output.slots?.has(slot)) {
           output.cycle = rendered = true;
           fail(PORTAL_CYCLE_MESSAGE, output.writers!, host.token);
           continue;
         }
+        output.filled ??= {
+          split: slot.writers.size > 1 || ctx.deferredBoundaries.length > 0,
+          used: slot.hasValue,
+        };
         const pending: SSRPortalWrite[] = [];
         for (const write of slot.writers.values()) {
           if (!output.content.has(write)) pending.push(write);
@@ -186,21 +190,13 @@ export function resolvePortals(
         if (!pending.length) continue;
         rendered = true;
         const around = new Set(output.slots).add(slot);
-        for (const write of pending.sort(compareWrites)) {
+        for (const write of pending.sort(sortWrites)) {
           const writers = (): unknown[] => [
             write.owner,
             ...(output.writers ?? []),
           ];
           const nested = nestedWritePosition(write);
-          if (
-            nested &&
-            (contentDepth(nested) >= MAX_CONTENT_DEPTH ||
-              ++nestedWrites > MAX_CONTENT_WRITES)
-          ) {
-            output.content.set(write, '');
-            fail(PORTAL_DEPTH_MESSAGE, writers(), host.token);
-            continue;
-          }
+          if (nested) nestedWrites++;
           // Made only for content that writes or renders a host.
           let position: SSRPortalPosition | undefined;
           const markup = atPortalPosition(
@@ -221,6 +217,11 @@ export function resolvePortals(
   };
   // An automatic host yields to an explicit one, which content may render.
   while (renderPending(false) || renderPending(true));
+  const streams = ctx.patch !== undefined || ctx.deferredBoundaries.length > 0;
+  if (!once && streams && nestedWrites > 0) {
+    fillOnce.add(ctx);
+    return null;
+  }
 
   // The writers that a host tells apart.
   const labelled = new Set<string>();
@@ -244,13 +245,21 @@ export function resolvePortals(
       const patch = host.automatic && ctx.patch !== undefined;
       // With several writers, or streamed boundaries that may still add some,
       // the range names where each writer's content starts.
+      const { filled } = output;
+      const shown = [...(once ? output.content.keys() : slot.writers.values())];
       const split =
-        !patch && (slot.writers.size > 1 || ctx.deferredBoundaries.length > 0);
+        !patch &&
+        (streams && filled
+          ? filled.split
+          : shown.length > 1 || ctx.deferredBoundaries.length > 0);
+      // Content rendered after a filled host may have rendered an explicit one.
       const active =
-        !host.automatic || slot.hosts.every((other) => other.automatic);
+        !host.automatic ||
+        (once && !!filled) ||
+        slot.hosts.every((other) => other.automatic);
       const content = active
-        ? [...slot.writers.values()]
-            .sort(compareWrites)
+        ? shown
+            .sort(sortWrites)
             .map((write) => {
               const inner = fill(output.content.get(write) ?? '');
               if (!patch && !split) return inner;
@@ -266,7 +275,7 @@ export function resolvePortals(
       // An unused automatic host renders nothing; a used one whose content is
       // empty keeps its token as the hydration anchor.
       if (!host.automatic) return range;
-      if (!active || !slot.hasValue) return '';
+      if (!active || !(once ? filled?.used : slot.hasValue)) return '';
       return content === '' ? token : range;
     });
   const resolved = fill(html);
@@ -281,7 +290,7 @@ export function resolvePortals(
   // finds what content wrote by the writers' places.
   const marked =
     ctx.patch !== undefined ||
-    (nestedWrites > 0 && (labelled.size > 0 || portalWriter())) ||
+    (!once && nestedWrites > 0 && (labelled.size > 0 || portalWriter())) ||
     [...labelled].some(isNamedKey);
   return resolved.replace(SSR_PORTAL_WRITER_TOKEN, (_, key: string) =>
     marked ? createSSRPortalAnchorToken(key) : ''
