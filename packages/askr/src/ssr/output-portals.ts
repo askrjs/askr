@@ -270,12 +270,18 @@ export function resolvePortals(
       return content === '' ? token : range;
     });
   const resolved = fill(html);
+  const portalWriter = (): boolean =>
+    [...ctx.ssrPortals.slots.values()].some((slot) =>
+      [...slot.writers.values()].some(
+        (write) => !!write.key && !isNamedKey(write.key)
+      )
+    );
   // Once one is told apart, hydration counts them all. A streamed patch cannot
   // see the host, which was split to wait for it. Below the fold, hydration
   // finds what content wrote by the writers' places.
   const marked =
     ctx.patch !== undefined ||
-    (nestedWrites > 0 && labelled.size > 0) ||
+    (nestedWrites > 0 && (labelled.size > 0 || portalWriter())) ||
     [...labelled].some(isNamedKey);
   return resolved.replace(SSR_PORTAL_WRITER_TOKEN, (_, key: string) =>
     marked ? createSSRPortalAnchorToken(key) : ''

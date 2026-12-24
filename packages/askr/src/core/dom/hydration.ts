@@ -759,13 +759,13 @@ function indexWriters(root: Node) {
     } else if (isSSRPortalWriterAnchor(node)) {
       const key = portalKey(node);
       named ||= isNamedKey(key);
+      for (const writer of ranges) writing.add(writer);
       // One that is not activated yet will take its own.
       if (node.parentElement?.closest('[data-skip-hydrate]')) {
         waiting.set(key, node);
       } else if (ranges.length) {
         // In a range stands portal content, whose writers may be yet to come.
         nested.push([key, [...ranges]]);
-        for (const writer of ranges) writing.add(writer);
       } else unclaimed ||= !claimedAnchors.has(node);
     }
   }

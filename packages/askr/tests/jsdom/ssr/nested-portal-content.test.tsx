@@ -783,6 +783,26 @@ describe('portal content below the fold that writes to a portal', () => {
         </main>
       ),
     ],
+    [
+      'a writer below the fold in content that waits in turn',
+      () => (
+        <main>
+          <footer>
+            <Named.render>
+              <footer>
+                <Other.render>
+                  <Other.render>
+                    <input />
+                  </Other.render>
+                </Other.render>
+              </footer>
+            </Named.render>
+          </footer>
+          <Named />
+          <Other />
+        </main>
+      ),
+    ],
   ])('should adopt %s', async (_, page) => {
     container.innerHTML = renderToStringSync(page as never);
     await keepsInputs(() => hydrateBelowFold(page));
