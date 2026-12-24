@@ -343,6 +343,38 @@ export async function planProviderAuth(
         );
       await append(relative, mark + transform(expected));
     };
+    // Versions move with CLI releases and dependency updates, so the manifest is
+    // edited in place. Only the scripts that are replaced must be the starter's.
+    const wireManifest = async (current: string | null, starter: string) => {
+      const mark = byteOrderMark(current);
+      const manifest: unknown = current === null ? null : JSON.parse(current.slice(mark.length));
+      if (
+        !object(manifest) ||
+        !object(manifest.dependencies) ||
+        typeof manifest.dependencies["@askrjs/askr"] !== "string"
+      )
+        throw new Error(
+          "Cannot wire auth into package.json: expected @askrjs/askr in dependencies. Nothing was written.",
+        );
+      const dependencies = manifest.dependencies;
+      const range = dependencies["@askrjs/askr"];
+      for (const name of ["@askrjs/auth", "@askrjs/node", "@askrjs/server"])
+        dependencies[name] ??= range;
+      const scripts = object(manifest.scripts) ? manifest.scripts : {};
+      const starterScripts = JSON.parse(starter).scripts;
+      for (const [name, command] of [
+        ["build", "vp build && vp build --ssr server.ts --outDir dist/server"],
+        ["preview", "node dist/server/server.js"],
+      ]) {
+        if (![undefined, command, starterScripts[name]].includes(scripts[name] as string))
+          throw new Error(
+            `Cannot wire auth into package.json: its "${name}" script was changed and would be replaced with "${command}". Restore the starter's script or wire auth by hand. Nothing was written.`,
+          );
+        scripts[name] = command;
+      }
+      manifest.scripts = scripts;
+      await append("package.json", `${mark}${JSON.stringify(manifest, null, 2)}\n`);
+    };
     const routeFile =
       template === "spa"
         ? "src/pages/_routes.tsx"
@@ -545,18 +577,7 @@ export async function planProviderAuth(
       config.compilerOptions.types.push("node");
       return `${JSON.stringify(config, null, 2)}\n`;
     });
-    await replace("package.json", (content) => {
-      const manifest = JSON.parse(content);
-      const range = manifest.dependencies["@askrjs/askr"];
-      Object.assign(manifest.dependencies, {
-        "@askrjs/auth": range,
-        "@askrjs/node": range,
-        "@askrjs/server": range,
-      });
-      manifest.scripts.build = "vp build && vp build --ssr server.ts --outDir dist/server";
-      manifest.scripts.preview = "node dist/server/server.js";
-      return `${JSON.stringify(manifest, null, 2)}\n`;
-    });
+    await wireManifest(await readOwned(root, "package.json"), await original("package.json"));
   }
   const environmentFile = ".env.example";
   const environment = (await readOwned(root, environmentFile)) ?? "";

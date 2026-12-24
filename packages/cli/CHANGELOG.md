@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr ssg` refuses a full build into a generated site that holds a `.git`. It
   replaced the directory and deleted the repository. Build into a separate
   directory, or pass `--incremental`.
+- `askr add auth` no longer refuses a project whose dependency versions in
+  `package.json` differ from the starter's, and keeps them. It still refuses a
+  changed `build` or `preview` script.
 
 ## [0.8.0] - 2026-12-23
 

@@ -28,6 +28,13 @@ StartKit gain the existing Askr server development/build pipeline. SSG cannot
 own request-time sessions; use a server-backed starter instead. Unrecognized or
 ambiguous application wiring is rejected with a corrective message.
 
+The source files that the command rewrites must still be the ones this CLI's
+starter contains. `package.json` is edited in place instead, so the project may
+use other versions and add its own dependencies and scripts. The command keeps
+the range of an auth, Node or server package that is already listed, adds a
+missing one with the range of `@askrjs/askr`, and refuses if the `build` or
+`preview` script that it replaces was changed.
+
 ## Server environment
 
 The generator writes blank variable names to `.env.example`. It never reads

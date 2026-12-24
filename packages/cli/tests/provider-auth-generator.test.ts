@@ -477,3 +477,64 @@ test("adds auth to starter files that have a byte-order mark, and keeps it", asy
     );
   }
 });
+
+async function editManifest(root: string, edit: (manifest: any) => void): Promise<void> {
+  const file = path.join(root, "package.json");
+  const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+  edit(manifest);
+  await fs.writeFile(file, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+const addGoogle = ["auth", "google", "--origin", "https://app.example", "--cwd"];
+
+test.each(["ssr", "full-stack", "spa", "startkit"])(
+  "adds auth to a %s project whose versions differ from this starter's, and keeps them",
+  async (template) => {
+    const root = await scaffold(template);
+    await editManifest(root, (manifest) => {
+      manifest.dependencies["@askrjs/askr"] = "^0.8.3";
+      manifest.dependencies["@askrjs/themes"] = "0.7.1";
+      manifest.dependencies.zod = "^4.0.0";
+      manifest.devDependencies["vite-plus"] = "1.9.0";
+      manifest.scripts.lint = "vp lint";
+      delete manifest.packageManager;
+    });
+    const output = capture();
+    expect(await runAddCli([...addGoogle, root], output.io)).toBe(0);
+    expect(output.errors).toEqual([]);
+    const manifest = JSON.parse((await contents(root))["package.json"]);
+    expect(manifest.dependencies).toMatchObject({
+      "@askrjs/askr": "^0.8.3",
+      "@askrjs/themes": "0.7.1",
+      zod: "^4.0.0",
+    });
+    for (const name of ["@askrjs/auth", "@askrjs/node", "@askrjs/server"])
+      expect(manifest.dependencies[name], name).toEqual(expect.any(String));
+    expect(manifest.devDependencies["vite-plus"]).toBe("1.9.0");
+    expect(manifest.scripts.lint).toBe("vp lint");
+    expect(manifest.scripts.preview).toBe("node dist/server/server.js");
+  },
+);
+
+test("keeps the range of an auth package that the project already depends on", async () => {
+  const root = await scaffold("startkit");
+  await editManifest(root, (manifest) => {
+    manifest.dependencies["@askrjs/auth"] = "0.8.2";
+  });
+  expect(await runAddCli([...addGoogle, root], capture().io)).toBe(0);
+  const manifest = JSON.parse((await contents(root))["package.json"]);
+  expect(manifest.dependencies["@askrjs/auth"]).toBe("0.8.2");
+});
+
+test.each(["build", "preview"])("refuses to replace a custom %s script", async (script) => {
+  const root = await scaffold("spa");
+  await editManifest(root, (manifest) => {
+    manifest.scripts[script] = "node my-own.js";
+  });
+  const before = await contents(root);
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(1);
+  expect(output.errors.join("\n")).toContain("package.json");
+  expect(output.errors.join("\n")).toContain(script);
+  expect(await contents(root)).toEqual(before);
+});
