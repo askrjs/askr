@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 import { cdp, server } from 'vite-plus/test/browser';
 import { state } from '@askrjs/askr';
+import { debounceEvent } from '@askrjs/askr/fx';
 import { hydrateSPA } from '@askrjs/askr/boot';
 import { renderToStringSync } from '@askrjs/askr/ssr';
 import type { JSXElement } from '@askrjs/askr/jsx-runtime';
@@ -25,31 +26,33 @@ async function serve(
   Tag: 'input' | 'textarea',
   controlled: boolean,
   when: When,
-  uppercase = false
+  handler: 'field' | 'uppercasing parent' | 'debounced' = 'field'
 ) {
   const seen = { state: '', handled: '', set: (_next: string) => {} };
   const page = (): JSXElement => {
     const value = state('');
     seen.state = value();
     seen.set = (next) => value.set(next);
+    const hear = (event: Event) => {
+      seen.handled = (event.target as Field).value;
+      value.set(seen.handled);
+    };
     return (
       <main>
         {when === 'deferBelowFold' ? <div style="height:3000px" /> : null}
         <section
           onInput={(event: Event) => {
-            if (!uppercase) return;
+            if (handler !== 'uppercasing parent') return;
             value.set((event.target as Field).value.toUpperCase());
           }}
         >
           <Tag
             {...(controlled ? { value: value() } : {})}
-            {...(uppercase
+            {...(handler === 'uppercasing parent'
               ? {}
               : {
-                  onInput: (event: Event) => {
-                    seen.handled = (event.target as Field).value;
-                    value.set(seen.handled);
-                  },
+                  onInput:
+                    handler === 'debounced' ? debounceEvent(30, hear) : hear,
                 })}
           />
           <output>{value()}</output>
@@ -175,7 +178,7 @@ describe.runIf(server.browser === 'chromium')('an input method', () => {
   test.each(['deferUntilIdle', 'deferBelowFold'] as const)(
     'a value the state changed while composing is shown afterwards, with %s',
     async (when) => {
-      const page = await serve('input', true, when, true);
+      const page = await serve('input', true, when, 'uppercasing parent');
 
       await compose('x');
       await page.finish();
@@ -184,6 +187,22 @@ describe.runIf(server.browser === 'chromium')('an input method', () => {
 
       expect(page.seen.state).toBe('XY');
       expect(page.field.value).toBe('XY');
+    }
+  );
+
+  test.each(['deferUntilIdle', 'deferBelowFold'] as const)(
+    'text composed after a debounced handler ran is kept, with %s',
+    async (when) => {
+      const page = await serve('input', true, when, 'debounced');
+
+      await compose('ab');
+      await page.finish();
+      await vi.waitFor(() => expect(page.seen.state).toBe('ab'));
+      await compose('abcd');
+      await commit('abcd');
+
+      await vi.waitFor(() => expect(page.seen.state).toBe('abcd'));
+      expect(page.field.value).toBe('abcd');
     }
   );
 
