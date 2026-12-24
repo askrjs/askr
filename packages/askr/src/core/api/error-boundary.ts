@@ -49,7 +49,7 @@ const recoveryHolds = new WeakMap<Owner, Set<() => void>>();
 const discarded = new WeakMap<Owner, Set<() => void>>();
 
 /**
- * Call `caught`, once, if one of `boundaries` catches the error that is
+ * Call `caught`, once for each catch that stands, if one of `boundaries` catches the error that is
  * discarding the current render. It does so before this task ends.
  */
 export function onCaughtDiscard(
@@ -60,6 +60,11 @@ export function onCaughtDiscard(
   const once = () => {
     if (done) return;
     done = true;
+    // A fallback that throws takes its catch back; the next boundary out has
+    // to hear.
+    recordUndo(() => {
+      done = false;
+    });
     caught();
   };
   for (const boundary of boundaries) {

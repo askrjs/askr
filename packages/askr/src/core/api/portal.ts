@@ -11,14 +11,14 @@
  */
 
 import { ELEMENT_TYPE, Fragment, type JSXElement } from '../../common/jsx';
-import { recordUndo } from '../component/journal';
+import { currentUpdate, recordUndo } from '../component/journal';
 import {
-  ComponentInstance,
   getRenderHost,
   requireInstance,
+  type ComponentInstance,
 } from '../component/instance';
 import { Owner, getOwner } from '../reactive/owner';
-import { Signal } from '../reactive/graph';
+import { Signal, type Computation } from '../reactive/graph';
 import { OWNED_TYPE } from '../view/children';
 import { currentComponent, hookSlot } from './hooks';
 import { relayErrors } from '../component/errors';
@@ -167,25 +167,24 @@ function PortalLayer(props: {
 
 /**
  * Channels whose content failed with no boundary of its writer to take it, each
- * with the mounted components above the hosts it failed in.
+ * with the updates that were placing a host it failed in.
  */
-const failedChannels = new WeakMap<PortalChannel, Set<ComponentInstance>>();
+const failedChannels = new WeakMap<PortalChannel, Set<WeakRef<Computation>>>();
 
 /**
- * A host that failed to mount was discarded with the render that placed it, so
- * one of the mounted components above it has to render again. Which one is not
- * known here.
+ * A host that failed to mount was discarded with the update that placed it, so
+ * that update has to run again.
  */
 function noteFailure(
   channel: PortalChannel,
   host: ComponentInstance | null
 ): void {
-  let above = failedChannels.get(channel);
-  if (!above) failedChannels.set(channel, (above = new Set()));
+  let updates = failedChannels.get(channel);
+  if (!updates) failedChannels.set(channel, (updates = new Set()));
   if (!host || host.mounted) return;
-  for (let owner = host.parent; owner; owner = owner.parent) {
-    if (owner instanceof ComponentInstance && owner.mounted) above.add(owner);
-  }
+  const update = currentUpdate();
+  // Weakly: the component that ran it may be removed before the next write.
+  if (update) updates.add(new WeakRef(update));
 }
 
 /** A host inside its own portal's content would render that content again. */
@@ -289,12 +288,17 @@ function writeContent(
  * automatic host then reads only the count of explicit hosts.
  */
 function wakeHosts(channel: PortalChannel): void {
-  const above = failedChannels.get(channel);
-  if (!above) return;
+  const updates = failedChannels.get(channel);
+  if (!updates) return;
   failedChannels.delete(channel);
   channel.explicitHosts.write(channel.explicitHosts.peek(), true);
   channel.writes.write(channel.writes.peek(), true);
-  for (const owner of above) owner.computation.invalidate();
+  for (const reference of updates) {
+    const update = reference.deref();
+    // The discard can leave it marked stale, and then it is not queued again.
+    update?.deferRetry();
+    update?.invalidate();
+  }
 }
 
 const reorderers = new WeakMap<PortalChannel, () => void>();
@@ -519,11 +523,6 @@ export function DefaultPortal(props?: {
     );
     const release = () =>
       channel.explicitHosts.write(channel.explicitHosts.peek() - 1);
-    // A host that a boundary fallback discarded keeps the content off the
-    // automatic host until the boundary recovers.
-    const hold = () => {
-      if (!holdUntilBoundaryRecovers(boundaries, release)) release();
-    };
     recordUndo(() => {
       counted = false;
       explicitHosts.delete(instance);
@@ -531,13 +530,23 @@ export function DefaultPortal(props?: {
       // A host that failed to mount is undone before its boundary catches.
       onCaughtDiscard(boundaries, () => {
         channel.explicitHosts.write(channel.explicitHosts.peek() + 1);
-        hold();
+        // An error outside the boundary can still discard its catch.
+        let held = true;
+        const drop = () => {
+          if (!held) return;
+          held = false;
+          release();
+        };
+        recordUndo(drop);
+        if (!holdUntilBoundaryRecovers(boundaries, drop)) drop();
       });
     });
     instance.onCleanup(() => {
       if (!counted) return;
       counted = false;
-      hold();
+      // A host that a boundary fallback discarded keeps the content off the
+      // automatic host until the boundary recovers.
+      if (!holdUntilBoundaryRecovers(boundaries, release)) release();
     });
   }
   if (deferWhileHydrating(channel, true)) return null;

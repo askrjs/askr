@@ -123,6 +123,135 @@ describe('portal content that fails as its host mounts', () => {
     }
   );
 
+  it('should keep the content when an error outside discards the catch', () => {
+    let host!: Cell<boolean>;
+    let label!: Cell<string>;
+    const Writer = () => {
+      label = state('content');
+      return (
+        <Portal>
+          <b>{label()}</b>
+        </Portal>
+      );
+    };
+    function Bomb(): never {
+      throw new Error('boom');
+    }
+    mount(() => {
+      host = state(false);
+      return (
+        <div>
+          <ErrorBoundary fallback={<u>failed</u>}>
+            {host() ? <DefaultPortal /> : null}
+            {host() ? <Bomb /> : null}
+          </ErrorBoundary>
+          {host() ? <Bomb /> : null}
+          <Writer />
+        </div>
+      );
+    });
+
+    expect(() => change(() => host.set(true))).toThrow('boom');
+    expect(container.textContent).toBe('content');
+
+    change(() => label.set('next'));
+    expect(container.textContent).toBe('next');
+    change(() => host.set(false));
+    expect(container.textContent).toBe('next');
+  });
+
+  it('should show only the outer fallback when the inner one fails too', () => {
+    let host!: Cell<boolean>;
+    function Bomb(): never {
+      throw new Error('boom');
+    }
+    mount(() => {
+      host = state(false);
+      return (
+        <div>
+          {host() ? (
+            <ErrorBoundary fallback={<u>outer</u>}>
+              <ErrorBoundary fallback={<Bomb />}>
+                <DefaultPortal />
+                <Bomb />
+              </ErrorBoundary>
+            </ErrorBoundary>
+          ) : null}
+          <Portal>
+            <b>content</b>
+          </Portal>
+        </div>
+      );
+    });
+
+    change(() => host.set(true));
+
+    expect(container.textContent).toBe('outer');
+  });
+
+  it.each(['a component', 'a function child'])(
+    'should report once for each write to a host that %s deep down places',
+    (by) => {
+      const Layer = definePortal();
+      let host!: Cell<boolean>;
+      let label!: Cell<string>;
+      let renders = 0;
+      function Failing(): never {
+        throw new Error('boom');
+      }
+      const Writer = () => {
+        label = state('a');
+        return Layer.render({
+          children: (
+            <>
+              {label()}
+              {label() === 'good' ? <b>content</b> : <Failing />}
+            </>
+          ),
+        });
+      };
+      const Placer = () => {
+        renders++;
+        host = state(false);
+        return by === 'a component' ? (
+          <div>{host() ? <Layer /> : null}</div>
+        ) : (
+          <div>{() => (host() ? <Layer /> : null)}</div>
+        );
+      };
+      const Deep = (props: { levels: number }): unknown => {
+        renders++;
+        return props.levels ? <Deep levels={props.levels - 1} /> : <Placer />;
+      };
+      mount(() => (
+        <main>
+          <Deep levels={12} />
+          <Writer />
+        </main>
+      ));
+      const errors = (run: () => void): number => {
+        try {
+          change(run);
+        } catch (error) {
+          return (error as AggregateError).errors?.length ?? 1;
+        }
+        return 0;
+      };
+      expect(errors(() => host.set(true))).toBeGreaterThan(0);
+      const before = renders;
+
+      for (const next of ['b', 'c']) {
+        const reported = errors(() => label.set(next));
+        if (by === 'a component') expect(reported).toBeLessThanOrEqual(1);
+      }
+      // Only the component whose update failed runs again, not those above.
+      expect(renders - before).toBeLessThanOrEqual(2);
+
+      errors(() => label.set('good'));
+      expect(container.textContent).toContain('content');
+    }
+  );
+
   it('should give one boundary both failures of writers into a nested portal', () => {
     const Outer = definePortal();
     const Inner = definePortal();
