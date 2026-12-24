@@ -58,6 +58,8 @@ export async function presetFixture(
     responseScopes?: (requested: string) => unknown;
     issueRefreshToken?: boolean;
     store?: ProviderSessionStore;
+    /** Answer a revocation of an already used refresh token with 200, as RFC 7009 asks. */
+    acceptsSpentTokens?: boolean;
   },
 ) {
   let now = 1_800_000_000_000;
@@ -75,6 +77,19 @@ export async function presetFixture(
     { nonce: string; challenge: string; scopes: string; resource: string }
   >();
   const refreshTokens = new Set<string>();
+  const spentTokens = new Set<string>();
+  let refreshGate: Promise<void> | undefined;
+  let revocationGate: Promise<void> | undefined;
+  let revocationStatus = 200;
+  const releases: (() => void)[] = [];
+  const gate = () => {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    releases.push(release);
+    return { promise, release };
+  };
   const origins = new Set(
     [
       provider.issuer,
@@ -144,8 +159,12 @@ export async function presetFixture(
       }
       if (url.href === options.revocation) {
         assert.equal(fields.get("token_type_hint"), "refresh_token");
-        assert.ok(refreshTokens.delete(fields.get("token")!));
-        response.statusCode = 200;
+        const token = fields.get("token")!;
+        assert.ok(
+          refreshTokens.delete(token) || (options.acceptsSpentTokens && spentTokens.has(token)),
+        );
+        await revocationGate;
+        response.statusCode = revocationStatus;
         response.end();
         return;
       }
@@ -153,8 +172,11 @@ export async function presetFixture(
         if (fields.get("grant_type") === "refresh_token") {
           refreshes++;
           assert.ok(refreshTokens.delete(fields.get("refresh_token")!));
+          spentTokens.add(fields.get("refresh_token")!);
           const rotated = `ROTATED_${refreshes}`;
           refreshTokens.add(rotated);
+          // The provider has rotated by now, whether or not the answer is ever read.
+          await refreshGate;
           return json({
             access_token: `RENEWED_${refreshes}`,
             refresh_token: rotated,
@@ -212,6 +234,7 @@ export async function presetFixture(
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanup.push(async () => {
+    for (const release of releases) release();
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );
@@ -219,6 +242,7 @@ export async function presetFixture(
   });
   const address = server.address();
   assert.ok(address && typeof address !== "string");
+  const refreshSignals: AbortSignal[] = [];
   const providerFetch: typeof fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     assert.ok(
@@ -227,20 +251,25 @@ export async function presetFixture(
     );
     const headers = new Headers(init?.headers);
     headers.set("x-test-provider-url", url.href);
+    if (String(init?.body).includes("grant_type=refresh_token")) refreshSignals.push(init!.signal!);
     return fetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, {
       ...init,
       headers,
     });
   };
-  const engine = createProviderSession({
-    origin: appOrigin,
-    providers: [provider],
-    session: { secrets: [key], store: options.store },
-    postLogoutRedirects: ["/", "/signed-out"],
-    fetch: providerFetch,
-    clock: () => now,
-  });
-  cleanup.push(() => engine.close());
+  const makeEngine = () => {
+    const engine = createProviderSession({
+      origin: appOrigin,
+      providers: [provider],
+      session: { secrets: [key], store: options.store },
+      postLogoutRedirects: ["/", "/signed-out"],
+      fetch: providerFetch,
+      clock: () => now,
+    });
+    cleanup.push(() => engine.close());
+    return engine;
+  };
+  const engine = makeEngine();
   function appRequest(cookie: string, path = "/private") {
     return new Request(`${appOrigin}${path}`, { headers: { cookie } });
   }
@@ -280,6 +309,7 @@ export async function presetFixture(
     provider,
     engine,
     requests,
+    refreshSignals,
     appRequest,
     start,
     complete,
@@ -290,6 +320,27 @@ export async function presetFixture(
       const request = appRequest(cookie, "/auth/logout");
       const response = await engine.finalize(request, await engine.logout(request, options));
       return { response, cookie: responseCookies(response, cookie) };
+    },
+    /** A second server process sharing the same store. */
+    sibling() {
+      assert.ok(options.store, "sibling engines require the explicitly shared store");
+      return makeEngine();
+    },
+    holdRefresh() {
+      const held = gate();
+      refreshGate = held.promise;
+      return held.release;
+    },
+    holdRevocation() {
+      revocationGate = gate().promise;
+    },
+    setRevocationStatus(value: number) {
+      revocationStatus = value;
+    },
+    revoked() {
+      return requests
+        .filter((request) => request.url === options.revocation)
+        .map((request) => request.fields.get("token"));
     },
     setIssueRefreshToken(value: boolean) {
       issueRefreshToken = value;

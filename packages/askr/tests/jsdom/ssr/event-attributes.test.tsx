@@ -255,6 +255,25 @@ describe('SSR event handling', () => {
     });
   });
 
+  it('should hydrate props that begin with "on" in any case without a mismatch', async () => {
+    const props = Object.fromEntries(
+      ['on', 'ON', 'OnClick', 'ONMOUSEOVER', 'oNerror', 'once'].map((name) => [
+        name,
+        'x',
+      ])
+    );
+    const registry = routeRegistryFromTable([
+      { path: '/', handler: () => jsx('div', { id: 'target', ...props }) },
+    ]);
+    container.innerHTML = renderToString({ url: '/', registry });
+
+    await hydrateSPA({ root: container, registry });
+    flushScheduler();
+
+    const target = container.querySelector('#target')!;
+    expect(Array.from(target.attributes, (a) => a.name)).toEqual(['id']);
+  });
+
   describe('event listeners with state after hydration', () => {
     it('should update DOM when event handler modifies state', async () => {
       const Component = () => {

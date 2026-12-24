@@ -159,7 +159,12 @@ When an asset root is configured, extension-bearing `GET` and `HEAD` paths are r
 files: missing files return `404` without falling through to application routing, source maps are not
 served, and resolved files must remain inside the configured root. Use `assets.exclude(pathname)` to
 bypass static interception for dotted application routes; the predicate receives the decoded URL
-pathname. Fingerprinted files under
+pathname with `.`, `..` and repeated slashes resolved, such as `/files/report.json`. Dotfiles and
+files in dot directories, at any depth, are treated as missing, apart from those under
+`/.well-known/`. The rule reads the requested path: a link you put in the root may lead into a dot
+directory, as pnpm's `node_modules` links do, but not out of the root. A path spelled differently
+from the file on disk (another case, Unicode form or Windows short name) is missing too, so
+`/FILES/report.json` does not pass an `exclude` for `/files/`; a path through a link is not checked. Fingerprinted files under
 `/assets/` receive immutable caching; other files receive `no-cache`.
 Files carry a weak `ETag` and `Last-Modified`, so a request with a matching `If-None-Match` or
 `If-Modified-Since` is answered 304. A file changed within the current second has no

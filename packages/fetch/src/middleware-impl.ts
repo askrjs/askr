@@ -196,19 +196,27 @@ export function retry(options: RetryOptions = {}): Middleware {
     return result;
   };
 }
+/**
+ * A credential word that ends a part of a name. Anything may precede it, because header names
+ * arrive in lower case, where `xAccessToken` reads `xaccesstoken`. What follows must start a new
+ * part, so that `tokenize`, `author` and `passwordless` stay readable.
+ */
+// `sig` must start a part; brackets separate parts, as in `user[password]`.
 const SENSITIVE_NAME =
-  /(?:^|[-_])(authorization|cookie|token|secret|password|api[-_]?key)(?:$|[-_])/i;
+  /(authorization|cookie|token|secret(key)?|password|api[-_]?key|subscription[-_]?key|signature|(?<![a-z\d])sig|credential|code[-_]?verifier)($|[-_[\]])/i;
+const isSensitive = (name: string, marked: readonly string[]): boolean =>
+  SENSITIVE_NAME.test(name) ||
+  // Camel case parts: `tokenValue`, `APIKeyId`.
+  SENSITIVE_NAME.test(name.replace(/([a-z\d])(?=[A-Z])|([A-Z])(?=[A-Z][a-z])/g, "$1$2_")) ||
+  marked.includes(name.toLowerCase());
 const redacted = (headers: Headers, names: readonly string[] = []) =>
   Object.fromEntries(
-    [...headers].map(([key, value]) => [
-      key,
-      SENSITIVE_NAME.test(key) || names.includes(key.toLowerCase()) ? "[REDACTED]" : value,
-    ]),
+    [...headers].map(([key, value]) => [key, isSensitive(key, names) ? "[REDACTED]" : value]),
   );
 const redactedUrl = (value: string, names: readonly string[] = []): string => {
   const url = new URL(value);
   for (const key of new Set(url.searchParams.keys()))
-    if (SENSITIVE_NAME.test(key) || names.includes(key.toLowerCase())) {
+    if (isSensitive(key, names)) {
       const count = url.searchParams.getAll(key).length;
       url.searchParams.delete(key);
       for (let index = 0; index < count; index++) url.searchParams.append(key, "[REDACTED]");

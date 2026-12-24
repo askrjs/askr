@@ -161,8 +161,13 @@ Middleware is a linear onion and runs outward in declaration order. Middleware a
 runs once per attempt; middleware before it runs once around the complete retry sequence. Put
 token-refreshing authentication, per-attempt logging, and per-attempt telemetry after `retry()` as
 shown above. Put aggregate timing or logging before `retry()` when one observation for the complete
-sequence is intentional. Logging redacts common credential names as well as arbitrary header or
-query names added by `apiKeyAuth()`.
+sequence is intentional. Logging redacts the values of headers and query parameters whose name holds
+`authorization`, `cookie`, `token`, `secret`, `password`, `api key`, `subscription key`,
+`signature`, `sig`, `credential` or `code verifier`, in camel, snake, kebab, upper or bracketed case
+and with a prefix (`accessToken`, `X-Api-Key`, `user[password]`), as well as arbitrary header or query names
+added by `apiKeyAuth()`. Names that only contain such a word, such as `tokenize`, `maxTokens` or
+`passwordless`, are logged. Header names arrive in lower case, so write a header with words after the
+credential word with `-` or `_`.
 
 Retries default to `GET`, `HEAD`, `PUT`, `DELETE`, and `OPTIONS`, and to statuses `408`, `425`,
 `429`, `500`, `502`, `503`, and `504`. Valid `Retry-After` values are honored up to

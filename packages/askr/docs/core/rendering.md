@@ -486,6 +486,12 @@ The escape hatches keep the usual guards:
   the same reason on both sides: it is parsed as HTML. Development logs a
   warning once; production omits it silently.
 
+No prop writes an inline handler. A name starting with lower-case `on` and
+longer than two letters is an event prop (`onClick`), so a string value does
+nothing. Any other name starting with `on` in some case (`on`, `OnClick`,
+`ONLOAD`) is ignored on both sides, on custom elements too. Use a `data-` name
+for data, such as `data-on`.
+
 Custom element properties are assigned even if the element is not defined
 yet, as Lit's `.prop` bindings do. Until the element upgrades, the value is an
 own property that shadows the class's accessor, so an element that may be

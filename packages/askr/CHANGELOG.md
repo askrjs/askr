@@ -12,6 +12,10 @@
 - Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
 - Insert components that start rendering after being empty without scanning every empty sibling that follows. Filling a long list of such components, as when a filter is cleared, took time growing with the square of its length.
 - Release what `scheduleTimeout`, `scheduleIdle` and `scheduleRetry` captured once the work has run or been cancelled. A component that rescheduled itself kept every past callback until it unmounted.
+- Ignore every prop whose name starts with `on` in any case and is not an event prop, such as
+  `OnClick`, `ONMOUSEOVER` or `on`, in the browser as on the server. The browser wrote them as
+  attributes, which the server left out, so hydration reported a mismatch. A function under such
+  a name is no longer called.
 
 ## 0.8.0 - 2026-12-23
 
