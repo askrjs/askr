@@ -12,9 +12,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit replaces the run of an older one, on a pull request and on main.
+# Scheduled and manual runs have a group of their own.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -37,6 +39,8 @@ jobs:
           path: build.tar
           retention-days: 1
 
+  # Every job waits for a free machine and spends about 45 seconds on its setup,
+  # so short checks share a job.
   test:
     name: Test ${{ matrix.suite }}
     needs: build
@@ -45,7 +49,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [workspace, server, libraries, tooling, components]
+        include:
+          - { suite: packages, checks: workspace server libraries components }
+          - { suite: tooling, checks: tooling }
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -58,7 +64,7 @@ jobs:
         with:
           name: build
       - run: tar -xf build.tar && npm rebuild "@askrjs/cli"
-      - run: npm run check:${{ matrix.suite }}
+      - run: bash tooling/run-checks.sh ${{ matrix.checks }}
         env:
           ASKR_QUALITY_SEEDS: '0..99'
       - name: Verify the published CLI and ORM alongside the packed candidates
@@ -78,20 +84,15 @@ jobs:
       matrix:
         include:
           # Split the large component suites by test. Firefox takes the longest.
-          - { suite: playwright, browsers: chromium, shard: 1/2 }
-          - { suite: playwright, browsers: chromium, shard: 2/2 }
-          - { suite: playwright, browsers: firefox, shard: 1/3 }
-          - { suite: playwright, browsers: firefox, shard: 2/3 }
-          - { suite: playwright, browsers: firefox, shard: 3/3 }
+          - { suite: playwright, browsers: chromium, shard: 1/1 }
+          - { suite: playwright, browsers: firefox, shard: 1/2 }
+          - { suite: playwright, browsers: firefox, shard: 2/2 }
           - { suite: playwright, browsers: webkit, shard: 1/2 }
           - { suite: playwright, browsers: webkit, shard: 2/2 }
           # Chromium coverage combines the runtime unit, jsdom and browser projects.
           - { suite: runtime, browsers: chromium }
-          - { suite: runtime, browsers: firefox }
-          - { suite: runtime, browsers: webkit }
-          - { suite: smoke, browsers: chromium firefox webkit }
-          - { suite: examples, browsers: chromium firefox webkit }
-          - { suite: destroyer, browsers: chromium }
+          - { suite: runtime, browsers: firefox webkit }
+          - { suite: apps, browsers: chromium firefox webkit }
     env:
       ASKR_QUALITY_SEEDS: '0..99'
     steps:
@@ -110,23 +111,27 @@ jobs:
       - name: Run component shard
         if: matrix.suite == 'playwright'
         # Monaco has two Chromium projects, desktop and mobile.
-        run: npm run check:playwright -- --project="${{ matrix.browsers }}*" --shard=${{ matrix.shard }}
+        run: npm run check:playwright -- --project="${{ matrix.browsers }}*" --shard=${{ matrix.shard }} --workers=2
       - name: Run runtime browser tests
         if: matrix.suite == 'runtime'
-        env:
-          ASKR_BROWSER: ${{ matrix.browsers }}
         run: |
-          if [ "$ASKR_BROWSER" = chromium ]; then
-            npm run check:runtime
-          else
-            npm run test:browser -w @askrjs/askr
-          fi
-      - run: npm run check:${{ matrix.suite }}
-        if: matrix.suite != 'playwright' && matrix.suite != 'runtime'
+          status=0
+          for browser in ${{ matrix.browsers }}; do
+            export ASKR_BROWSER=$browser
+            if [ "$browser" = chromium ]; then
+              npm run check:runtime || status=1
+            else
+              npm run test:browser -w @askrjs/askr || status=1
+            fi
+          done
+          exit $status
+      - name: Run the smaller browser suites
+        if: matrix.suite == 'apps'
+        run: bash tooling/run-checks.sh smoke examples destroyer
       - uses: actions/upload-artifact@v7.0.2
         if: failure() && matrix.suite == 'runtime'
         with:
-          name: diagnostics-runtime-${{ matrix.browsers }}
+          name: diagnostics-runtime ${{ matrix.browsers }}
           if-no-files-found: ignore
           include-hidden-files: true
           path: |
@@ -140,24 +145,29 @@ jobs:
           path: packages/askr/coverage/runtime/
 
   postgres:
-    name: Check ORM on PostgreSQL ${{ matrix.version }}
+    name: Check ORM on PostgreSQL 16, 17 and 18
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        version: [16, 17, 18]
     services:
-      postgres:
-        image: postgres:${{ matrix.version }}
-        env:
+      postgres16:
+        image: postgres:16
+        env: &postgres-env
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: askr_orm_test
-        ports:
-          - 5432/tcp
-        options: >-
+        ports: [5432/tcp]
+        options: &postgres-options >-
           --health-cmd "pg_isready -U postgres -d askr_orm_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
+      postgres17:
+        image: postgres:17
+        env: *postgres-env
+        ports: [5432/tcp]
+        options: *postgres-options
+      postgres18:
+        image: postgres:18
+        env: *postgres-env
+        ports: [5432/tcp]
+        options: *postgres-options
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -166,14 +176,33 @@ jobs:
           cache: npm
       - run: npm install --global npm@12
       - run: npm ci
+      - run: npm run build -w @askrjs/orm
+      # The checks that need no database run once, with the newest version.
       - name: Check the adapter, tooling and installed package with isolated databases
         env:
-          ASKR_ORM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/askr_orm_test
-          ASKR_ORM_TEST_SHADOW_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/askr_orm_test_shadow
+          PORTS: >-
+            16:${{ job.services.postgres16.ports['5432'] }}
+            17:${{ job.services.postgres17.ports['5432'] }}
+            18:${{ job.services.postgres18.ports['5432'] }}
         run: |
-          node packages/orm/tests/prepare-postgres.ts
-          npm run build -w @askrjs/orm
-          npm run check:orm
+          failed=()
+          for entry in $PORTS; do
+            version=${entry%%:*}
+            url=postgresql://postgres:postgres@127.0.0.1:${entry#*:}/askr_orm_test
+            export ASKR_ORM_TEST_DATABASE_URL=$url ASKR_ORM_TEST_SHADOW_URL=${url}_shadow
+            echo "::group::PostgreSQL $version"
+            node packages/orm/tests/prepare-postgres.ts &&
+              if [ "$version" = 18 ]; then
+                npm run check:orm
+              else
+                npm run test:coverage -w @askrjs/orm && npm run test:packed -w @askrjs/orm
+              fi || failed+=("$version")
+            echo "::endgroup::"
+          done
+          if ((${#failed[@]})); then
+            echo "::error::Failed on PostgreSQL ${failed[*]}"
+            exit 1
+          fi
 
   visual:
     name: Check Destroyer screenshots

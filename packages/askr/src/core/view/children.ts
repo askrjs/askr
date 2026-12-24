@@ -22,6 +22,7 @@ declare const __ASKR_DEVELOPMENT_BUILD__: boolean;
 /** Values already reported as unrenderable children. */
 const warnedChildren = new WeakSet<object>();
 
+export const PLACE_RADIX = 65536;
 export const ELEMENT = 0;
 export const TEXT = 1;
 export const COMPONENT = 2;
@@ -34,7 +35,52 @@ export const NATIVE_TYPE = Symbol.for('askr.core.native');
 
 export type Key = string | number | symbol;
 
-export type ChildDescriptor =
+/**
+ * Where a child is written. JSX child lists are fixed, so a position in one
+ * (empty positions count) identifies the child from render to render. The
+ * position is `index + 1`, with one base-65536 digit per nested JSX list. A
+ * child outside any JSX list has place 0. The items of any other array (one
+ * that code built) share that array's place, negated so that it shows.
+ */
+export type Place = number;
+
+/** Places above this stay as they are, so that they remain exact integers. */
+const PLACE_LIMIT = 2 ** 32;
+
+function isStaticList(value: unknown): value is readonly unknown[] {
+  return (
+    Array.isArray(value) &&
+    (value as { [STATIC_CHILDREN]?: boolean })[STATIC_CHILDREN] === true
+  );
+}
+
+/** The place of the items of a code-built array found at `place`. */
+function itemPlace(place: Place, placed: boolean): Place {
+  // Already marked inside another such array; 0 has nothing below it to mark.
+  return placed && place !== 0 ? -place : place;
+}
+
+/** The value written at `place` within `value`, if `value` has that place. */
+function writtenAt(value: unknown, place: Place): unknown {
+  if (place === 0) return value;
+  const list = writtenAt(value, Math.floor(place / PLACE_RADIX));
+  return isStaticList(list) ? list[(place % PLACE_RADIX) - 1] : undefined;
+}
+
+/**
+ * Whether the render result `value` still has the JSX position `place`,
+ * filled or not. A child that was there may not move to another position.
+ */
+export function hasPlace(value: unknown, place: Place): boolean {
+  if (place === 0) return false;
+  const parent = Math.floor(place / PLACE_RADIX);
+  const list = writtenAt(value, parent);
+  if (isStaticList(list)) return place % PLACE_RADIX <= list.length;
+  // Whatever replaced an enclosing list still occupies that position.
+  return parent !== 0 && hasPlace(value, parent);
+}
+
+export type ChildDescriptor = { place: Place } & (
   | { kind: typeof TEXT; key: undefined; text: string }
   | { kind: typeof ELEMENT; key: Key | undefined; tag: string; props: Props }
   | {
@@ -51,7 +97,8 @@ export type ChildDescriptor =
       owner?: unknown;
     }
   | { kind: typeof FUNCTION; key: undefined; fn: () => unknown }
-  | { kind: typeof NATIVE; key: undefined; node: object };
+  | { kind: typeof NATIVE; key: undefined; node: object }
+);
 
 /**
  * Element type rendering its children in place but owned by `props.owner`:
@@ -124,35 +171,47 @@ export function descriptorType(child: ChildDescriptor): unknown {
 
 export function normalizeChildren(
   value: unknown,
-  out: ChildDescriptor[] = []
+  out: ChildDescriptor[] = [],
+  place: Place = 0,
+  /** Whether a JSX list here gives its children places of their own. */
+  placed = true
 ): ChildDescriptor[] {
   if (value === null || value === undefined || typeof value === 'boolean') {
     return out;
   }
   switch (typeof value) {
     case 'string':
-      out.push({ kind: TEXT, key: undefined, text: value });
+      out.push({ kind: TEXT, key: undefined, place, text: value });
       return out;
     case 'number':
     case 'bigint':
-      out.push({ kind: TEXT, key: undefined, text: String(value) });
+      out.push({ kind: TEXT, key: undefined, place, text: String(value) });
       return out;
     case 'function':
       out.push({
         kind: FUNCTION,
         key: undefined,
+        place,
         fn: value as () => unknown,
       });
       return out;
     case 'object':
       break;
     default:
-      out.push({ kind: TEXT, key: undefined, text: String(value) });
+      out.push({ kind: TEXT, key: undefined, place, text: String(value) });
       return out;
   }
 
   if (Array.isArray(value)) {
-    for (const item of value) normalizeChildren(item, out);
+    if (placed && place < PLACE_LIMIT && isStaticList(value)) {
+      const base = place * PLACE_RADIX;
+      for (let i = 0; i < value.length; i++) {
+        normalizeChildren(value[i], out, base + i + 1);
+      }
+    } else {
+      const shared = itemPlace(place, placed);
+      for (const item of value) normalizeChildren(item, out, shared, false);
+    }
     return out;
   }
 
@@ -172,8 +231,9 @@ export function normalizeChildren(
   const vnode = value as ElementLike;
   if (vnode.$$typeof !== ELEMENT_TYPE) {
     if (Symbol.iterator in (value as object)) {
+      const shared = itemPlace(place, placed);
       for (const item of value as Iterable<unknown>) {
-        normalizeChildren(item, out);
+        normalizeChildren(item, out, shared, false);
       }
       return out;
     }
@@ -197,11 +257,12 @@ export function normalizeChildren(
 
   const key = keyOf(vnode);
   if (typeof type === 'string') {
-    out.push({ kind: ELEMENT, key, tag: type, props: propsOf(vnode) });
+    out.push({ kind: ELEMENT, key, place, tag: type, props: propsOf(vnode) });
   } else if (typeof type === 'function') {
     out.push({
       kind: COMPONENT,
       key,
+      place,
       fn: type as ComponentFunction,
       props: propsOf(vnode),
     });
@@ -210,15 +271,17 @@ export function normalizeChildren(
     out.push({
       kind: FRAGMENT,
       key,
+      place,
       children: props.children,
       owner: props.owner,
     });
   } else if (isFragmentType(type)) {
-    out.push({ kind: FRAGMENT, key, children: propsOf(vnode).children });
+    out.push({ kind: FRAGMENT, key, place, children: propsOf(vnode).children });
   } else if (type === NATIVE_TYPE) {
     out.push({
       kind: NATIVE,
       key: undefined,
+      place,
       node: propsOf(vnode).node as object,
     });
   } else {
