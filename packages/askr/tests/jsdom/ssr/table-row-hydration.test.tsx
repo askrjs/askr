@@ -43,7 +43,9 @@ async function hydrate(page: () => unknown, verifyMarkup: boolean) {
     registry: routeRegistryFromTable([{ path: '/', handler: page as never }]),
     hydrate: {
       verifyMarkup,
-      onMismatch: (info) => mismatches.push(info),
+      onMismatch: (info) => {
+        mismatches.push(info);
+      },
     },
   });
   flushScheduler();

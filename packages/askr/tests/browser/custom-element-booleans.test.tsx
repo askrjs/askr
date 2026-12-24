@@ -67,9 +67,9 @@ test.each([
 test('should assign a global attribute name that the element defines itself', () => {
   const seen: unknown[] = [];
   customElements.define(
-    'x-own-title',
+    'x-own-translate',
     class extends HTMLElement {
-      set title(value: unknown) {
+      set translate(value: boolean) {
         seen.push(value);
       }
     }
@@ -81,7 +81,7 @@ test('should assign a global attribute name that the element defines itself', ()
   });
   createIsland({
     root: container,
-    component: () => <x-own-title {...{ title: false }} />,
+    component: () => <x-own-translate {...({ translate: false } as object)} />,
   });
   flushScheduler();
 
