@@ -219,6 +219,17 @@ function hasRequestBody(request: IncomingMessage): boolean {
   return Number(request.headers["content-length"] ?? 0) > 0;
 }
 
+/**
+ * An HTTP/2 request ends its readable side also when the client cancels the upload. Node reports
+ * the cancellation from the same native callback, right after `end`, so it is known once that
+ * callback has returned, which is before anything queued with `setImmediate` runs.
+ */
+async function* completeHttp2Body(request: IncomingMessage): AsyncGenerator<Uint8Array> {
+  yield* request;
+  await new Promise((resolve) => setImmediate(resolve));
+  if (request.aborted) throw new Error("The request was cancelled before its body ended.");
+}
+
 export function requestFromNode(
   request: IncomingMessage,
   options: PreparedNodeHandlerOptions,
@@ -226,7 +237,11 @@ export function requestFromNode(
 ): Request {
   const target = resolveNodeRequestHref(request, options);
   const method = request.method ?? "GET";
-  const body = hasRequestBody(request) ? (request as unknown as BodyInit) : undefined;
+  const body = hasRequestBody(request)
+    ? ((request.httpVersionMajor === 2
+        ? completeHttp2Body(request)
+        : request) as unknown as BodyInit)
+    : undefined;
   if (!body) request.resume();
   try {
     return new Request(target, {

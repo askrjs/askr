@@ -115,6 +115,46 @@ describe("HTTP/2 and TLS requests", () => {
     expect(warnings).toEqual([]);
   });
 
+  it.each([constants.NGHTTP2_CANCEL, constants.NGHTTP2_NO_ERROR])(
+    "should fail the body of an upload that the client cancels with code %i",
+    async (code) => {
+      let read: (value: string) => void;
+      const started = new Promise<void>((resolve) => {
+        read = resolve as () => void;
+      });
+      let finish: (value: { body: string; aborted: boolean }) => void;
+      const outcome = new Promise<{ body: string; aborted: boolean }>((resolve) => {
+        finish = resolve;
+      });
+      const handler = createNodeHandler(
+        {
+          fetch: async (request) => {
+            read("");
+            const body = await request.text().catch(() => "failed");
+            finish({ body, aborted: request.signal.aborted });
+            return new Response("done");
+          },
+        },
+        { allowedHosts: ["localhost"] },
+      );
+      const port = await listen(
+        createH2cServer(
+          {},
+          handler as unknown as Parameters<typeof createH2cServer>[1],
+        ) as unknown as Server,
+      );
+      const session = connect(`http://localhost:${port}`);
+      cleanups.push(() => session.destroy());
+      const stream = session.request({ ":method": "POST", ":path": "/" }, { endStream: false });
+      stream.on("error", () => undefined);
+      stream.write("abc");
+      await started;
+      stream.close(code);
+
+      expect(await outcome).toEqual({ body: "failed", aborted: true });
+    },
+  );
+
   it("should use https in the URL of an HTTP/1.1 request received over TLS", async () => {
     const port = await listen(createHttpsServer(tls, echo));
     const text = await new Promise<string>((resolve, reject) => {
