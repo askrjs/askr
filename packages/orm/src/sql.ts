@@ -253,13 +253,17 @@ export const isNull = (value: Expression): SqlFragment<boolean> =>
 export const isNotNull = (value: Expression): SqlFragment<boolean> =>
   sql<boolean>`${expressionSql(value)} IS NOT NULL`;
 
-/** Combines predicates with `AND`, parenthesized as a single expression. */
+/**
+ * Combines predicates with `AND`, parenthesized as a single expression.
+ * With no predicates the database rejects the SQL, so that a lost filter never matches every row.
+ */
 export function and(...predicates: readonly SqlFragment<boolean>[]): SqlFragment<boolean> {
   return joinFragments(predicates, " AND ", true) as SqlFragment<boolean>;
 }
 
-/** Combines predicates with `OR`, parenthesized as a single expression. */
+/** Combines predicates with `OR`, parenthesized as a single expression. Empty is false. */
 export function or(...predicates: readonly SqlFragment<boolean>[]): SqlFragment<boolean> {
+  if (predicates.length === 0) return sql<boolean>`FALSE`;
   return joinFragments(predicates, " OR ", true) as SqlFragment<boolean>;
 }
 

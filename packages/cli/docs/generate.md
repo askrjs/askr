@@ -10,6 +10,10 @@ Generation accepts OpenAPI 3.0.x and 3.1.x JSON or YAML, bundles local and HTTPS
 references, and publishes complete trees only to missing/empty directories or
 directories carrying the CLI ownership manifest. `--check` performs no writes and fails for missing, extra, or stale
 generated files.
+A new run removes only files that the manifest of an earlier run lists. It stops,
+naming them, when the directory holds other files or folders, so keep your own
+code outside it. `.DS_Store`, `Thumbs.db`, `.gitkeep`, `.gitignore` and
+`.gitattributes` are kept and ignored.
 `--json` emits a single machine-readable success or error object.
 
 Normal generation recovers an interrupted publication before checking output
@@ -46,6 +50,20 @@ has `items`, and as an object when it has `properties` or
 `additionalProperties`. Other schemas without `type`, such as
 `{ minLength: 1 }`, are rejected, as are empty `oneOf`, `anyOf` and `allOf`
 lists.
+
+`externalDocs` is accepted and does not change validation. Beside `oneOf`, a
+`discriminator` picks the member. A referenced object member that takes any
+string as `propertyName` accepts only the values that `mapping` gives it, and
+otherwise its schema name; a nullable one also accepts `null`. A member that
+limits the property with `const` or `enum`, or that is itself a union, decides by
+its own schema. Members are narrowed only when each is a union, `null`, or an
+object, possibly inheriting through `allOf`, whose property resolves to `const`,
+`enum` or a string without other constraints. Generation stops when two members
+could still accept the same value, for example when `propertyName` is optional,
+and for a mapping to something that is not a member. Elsewhere `discriminator`
+does not change validation.
+`type: object` beside `allOf` rejects what is not an object. Content of type
+`application/octet-stream` needs no schema and is typed as `ArrayBuffer`.
 
 `unevaluatedProperties: false` is supported beside `allOf` on a schema with
 `type: object`, which is what `askr openapi` writes for `schema.allOf` of objects
@@ -89,7 +107,8 @@ reject a valid value, and where the compiler itself fails the output is left
 unchecked. A long object type that would be written twice is declared once,
 under a name that starts with `Shared$`.
 
-Types are named after component schemas in PascalCase. Operation types are named
+Types are named after component schemas in PascalCase. A name with letters of
+another script, or with no Latin letter, keeps all its letters. Operation types are named
 after the `operationId`, such as `CreateUserBody`; one that would repeat a schema
 name or another operation's type gets a numbered suffix (`CreateUserBody_2`).
 Two component schemas whose PascalCase names are equal are rejected, as are

@@ -70,9 +70,19 @@ export interface PlotRuntimeConfig<Row> {
   readonly descriptors: readonly PlotDescriptor[];
   readonly props: RootProps<Row>;
   readonly initialScene?: PlotScene<Row>;
+  /** The mounted environment `initialScene` was compiled for, on a re-render. */
+  readonly compiledFor?: PlotCompileEnvironment & { readonly view: PlotView | undefined };
   /** Internal immutable handoff used when Askr replaces a reactive Root frame. */
   readonly transitionFromScene?: PlotScene<Row>;
   readonly runtimeSnapshot?: PlotRuntimeSnapshot<Row>;
+}
+
+export interface PlotCompileEnvironment {
+  readonly width: number;
+  readonly height: number;
+  readonly pixelRatio: number;
+  readonly font: string;
+  readonly measureText: MeasureText | undefined;
 }
 
 export interface PlotRuntimeSnapshot<Row> {
@@ -87,6 +97,8 @@ export interface PlotRuntimeSnapshot<Row> {
 }
 
 export interface PlotController<Row> {
+  /** What the next compilation will measure, so a re-render can compile the same scene. */
+  environment(width: number | undefined, height: number | undefined): PlotCompileEnvironment;
   update(config: PlotRuntimeConfig<Row>): void;
   destroy(): void;
   toggleSeries(series: string): void;
@@ -210,6 +222,9 @@ export function createPlotController<Row>(
     inspectionFrameHandle: null,
     pendingInspectionPoint: null,
     pendingDataTransition: false,
+    themeKey: "",
+    renderedConfig: null,
+    fullViewSource: null,
     hasPaintedScene: config.transitionFromScene !== undefined,
     transitionScene: null,
     transitionFrameHandle: null,
@@ -219,6 +234,10 @@ export function createPlotController<Row>(
     activeDiagnosticSignatures: new Set<string>(),
     cleanups: [],
   } satisfies Partial<ControllerState<Row>>);
+
+  if (snapshotRows === undefined && (config.props.view ?? state.internalView) === undefined) {
+    state.fullViewSource = { config, width: initialWidth, height: initialHeight, paused: false };
+  }
 
   try {
     bindController(state);
@@ -242,12 +261,25 @@ export function createPlotController<Row>(
   }
 
   return Object.freeze({
+    environment(width: number | undefined, height: number | undefined) {
+      const context = state.chromeCanvas.getContext("2d");
+      return {
+        width: measureWidth(state.host, width),
+        height: measureHeight(state.host, height),
+        pixelRatio: devicePixelRatioValue(),
+        font: state.theme.smallFont,
+        measureText: context?.measureText
+          ? canvasTextMeasure(context, state.theme.smallFont)
+          : undefined,
+      };
+    },
     update(nextConfig: PlotRuntimeConfig<Row>) {
       if (state.destroyed) return;
       const previousApiChange = state.currentApiChange;
       const notificationErrors: unknown[] = [];
       state.pendingDataTransition ||= state.config.sourceRows !== nextConfig.sourceRows;
       state.config = nextConfig;
+      state.renderedConfig = nextConfig.compiledFor ? nextConfig : null;
       state.currentApiChange = nextConfig.props.onApiChange;
       if (previousApiChange !== state.currentApiChange) {
         if (state.currentApiChange) {
@@ -346,18 +378,21 @@ function bindController<Row>(state: ControllerState<Row>): void {
 
   if (typeof ResizeObserver !== "undefined") {
     const observer = new ResizeObserver(() => {
-      const width = measureWidth(state.host, state.config.props.width);
-      const height = measureHeight(state.host, state.config.props.height);
-      if (Math.abs(state.scene.width - width) > 1 || Math.abs(state.scene.height - height) > 1) {
-        scheduleCompile(state);
-      }
+      if (sizeChanged(state)) scheduleCompile(state);
     });
     observer.observe(state.host);
     state.cleanups.push(() => observer.disconnect());
   }
 
   if (typeof window !== "undefined") {
-    const resize = () => scheduleCompile(state);
+    // A window resize often leaves a plot alone, but its media queries can
+    // still restyle it.
+    const resize = () => {
+      const restyled = refreshTheme(state);
+      if (restyled || sizeChanged(state) || state.scene.pixelRatio !== devicePixelRatioValue()) {
+        scheduleCompile(state);
+      }
+    };
     window.addEventListener("resize", resize);
     state.cleanups.push(() => window.removeEventListener("resize", resize));
   }
@@ -380,7 +415,8 @@ function bindController<Row>(state: ControllerState<Row>): void {
   if (typeof MutationObserver !== "undefined") {
     const observer = new MutationObserver(() => {
       const font = state.theme.smallFont;
-      state.theme = resolvePlotTheme(state.host);
+      // Scrolls and drags write ancestor styles every frame; repainting is costly.
+      if (!refreshTheme(state)) return;
       if (font !== state.theme.smallFont) {
         scheduleCompile(state);
         return;
@@ -415,13 +451,47 @@ function bindController<Row>(state: ControllerState<Row>): void {
     let active = true;
     void fonts.ready.then(() => {
       if (active && !state.destroyed) {
-        state.theme = resolvePlotTheme(state.host);
-        if (loading) scheduleCompile(state);
-        else if (!sceneTransitionIsActive(state)) paintBase(state);
+        refreshTheme(state);
+        if (loading) {
+          // The font's metrics changed after any pending re-render measured them.
+          state.renderedConfig = null;
+          scheduleCompile(state);
+        } else if (!sceneTransitionIsActive(state)) paintBase(state);
       }
     });
     state.cleanups.push(() => {
       active = false;
+    });
+  }
+
+  // The above settles once. A web font first used later, such as by a new
+  // theme, is picked up here.
+  if (fonts?.addEventListener) {
+    const seen = new WeakSet<FontFace>();
+    const newlyLoaded = () => {
+      const faces: FontFace[] = [];
+      fonts.forEach((face) => {
+        if (face.status !== "loaded" || seen.has(face)) return;
+        seen.add(face);
+        faces.push(face);
+      });
+      return faces;
+    };
+    newlyLoaded();
+    let active = true;
+    const loaded = () => {
+      if (!active || !paintsWithFont(state, newlyLoaded())) return;
+      state.renderedConfig = null;
+      scheduleCompile(state);
+    };
+    // WebKit announces only the start of a load, not the end.
+    const loading = () => void fonts.ready.then(loaded);
+    fonts.addEventListener("loading", loading);
+    fonts.addEventListener("loadingdone", loaded);
+    state.cleanups.push(() => {
+      active = false;
+      fonts.removeEventListener("loading", loading);
+      fonts.removeEventListener("loadingdone", loaded);
     });
   }
 
@@ -449,31 +519,104 @@ function compileAndPaint<Row>(state: ControllerState<Row>): void {
   const view = state.config.props.view ?? state.internalView;
   const animateDataUpdate = state.pendingDataTransition;
   state.pendingDataTransition = false;
-  const scene = compileRuntimeScene(
-    state.config,
-    width,
-    height,
-    state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
-    view,
-    state.chromeCanvas,
-    state.theme.smallFont,
-  );
+  const rows = state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined;
+  const compile = (compileView: PlotView | undefined) =>
+    compileRuntimeScene(
+      state.config,
+      width,
+      height,
+      rows,
+      compileView,
+      state.chromeCanvas,
+      state.theme.smallFont,
+    );
+  // The re-render that sent this config has usually compiled its scene already.
+  const compiledFor = state.renderedConfig?.compiledFor;
+  const rendered =
+    rows === undefined &&
+    compiledFor?.width === width &&
+    compiledFor.height === height &&
+    compiledFor.font === state.theme.smallFont
+      ? state.renderedConfig!.initialScene
+      : undefined;
+  state.renderedConfig = null;
+  const scene = rendered && compiledFor!.view === view ? rendered : compile(view);
   // Full bounds are data-derived metadata, not persisted render state. Rebuild
   // them from the current source snapshot so append/reset flows can reach new
   // extrema after an earlier zoom.
-  const fullScene = !view
-    ? scene
-    : compileRuntimeScene(
-        state.config,
-        width,
-        height,
-        state.followPaused ? (state.frozenFollowRows ?? state.scene.sourceRows) : undefined,
-        undefined,
-        state.chromeCanvas,
-        state.theme.smallFont,
-      );
-  state.fullView = currentDomainView(fullScene);
+  const source = { config: state.config, width, height, paused: state.followPaused };
+  if (!view) state.fullView = currentDomainView(scene);
+  else if (rendered && compiledFor!.view === undefined) {
+    state.fullView = currentDomainView(rendered);
+  } else if (!sameSource(state.fullViewSource, source)) {
+    state.fullView = currentDomainView(compile(undefined));
+  }
+  state.fullViewSource = source;
   installSceneAndPaint(state, scene, width, height, animateDataUpdate);
+}
+
+function sizeChanged<Row>(state: ControllerState<Row>): boolean {
+  const width = measureWidth(state.host, state.config.props.width);
+  const height = measureHeight(state.host, state.config.props.height);
+  return Math.abs(state.scene.width - width) > 1 || Math.abs(state.scene.height - height) > 1;
+}
+
+const PAINT_MEDIA = [
+  "(prefers-color-scheme: dark)",
+  "(forced-colors: active)",
+  "(prefers-contrast: more)",
+] as const;
+
+/** Whether the plot draws text in any of these web fonts. */
+function paintsWithFont<Row>(state: ControllerState<Row>, faces: readonly FontFace[]): boolean {
+  if (faces.length === 0) return false;
+  const fonts: (string | null | undefined)[] = [
+    state.theme.smallFont,
+    state.scene.meterLabel?.font,
+  ];
+  for (const mark of state.scene.marks) if (mark.kind === "text") fonts.push(mark.font);
+  // A font shorthand lists families by comma, the first one after its size.
+  const families = fonts.flatMap((font) =>
+    (font?.split(",") ?? []).map((entry) => familyName(entry.replace(FONT_SIZE_PREFIX, ""))),
+  );
+  return faces.some((face) => families.includes(familyName(face.family)));
+}
+
+/** Everything in a font shorthand up to and including its size. */
+const FONT_SIZE_PREFIX = /^.*(?:\d(?:px|r?em|pt|%|v[wh])|\))(?:\s*\/\s*[\w.%]+)?\s+/i;
+
+function familyName(value: string): string {
+  return value.replace(/["']/g, "").trim().toLowerCase();
+}
+
+/** Reads the theme and reports whether anything the canvases paint with changed. */
+function refreshTheme<Row>(state: ControllerState<Row>): boolean {
+  const theme = resolvePlotTheme(state.host);
+  // Paints such as `currentColor` and `light-dark()` follow the canvas's own style.
+  const style = typeof getComputedStyle === "function" && getComputedStyle(state.marksCanvas);
+  // System colors and `light-dark()` also change with these, without the text changing.
+  const media = typeof matchMedia === "function" && PAINT_MEDIA.map((q) => matchMedia(q).matches);
+  const key = JSON.stringify([
+    theme,
+    style && [style.color, style.colorScheme, style.fontSize, style.direction],
+    media,
+  ]);
+  const changed = key !== state.themeKey;
+  state.theme = theme;
+  state.themeKey = key;
+  return changed;
+}
+
+function sameSource<Row>(
+  previous: ControllerState<Row>["fullViewSource"],
+  next: NonNullable<ControllerState<Row>["fullViewSource"]>,
+): boolean {
+  return (
+    previous?.config === next.config &&
+    previous.width === next.width &&
+    previous.height === next.height &&
+    previous.paused === next.paused
+  );
 }
 
 function installSceneAndPaint<Row>(
@@ -503,7 +646,7 @@ function installSceneAndPaint<Row>(
   if (state.internalSelection.size > 0 || (state.config.props.selection?.keys.length ?? 0) > 0) {
     retainSelection(state);
   }
-  state.theme = resolvePlotTheme(state.host);
+  refreshTheme(state);
   const ratio = devicePixelRatioValue();
   resizeCanvas(state.chromeCanvas, width, height, ratio);
   resizeCanvas(state.marksCanvas, width, height, ratio);

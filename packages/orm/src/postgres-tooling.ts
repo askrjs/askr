@@ -373,7 +373,7 @@ async function introspect(client: CheckedOutClient): Promise<SchemaSnapshot> {
 
 /** Proves actual database separation using database-local, session-owned locks. */
 async function assertSeparate(shadow: CheckedOutClient, targetPool: Pool): Promise<void> {
-  const target = new CheckedOutClient(await targetPool.connect());
+  const target = new CheckedOutClient(await targetPool.connect(), targetPool);
   const bytes = randomBytes(8);
   const key = [bytes.readInt32BE(0), bytes.readInt32BE(4)];
   let targetLocked = false;
@@ -455,7 +455,7 @@ export async function createPostgresTooling(
   const connection = async () => {
     if (closed) throw new Error("PostgreSQL scratch adapter is closed.");
     if (!client) {
-      const acquired = new CheckedOutClient(await pool.connect());
+      const acquired = new CheckedOutClient(await pool.connect(), pool);
       try {
         await acquired.query(`SELECT pg_advisory_lock(${TOOLING_LOCK})`);
       } catch (error) {

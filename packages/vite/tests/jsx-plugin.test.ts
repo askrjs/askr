@@ -141,6 +141,35 @@ describe("Askr JSX plugin", () => {
     expect(transformed.map.sourcesContent).toEqual([source]);
   });
 
+  it("should keep original positions after many literals on the same lines", async () => {
+    const source = Array.from(
+      { length: 40 },
+      (_, index) => `export const row${index} = <div class="shared-${index % 3}" id="row" />;`,
+    ).join("\n");
+    const transformed = await transformHook(askrVitePlugin({ optimizeTemplates: true })).call(
+      {
+        error: (message) => {
+          throw new Error(String(message));
+        },
+      },
+      source,
+      "/src/rows.tsx",
+    );
+    /** The position of each `"row"` literal. */
+    const rows = (code) =>
+      [...code.matchAll(/"row"/g)].map((match) => {
+        const before = code.slice(0, match.index).split("\n");
+        return { line: before.length - 1, column: before.at(-1).length };
+      });
+
+    expect(transformed.code.match(/class: __askrStaticLiteral\d/g)).toHaveLength(40);
+    expect(
+      rows(transformed.code).map(({ line, column }) =>
+        traceSourcePosition(transformed.map, line, column),
+      ),
+    ).toEqual(rows(source));
+  });
+
   it("should keep repeated and concurrent transforms isolated", async () => {
     const plugin = askrVitePlugin({ optimizeTemplates: true });
     const context = {

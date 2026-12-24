@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Fixed
+
+- An async `beforeMount` is called once when the editor re-renders while it is
+  pending, instead of once per render.
+- An inline `loadMonaco` function no longer restarts the load on every render.
+  Behaviour change: the first loader is kept while its load is pending, so
+  passing another one does not replace it. The new one is tried on the next
+  render only if the first load fails.
+  Give the editor a new `key` to switch loaders.
+- An `onError` that stores the error in state no longer loops. A failed load,
+  `beforeMount`, `path` model or editor creation is still tried again on the
+  next render, but `onError` is not called again for the same step with an error
+  of the same name and message, until that step has worked or `path`, `model` or
+  `monaco` has changed.
+
 ## 0.8.0 - 2026-12-23
 
 ### Fixed

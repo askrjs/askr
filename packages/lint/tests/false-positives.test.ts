@@ -454,3 +454,417 @@ test("a client module may import SSR helpers without becoming a server entry", a
     }),
   ).toEqual([expect.objectContaining({ file: "client.tsx", line: 4 })]);
 });
+
+const renderScopeImports = `import { getSignal } from "@askrjs/askr";`;
+
+test.each([
+  ["global fetch", 'fetch("/a").then(() => getSignal());'],
+  ["chained continuations", 'fetch("/a").then((r) => r).catch(() => getSignal());'],
+  ["async declaration", "async function load() {} load().finally(() => getSignal());"],
+  ["async arrow", "const load = async () => 1; load().then(() => getSignal());"],
+  ["stored promise", 'const request = fetch("/a"); request.then(() => getSignal());'],
+  ["constructed promise", "new Promise((done) => done(1)).then(() => getSignal());"],
+  ["dynamic import", 'import("./other").then(() => getSignal());'],
+  ["annotated parameter", "(p: Promise<number>) => p.then(() => getSignal());"],
+  [
+    "declared return type",
+    "declare function load(): Promise<number>; load().then(() => getSignal());",
+  ],
+])("render scope reports a continuation of %s", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.ts": `${renderScopeImports}\nexport function Page() { ${body} }`,
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test("render scope follows an imported async function", async () => {
+  const actual = await findings("render-scope-required", {
+    "src/load.ts": "export async function load() {}",
+    "src/page.ts": `${renderScopeImports}
+      import { load } from "./load";
+      export function Page() { load().then(() => getSignal()); }`,
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test.each([
+  ["unknown thenable", "declare const chain: any; chain.load().then(() => getSignal());"],
+  ["local fetch", "const fetch = (url: string) => builder; fetch('/a').then(() => getSignal());"],
+  [
+    "reassignable binding",
+    "let load = async () => {}; load = other; load().then(() => getSignal());",
+  ],
+  ["async generator", "async function* load() {} load().then(() => getSignal());"],
+  [
+    "local Promise type",
+    "type Promise<T> = Builder<T>; (p: Promise<number>) => p.then(() => getSignal());",
+  ],
+  ["synchronous function", "const load = () => builder; load().then(() => getSignal());"],
+])("render scope accepts a then callback on a %s", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.ts": `${renderScopeImports}\nexport function Page() { ${body} }`,
+  });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  ["anchor href", 'export const a = <a href="#add">Add</a>;'],
+  ["conditional href", 'export const a = (on: boolean) => <a href={on ? "#add" : "#feed"} />;'],
+  ["link destination", 'export const a = <Link to="#feed">Feed</Link>;'],
+  ["SVG reference", 'export const a = <svg><use xlinkHref="#bad" /></svg>;'],
+  ["href property", 'export const items = [{ href: "#add" }, { to: "#feed", params: {} }];'],
+  ["hash comparison", 'export const a = () => location.hash === "#add";'],
+  ["hash assignment", 'export const a = () => { location.hash = "#add"; };'],
+  ["switch on the hash", 'export const a = () => { switch (location.hash) { case "#add": } };'],
+  ["selector", 'export const a = () => document.querySelector("#add");'],
+  ["navigation", 'export const a = () => navigate("#feed");'],
+  ["history entry", 'export const a = () => history.replaceState(null, "", "#feed");'],
+  ["named hash constant", 'export const addHash = "#add";'],
+])("theme tokens accept a URL fragment used as %s", async (_name, source) => {
+  const actual = await findings("no-hardcoded-theme-token", { "src/page.tsx": source });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  ["paint attribute", 'export const a = <path fill="#add" />;'],
+  ["style value", 'export const a = <div style={{ color: "#fff" }} />;'],
+  ["gradient end", 'export const gradient = { from: "#fff", to: "#000" };'],
+  ["gradient props", 'export const a = <Gradient from="#fff" to="#000" />;'],
+  ["animation target", 'export const a = <animate to="#000" />;'],
+  [
+    "condition beside a link",
+    'export const a = (c: string) => <a href={c === "#fff" ? "/a" : "/b"} />;',
+  ],
+])("theme tokens still report a color in a %s", async (_name, source) => {
+  const actual = await findings("no-hardcoded-theme-token", { "src/page.tsx": source });
+  expect(actual.length).toBeGreaterThan(0);
+});
+
+const askrManifest = JSON.stringify({ name: "app", dependencies: { "@askrjs/askr": "*" } });
+const solution = JSON.stringify({ files: [], references: [{ path: "./tsconfig.app.json" }] });
+const appConfig = (jsxImportSource: string) =>
+  JSON.stringify({ compilerOptions: { jsx: "react-jsx", jsxImportSource }, include: ["src"] });
+
+test.each([
+  ["a referenced config", { "tsconfig.app.json": appConfig("@askrjs/askr") }],
+  [
+    "a config extended by the reference",
+    {
+      "tsconfig.base.json": appConfig("@askrjs/askr"),
+      "tsconfig.app.json": JSON.stringify({ extends: "./tsconfig.base.json", include: ["src"] }),
+    },
+  ],
+  [
+    "a nested solution",
+    {
+      "tsconfig.app.json": JSON.stringify({
+        files: [],
+        references: [{ path: "./tsconfig.web.json" }],
+      }),
+      "tsconfig.web.json": appConfig("@askrjs/askr"),
+    },
+  ],
+])("framework config accepts a solution tsconfig with %s", async (_name, files) => {
+  const actual = await findings("framework-config", {
+    "package.json": askrManifest,
+    "tsconfig.json": solution,
+    "src/page.tsx": "export const Page = () => <div />;",
+    ...files,
+  });
+  expect(actual).toEqual([]);
+});
+
+test("framework config reports a referenced config with another JSX source", async () => {
+  const actual = await findings("framework-config", {
+    "package.json": askrManifest,
+    "tsconfig.json": solution,
+    "tsconfig.app.json": appConfig("react"),
+    "src/page.tsx": "export const Page = () => <div />;",
+  });
+  expect(actual).toHaveLength(1);
+  expect(actual[0]?.message).toContain("tsconfig.app.json");
+  expect(actual[0]).not.toHaveProperty("fix");
+});
+
+test.each([
+  ["shared by several requests", "", "fetch('/a', init); fetch('/b', init);", 1],
+  ["changed after creation", "", "init.signal = signal; fetch('/a', init);", 0],
+  ["exported by name", "export { init as options };", "fetch('/a', init);", 0],
+  ["passed to other code", "", "configure(init); fetch('/a', init);", 0],
+])("data cancellation handles a request init %s", async (_name, after, body, count) => {
+  const actual = await findings("data-cancellation", {
+    "src/queries.ts": `
+      import { createQuery } from "@askrjs/askr/data";
+      declare function configure(value: object): void;
+      const init = { method: "GET" };
+      createQuery({ key: () => ["a"], fetch: async ({ signal }) => { ${body} } });
+      createQuery({ key: () => ["b"], fetch: async () => fetch('/c', init) });
+      ${after}
+    `,
+  });
+  expect(actual.length >= 1 ? 1 : 0).toBe(count);
+});
+
+const promiseSources = [
+  ["Promise.resolve", "Promise.resolve(1).then"],
+  ["fetch", 'fetch("/a").then'],
+  ["a chain", 'fetch("/a").then((r) => r).catch'],
+  ["an async declaration", "load().finally"],
+  ["an async arrow", "later().then"],
+  ["a stored promise", "request.then"],
+  ["a constructed promise", "new Promise((done) => done(1)).then"],
+  ["a dynamic import", 'import("./other").then'],
+  ["an annotated value", "annotated.then"],
+  ["a declared return type", "declared().then"],
+] as const;
+
+const promisePage = (body: string) => `
+  import { createIsland, getSignal, readScope, state } from "@askrjs/askr";
+  import { route } from "@askrjs/askr/router";
+  import { For } from "@askrjs/askr/control";
+  declare const annotated: Promise<number>, root: Element, Scope: any;
+  declare function declared(): Promise<number>;
+  async function load() {}
+  const later = async () => 1;
+  const request = fetch("/a");
+  export function run() { ${body} }
+`;
+
+test.each(promiseSources)(
+  "render scope stops at a component defined after %s",
+  async (_name, then) => {
+    const actual = await findings("render-scope-required", {
+      "src/page.tsx": promisePage(`
+        ${then}(() => {
+          createIsland({ root, component: () => { const count = state(0); return <p />; } });
+        });
+        ${then}(() => { function Page() { const open = state(false); return <p />; } });
+        ${then}(() => { const App = () => { readScope(Scope); return null; }; return App; });
+        ${then}(() => { createIsland({ root, component() { state(0); return null; } }); });
+        ${then}(() => {
+          const view = () => { state(0); return null; };
+          createIsland({ root, component: view });
+        });
+        ${then}(() => { route("/a", () => { getSignal(); return null; }); });
+        ${then}(() => <For each={[]} by={(item) => item}>{() => { state(0); return null; }}</For>);
+      `),
+    });
+    expect(actual).toEqual([]);
+  },
+);
+
+test.each(promiseSources)(
+  "render scope still reports calls run by a continuation of %s",
+  async (_name, then) => {
+    const actual = await findings("render-scope-required", {
+      "src/page.tsx": promisePage(`
+        ${then}(() => { [1].forEach(() => state(0)); });
+        ${then}(() => { function setup() { state(0); } setup(); });
+      `),
+    });
+    expect(actual).toHaveLength(2);
+  },
+);
+
+test.each([
+  ["a lone end", 'export const a = { to: "#fff" };'],
+  ["gradient stops", 'export const a = { via: "#abc", to: "#def" };'],
+  ["a spread theme", 'declare const theme: object; export const a = { ...theme, to: "#fed" };'],
+  ["a default constant", 'export const defaultHash = "#ff0000";'],
+  ["a colour hash comparison", 'export const a = (colorHash: string) => colorHash === "#abc";'],
+  ["a colour hash constant", 'export const colorHash = "#abc";'],
+  ["a six-digit named hash", 'export const addHash = "#ff0000";'],
+  ["an anchor colour", 'export const anchorColor = "#abc";'],
+])("theme tokens report a colour in %s", async (_name, source) => {
+  const actual = await findings("no-hardcoded-theme-token", { "src/page.ts": source });
+  expect(actual).toHaveLength(source.includes("via:") ? 2 : 1);
+});
+
+test.each([
+  ["a six-digit hash constant", 'export const hash = "#facade";'],
+  ["an id constant", 'export const id = "#decade";'],
+  ["a current hash", 'export const a = (currentHash: string) => currentHash === "#add";'],
+  ["a navigate argument", 'export const a = () => navigate({ to: "#add" });'],
+  ["a link object", 'export const a = <Link to={{ to: "#add" }} />;'],
+  ["a navigation target", 'export const a = { to: "#add", replace: true };'],
+])("theme tokens accept a fragment in %s", async (_name, source) => {
+  const actual = await findings("no-hardcoded-theme-token", { "src/page.tsx": source });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  ["a missing reference", {}],
+  [
+    "a file no reference includes",
+    {
+      "tsconfig.app.json": appConfig("@askrjs/askr"),
+      "other/page.tsx": "export const Other = () => <div />;",
+    },
+  ],
+])("framework config still reports a solution tsconfig with %s", async (_name, files) => {
+  const actual = await findings("framework-config", {
+    "package.json": askrManifest,
+    "tsconfig.json": solution,
+    "src/page.tsx": "export const Page = () => <div />;",
+    ...files,
+  });
+  expect(actual).toHaveLength(1);
+  expect(actual[0]).not.toHaveProperty("fix");
+});
+
+test.each([
+  "href",
+  "addHref",
+  "url",
+  "shareURL",
+  "link",
+  "NAV_LINK",
+  "anchor",
+  "topAnchor",
+  "fragment",
+  "scrollTarget",
+  "selector",
+  "rowSelector",
+  "id",
+  "panelId",
+  "hash",
+])("theme tokens accept a fragment held by %s", async (name) => {
+  const actual = await findings("no-hardcoded-theme-token", {
+    "src/page.ts": `export const ${name} = "#add";\nexport let other = { ${name}: "" }; { let ${name}; ${name} = "#facade"; }`,
+  });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  "linkColor",
+  "colorId",
+  "backgroundUrl",
+  "borderTarget",
+  "fillSelector",
+  "strokeId",
+  "shadowAnchor",
+  "gradientLink",
+  "valid",
+  "blink",
+])("theme tokens report a colour held by %s", async (name) => {
+  const actual = await findings("no-hardcoded-theme-token", {
+    "src/page.ts": `export const ${name} = "#add";`,
+  });
+  expect(actual).toHaveLength(1);
+});
+
+const boundaryPage = (body: string) => `
+  import { batch, createSPA, readScope, state } from "@askrjs/askr";
+  import { route } from "@askrjs/askr/router";
+  import { For } from "@askrjs/askr/control";
+  declare const S: any, items: any[], run: any, el: any, Button: any;
+  export function Page() { return ${body}; }
+`;
+
+test.each([
+  ["a batched callback", "batch(() => readScope(S))"],
+  ["a function iterated by name", "{ const read = () => readScope(S); items.forEach(read); }"],
+  ["a recursive timer", "{ function retry() { readScope(S); setTimeout(retry, 1); } retry(); }"],
+  ["a listener by name", '{ const read = () => readScope(S); el.addEventListener("x", read); }'],
+  ["a returned function", "{ const read = () => readScope(S); read(); return read; }"],
+  ["an unknown call", "run(() => readScope(S))"],
+  [
+    "a function that only builds markup",
+    "{ const read = () => { readScope(S); el.x = <p />; }; read(); }",
+  ],
+  ["an inline iteration", "items.map(() => readScope(S))"],
+])("render scope reports %s inside a handler", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": boundaryPage(`<button onClick={() => ${body}} />`),
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test("render scope reports a handler given by name to an element", async () => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": boundaryPage(
+      `<button onClick={() => { const read = () => readScope(S); return <a onClick={read} />; }} />`,
+    ),
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test.each([
+  ["a batched callback", "batch(() => { state(0); })"],
+  ["a factory result", "{ const make = () => () => state(0); run(make()); }"],
+  ["a callback of an unknown call", "run(() => { const c = state(0); return () => c(); })"],
+])("render scope reports %s inside a continuation", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": boundaryPage(`fetch("/a").then(() => ${body})`),
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test.each([
+  [
+    "a JSX-returning function",
+    "{ const view = () => { state(0); return items.length ? <p /> : null; }; run(view); }",
+  ],
+  ["a component property", "run({ component: () => state(0) })"],
+  ["a component method", "run({ component() { return state(0); } })"],
+  ["a component by name", "{ const view = () => state(0); run({ component: view }); }"],
+  ["a component shorthand", "{ const component = () => state(0); run({ component }); }"],
+  ["a route handler by name", '{ const view = () => state(0); route("/a", view); }'],
+  ["a registered config function", "createSPA(() => state(0))"],
+  ["a JSX value", "<Button render={() => state(0)} />"],
+  [
+    "a render callback by name",
+    "{ const row = () => state(0); return <For each={items}>{row}</For>; }",
+  ],
+])("render scope stops at %s", async (_name, body) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": boundaryPage(`fetch("/a").then(() => ${body})`),
+  });
+  expect(actual).toEqual([]);
+});
+
+test("render scope stops at a layout component", async () => {
+  const actual = await findings("render-scope-required", {
+    "src/page.ts": `
+      import { state } from "@askrjs/askr";
+      import { layout } from "@askrjs/askr/foundations/structures";
+      export const load = () =>
+        fetch("/a").then(() => layout(({ children }: any) => [state(0), children]));
+    `,
+  });
+  expect(actual).toEqual([]);
+});
+
+test.each([
+  ["lazy", 'lazy(() => { readScope(S); return import("./b"); })'],
+  ["group", "group({}, () => { readScope(S); })"],
+  ["createRouteRegistry", "createRouteRegistry(() => { readScope(S); })"],
+])("render scope reports the callback of %s inside a handler", async (_name, call) => {
+  const actual = await findings("render-scope-required", {
+    "src/page.tsx": `
+      import { readScope } from "@askrjs/askr";
+      import { createRouteRegistry, group, lazy } from "@askrjs/askr/router";
+      declare const S: any;
+      export const Page = () => <button onClick={() => ${call}} />;
+    `,
+  });
+  expect(actual).toHaveLength(1);
+});
+
+test("render scope stops at pages and routes registered inside a group", async () => {
+  const actual = await findings("render-scope-required", {
+    "src/routes.ts": `
+      import { state } from "@askrjs/askr";
+      import { group, page, route } from "@askrjs/askr/router";
+      const view = () => state(0);
+      export const load = () =>
+        fetch("/a").then(() =>
+          group({}, () => {
+            page("/", () => state(0));
+            route("/a", view);
+          }),
+        );
+    `,
+  });
+  expect(actual).toEqual([]);
+});

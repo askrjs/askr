@@ -1,5 +1,11 @@
 import type { DatabaseAdapter, QueryOptions } from "./adapter";
-import { decodeValue } from "./column-values";
+import {
+  LARGE_INTEGER_FIELDS,
+  decodeValue,
+  holdsLargeIntegers,
+  undeclaredValue,
+  type DecodedQueryOptions,
+} from "./column-values";
 import { normalizeDatabaseError } from "./errors";
 import { quoteIdentifier } from "./naming";
 import { rewritePlaceholders } from "./placeholders";
@@ -84,7 +90,10 @@ function appendQuery(target: { text: string; values: unknown[] }, query: SqlQuer
   target.values.push(...query.values);
 }
 
-function compileState(state: QueryState): {
+function compileState(
+  state: QueryState,
+  dialect: DatabaseAdapter["dialect"],
+): {
   readonly query: SqlQuery;
   readonly fields: readonly ProjectedField[];
 } {
@@ -157,6 +166,8 @@ function compileState(state: QueryState): {
   }
   if (state.offset !== undefined) {
     if (!Number.isSafeInteger(state.offset) || state.offset < 0) throw new Error("Invalid OFFSET.");
+    // SQLite reads OFFSET only after a LIMIT, where -1 is no limit.
+    if (dialect === "sqlite" && state.limit === undefined) output.text += " LIMIT -1";
     output.text += ` OFFSET ${state.offset}`;
   }
   return { query: output, fields };
@@ -165,6 +176,12 @@ function compileState(state: QueryState): {
 interface ProjectedField {
   alias: string;
   column?: AnyColumn | undefined;
+}
+
+/** Marks a query whose rows are decoded by these fields. */
+function decoded(fields: readonly ProjectedField[], options: QueryOptions): DecodedQueryOptions {
+  const big = fields.filter((field) => holdsLargeIntegers(field.column));
+  return { ...options, [LARGE_INTEGER_FIELDS]: new Set(big.map((field) => field.alias)) };
 }
 
 function mapRow<Row>(
@@ -177,7 +194,7 @@ function mapRow<Row>(
     Object.fromEntries(
       fields.map(({ alias, column }) => {
         const value = row[alias];
-        return [alias, column ? decodeValue(column, value, sqlite) : value];
+        return [alias, column ? decodeValue(column, value, sqlite) : undeclaredValue(value)];
       }),
     ),
   ) as Row;
@@ -324,14 +341,17 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
 
   /** Compiles the query to SQL text and parameter values without executing it. */
   toSQL(): SqlQuery {
-    return compileState(this.state).query;
+    return compileState(this.state, this.adapter.dialect).query;
   }
 
   /** Compiles and runs the query, returning all matching rows. */
   async execute(options: QueryOptions = {}): Promise<readonly Row[]> {
-    const compiled = compileState(this.state);
+    const compiled = compileState(this.state, this.adapter.dialect);
     try {
-      const result = await this.adapter.execute<Record<string, unknown>>(compiled.query, options);
+      const result = await this.adapter.execute<Record<string, unknown>>(
+        compiled.query,
+        decoded(compiled.fields, options),
+      );
       return result.rows.map((row) => mapRow<Row>(row, compiled.fields, this.adapter));
     } catch (error) {
       throw normalizeDatabaseError(error);
@@ -345,16 +365,16 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
 
   /** Compiles the query once and returns a reusable {@link PreparedQuery} using a named prepared statement. */
   prepare(name: string): PreparedQuery<Row> {
-    const compiled = compileState(this.state);
+    const compiled = compileState(this.state, this.adapter.dialect);
     return {
       name,
       toSQL: () => compiled.query,
       execute: async (options = {}) => {
         try {
-          const result = await this.adapter.execute<Record<string, unknown>>(compiled.query, {
-            ...options,
-            preparedName: name,
-          });
+          const result = await this.adapter.execute<Record<string, unknown>>(
+            compiled.query,
+            decoded(compiled.fields, { ...options, preparedName: name }),
+          );
           return result.rows.map((row) => mapRow<Row>(row, compiled.fields, this.adapter));
         } catch (error) {
           throw normalizeDatabaseError(error);
@@ -368,9 +388,12 @@ export class SelectQuery<Row, Refs extends AnyReferences> {
     if (!this.adapter.stream) {
       throw new Error("This database adapter does not support streaming.");
     }
-    const compiled = compileState(this.state);
+    const compiled = compileState(this.state, this.adapter.dialect);
     const adapter = this.adapter;
-    const source = this.adapter.stream<Record<string, unknown>>(compiled.query, options);
+    const source = this.adapter.stream<Record<string, unknown>>(
+      compiled.query,
+      decoded(compiled.fields, options),
+    );
 
     return {
       async *[Symbol.asyncIterator]() {

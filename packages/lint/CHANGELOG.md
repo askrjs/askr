@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Fixed
+
+- `askr/render-scope-required` now reports `.then`, `.catch` and `.finally`
+  callbacks on `fetch()`, async functions, `new Promise()`, `import()` and
+  values annotated `Promise`, not only on `Promise.resolve()`. Existing code may
+  get new errors; read the value during render and use it in the callback.
+  Components, route handlers and render callbacks defined inside a handler or
+  continuation are no longer reported for their own calls.
+- `askr/no-hardcoded-theme-token` no longer reports a URL fragment or ID
+  selector that reads as a hex color, such as `href="#add"`,
+  `location.hash === "#feed"` or `querySelector("#bad")`. In an object, `to`
+  counts as a fragment only in a navigation target.
+- `askr/framework-config` checks the referenced configs of a solution-style
+  `tsconfig.json` (no files of its own) instead of the solution file, and no
+  longer offers to add `compilerOptions` to it.
+- `askr/data-cancellation` and the other request cancellation rules no longer
+  slow down quadratically in files with many requests that share or name their
+  options object.
+
 ## 0.8.0 - 2026-12-23
 
 ### Fixed

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- A cached image variant that was cut short, or that another build was still
+  writing, is no longer emitted. Cache entries are checked when read and appear
+  only once complete. Entries written by earlier versions are not reused, so the
+  first build encodes each image again.
+- An image cache entry that cannot be written, for example on a full disk, no
+  longer fails the build. The image is encoded again next time.
+- Builds with `optimizeTemplates` no longer slow down quadratically as a module
+  repeats more class and style literals. Output and source maps are unchanged.
+
 ## 0.8.0 - 2026-12-23
 
 ### Fixed

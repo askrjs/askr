@@ -6,7 +6,13 @@ import type {
   TelemetryOptions,
   TransactionOptions,
 } from "./adapter";
-import { decodeValue, encodeValue } from "./column-values";
+import {
+  LARGE_INTEGER_FIELDS,
+  decodeValue,
+  encodeValue,
+  holdsLargeIntegers,
+  type DecodedQueryOptions,
+} from "./column-values";
 import { normalizeDatabaseError } from "./errors";
 import type { AnyTable, ColumnValue, InferInsert, InferKey, InferPatch, InferRow } from "./schema";
 import { quoteIdentifier } from "./naming";
@@ -35,7 +41,11 @@ export interface ReturningStatus {
   readonly returning?: "status";
 }
 
-const POSTGRES_PARAMETER_LIMIT = 65_535;
+/** The most bind parameters one statement may have. */
+const PARAMETER_LIMITS = {
+  postgres: { database: "PostgreSQL", parameters: 65_535 },
+  sqlite: { database: "SQLite", parameters: 32_766 },
+} as const;
 
 /** The values an input provides: `undefined` means omitted, while `null` writes NULL. */
 function providedEntries(table: AnyTable, input: object): [string, unknown][] {
@@ -74,12 +84,14 @@ function effectiveBatchChunkSize(
   configuredChunkSize: number,
   propertyCount: number,
   operation: "insertMany" | "upsertMany",
+  sqlite: boolean,
 ): number {
   if (propertyCount === 0) throw new Error(`${operation} rows require at least one value.`);
-  const parameterBound = Math.floor(POSTGRES_PARAMETER_LIMIT / propertyCount);
+  const { database, parameters } = PARAMETER_LIMITS[sqlite ? "sqlite" : "postgres"];
+  const parameterBound = Math.floor(parameters / propertyCount);
   if (parameterBound < 1) {
     throw new Error(
-      `${operation} rows contain ${propertyCount} values, exceeding PostgreSQL's ${POSTGRES_PARAMETER_LIMIT}-parameter statement limit.`,
+      `${operation} rows contain ${propertyCount} values, exceeding ${database}'s ${parameters}-parameter statement limit.`,
     );
   }
   return Math.min(configuredChunkSize, parameterBound);
@@ -109,6 +121,12 @@ function decodeRow<T extends AnyTable>(
       ]),
     ),
   ) as InferRow<T>;
+}
+
+/** Marks a statement whose returned rows are decoded as the table's. */
+function decoded(table: AnyTable, options: QueryOptions): DecodedQueryOptions {
+  const big = Object.values(table.$columns).filter(holdsLargeIntegers);
+  return { ...options, [LARGE_INTEGER_FIELDS]: new Set(big.map((column) => column.ast.name)) };
 }
 
 function keyEntries<T extends AnyTable>(
@@ -265,7 +283,7 @@ export class TableClient<T extends AnyTable> {
     const result = await execute(
       this.adapter,
       query,
-      options,
+      decoded(this.definition, options),
       this.telemetry,
       `${this.definition.$name}.get`,
     );
@@ -308,7 +326,7 @@ export class TableClient<T extends AnyTable> {
     const result = await execute(
       this.adapter,
       query,
-      options,
+      decoded(this.definition, options),
       this.telemetry,
       `${this.definition.$name}.insert`,
     );
@@ -320,7 +338,7 @@ export class TableClient<T extends AnyTable> {
 
   /**
    * Inserts many rows in chunks (default 1000 per statement, via `options.chunkSize`), capped by
-   * row width so no statement exceeds PostgreSQL's 65,535 bind-parameter limit. Pass
+   * row width so no statement exceeds the database's bind-parameter limit. Pass
    * `{ returning: "rows" }` to get all inserted rows back.
    */
   async insertMany(
@@ -373,7 +391,7 @@ export class TableClient<T extends AnyTable> {
     const result = await execute(
       this.adapter,
       query,
-      options,
+      decoded(this.definition, options),
       this.telemetry,
       `${this.definition.$name}.update`,
     );
@@ -401,7 +419,7 @@ export class TableClient<T extends AnyTable> {
   /**
    * Inserts many rows, updating non-primary-key columns on conflict (`ON CONFLICT ... DO UPDATE`),
    * in chunks (default 1000 per statement, via `options.chunkSize`) capped by row width so no
-   * statement exceeds PostgreSQL's 65,535 bind-parameter limit. Requires the table to have a
+   * statement exceeds the database's bind-parameter limit. Requires the table to have a
    * primary key.
    *
    * An existing row keeps the columns its input leaves out. Neighboring rows that provide the
@@ -444,10 +462,29 @@ export class TableClient<T extends AnyTable> {
       throw new Error("upsertMany requires a primary key.");
     const chunkSize = options.chunkSize ?? 1000;
     if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) throw new Error("Invalid chunkSize.");
-    const effectiveChunkSize = effectiveBatchChunkSize(chunkSize, allProperties.length, operation);
+    const effectiveChunkSize = effectiveBatchChunkSize(
+      chunkSize,
+      allProperties.length,
+      operation,
+      this.sqlite,
+    );
     let rowsAffected = 0;
     const rows: InferRow<T>[] = [];
     const sqlite = this.sqlite;
+    const { preparedName: _name, ...unnamed } = options;
+    // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES, so a run of entirely omitted
+    // rows writes the database's declared default for its column.
+    let defaultTuple: string | undefined;
+    const readDefaultTuple = async () => {
+      const result = await this.adapter.execute<{ dflt_value: string | null }>(
+        {
+          text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
+          values: [this.definition.$name, columnsByProperty[allProperties[0]!]!.ast.name],
+        },
+        unnamed,
+      );
+      return `(${result.rows[0]?.dflt_value ?? "NULL"})`;
+    };
     const write = async (
       connection: DatabaseAdapter,
       { rows: group, columns: properties }: ColumnRun,
@@ -456,24 +493,11 @@ export class TableClient<T extends AnyTable> {
       // A run of entirely omitted rows still has to name one column.
       const written = properties.length ? properties : [allProperties[0]!];
       const values: unknown[] = [];
-      // SQLite has no DEFAULT tuple or UPSERT after DEFAULT VALUES, so read the
-      // database's declared default for that column.
-      let defaultTuple: string | undefined;
-      if (sqlite && properties.length === 0) {
-        const result = await connection.execute<{ dflt_value: string | null }>(
-          {
-            text: "SELECT dflt_value FROM pragma_table_info($1) WHERE name = $2",
-            values: [this.definition.$name, columnsByProperty[written[0]!]!.ast.name],
-          },
-          statementOptions,
-        );
-        defaultTuple = `(${result.rows[0]?.dflt_value ?? "NULL"})`;
-      }
       const columns = written.map((property) =>
         quoteIdentifier(columnsByProperty[property]!.ast.name),
       );
       const tuples = group.map((record) => {
-        if (defaultTuple) return defaultTuple;
+        if (sqlite && properties.length === 0) return defaultTuple!;
         return `(${written
           .map((property) => {
             if (!Object.hasOwn(record, property)) return "DEFAULT";
@@ -506,7 +530,7 @@ export class TableClient<T extends AnyTable> {
           text: `INSERT INTO ${qualifiedTable(this.definition)} (${columns.join(", ")}) VALUES ${tuples.join(", ")}${conflict}${returning ? " RETURNING *" : ""}`,
           values,
         },
-        statementOptions,
+        decoded(this.definition, statementOptions),
         this.telemetry,
         `${this.definition.$name}.${operation}`,
       );
@@ -527,12 +551,15 @@ export class TableClient<T extends AnyTable> {
     };
     // PostgreSQL can insert mixed rows in one statement by writing DEFAULT for a missing value.
     const split = operation === "upsertMany" || sqlite;
-    const { preparedName: _name, ...unnamed } = options;
     for (let index = 0; index < records.length; index += effectiveChunkSize) {
       const chunk = records.slice(index, index + effectiveChunkSize);
       const runs = split
         ? columnRuns(chunk, allProperties)
         : [{ rows: chunk, columns: allProperties }];
+      // Read before the transaction: a read inside it would keep SQLite from waiting for
+      // another writer when the transaction then writes.
+      if (sqlite && runs.some((run) => run.columns.length === 0))
+        defaultTuple ??= await readDefaultTuple();
       // A prepared name identifies one statement text.
       const single = runs.length === 1 && chunk.length === records.length;
       const writeRuns = async (connection: DatabaseAdapter) => {
@@ -674,7 +701,12 @@ export function createDatabaseClient<
           name,
           async (params: Record<string, unknown>, queryOptions?: QueryOptions) => {
             assertActive();
-            return (await effectiveAdapter.execute(query.compile(params), queryOptions)).rows;
+            const compiled = query.compile(params);
+            try {
+              return (await effectiveAdapter.execute(compiled, queryOptions)).rows;
+            } catch (error) {
+              throw normalizeDatabaseError(error);
+            }
           },
         ]),
       ) as QueryFunctions<Q>,

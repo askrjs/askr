@@ -82,6 +82,9 @@ const IGNORED_DIRECTORIES = new Set([
   "node_modules",
 ]);
 
+// Written by the package manager, not code to review, and often very large.
+const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml"]);
+
 function re(label: string, source: string, flags = "m"): ReviewPattern {
   return {
     label,
@@ -460,7 +463,7 @@ async function collectReviewFiles(
     const entries = await fs.readdir(targetPath, { withFileTypes: true });
 
     for (const entry of entries) {
-      if (entry.isDirectory() && IGNORED_DIRECTORIES.has(entry.name)) {
+      if (entry.isDirectory() ? IGNORED_DIRECTORIES.has(entry.name) : LOCKFILES.has(entry.name)) {
         continue;
       }
 

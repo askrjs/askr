@@ -170,6 +170,8 @@ warnings. Use `vp lint --format json` for machine-readable diagnostics.
 
 - `askr/framework-config` validates the Askr JSX import source and detects a
   declared `@askrjs/vite` dependency that is absent from `vite.config.*`.
+  When `tsconfig.json` only references other configs, the JSX import source is
+  read from the referenced configs that include the TSX files.
 
 ## Fixes
 

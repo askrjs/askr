@@ -763,7 +763,14 @@ describe('MonacoEditor - jsdom', () => {
       }
       container = mount(<Harness />);
       await flushUpdates();
-      setProps((props) => ({ ...props, loadMonaco: second }));
+      // A pending load is abandoned for a provided namespace, not by another
+      // loader alone.
+      setProps((props) => ({ ...props, monaco: createFakeMonaco().monaco }));
+      await flushUpdates();
+      setProps(({ monaco: _monaco, ...props }) => ({
+        ...props,
+        loadMonaco: second,
+      }));
       await flushUpdates();
       expect(second).toHaveBeenCalledTimes(1);
       if (outcome === 'resolve') resolveObsolete(obsolete.monaco);

@@ -355,6 +355,87 @@ function foreignKeysSql(table: SnapshotTable): string[] {
     });
 }
 
+/** Comments and strings, which name nothing, then quoted names, words and punctuation. */
+const VIEW_TOKEN =
+  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]()]*)\]|([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|([(),.])|\S/g;
+/** The words that end a `FROM` list, after which a comma no longer introduces a relation. */
+const AFTER_FROM = new Set(
+  "select where group having order limit offset window union except intersect returning".split(" "),
+);
+
+/** The functions that take `FROM` between their arguments. */
+const TAKES_FROM = new Set(["extract", "overlay", "substring", "trim"]);
+/** The words that may stand before a relation's name. */
+const SKIPPED = new Set(["only", "lateral"]);
+
+/**
+ * The names a view's query reads as relations: those after `FROM`, `JOIN`, a comma in a `FROM`
+ * list or `IN`, in the query and its subqueries. A column or alias of the same name is not one.
+ */
+function relationsIn(query: string): Set<string> {
+  const tokens = [...query.matchAll(VIEW_TOKEN)].filter(
+    (match) => !/^(?:--|\/\*|')/.test(match[0]),
+  );
+  const names = new Set<string>();
+  // One level per open parenthesis: whether a relation comes next, and whether in a `FROM` list.
+  let level = { expects: false, inFrom: false, arguments: false };
+  const outer: (typeof level)[] = [];
+  tokens.forEach(([token, double, backtick, bracket, word], index) => {
+    const quoted = double ?? backtick ?? bracket;
+    const previous = tokens[index - 1]?.[0].toLowerCase() ?? "";
+    const keyword = word?.toLowerCase();
+    const next = tokens[index + 1]?.[0];
+    if (token === "(") {
+      outer.push(level);
+      // Parentheses in a `FROM` list hold a join or a subquery.
+      const list = level.expects && level.inFrom;
+      level = { expects: list, inFrom: list, arguments: TAKES_FROM.has(previous) };
+    } else if (token === ")") {
+      level = { ...(outer.pop() ?? level), expects: false };
+    } else if (keyword === "from" || keyword === "join") {
+      // Neither the `FROM` of a function's arguments nor of `IS DISTINCT FROM` names a relation.
+      if (!level.arguments && previous !== "distinct")
+        level = { expects: true, inFrom: true, arguments: false };
+    } else if (keyword === "in") {
+      level.expects = next !== "(";
+    } else if (token === ",") {
+      level.expects = level.inFrom;
+    } else if (keyword !== undefined && AFTER_FROM.has(keyword)) {
+      level = { expects: false, inFrom: false, arguments: false };
+    } else if (token !== ".") {
+      // Before a `.` is the schema, and before a `(` a function.
+      if (level.expects && next !== "." && next !== "(" && !SKIPPED.has(keyword ?? "")) {
+        const name = (quoted ?? word)?.toLowerCase();
+        if (name !== undefined) names.add(name);
+      }
+      if (next !== "." && !SKIPPED.has(keyword ?? "")) level.expects = false;
+    }
+  });
+  return names;
+}
+
+/**
+ * Orders views so that each comes after those it reads. Views that seem to read each other
+ * cannot all be right, so they are then left as they were.
+ */
+function dependencyOrder<V extends SchemaSnapshot["views"][number]>(views: readonly V[]): V[] {
+  const ordered: V[] = [];
+  const state = new Map<V, "visiting" | "done">();
+  let cycle = false;
+  const visit = (view: V) => {
+    if (state.get(view) === "visiting") cycle = true;
+    if (state.has(view)) return;
+    state.set(view, "visiting");
+    const names = relationsIn(view.query);
+    for (const other of views)
+      if (other !== view && names.has(other.name.toLowerCase())) visit(other);
+    state.set(view, "done");
+    ordered.push(view);
+  };
+  views.forEach(visit);
+  return cycle ? [...views] : ordered;
+}
+
 function renderInitialSchema(
   snapshot: SchemaSnapshot,
   dialect: "postgres" | "sqlite" = "postgres",
@@ -382,7 +463,7 @@ function renderInitialSchema(
       statements.push(...foreignKeysSql(table));
     }
   }
-  for (const view of snapshot.views) {
+  for (const view of dependencyOrder(snapshot.views)) {
     statements.push(`CREATE VIEW ${qualified(view.schema, view.name, dialect)} AS\n${view.query};`);
   }
   return statements.length === 0 ? "" : `${statements.join("\n\n")}\n`;
@@ -392,6 +473,23 @@ function byName<T extends { readonly schema: string; readonly name: string }>(
   values: readonly T[],
 ): Map<string, T> {
   return new Map(values.map((value) => [`${value.schema}.${value.name}`, value]));
+}
+
+/** A foreign key's target under its new names: PostgreSQL carries the key through a rename. */
+function renamedReference(
+  reference: NonNullable<SnapshotColumn["reference"]>,
+  desired: SchemaSnapshot,
+): NonNullable<SnapshotColumn["reference"]> {
+  const inSchema = desired.tables.filter((table) => table.schema === reference.schema);
+  const table =
+    inSchema.find((entry) => entry.renamedFrom === reference.table) ??
+    inSchema.find((entry) => entry.name === reference.table);
+  const column = table?.columns.find((entry) => entry.renamedFrom === reference.column);
+  return {
+    schema: reference.schema,
+    table: table?.name ?? reference.table,
+    column: column?.name ?? reference.column,
+  };
 }
 
 /**
@@ -519,6 +617,16 @@ export function diffSnapshots(
           foreignKeys.push(...foreignKeysSql({ ...table, columns: [added] }));
         continue;
       }
+      const alter = `ALTER TABLE ${qualified(table.schema, table.name, dialect)} ALTER COLUMN ${quoteIdentifier(column.name)}`;
+      // A sequence default is named after its column, which a definition cannot choose.
+      const redefault =
+        dialect === "postgres" &&
+        old.default !== column.default &&
+        !/\bnextval\(/i.test(`${old.default} ${column.default}`);
+      // Before a type change, which may have no cast for the old default.
+      if (redefault && old.default !== undefined)
+        if (column.default === undefined || old.dataType !== column.dataType)
+          statements.push(`${alter} DROP DEFAULT;`);
       if (old.dataType !== column.dataType) {
         if (dialect === "sqlite") {
           throw new Error(
@@ -531,8 +639,20 @@ export function diffSnapshots(
           );
         }
         statements.push(
-          `ALTER TABLE ${qualified(table.schema, table.name, dialect)} ALTER COLUMN ${quoteIdentifier(column.name)} TYPE ${physicalType(column.dataType, dialect)} USING ${column.convertUsing};`,
+          `${alter} TYPE ${physicalType(column.dataType, dialect)} USING ${column.convertUsing};`,
         );
+      }
+      if (redefault && column.default !== undefined)
+        statements.push(`${alter} SET DEFAULT ${column.default};`);
+      if (dialect === "postgres") {
+        const before = old.reference && renamedReference(old.reference, desired);
+        if (canonicalJson(before) !== canonicalJson(column.reference)) {
+          if (before)
+            throw new Error(
+              `Changing or removing the foreign key on ${table.name}.${column.name} requires a manual migration.`,
+            );
+          foreignKeys.push(...foreignKeysSql({ ...table, columns: [column] }));
+        }
       }
       if (old.nullable && !column.nullable) {
         throw new Error(
@@ -545,9 +665,7 @@ export function diffSnapshots(
             `Changing ${table.name}.${column.name} nullability requires a reviewed SQLite table rebuild or manual migration.`,
           );
         }
-        statements.push(
-          `ALTER TABLE ${qualified(table.schema, table.name, dialect)} ALTER COLUMN ${quoteIdentifier(column.name)} DROP NOT NULL;`,
-        );
+        statements.push(`${alter} DROP NOT NULL;`);
       }
     }
     for (const old of existing.columns) {
@@ -578,7 +696,7 @@ export function diffSnapshots(
 
   const currentViews = byName(current.views);
   const desiredViews = byName(desired.views);
-  for (const view of desired.views) {
+  for (const view of dependencyOrder(desired.views)) {
     const old = currentViews.get(`${view.schema}.${view.name}`);
     if (!old)
       statements.push(
@@ -616,7 +734,8 @@ function parseMigration(content: string, file: string): BundledMigration {
   return {
     id,
     parent: parentValue === "none" ? null : parentValue,
-    checksum: sha256(content),
+    // Line endings depend on the checkout, so they are not part of the checksum.
+    checksum: sha256(content.replaceAll("\r\n", "\n")),
     sql: content,
     transactional: transactionalValue === "true",
     ...(risk === undefined ? {} : { risk }),
@@ -1131,7 +1250,7 @@ function physicalIdentity(snapshot: SchemaSnapshot, declared: SchemaSnapshot): s
 
 const INSTRUCTIONS = new Set(["property", "name", "renamedFrom", "convertUsing"]);
 
-/** Names what a SQLite history and its definition disagree on. */
+/** Names what a history and its definition disagree on. */
 function differences(history: SchemaSnapshot, definition: SchemaSnapshot): string {
   const found: string[] = [];
   const pair = <V extends { readonly name: string }>(
@@ -1220,7 +1339,7 @@ function mismatch(
         ? [`${tableLabel(table)} has ${describeFeatures(features)}`]
         : [];
     });
-    return new Error(found.length === 0 ? message : `${message} ${found.join("; ")}. ${BY_HAND}`);
+    if (found.length > 0) return new Error(`${message} ${found.join("; ")}. ${BY_HAND}`);
   }
   const found = differences(
     comparisonSnapshot(history, declared),

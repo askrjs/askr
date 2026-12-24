@@ -7,11 +7,14 @@ import type { CloseNativeProps } from "./close.types";
 export function Close(props: CloseNativeProps): JSX.Element;
 export function Close(props: CloseNativeProps): JSX.Element {
   const { children, class: className, label = "Close", size, variant, ...rest } = props;
+  const ariaLabel = rest["aria-label"];
+  // A blank string would leave the button without a name.
+  const blank = typeof ariaLabel === "string" && !ariaLabel.trim();
   return (
     <Button
       {...(rest as ButtonNativeProps)}
       class={classes("btn-close", className)}
-      aria-label={label}
+      aria-label={blank ? label : (ariaLabel ?? label)}
       size={size ?? "icon"}
       variant={variant ?? "ghost"}
     >
