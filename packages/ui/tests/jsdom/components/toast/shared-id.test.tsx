@@ -171,4 +171,43 @@ describe('Toast shown with an id already in use', () => {
     await click('#show');
     expect(titles()).toEqual(['second']);
   });
+
+  it('should restore the older toast after a controlled one refused to close', async () => {
+    const Refusing = () => {
+      const shown = state(false);
+      return (
+        <>
+          <button id="show" onClick={() => shown.set(true)}>
+            Show
+          </button>
+          <button id="hide" onClick={() => shown.set(false)}>
+            Hide
+          </button>
+          <Toast key="older" id="save">
+            <ToastTitle>first</ToastTitle>
+          </Toast>
+          {shown() ? (
+            <Toast key="newer" id="save" open onOpenChange={() => {}}>
+              <ToastTitle>second</ToastTitle>
+              <ToastClose>Close</ToastClose>
+            </Toast>
+          ) : null}
+        </>
+      );
+    };
+    container = mount(
+      <ToastHost duration={Infinity}>
+        <ToastViewport />
+        <Refusing />
+      </ToastHost>
+    );
+    await settle();
+    await click('#show');
+    await click('[data-toast-close="true"]');
+    expect(titles()).toEqual(['second']);
+
+    await click('#hide');
+
+    expect(titles()).toEqual(['first']);
+  });
 });

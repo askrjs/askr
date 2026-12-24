@@ -185,9 +185,12 @@ export function Tooltip(props: TooltipProps) {
 
   const dismissOthers = () => {
     if (!self.open || !openTooltips.has(self)) return;
+    // Only those that opened earlier, so that two opening together do not
+    // close each other.
     for (const other of openTooltips) {
+      if (other === self) return;
       const trigger = overlayNodes.trigger;
-      if (other !== self && !(trigger && other.holds(trigger))) {
+      if (!(trigger && other.holds(trigger))) {
         other.dismiss();
       }
     }

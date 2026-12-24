@@ -259,9 +259,14 @@ export function setFallbackStyleRule(
   nonce?: string
 ) {
   const parent = 'head' in root ? root.head : root;
-  if (parent.querySelector(':scope > style[data-askr-fallback-styles]')) return;
+  const added = parent.querySelectorAll(
+    ':scope > style[data-askr-fallback-styles]'
+  );
+  for (const style of added) {
+    if (style.getAttribute('data-askr-fallback-styles') === selector) return;
+  }
   const element = parent.ownerDocument!.createElement('style');
-  element.setAttribute('data-askr-fallback-styles', 'true');
+  element.setAttribute('data-askr-fallback-styles', selector);
   if (nonce !== undefined) element.nonce = nonce;
   element.textContent = `@layer askr-fallback { ${buildDynamicStyleRule(selector, declarations)} }`;
   parent.prepend(element);

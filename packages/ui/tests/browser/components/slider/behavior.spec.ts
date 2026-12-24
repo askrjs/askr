@@ -450,6 +450,31 @@ test('should show a focus ring from the first key after a press', async ({
   await noRing();
 });
 
+test('should show the ring after another component added its fallback', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+  // What a required Switch adds when it stands in, ahead of the slider.
+  await page.evaluate(() => {
+    const style = document.createElement('style');
+    style.setAttribute(
+      'data-askr-fallback-styles',
+      '[data-slot="switch"][data-focus-visible]'
+    );
+    document.head.prepend(style);
+  });
+
+  await pressTrackAt(page, root.locator('[data-slider-track]'), 0.5);
+  await page.keyboard.press('ArrowRight');
+
+  await expect
+    .poll(() => thumb.evaluate((node) => getComputedStyle(node).outlineStyle))
+    .toBe('solid');
+});
+
 for (const how of ['pointercancel', 'disabled'] as const) {
   test(`should stop dragging after ${how}`, async ({
     page,

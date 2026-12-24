@@ -89,6 +89,8 @@ type ToastLifecycleEntry = {
   focusInside: boolean;
   previousFocused: HTMLElement | null;
   focusWasInside: boolean;
+  /** The declarations of its id when it was last asked to close. */
+  closing: ToastRegistration[];
   dismiss: () => void;
 };
 
@@ -158,6 +160,7 @@ function ToastRegistrationView(props: {
     focusInside: false,
     previousFocused: null,
     focusWasInside: false,
+    closing: [],
     dismiss: () => {},
   });
   const entry = entryState();
@@ -202,13 +205,8 @@ function ToastRegistrationView(props: {
     ) {
       entry.focusWasInside = true;
     }
-    // What the visitor or the timer closed does not come back from behind a
-    // later `Toast` of the same id.
-    if (!nextOpen) {
-      for (const entry of slot.declarations) {
-        entry.declaration.dismissed = true;
-      }
-    }
+    // A controlled owner may refuse; nothing is dismissed until it has closed.
+    if (!nextOpen) entry.closing = [...slot.declarations];
     openState.set(nextOpen);
   };
   const setNode = (node: HTMLElement | null) => {
@@ -282,6 +280,10 @@ function ToastRegistrationView(props: {
       return null;
     }
 
+    // What the visitor or the timer closed does not come back from behind a
+    // later `Toast` of the same id.
+    for (const { declaration } of entry.closing) declaration.dismissed = true;
+    entry.closing = [];
     clearToastTimer(entry);
     // A removed node may never receive pointerleave or focusout.
     entry.pointerInside = false;

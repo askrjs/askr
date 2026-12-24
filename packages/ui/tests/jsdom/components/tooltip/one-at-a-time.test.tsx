@@ -35,9 +35,9 @@ async function hover(name: string) {
   await settle();
 }
 
-function Tip(props: { name: string }) {
+function Tip(props: { name: string; defaultOpen?: boolean }) {
   return (
-    <Tooltip>
+    <Tooltip defaultOpen={props.defaultOpen}>
       <TooltipTrigger id={props.name}>{props.name}</TooltipTrigger>
       <TooltipContent>About {props.name}</TooltipContent>
     </Tooltip>
@@ -221,5 +221,48 @@ describe('one open Tooltip', () => {
 
     expect(openNames()).toEqual(['one', 'two']);
     expect(asked.length).toBeLessThanOrEqual(2);
+  });
+
+  it('should leave the last of two default-open tooltips open', async () => {
+    container = mount(
+      <>
+        <Tip name="one" defaultOpen />
+        <Tip name="two" defaultOpen />
+      </>
+    );
+    await settle();
+
+    expect(openNames()).toEqual(['two']);
+  });
+
+  it('should leave one of two controlled tooltips opened together', async () => {
+    let openBoth!: () => void;
+    const Both = () => {
+      const one = state(false);
+      const two = state(false);
+      openBoth = () => {
+        one.set(true);
+        two.set(true);
+      };
+      return (
+        <>
+          {[['one', one] as const, ['two', two] as const].map(
+            ([name, open]) => (
+              <Tooltip key={name} open={open()} onOpenChange={open.set}>
+                <TooltipTrigger id={name}>{name}</TooltipTrigger>
+                <TooltipContent>About {name}</TooltipContent>
+              </Tooltip>
+            )
+          )}
+        </>
+      );
+    };
+    container = mount(<Both />);
+    await settle();
+
+    openBoth();
+    await settle();
+
+    expect(openNames()).toEqual(['two']);
   });
 });
