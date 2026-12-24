@@ -74,7 +74,9 @@ appears and disappears. The two branches of `{a ? <input /> : null}{a ? null :
 
 The items of an array, such as a `map()` result or an array that a component
 builds and returns, share the place of the array. Among themselves they are
-matched by type, in order, so give list items a `key`.
+matched by type, in order, so give list items a `key`. The same holds
+for children that a component sometimes filters, maps or spreads: they are
+matched by type, in order, below that place.
 
 When a component returns JSX of a different shape and a child's place no longer
 exists, the child continues at a new place with a child of the same type, in

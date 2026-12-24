@@ -5,18 +5,43 @@ import {
   flushScheduler,
 } from '../../../test-utils/render/test-renderer';
 import { createIsland } from '../../../test-utils/render/create-island';
+import { allowFrameworkWarnings } from '../../setup-env';
 
 /**
  * Random static JSX trees with conditional slots. Whatever is toggled, a child
  * that stays present keeps its DOM node and state, the DOM equals a fresh
  * render, and every ref and component lifetime starts and ends exactly once.
+ *
+ * Some components filter or extend their children only while a flag is on.
+ * Turning a flag on or off must keep every child. While it is on, JSX no longer
+ * tells those children apart, so a conditional toggle may move them among
+ * themselves.
  */
 
 const TOGGLES = 4;
+const FLAGS = 2;
+
+const TRANSFORMS: ((children: unknown[]) => unknown)[] = [
+  (children) => children.filter(Boolean),
+  (children) => children.map((child) => child),
+  (children) => [...children, createElement('p', null)],
+  (children) => [createElement('p', null), ...children],
+];
 
 interface Spec {
   name: string;
-  kind: 'input' | 'span' | 'item' | 'text' | 'fragment' | 'box' | 'div';
+  kind:
+    | 'input'
+    | 'span'
+    | 'item'
+    | 'text'
+    | 'fragment'
+    | 'box'
+    | 'div'
+    | 'transform';
+  /** For a transform: which one, and the flag that turns it on. */
+  how: number;
+  flag: number;
   /** Rendered only while this toggle is on. */
   when: number | null;
   children: Spec[];
@@ -33,29 +58,56 @@ function generate(next: () => number): Spec {
   let names = 0;
   const node = (depth: number): Spec => {
     const leaves = ['input', 'span', 'item', 'text'] as const;
-    const branches = ['fragment', 'box', 'div'] as const;
+    const branches = ['fragment', 'box', 'div', 'transform'] as const;
     const kind =
       depth < 2 && next() < 0.3
         ? branches[Math.floor(next() * branches.length)]!
         : leaves[Math.floor(next() * leaves.length)]!;
     const name = `n${names++}`;
     const when = next() < 0.5 ? Math.floor(next() * TOGGLES) : null;
-    const branch = kind === 'fragment' || kind === 'box' || kind === 'div';
+    const branch = (branches as readonly string[]).includes(kind);
+    const how = Math.floor(next() * TRANSFORMS.length);
+    const flag = TOGGLES + Math.floor(next() * FLAGS);
     return {
       name,
       kind,
       when,
+      how,
+      flag,
       children: branch ? list(depth + 1) : [],
     };
   };
   // At least two children, so that each is written in a static child list.
   const list = (depth: number): Spec[] =>
     Array.from({ length: 2 + Math.floor(next() * 3) }, () => node(depth));
-  return { name: 'root', kind: 'div', when: null, children: list(0) };
+  return {
+    name: 'root',
+    kind: 'div',
+    when: null,
+    how: 0,
+    flag: 0,
+    children: list(0),
+  };
+}
+
+/** The flags of the transforms around each name, outermost first. */
+function transformsAround(
+  spec: Spec,
+  flags: number[] = [],
+  out = new Map<string, number[]>()
+): Map<string, number[]> {
+  out.set(spec.name, flags);
+  const inner = spec.kind === 'transform' ? [...flags, spec.flag] : flags;
+  for (const child of spec.children) transformsAround(child, inner, out);
+  // A box and a transform end with an element of their own.
+  out.set(`${spec.name}-end`, flags);
+  return out;
 }
 
 describe('random conditional siblings', () => {
   it('should keep state and DOM for every child that stays present', () => {
+    // Transformed children have no keys.
+    allowFrameworkWarnings('Missing keys on');
     for (let seed = 1; seed <= 60; seed++) run(seed);
   });
 });
@@ -99,6 +151,21 @@ function run(seed: number): void {
     );
   }
 
+  function Transform(props: {
+    name: string;
+    how: number;
+    on: boolean;
+    children?: unknown;
+  }) {
+    const children = props.children as unknown[];
+    return (
+      <section data-name={props.name} ref={ref}>
+        {props.on ? TRANSFORMS[props.how]!(children) : children}
+        <input data-name={`${props.name}-end`} ref={ref} />
+      </section>
+    );
+  }
+
   const render = (spec: Spec, on: boolean[]): unknown => {
     if (spec.when !== null && !on[spec.when]) return null;
     const { name } = spec;
@@ -116,6 +183,12 @@ function run(seed: number): void {
         return createElement(Fragment, null, ...children());
       case 'box':
         return createElement(Box, { name }, ...children());
+      case 'transform':
+        return createElement(
+          Transform,
+          { name, how: spec.how, on: on[spec.flag]! },
+          ...children()
+        );
       case 'div':
         return createElement('div', { 'data-name': name, ref }, ...children());
     }
@@ -150,20 +223,34 @@ function run(seed: number): void {
   const shape = (root: Element) =>
     root.innerHTML.replace(/ data-id="\d+"/g, '');
 
-  let on = Array.from({ length: TOGGLES }, () => next() < 0.5);
+  const around = transformsAround(tree);
+  let on = Array.from({ length: TOGGLES + FLAGS }, () => next() < 0.5);
   const live = mount(on);
   let before = named(live.container);
   const ids = new Map<Element, string | null>();
   for (const el of before.values()) ids.set(el, el.getAttribute('data-id'));
 
-  for (let step = 0; step < 8; step++) {
-    on = on.map((value) => (next() < 0.35 ? !value : value));
+  for (let step = 0; step < 12; step++) {
+    const last = on;
+    // Flip either the conditionals and flags together, or the flags alone.
+    const flagsOnly = next() < 0.5;
+    on = on.map((value, i) =>
+      (i >= TOGGLES || !flagsOnly) && next() < 0.35 ? !value : value
+    );
+    const conditionalsChanged = on.some(
+      (value, i) => i < TOGGLES && value !== last[i]
+    );
     live.set(on);
     const after = named(live.container);
     for (const [name, el] of after) {
       const where = `seed ${seed}, step ${step}, ${name}`;
       const kept = before.get(name);
-      if (kept) {
+      const shared =
+        conditionalsChanged &&
+        around.get(name)!.some((flag) => last[flag] || on[flag]);
+      if (shared) {
+        ids.set(el, el.getAttribute('data-id'));
+      } else if (kept) {
         expect(el === kept, `${where} keeps its node`).toBe(true);
         expect(el.getAttribute('data-id'), where).toBe(ids.get(kept));
       } else {

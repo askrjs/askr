@@ -22,6 +22,7 @@ import {
   ELEMENT,
   FRAGMENT,
   TEXT,
+  PLACE_RADIX,
   descriptorType,
   hasPlace,
   normalizeChildren,
@@ -406,6 +407,59 @@ function ownsEveryChild(
   return true;
 }
 
+/** The outermost of `arrays` at or above `place`, or 0 when there is none. */
+function arrayAbove(arrays: ReadonlySet<Place>, place: Place): Place {
+  let found = 0;
+  for (let at = Math.abs(place); at !== 0; at = Math.floor(at / PLACE_RADIX)) {
+    if (arrays.has(at)) found = at;
+  }
+  return found;
+}
+
+/**
+ * Match the unkeyed children left over below a place where a code-built array
+ * is, or was. A component that filters or extends its children only at times
+ * turns their JSX places into one shared place, and back.
+ */
+function matchBelowArrays(
+  previous: readonly RNode[],
+  next: readonly ChildDescriptor[],
+  sources: Int32Array,
+  used: Uint8Array
+): void {
+  const arrays = new Set<Place>();
+  for (const node of previous) {
+    const place = node.place ?? 0;
+    if (node.key === undefined && place < 0) arrays.add(-place);
+  }
+  for (const child of next) {
+    if (child.key === undefined && child.place < 0) arrays.add(-child.place);
+  }
+  if (!arrays.size) return;
+
+  const below = new Map<Place, TypeBuckets>();
+  for (let i = 0; i < previous.length; i++) {
+    const node = previous[i];
+    if (used[i] || node.key !== undefined) continue;
+    const array = arrayAbove(arrays, node.place ?? 0);
+    if (!array) continue;
+    let buckets = below.get(array);
+    if (!buckets) below.set(array, (buckets = new Map()));
+    addTo(buckets, typeOf(node), i);
+  }
+  for (let i = 0; i < next.length; i++) {
+    const child = next[i];
+    if (sources[i] >= 0 || child.key !== undefined) continue;
+    const array = arrayAbove(arrays, child.place);
+    if (!array) continue;
+    const match = takeFrom(below.get(array), descriptorType(child));
+    if (match >= 0) {
+      sources[i] = match;
+      used[match] = 1;
+    }
+  }
+}
+
 function movePlace(pass: Pass, node: RNode, place: Place): void {
   pass.op(() => {
     const previous = node.place;
@@ -440,8 +494,10 @@ function takeFrom(buckets: TypeBuckets | undefined, type: unknown): number {
 /**
  * For each of `next`, the position in `previous` of the child it continues,
  * or -1. A child with a key continues the child with that key. A child without
- * one continues a child of its type at its own place; failing that, one whose
- * place `value` no longer has, so that it cannot take the node of a child
+ * one continues a child of its type at its own place. Where either render has
+ * an array built by code, whose items JSX does not tell apart, the rest of
+ * the children below that place are matched by type in order. Failing that, a
+ * child continues one whose place `value` no longer has, so that it cannot take the node of a child
  * whose position is merely empty or filled by something else.
  */
 function matchChildren(
@@ -491,11 +547,15 @@ function matchChildren(
   }
   if (!unmatched || !placed) return sources;
 
+  matchBelowArrays(previous, next, sources, used);
+
   const moved: TypeBuckets = new Map();
   for (let i = 0; i < previous.length; i++) {
     const node = previous[i];
     if (used[i] || node.key !== undefined) continue;
-    if (!hasPlace(value, node.place ?? 0)) addTo(moved, typeOf(node), i);
+    if (!hasPlace(value, Math.abs(node.place ?? 0))) {
+      addTo(moved, typeOf(node), i);
+    }
   }
   for (let i = 0; i < next.length; i++) {
     if (sources[i] >= 0 || next[i].key !== undefined) continue;

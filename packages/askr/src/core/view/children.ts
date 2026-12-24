@@ -22,6 +22,7 @@ declare const __ASKR_DEVELOPMENT_BUILD__: boolean;
 /** Values already reported as unrenderable children. */
 const warnedChildren = new WeakSet<object>();
 
+export const PLACE_RADIX = 65536;
 export const ELEMENT = 0;
 export const TEXT = 1;
 export const COMPONENT = 2;
@@ -38,12 +39,11 @@ export type Key = string | number | symbol;
  * Where a child is written. JSX child lists are fixed, so a position in one
  * (empty positions count) identifies the child from render to render. The
  * position is `index + 1`, with one base-65536 digit per nested JSX list. A
- * child outside any JSX list has place 0, and the items of any other array
- * share that array's place.
+ * child outside any JSX list has place 0. The items of any other array (one
+ * that code built) share that array's place, negated so that it shows.
  */
 export type Place = number;
 
-const PLACE_RADIX = 65536;
 /** Places above this stay as they are, so that they remain exact integers. */
 const PLACE_LIMIT = 2 ** 32;
 
@@ -52,6 +52,12 @@ function isStaticList(value: unknown): value is readonly unknown[] {
     Array.isArray(value) &&
     (value as { [STATIC_CHILDREN]?: boolean })[STATIC_CHILDREN] === true
   );
+}
+
+/** The place of the items of a code-built array found at `place`. */
+function itemPlace(place: Place, placed: boolean): Place {
+  // Already marked inside another such array; 0 has nothing below it to mark.
+  return placed && place !== 0 ? -place : place;
 }
 
 /** The value written at `place` within `value`, if `value` has that place. */
@@ -203,7 +209,8 @@ export function normalizeChildren(
         normalizeChildren(value[i], out, base + i + 1);
       }
     } else {
-      for (const item of value) normalizeChildren(item, out, place, false);
+      const shared = itemPlace(place, placed);
+      for (const item of value) normalizeChildren(item, out, shared, false);
     }
     return out;
   }
@@ -224,8 +231,9 @@ export function normalizeChildren(
   const vnode = value as ElementLike;
   if (vnode.$$typeof !== ELEMENT_TYPE) {
     if (Symbol.iterator in (value as object)) {
+      const shared = itemPlace(place, placed);
       for (const item of value as Iterable<unknown>) {
-        normalizeChildren(item, out, place, false);
+        normalizeChildren(item, out, shared, false);
       }
       return out;
     }
