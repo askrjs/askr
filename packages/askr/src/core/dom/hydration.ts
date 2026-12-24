@@ -72,13 +72,15 @@ interface RangeRun {
 
 export class HydrationCursor {
   private readonly next = new Map<Node, Node | null>();
+  // What follows is made when first needed: a portal writer has a cursor of
+  // its own, and most use none of it.
   /** Per container: the server node each upcoming claim should take. */
-  private readonly plans = new Map<Node, Array<Node | null | undefined>>();
+  private plans?: Map<Node, Array<Node | null | undefined>>;
   /**
    * For the paths of this cursor's reports. A boundary activated later has a
    * cursor of its own, so it does not see where siblings used to be.
    */
-  private readonly positions: SiblingPositions = new WeakMap();
+  private positions?: SiblingPositions;
   /** Whether this cursor claims inside a server range. */
   ranged = false;
   /** Where each writer's content stands, in a range the server split. */
@@ -88,9 +90,9 @@ export class HydrationCursor {
   /** Whether this range or a part of it gave away a node. */
   used = { claimed: false };
   /** From a server node: where a search for resource slots ends without one. */
-  private readonly bare = new Map<Node, Node>();
+  private bare?: Map<Node, Node>;
   /** Per container: the adjacent ranges that hosts at one position share. */
-  private readonly runs = new Map<Node, RangeRun>();
+  private runs?: Map<Node, RangeRun>;
 
   constructor(
     private readonly stopAt: Node | null = null,
@@ -128,7 +130,11 @@ export class HydrationCursor {
     if (!onMismatch || !node || reported?.has(node)) return;
     reported?.add(node);
     onMismatch({
-      path: domPath(node, this.options.root ?? null, this.positions),
+      path: domPath(
+        node,
+        this.options.root ?? null,
+        (this.positions ??= new WeakMap())
+      ),
       expected,
       actual: describeNode(node),
     });
@@ -156,14 +162,14 @@ export class HydrationCursor {
       : container.firstChild;
     const start = node;
     // Writers beside each other look past the same anchors.
-    const stop = start && this.bare.get(start);
+    const stop = start && this.bare?.get(start);
     if (stop) node = stop;
     for (; node && node !== this.stopAt; node = this.followingSibling(node)) {
       if (node.nodeType === 3 && isInsignificantWhitespace(node as Text)) {
         continue;
       }
       if (node.nodeType !== 8) {
-        this.bare.set(start!, node);
+        (this.bare ??= new Map()).set(start!, node);
         return null;
       }
       const match = /^askr-resource:(r:\d+(?:,r:\d+)*)$/.exec(
@@ -176,7 +182,7 @@ export class HydrationCursor {
       // Range comments delimit reserved portal output, so they belong to the
       // cursor protocol and must not be skipped by resource metadata lookup.
       if (isRangeMarker(node)) {
-        this.bare.set(start!, node);
+        (this.bare ??= new Map()).set(start!, node);
         return null;
       }
     }
@@ -326,6 +332,13 @@ export class HydrationCursor {
     const taken = new Set<object>();
     const root = this.options.root ?? container;
     let index: ReturnType<typeof indexWriters> | undefined;
+    // By name, so that many writers do not each search all the parts.
+    const named = new Map<string, NonNullable<typeof split>>();
+    for (const part of split ?? []) {
+      const same = named.get(part.key);
+      if (same) same.push(part);
+      else named.set(part.key, [part]);
+    }
     for (const { id, anchor } of writers) {
       const key = anchor ? portalKey(anchor) : '';
       const streamed = key.includes('/');
@@ -333,9 +346,7 @@ export class HydrationCursor {
       // An anchor may have gone to another's writer: claim nothing by name.
       const { trusts, content } = (index ??= indexWriters(root));
       const trusted = !anchor || trusts(anchor);
-      const own = split?.find(
-        (part) => part.key === key && !taken.has(part) && (trusted || !key)
-      );
+      const own = trusted || !key ? named.get(key)?.shift() : undefined;
       if (own) taken.add(own);
       const from = streamed && trusted ? content.get(key) : undefined;
       const part = own ?? (from && patchPart(from, this.options.reported));
@@ -421,7 +432,7 @@ export class HydrationCursor {
     container: Node,
     writes: () => boolean
   ): () => HydrationCursor | null {
-    let run = this.runs.get(container);
+    let run = this.runs?.get(container);
     if (!run || run.at !== this.next.get(container)) {
       const ranges: HydrationCursor[] = [];
       for (;;) {
@@ -435,7 +446,7 @@ export class HydrationCursor {
         full: ranges.filter((range) => range.peek(container)),
         hosts: [],
       };
-      this.runs.set(container, run);
+      (this.runs ??= new Map()).set(container, run);
     }
     const { ranges, full, hosts } = run;
     const index = hosts.push(writes) - 1;
@@ -514,10 +525,10 @@ export class HydrationCursor {
    * server counterpart, otherwise move the cursor to the planned server node.
    */
   private takePlanned(container: Node): boolean {
-    const plan = this.plans.get(container);
+    const plan = this.plans?.get(container);
     if (!plan) return true;
     const step = plan.pop();
-    if (plan.length === 0) this.plans.delete(container);
+    if (plan.length === 0) this.plans!.delete(container);
     if (step === null) return false;
     if (step !== undefined) this.next.set(container, step);
     return true;
@@ -570,7 +581,7 @@ export class HydrationCursor {
       plan.push(continuation ? (target === null ? null : undefined) : target);
     }
     // Taken from the end: removing from the front copies the whole plan.
-    this.plans.set(container, plan.reverse());
+    (this.plans ??= new Map()).set(container, plan.reverse());
   }
 
   private advance(container: Node, node: Node): void {
@@ -967,10 +978,10 @@ export function syncChildren(
   // SSR portal anchors stay where the server put them. Hydration normally
   // claims nodes in their existing order, so avoid copying every container's
   // children into an undo snapshot when no DOM write is needed.
-  let marked = false;
+  const markers = new Set<Node>();
   const skipAnchors = (node: Node | null): Node | null => {
     while (node && node !== stopAt) {
-      if (isRangeMarker(node)) marked = true;
+      if (isRangeMarker(node)) markers.add(node);
       else if (!isSSRPortalHydrationAnchor(node)) break;
       node = node.nextSibling;
     }
@@ -988,7 +999,10 @@ export function syncChildren(
   const wrappers = Array.from(cursor?.wrappers ?? []).filter(
     (wrapper) => wrapper.parentNode === container
   );
-  if (alreadySynchronized && (!at || at === stopAt) && !marked) return;
+  if (alreadySynchronized && (!at || at === stopAt)) {
+    if (markers.size) removeMarkers(pass, container, markers);
+    return;
+  }
 
   const previous = Array.from(container.childNodes);
   let rewrap: (() => void) | undefined;
@@ -1032,6 +1046,29 @@ export function syncChildren(
       const next = at.nextSibling;
       if (!isSSRPortalHydrationAnchor(at)) discard(at);
       at = next;
+    }
+  } catch (error) {
+    throw new CommitMutationError(error);
+  }
+}
+
+/** Remove the range markers of a container that needs no other change. */
+function removeMarkers(
+  pass: Pass,
+  container: Node,
+  markers: ReadonlySet<Node>
+): void {
+  const removed: Array<[Node, Node | null]> = [];
+  pass.onReversibleCommit(() => {
+    for (let index = removed.length - 1; index >= 0; index--) {
+      container.insertBefore(...removed[index]);
+    }
+  });
+  try {
+    for (const marker of markers) {
+      const next = marker.nextSibling;
+      container.removeChild(marker);
+      removed.push([marker, next]);
     }
   } catch (error) {
     throw new CommitMutationError(error);

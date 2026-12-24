@@ -57,6 +57,7 @@
 - Try again to activate the only writer of a `definePortal()` portal after its `deferBelowFold` boundary fails to activate. Its content stayed without handlers, so a form there was only ever submitted by the browser. A boundary that fails no longer keeps the ones after it from being activated for their writer.
 - Keep the content of the portal writers that match when the server and the browser render different ones. All streamed content, or all of a host's content, was built again, dropping typed text. Writers that could have shifted, such as several between the same elements, are still built again.
 - Leave the focus and the scroll position alone when `deferBelowFold` activates a boundary at once to find the only writer of a `definePortal()` portal. A `focus()` in such a boundary, from a ref or a task, scrolled the page to it.
+- Hydrate many portal writers faster. Each one searched the server's parts for its own, which grew with the square of their number.
 
 ## 0.8.0 - 2026-12-23
 
