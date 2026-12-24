@@ -45,7 +45,9 @@ export async function withOutputDirectoryLock<T>(
   let key!: string;
   let release!: () => void;
   try {
-    key = foldPortablePathCase(await canonicalOutputDirectory(outputDir));
+    // The target, so a dangling link and its target take the same lock.
+    const target = await followOutputLink(pathModule.resolve(outputDir));
+    key = foldPortablePathCase(await canonicalOutputDirectory(target));
     const overlaps = (left: string, right: string) =>
       left === right ||
       left.startsWith(right.endsWith('/') ? right : `${right}/`);
@@ -92,7 +94,7 @@ export async function followOutputLink(outputDir: string): Promise<string> {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       // Not a link, or nothing there yet.
-      if (code === 'EINVAL' || code === 'ENOENT') return current;
+      if (['EINVAL', 'ENOENT', 'ENOTDIR'].includes(code!)) return current;
       throw error;
     }
     current = pathModule.resolve(

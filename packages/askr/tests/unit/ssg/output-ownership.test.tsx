@@ -169,3 +169,17 @@ test('refuses a link to files it did not write and leaves both alone', async () 
   expect(await snapshot(path.join(root, 'source'))).toEqual(before);
   expect((await fs.lstat(path.join(root, 'site'))).isSymbolicLink()).toBe(true);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'runs a build through a link with no target after one of the target',
+  async () => {
+    const target = path.join(root, 'releases', 'current');
+    const link = path.join(root, 'site');
+    await fs.symlink(path.join('releases', 'current'), link);
+
+    await Promise.all([generate(link), generate(target)]);
+
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    expect(await fs.readdir(path.join(root, 'releases'))).toEqual(['current']);
+  }
+);
