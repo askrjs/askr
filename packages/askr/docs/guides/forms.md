@@ -71,6 +71,9 @@ be set by a handler on an element around the control, or by a listener on
   such wrapper, switches the write-back off for it, also after the field is left.
 - Nothing is written while text is being composed with an input method.
 - A control without handlers of its own is left alone.
+- A portal or a `ref` can show a control in a closed shadow root or an iframe
+  that has no app root. `onInput` does not run there, so nothing is written
+  after typing; `onChange` and `onInputCapture` run and are written back.
 - To delay an update, wrap the handler in `debounceEvent`, `throttleEvent` or
   `rafEvent`, or leave `value` out.
 

@@ -52,6 +52,7 @@
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
 - Keep the address bar, the router and the page together when a `ref` of an arriving page navigates. The new page stayed under the previous URL while that navigation was still resolving, and for good if it failed or was cancelled, and navigating back to the previous path or to `#fragment` showed or addressed the wrong page. The arriving page now has its URL at once, so such a navigation leaves a history entry behind it when it resolves later; pass `history: 'replace'` to redirect instead.
 - Redirect a server-rendered request whose loader needs sign-in or consent, under `createSessionAuth()`, to the login page or provider login the browser would open. `renderRouteRequest()` rendered the route's `error` component with status `500`, or rejected. A host that handled that failure itself now receives a `redirect` result.
+- Write a refused change back to a controlled field that a portal or `ref` shows in a closed shadow root, or in an iframe without an app root, when its `onChange` or capture handler runs. It kept what the visitor had entered. Plain `onInput` handlers still do not run there.
 
 ## 0.8.0 - 2026-12-23
 

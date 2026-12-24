@@ -20,6 +20,8 @@ interface Tracked {
 /** Controls with an `input` or `change` handler, by element. */
 const controls = new WeakMap<Element, Tracked>();
 const composing = new WeakSet<Element>();
+/** Events that a write is already waiting for. */
+const settling = new WeakSet<Event>();
 /** The documents and shadow roots whose controls are already heard. */
 const heard = new WeakSet<Node>();
 /** The `change` handlers askr has put on each element. */
@@ -134,6 +136,17 @@ function answers(el: Element, type: string): boolean {
   return type === last;
 }
 
+/**
+ * A handler's own listener heard `event`. The window or shadow root may not
+ * have: a portal or a ref can show the control in a closed shadow root, or in
+ * another document, after it was rendered.
+ */
+export function settleFromListener(event: Event): void {
+  // From here on they are heard as anywhere else, composition and reset too.
+  watchControls(origin(event));
+  settle(event);
+}
+
 /** Write the control once everybody listening to the event has had their say. */
 function settle(event: Event): void {
   const el = origin(event);
@@ -141,6 +154,8 @@ function settle(event: Event): void {
   if (event.type === 'input') watchControls(el);
   // Writing during composition would break it; `compositionend` follows.
   if ((event as InputEvent).isComposing || !answers(el, event.type)) return;
+  if (settling.has(event)) return;
+  settling.add(event);
   // A microtask would run between two listeners of the user's own event, so
   // wait at the window, last on the way. The timer covers events that are
   // stopped, or cannot leave a shadow root.
