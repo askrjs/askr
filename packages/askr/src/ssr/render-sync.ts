@@ -88,10 +88,7 @@ import { StringSink } from './sink';
 import { BufferedSink, PortalSink, type SinkTarget } from './output-buffer';
 import { ReferenceAttributes } from './output-reference';
 import { capturePortalWrites, resolvePortals } from './output-portals';
-import {
-  hasHostBefore,
-  setHostStandsBefore,
-} from '../common/ssr-portals';
+import { hasHostBefore, setHostStandsBefore } from '../common/ssr-portals';
 import {
   dropCollectedData,
   renderPasses,

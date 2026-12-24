@@ -816,9 +816,7 @@ export function writesThroughContent(
   for (let node; (node = walker.nextNode());) {
     if (
       isSSRPortalWriterAnchor(node) &&
-      (inContent.has(node) ||
-        writing.has(portalKey(node)) ||
-        writing.has(''))
+      (inContent.has(node) || writing.has(portalKey(node)) || writing.has(''))
     ) {
       return true;
     }

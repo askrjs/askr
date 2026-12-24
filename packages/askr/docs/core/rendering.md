@@ -941,7 +941,9 @@ Portal content may itself write to a portal, the same one or another. The server
 renders it where the browser does: writers are ordered by where they stand, and
 one inside portal content stands at the host that shows that content. Its
 failures reach the boundaries around it in that content, then its writer's.
-Content that writes more portal content 50 levels deep throws.
+A server render throws when content keeps writing more: past 1000 levels or
+100000 writes. The browser has its own limit, on a portal host that has to update
+more than 50 times in one update.
 
 Hydration adopts the server-rendered portal
 content and attaches its normal bindings. Named portal hosts retain matching

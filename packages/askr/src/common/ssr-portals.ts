@@ -35,9 +35,7 @@ function setHostStandsBefore(context: object): void {
 }
 
 /** Whether an explicit default host stands before where `context` renders now. */
-function hasHostBefore(context: {
-  ssrPortals: SSRPortalState;
-}): boolean {
+function hasHostBefore(context: { ssrPortals: SSRPortalState }): boolean {
   return (
     hostsBefore.has(context) ||
     !!context.ssrPortals.slots

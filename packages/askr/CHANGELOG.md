@@ -50,7 +50,7 @@
 - Throw from a server render when portal content renders its own host, directly or through another portal. The render previously never finished and used memory until the process crashed. An `ErrorBoundary` around a writer takes this error on the server, as in the browser, and the browser reports the same message instead of a `RenderDepthError`.
 - Show portal writers in source order in the browser when they are in different elements. A writer in an ancestor element was shown first, so the order differed from the server's: hydration moved typed text and event handlers to another writer's content, or rejected the page with `verifyMarkup`.
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
-- Render on the server what portal content writes to a portal, in the browser's order. The content was missing from the page until it hydrated, when written to the default portal from default-portal content, or to a portal whose hosts had already been filled. Server rendering now throws for content that writes portal content 50 levels deep without end, as the browser does.
+- Render on the server what portal content writes to a portal, in the browser's order. The content was missing from the page until it hydrated, when written to the default portal from default-portal content, or to a portal whose hosts had already been filled. Server rendering now throws for content that writes more portal content without end, past 1000 levels or 100000 writes.
 
 ## 0.8.0 - 2026-12-23
 
