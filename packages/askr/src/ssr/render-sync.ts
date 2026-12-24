@@ -26,7 +26,12 @@ import {
 import type { AuthContext } from '@askrjs/auth';
 import { DEFERRED_BOUNDARY } from '../common/deferred-value';
 import type { JSXElement } from '../common/jsx';
-import { createSSRPortalAnchorToken, SSR_PORTAL_HOST } from '../common/portal';
+import {
+  createSSRPortalAnchorToken,
+  createSSRPortalWriterToken,
+  SSR_PORTAL_HOST,
+} from '../common/portal';
+import type { SSRPortalWrite } from '../common/render-context';
 import { isPromiseLike } from '../common/promise';
 import type { Props } from '../common/props';
 import type { ComponentFunction } from '../common/component';
@@ -237,10 +242,8 @@ function renderComponent(
         `<!--askr-resource:${instance.serverResourceKeys.join(',')}-->`
       );
     }
-    if (fn === Portal) {
-      sink.write(
-        createSSRPortalAnchorToken(render.ctx.ssrPortals.nextHostId++)
-      );
+    if (render.ctx.ssrPortals.slots.size) {
+      markWriter(render.ctx, instance, fn === Portal, sink);
     }
     const next =
       instance.hooks.length === 0 && !instance.boundary
@@ -952,6 +955,33 @@ function renderHostAttrs(props: Props, sink: SinkTarget, tag?: string) {
   );
 }
 
+/**
+ * Mark where a writer stands and name its content, so that hydration finds it.
+ * A `<Portal>` always has its anchor; another writer's stays only if a host
+ * turns out to tell its writers apart.
+ */
+function markWriter(
+  ctx: RenderContext,
+  writer: Owner,
+  portal: boolean,
+  sink: SinkTarget
+): void {
+  const writes: SSRPortalWrite[] = [];
+  for (const slot of ctx.ssrPortals.slots.values()) {
+    const write = slot.writers.get(writer);
+    if (write) writes.push(write);
+  }
+  if (!writes.length) return;
+  const id = portal ? ctx.ssrPortals.nextHostId++ : `w${writes[0].order}`;
+  const key = ctx.patch === undefined ? `${id}` : `${ctx.patch}/${id}`;
+  for (const write of writes) write.key = key;
+  if (portal) sink.write(createSSRPortalAnchorToken(key));
+  // Kept or dropped once the hosts are resolved, so the output waits for that.
+  else if (sink.writePortalHost)
+    sink.writePortalHost(createSSRPortalWriterToken(key));
+  else sink.write(createSSRPortalWriterToken(key));
+}
+
 function renderToString(value: unknown, namespace: SSRNamespace): string {
   const sink = new StringSink();
   withNamespace(namespace, () => renderValue(value, sink));
@@ -962,26 +992,36 @@ function renderToString(value: unknown, namespace: SSRNamespace): string {
 /** Portal traversal stays with the renderer; output modules own finalization. */
 function finalizeOutput(html: string, ctx: RenderContext): string {
   const render = state();
-  const resolved = resolvePortals(html, ctx, (write, token) => {
-    const host = render.portalHosts.get(token);
-    const owner = (write.owner as Owner | null) ?? render.owner;
-    const content = render.boundaries.contentOwner(
-      owner,
-      host?.owner ?? render.owner
-    );
-    try {
-      return withOwner(content, () =>
-        renderToString(write.value, host?.namespace ?? 'html')
+  const resolved = resolvePortals(
+    html,
+    ctx,
+    (write, token) => {
+      const host = render.portalHosts.get(token);
+      const owner = (write.owner as Owner | null) ?? render.owner;
+      const content = render.boundaries.contentOwner(
+        owner,
+        host?.owner ?? render.owner
       );
-    } catch (caught) {
-      // As in the browser: the writer's boundaries, then the host's.
-      const error = clarifyRenderOverflow(caught);
-      if (!render.boundaries.capture(error, owner, host?.owner ?? null)) {
-        throw error;
+      try {
+        return withOwner(content, () =>
+          renderToString(write.value, host?.namespace ?? 'html')
+        );
+      } catch (caught) {
+        // As in the browser: the writer's boundaries, then the host's.
+        const error = clarifyRenderOverflow(caught);
+        if (!render.boundaries.capture(error, owner, host?.owner ?? null)) {
+          throw error;
+        }
+        return '';
       }
-      return '';
-    }
-  });
+    },
+    (error, writers, token) =>
+      render.boundaries.capture(
+        error,
+        ...(writers as Array<Owner | null>),
+        render.portalHosts.get(token)?.owner ?? null
+      )
+  );
   // Output that is to be rendered again is never written.
   return render.boundaries.retry
     ? ''
@@ -1097,6 +1137,7 @@ export function renderToStringSync(
     onContext?: (ctx: RenderContext) => void;
     /** @internal Where a deferred pass's markup goes in the document. */
     site?: DeferredBoundarySite;
+    patch?: string;
     /** @internal Marks the boundaries a deferred pass leaves pending. */
     boundaryToken?: string;
   }
@@ -1113,6 +1154,7 @@ export function renderToStringSync(
   ctx.boundaryToken = options?.boundaryToken;
 
   const site = options?.site;
+  ctx.patch = options?.patch;
   const matched = site?.selection?.matched;
 
   return withRenderContext(ctx, () => {

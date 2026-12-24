@@ -12,7 +12,11 @@
 
 import { ELEMENT_TYPE, Fragment, type JSXElement } from '../../common/jsx';
 import { recordUndo } from '../component/journal';
-import { getRenderHost, requireInstance } from '../component/instance';
+import {
+  getRenderHost,
+  requireInstance,
+  type ComponentInstance,
+} from '../component/instance';
 import { Owner, getOwner } from '../reactive/owner';
 import { Signal } from '../reactive/graph';
 import { OWNED_TYPE } from '../view/children';
@@ -27,12 +31,20 @@ import {
   createSSRPortalHost,
   writeSSRPortal,
 } from '../../common/ssr-portals';
-import { comparePortalWriterOrder } from '../../common/portal';
+import {
+  comparePortalWriterOrder,
+  PORTAL_CYCLE_MESSAGE,
+  reorderListeners,
+  OWN_ORDER,
+  type PortalPart,
+} from '../../common/portal';
 
 interface Write {
   readonly owner: Owner | null;
   readonly id: number;
   readonly children: Signal<unknown>;
+  /** See {@link PortalPart.anchor}. */
+  anchor?: Comment;
 }
 
 export interface PortalChannel {
@@ -85,11 +97,12 @@ export function withoutPortalWritesUnder(owner: Owner, work: () => void): void {
   }
 }
 
-function renderWrite(writes: ReadonlySet<Write>): JSXElement[] {
+function renderWrite(channel: PortalChannel): JSXElement[] {
+  const writes = channel.writes.read();
   const kept = [...writes].filter(
     (write) => !(write.owner && outgoing?.has(write.owner))
   );
-  return kept.sort(compareWrites).map(
+  const list = kept.sort(compareWrites).map(
     (write) =>
       ({
         $$typeof: ELEMENT_TYPE,
@@ -99,12 +112,13 @@ function renderWrite(writes: ReadonlySet<Write>): JSXElement[] {
           children: {
             $$typeof: ELEMENT_TYPE,
             type: PortalLayer,
-            props: { write },
+            props: { write, channel },
           },
         },
         key: `portal:${write.id}`,
       }) as unknown as JSXElement
   );
+  return Object.assign(list, { [OWN_ORDER]: reorderers.get(channel) });
 }
 
 /**
@@ -112,9 +126,13 @@ function renderWrite(writes: ReadonlySet<Write>): JSXElement[] {
  * through the host's ancestors; the layer hands it to the writer's boundaries
  * first. Other failures reach those by ownership.
  */
-function PortalLayer(props: { write: Write }): JSXElement | null {
+function PortalLayer(props: {
+  write: Write;
+  channel: PortalChannel;
+}): JSXElement | null {
   const instance = requireInstance('PortalLayer()');
   const slot = hookSlot(instance, 'portalLayer', () => ({ failed: false }));
+  getRenderHost()?.adoptPart(instance, props.write.id, props.write.anchor);
   // Read before returning, so that a later write renders the layer again.
   const children = props.write.children.read();
   relayErrors(instance, props.write.owner, () => {
@@ -135,8 +153,24 @@ function PortalLayer(props: { write: Write }): JSXElement | null {
   } as unknown as JSXElement;
 }
 
+/** A host inside its own portal's content would render that content again. */
+function refuseCycle(channel: PortalChannel): void {
+  let node = (currentComponent() as ViewOwner | null)?.view;
+  for (; node; node = node.parent) {
+    const instance = node.instance;
+    if (instance?.fn === PortalLayer && instance.props.channel === channel) {
+      throw new Error(PORTAL_CYCLE_MESSAGE);
+    }
+  }
+}
+
 /** Record `children` as `channel`'s content once the current render commits. */
-function writeChannel(channel: PortalChannel, children: unknown): void {
+function writeChannel(
+  channel: PortalChannel,
+  children: unknown,
+  /** Written by `<Portal>`, whose anchor the server always wrote. */
+  portal = false
+): void {
   if (writeSSRPortal(ssrKey(channel), children as never, getOwner())) return;
   const instance = currentComponent();
   if (!instance) {
@@ -158,6 +192,12 @@ function writeChannel(channel: PortalChannel, children: unknown): void {
   const previousChildren = write?.children.peek();
   if (!write) {
     write = createWrite(instance, children);
+    let anchor = anchors.get(instance);
+    if (!anchor) {
+      anchor = getRenderHost()?.claimWriterAnchor(portal);
+      if (anchor) anchors.set(instance, anchor);
+    }
+    write.anchor = anchor;
     owned.set(channel, write);
   }
   const record = write;
@@ -188,19 +228,36 @@ function writeChannel(channel: PortalChannel, children: unknown): void {
 }
 
 const writers = new WeakMap<Owner, Map<PortalChannel, Write>>();
+/** A component's one anchor, which names its content in every portal. */
+const anchors = new WeakMap<Owner, Comment>();
 const imperativeWriters = new WeakMap<PortalChannel, Write>();
 function addWrite(channel: PortalChannel, write: Write): void {
   const writes = channel.writes.peek();
   if (writes.has(write)) return;
   writes.add(write);
   channel.writes.write(writes, true);
+  watchOrder(channel);
 }
 
+const reorderers = new WeakMap<PortalChannel, () => void>();
+
+/** With several writers, a change in their order renders the hosts again. */
+function watchOrder(channel: PortalChannel): void {
+  let reorder = reorderers.get(channel);
+  if (!reorder) {
+    reorder = () => channel.writes.write(channel.writes.peek(), true);
+    reorderers.set(channel, reorder);
+  }
+  if (channel.writes.peek().size > 1) reorderListeners.add(reorder);
+  else reorderListeners.delete(reorder);
+}
+
+/** Source order: by place in the rendered tree, whatever elements are between. */
 function compareWrites(left: Write, right: Write): number {
   const leftPosition = sourcePosition(left.owner);
   const rightPosition = sourcePosition(right.owner);
   if (leftPosition && rightPosition) {
-    if (leftPosition.container === rightPosition.container) {
+    if (leftPosition.root === rightPosition.root) {
       const length = Math.min(
         leftPosition.path.length,
         rightPosition.path.length
@@ -213,9 +270,13 @@ function compareWrites(left: Write, right: Write): number {
       if (leftPosition.path.length !== rightPosition.path.length) {
         return leftPosition.path.length - rightPosition.path.length;
       }
+    } else if (leftPosition.root.contains(rightPosition.root)) {
+      return againstNestedRoot(left.owner, rightPosition.root);
+    } else if (rightPosition.root.contains(leftPosition.root)) {
+      return -againstNestedRoot(right.owner, leftPosition.root);
     } else {
-      const relation = leftPosition.container.compareDocumentPosition(
-        rightPosition.container
+      const relation = leftPosition.root.compareDocumentPosition(
+        rightPosition.root
       );
       if (relation & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
       if (relation & Node.DOCUMENT_POSITION_PRECEDING) return 1;
@@ -224,9 +285,14 @@ function compareWrites(left: Write, right: Write): number {
   return comparePortalWriterOrder(left.owner, right.owner);
 }
 
+/** Order of a writer and a root nested inside the writer's own root. */
+function againstNestedRoot(owner: Owner | null, inner: Element): number {
+  return getRenderHost()?.isBefore(owner as ComponentInstance, inner) ? -1 : 1;
+}
+
 function sourcePosition(
   owner: Owner | null
-): { container: Element; path: number[] } | null {
+): { root: Element; path: number[] } | null {
   if (!owner || typeof Node === 'undefined') return null;
   let node = (owner as Owner & { view?: RenderTreeNode }).view;
   const path: number[] = [];
@@ -234,21 +300,23 @@ function sourcePosition(
     const parent = node.parent;
     if ('children' in parent && Array.isArray(parent.children)) {
       const index = node.index;
-      path.unshift(
-        index !== undefined && parent.children[index] === node
-          ? index
-          : parent.children.indexOf(node)
-      );
-    }
-    if ('el' in parent && parent.el instanceof Element) {
-      return { container: parent.el, path };
+      if (index !== undefined && parent.children[index] === node) {
+        path.unshift(index);
+      } else {
+        // A first render's hosts read the root's list before it is attached.
+        const found = parent.children.indexOf(node);
+        path.unshift(found < 0 ? (index ?? -1) : found);
+      }
     }
     node = parent;
   }
-  return null;
+  return node?.el instanceof Element ? { root: node.el, path } : null;
 }
 
+type ViewOwner = { view?: RenderTreeNode | null };
+
 interface RenderTreeNode {
+  readonly instance?: { fn: unknown; props: { channel?: unknown } };
   readonly index?: number;
   readonly parent?: RenderTreeNode | null;
   readonly children?: readonly RenderTreeNode[];
@@ -257,7 +325,9 @@ interface RenderTreeNode {
 
 function removeWrite(channel: PortalChannel, write: Write): void {
   const writes = channel.writes.peek();
-  if (writes.delete(write)) channel.writes.write(writes, true);
+  if (!writes.delete(write)) return;
+  channel.writes.write(writes, true);
+  watchOrder(channel);
 }
 
 // ---------------------------------------------------------------------------
@@ -274,8 +344,9 @@ export function definePortal<T = unknown>(): Portal<T> {
   function PortalHost(): JSXElement | JSXElement[] | null {
     const ssr = createSSRPortalHost(channel, false);
     if (ssr) return ssr;
-    deferWhileHydrating();
-    return renderWrite(channel.writes.read());
+    refuseCycle(channel);
+    if (deferWhileHydrating(channel, false)) return null;
+    return renderWrite(channel);
   }
   PortalHost.render = (props: { children?: T }): null => {
     writeChannel(channel, props.children);
@@ -354,7 +425,7 @@ export interface PortalProps {
 
 /** Write `children` to the default portal. */
 export function Portal(props: PortalProps): null {
-  writeChannel(defaultChannel(), props.children);
+  writeChannel(defaultChannel(), props.children, true);
   return null;
 }
 
@@ -364,14 +435,15 @@ export function DefaultPortal(props?: {
 }): JSXElement | JSXElement[] | null {
   const automatic = props?.__askrAutoDefaultPortal === true;
   if (currentComponent()?.server) {
-    return createSSRPortalHost(DEFAULT_SSR_PORTAL_KEY, automatic, true);
+    return createSSRPortalHost(DEFAULT_SSR_PORTAL_KEY, automatic);
   }
   const channel = defaultChannel();
+  refuseCycle(channel);
   if (automatic) {
     // The automatic host renders only while no explicit host is mounted.
     if (channel.explicitHosts.read() > 0) return null;
-    deferWhileHydrating();
-    return renderWrite(channel.writes.read());
+    if (deferWhileHydrating(channel, true)) return null;
+    return renderWrite(channel);
   }
   const instance = currentComponent();
   if (instance && !instance.server && !explicitHosts.has(instance)) {
@@ -399,16 +471,26 @@ export function DefaultPortal(props?: {
       }
     });
   }
-  deferWhileHydrating();
-  return renderWrite(channel.writes.read());
+  if (deferWhileHydrating(channel, true)) return null;
+  return renderWrite(channel);
 }
 
 const explicitHosts = new WeakSet<Owner>();
 
-/** A host rendered before its content: claim the server content later. */
-function deferWhileHydrating(): void {
+/** While hydrating, a host renders after the writers: true when it must wait. */
+function deferWhileHydrating(
+  channel: PortalChannel,
+  defaultHost: boolean
+): boolean {
   const instance = currentComponent();
-  if (instance?.mounted === false) getRenderHost()?.deferHydration(instance);
+  if (instance?.mounted !== false) return false;
+  const writers = (): PortalPart[] =>
+    [...channel.writes.peek()]
+      .sort(compareWrites)
+      .map((write) => ({ id: write.id, anchor: write.anchor }));
+  return (
+    getRenderHost()?.deferHydration(instance, writers, defaultHost) ?? false
+  );
 }
 
 /** `DefaultPortal.render()` writes to the default portal, like `<Portal>`. */

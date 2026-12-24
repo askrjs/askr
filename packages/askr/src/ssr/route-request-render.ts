@@ -186,6 +186,7 @@ function renderBoundary(
       authContext: pass.authContext,
       route: pass.route,
       site: boundary.site,
+      patch: boundary.id,
       boundaryToken: pass.boundaryToken,
       onContext: (context) => {
         styles.push(...context.ssrStyles.values());

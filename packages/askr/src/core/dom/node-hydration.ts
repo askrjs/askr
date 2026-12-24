@@ -1,12 +1,19 @@
 /** Dormant and deferred node adoption participate in the existing Pass journal. */
-import { isSSRPortalWriterAnchor } from '../../common/portal';
+import { heldContent, portalKey, type PortalPart } from '../../common/portal';
+import { isFragmentType } from '../../common/jsx';
+import type { Props } from '../../common/props';
+import { reportUncaughtErrorLater } from '../../common/report-error';
 import type { ComponentInstance } from '../component/instance';
+import { clarifyRenderError } from '../component/errors';
 import { NATIVE } from '../view/children';
 import { CommitMutationError, type Pass } from './pass';
 import {
   DEFAULT_HYDRATION_OPTIONS,
   HydrationCursor,
   removeUnrenderedAttributes,
+  focusedElement,
+  restoreFocus,
+  type WaitingPart,
 } from './hydration';
 import { isDangerousInnerHTMLPayload } from './prop-values';
 import { applyInitialProps, applyTrailingProps, attachRef } from './props';
@@ -17,6 +24,7 @@ import {
   type RenderContext,
 } from './reconcile';
 import {
+  COMPONENT,
   collectDom,
   nextDomAfter,
   type HostNode,
@@ -36,7 +44,7 @@ export function deferDormantHost(
 ): boolean {
   const adopted = node.el;
   if (!adopted.hasAttribute(SKIP_HYDRATE)) return false;
-  ctx.pass.hasDormantPortalWriter ||= containsPortalWriterAnchor(adopted);
+  ctx.pass.hasDormantHost ||= mayRenderComponents(node.props.children);
   node.dormant = {
     owner: ctx.owner,
     ns,
@@ -53,18 +61,22 @@ export function deferDormantHost(
   return true;
 }
 
-export function forgetDormantHost(node: HostNode): void {
-  if (node.dormant) dormantHosts.delete(node.el);
+/** Whether a writer could come from these children. */
+function mayRenderComponents(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(mayRenderComponents);
+  if (typeof value === 'function') return true;
+  if (!value || typeof value !== 'object') return false;
+  const { type, props } = value as { type?: unknown; props?: Props };
+  return typeof type === 'string' || isFragmentType(type)
+    ? mayRenderComponents(props?.children)
+    : true;
 }
 
-function containsPortalWriterAnchor(root: Element): boolean {
-  const pending = Array.from(root.childNodes);
-  while (pending.length) {
-    const node = pending.pop()!;
-    if (isSSRPortalWriterAnchor(node)) return true;
-    for (const child of node.childNodes) pending.push(child);
-  }
-  return false;
+export function forgetDormantHost(node: HostNode): void {
+  if (!node.dormant) return;
+  dormantHosts.delete(node.el);
+  const { root } = node.dormant.options;
+  if (root) settleHeldContent(root as Element);
 }
 
 /** The dormant host adopted for `el`, if it has not been activated. */
@@ -85,13 +97,14 @@ export function activateDormantHost(
 ): void {
   const dormant = node.dormant!;
   const el = node.el;
+  const cursor = new HydrationCursor(null, undefined, dormant.options);
   const ctx: RenderContext = {
     pass,
     owner: dormant.owner,
     ns: dormant.ns,
     nodes,
     hydrate: {
-      cursor: new HydrationCursor(null, undefined, dormant.options),
+      cursor,
       container: el,
     },
   };
@@ -105,6 +118,7 @@ export function activateDormantHost(
       true
     );
     node.children = children;
+    cursor.runDeferred();
     pass.onDiscard(() => {
       node.children = [];
     });
@@ -161,66 +175,272 @@ export function isHydratingRender(): boolean {
   return hydratingRender !== null;
 }
 
+/** The component whose deferred render is running. */
+let replaying: ComponentInstance | null = null;
+/** The cursor that each writer's layer claims its own server nodes with. */
+const parts = new WeakMap<ComponentInstance, HydrationCursor>();
+
+export function claimWriterAnchor(portal: boolean): Comment | undefined {
+  const { cursor, container } = hydratingRender?.ctx.hydrate ?? {};
+  return cursor?.claimAnchor(container!, portal);
+}
+
+/** Where the server's nodes are told apart, `instance` claims its own. */
+export function adoptPart(instance: ComponentInstance, id: number): void {
+  const part = hydratingRender?.ctx.hydrate?.cursor.assigned?.get(id);
+  if (part) parts.set(instance, part);
+}
+
+export function takePart(
+  instance: ComponentInstance
+): HydrationCursor | undefined {
+  const part = parts.get(instance);
+  parts.delete(instance);
+  return part;
+}
+
 /**
- * Render the hydrating component again after the rest of its root, claiming
- * the server nodes reserved at its position (portal hosts whose content is
- * written later in the same render).
+ * A portal host renders after its ancestors' frames are gone: hand its failure
+ * to the boundary that would have caught it, which renders after the commit.
+ */
+function deliverPast(node: ComponentNode, error: unknown): boolean {
+  for (let at = node.parent; at; at = at.parent) {
+    if (at.kind === COMPONENT && at.instance.boundary?.(error, true)) {
+      at.instance.computation.invalidate();
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Leave a portal host's content until the rest of its root has rendered, so
+ * that every writer is known, then render it over the server range reserved at
+ * its position. Returns false when the component must render now.
  */
 export function deferComponentHydration(
   instance: ComponentInstance,
+  writers: () => readonly PortalPart[],
   renderInstance: (
     ctx: RenderContext,
     node: ComponentNode,
     fresh: boolean
-  ) => RNode[]
+  ) => RNode[],
+  defaultHost: boolean
 ): boolean {
   const active = hydratingRender;
   if (!active || active.node.instance !== instance) return false;
+  if (replaying === instance) return false;
   const { ctx, node } = active;
-  const hydrate = ctx.hydrate!;
-  const cursor = hydrate.cursor.reserve(hydrate.container);
-  hydrate.cursor.deferred.push({
-    render: () => {
-      if (instance.disposed) return;
-      if (!instance.computation.stale) {
-        if (ctx.pass.hasDormantPortalWriter) {
-          const held = cursor.heldNodes(hydrate.container);
-          node.children = held.map((dom) => ({
-            kind: NATIVE,
-            parent: node,
-            key: undefined,
-            node: dom,
-          }));
-          node.deferredHydration = { cursor, container: hydrate.container };
-        }
-        return;
+  const { container, cursor: outer } = ctx.hydrate!;
+  const take = outer.reserveHost(container, () => writers().length > 0);
+  let range: HydrationCursor | null = null;
+  let taken = new Set<object>();
+  const render = () => {
+    const cursor = range ?? outer.claimingNothing(container);
+    taken = cursor.assignParts(container, writers());
+    const previous = replaying;
+    const mark = ctx.pass.mark();
+    replaying = instance;
+    try {
+      renderInstance({ ...ctx, hydrate: { cursor, container } }, node, true);
+    } catch (caught) {
+      const error = clarifyRenderError(caught);
+      for (const failure of ctx.pass.rewind(mark)) {
+        reportUncaughtErrorLater(failure);
       }
-      renderInstance(
-        { ...ctx, hydrate: { cursor, container: hydrate.container } },
-        node,
-        true
-      );
-    },
+      if (!deliverPast(node, error)) throw error;
+      range?.expectRebuild(container);
+      node.children = [];
+    } finally {
+      replaying = previous;
+    }
+  };
+  outer.deferred.push(() => {
+    if (instance.disposed) return;
+    range = take();
+    render();
+    // What a writer below the fold wrote stays until that writer writes.
+    const waiting = ctx.pass.hasDormantHost
+      ? (range ?? outer).waitingParts(
+          container,
+          taken,
+          writers().length,
+          defaultHost
+        )
+      : [];
+    for (const { nodes, anchor } of waiting) {
+      if (anchor) for (const dom of nodes) heldContent.set(dom, anchor);
+    }
+    if (waiting.length) {
+      holdFor(outer.options.root ?? container, node);
+      node.children = withWaiting(node, node.children, waiting, writers());
+      node.deferredHydration = {
+        cursor: outer.claimingNothing(container),
+        container,
+        waiting,
+        writers,
+      };
+    } else if (!node.children.length) {
+      // Portal content that renders later may still write here.
+      outer.deferred.push(() => {
+        if (instance.disposed || !instance.computation.stale) return;
+        range ??= take();
+        render();
+      });
+    }
   });
   return true;
 }
 
-/** Adopt held server portal output when its deferred writer first runs. */
+/** Per root: the hosts that show content of writers that wait. */
+const holders = new WeakMap<Node, Set<ComponentNode>>();
+
+function holdFor(root: Node, node: ComponentNode): void {
+  const hosts = holders.get(root) ?? new Set();
+  holders.set(root, hosts.add(node));
+}
+
+/**
+ * A boundary under `root` was activated or unmounted: the hosts render again,
+ * and drop what no writer can come for.
+ */
+export function settleHeldContent(root: Element): void {
+  for (const node of holders.get(root) ?? []) {
+    if (node.instance.disposed) holders.get(root)!.delete(node);
+    else node.instance.computation.invalidate();
+  }
+}
+
+/** Whether a writer may still come from `element`, which waits. */
+function mayStillWrite(element: Element): boolean {
+  const host = dormantHosts.get(element);
+  return !!host && mayRenderComponents(host.props.children);
+}
+
+/**
+ * Whether to activate `boundary` at once: a host under `root` shows content
+ * that no comment names or places, and no writer of it has come. Such content
+ * is not left to wait, since nothing tells whose it is.
+ */
+export function awaitsWriter(root: Element, boundary: Element): boolean {
+  return (
+    mayStillWrite(boundary) &&
+    Array.from(holders.get(root) ?? []).some(
+      (node) =>
+        !node.instance.disposed &&
+        node.deferredHydration?.waiting.some((part) => !part.anchor)
+    )
+  );
+}
+
+/** `children` with each waiting part where the server had it. */
+function withWaiting(
+  parent: ComponentNode,
+  children: readonly RNode[],
+  waiting: readonly WaitingPart[],
+  writers: readonly PortalPart[]
+): RNode[] {
+  const names = new Map<unknown, string>();
+  for (const { id, anchor } of writers) {
+    if (anchor) names.set(`portal:${id}`, portalKey(anchor));
+  }
+  const result = [...children];
+  for (const part of waiting) {
+    if (part.away) continue;
+    let at = result.findIndex(
+      (child) => child.kind !== NATIVE && part.later.has(names.get(child.key)!)
+    );
+    if (at < 0) at = result.length;
+    result.splice(
+      at,
+      0,
+      ...part.nodes.map((dom) => ({
+        kind: NATIVE as typeof NATIVE,
+        parent,
+        key: undefined,
+        node: dom,
+      }))
+    );
+  }
+  return result;
+}
+
+/**
+ * Render a host that still shows the content of writers below the fold: one
+ * that has written claims its own, and the rest stays.
+ */
 export function hydrateDeferredComponent(
   ctx: RenderContext,
   node: ComponentNode,
   output: unknown
 ): void {
   const deferred = node.deferredHydration!;
+  const { container } = deferred;
   const previous = node.children;
-  const next = reconcileChildren(
-    withOwner({ ...ctx, hydrate: deferred }, node.instance),
-    node,
-    output,
-    true
+  const writers = deferred.writers();
+  const cursor = deferred.cursor.claimingNothing(container);
+  cursor.assigned = new Map();
+  const waiting: WaitingPart[] = [];
+  for (const part of deferred.waiting) {
+    const writer =
+      part.key === null
+        ? writers[0]
+        : writers.find(
+            ({ anchor }) => anchor && portalKey(anchor) === part.key
+          );
+    if (writer) {
+      for (const dom of part.nodes) heldContent.delete(dom);
+      // Streamed content left with the boundary's activation: claim it from
+      // a fragment, unless another host has.
+      if (part.away) {
+        if (part.nodes.some((dom) => dom.parentNode)) continue;
+        container.ownerDocument!.createDocumentFragment().append(...part.nodes);
+      }
+      cursor.assigned.set(
+        writer.id,
+        cursor.claimingFrom(
+          container,
+          part.nodes[0],
+          part.nodes[part.nodes.length - 1].nextSibling
+        )
+      );
+    } else if (
+      part.anchor
+        ? part.anchor.isConnected
+        : Array.from(
+            (cursor.options.root as Element).querySelectorAll(
+              `[${SKIP_HYDRATE}]`
+            )
+          ).some(mayStillWrite)
+    ) {
+      waiting.push(part);
+    } else if (!part.anchor) {
+      for (const dom of part.nodes) cursor.reportRemoved(dom);
+    }
+  }
+  // The waiting nodes are no child of the render: reconcile without them.
+  const waitingNodes = new Set<Node>(
+    deferred.waiting.flatMap((part) => (part.away ? [] : part.nodes))
   );
-  const container = deferred.container;
+  node.children = previous.filter(
+    (child) => child.kind !== NATIVE || !waitingNodes.has(child.node)
+  );
+  let reconciled: RNode[];
+  try {
+    reconciled = reconcileChildren(
+      withOwner({ ...ctx, hydrate: { cursor, container } }, node.instance),
+      node,
+      output,
+      false
+    );
+  } finally {
+    node.children = previous;
+  }
+  const next = withWaiting(node, reconciled, waiting, writers);
+  cursor.runDeferred();
   const after = nextDomAfter(node);
+  const focused = focusedElement(container);
   ctx.pass.op(() => {
     const previousDom = Array.from(container.childNodes);
     ctx.pass.onReversibleCommit(() => {
@@ -252,8 +472,9 @@ export function hydrateDeferredComponent(
     } catch (error) {
       throw new CommitMutationError(error);
     }
+    restoreFocus(focused);
     node.children = next;
-    node.deferredHydration = null;
+    node.deferredHydration = waiting.length ? { ...deferred, waiting } : null;
   });
   ctx.pass.markRendered(node.instance);
 }

@@ -34,8 +34,7 @@ function getSSRPortalSlot(key: object) {
 
 function createSSRPortalHost(
   key: object,
-  automatic: boolean,
-  defaultPortal = false
+  automatic: boolean
 ): JSXElement | null {
   const current = getSSRPortalSlot(key);
   if (!current) {
@@ -45,7 +44,7 @@ function createSSRPortalHost(
   const token = createSSRPortalHostToken(
     current.context.ssrPortals.nextHostId++
   );
-  current.slot.hosts.push({ token, automatic, defaultPortal });
+  current.slot.hosts.push({ token, automatic });
   return {
     $$typeof: ELEMENT_TYPE,
     type: SSR_PORTAL_HOST,

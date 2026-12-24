@@ -11,6 +11,7 @@
  * a node go through the `NodeKinds` in the render context.
  */
 
+import { OWN_ORDER, reorderListeners } from '../../common/portal';
 import { isProductionEnvironment } from '../../common/env';
 import { STATIC_CHILDREN } from '../../common/jsx';
 import { logger } from '../../common/logger';
@@ -294,6 +295,17 @@ export function reconcileChildren(
   const stable = longestIncreasingSubsequence(sources);
   const nodes = ctx.nodes;
   nodes.listChanged?.(ctx, parent);
+  if (
+    reorderListeners.size &&
+    sources.some((source, i) => source >= 0 && !stable.has(i))
+  ) {
+    const own = (value as { [OWN_ORDER]?: unknown } | null)?.[OWN_ORDER];
+    ctx.pass.after(() =>
+      reorderListeners.forEach((listener) => {
+        if (listener !== own) listener();
+      })
+    );
+  }
   ctx.pass.fill(slot, () => {
     const positions: Array<{
       node: Node;
