@@ -1017,3 +1017,127 @@ it("should compose identical plugin instances without duplicate JSX, image emiss
     }),
   ).rejects.toThrow(/duplicate\.tsx.*(?:Transform failed|Expected|Unexpected)/s);
 });
+
+/** The bytes of every image a build emitted, by file name. */
+async function emittedImages(root) {
+  const assets = path.join(root, "dist/assets");
+  const names = (await files(assets)).filter((name) => /\.(avif|webp|jpg)$/.test(name));
+  return new Map(
+    await Promise.all(
+      names.map(async (name) => [name, await fs.readFile(path.join(assets, name))]),
+    ),
+  );
+}
+
+it.each([0, 100])(
+  "should encode again when cached variants are cut to %i bytes",
+  async (length) => {
+    const root = await createFixture();
+    await buildFixture(root);
+    const expected = await emittedImages(root);
+    const cacheDir = path.join(root, "node_modules/.cache/@askrjs/vite/images");
+    const cached = (await files(cacheDir)).filter((file) => file !== "metadata.json");
+    expect(cached.length).toBeGreaterThan(0);
+    for (const file of cached) await fs.truncate(path.join(cacheDir, file), length);
+
+    await buildFixture(root);
+
+    expect(await emittedImages(root)).toEqual(expected);
+  },
+);
+
+it("should not read a variant another build is still writing", async () => {
+  const root = await createFixture();
+  const source =
+    'import { image } from "@askrjs/vite/image";\nimage(new URL("./hero.jpg", import.meta.url), { widths: [200], formats: ["webp"] });';
+  async function transform() {
+    const emitted = [];
+    const pipeline = new ImagePipeline({});
+    pipeline.configure({ root, command: "build", base: "/" });
+    await pipeline.transform(
+      {
+        emitFile(file) {
+          emitted.push(Buffer.from(file.source));
+          return `asset${emitted.length}`;
+        },
+        getFileName: (reference) => reference,
+      },
+      source,
+      path.join(root, "src/main.ts"),
+    );
+    return emitted;
+  }
+  const writeFile = fs.writeFile.bind(fs);
+  let during;
+  const spy = vi.spyOn(fs, "writeFile").mockImplementationOnce(async (file, data) => {
+    // Stop halfway through the first write and let a second build run.
+    await writeFile(file, data.subarray(0, Math.floor(data.length / 2)));
+    during = await transform();
+    await writeFile(file, data);
+  });
+
+  const first = await transform();
+  spy.mockRestore();
+
+  expect(during).toEqual(first);
+  expect(await transform()).toEqual(first);
+  const left = await files(path.join(root, "node_modules/.cache/@askrjs/vite/images"));
+  expect(left.filter((file) => file.endsWith(".tmp"))).toEqual([]);
+});
+
+/** Run one image declaration through a new pipeline and return what it emitted. */
+async function emitFrom(root) {
+  const emitted = [];
+  const pipeline = new ImagePipeline({});
+  pipeline.configure({ root, command: "build", base: "/" });
+  await pipeline.transform(
+    {
+      emitFile(file) {
+        emitted.push(Buffer.from(file.source));
+        return `asset${emitted.length}`;
+      },
+      getFileName: (reference) => reference,
+    },
+    'import { image } from "@askrjs/vite/image";\nimage(new URL("./hero.jpg", import.meta.url), { widths: [200], formats: ["webp"] });',
+    path.join(root, "src/main.ts"),
+  );
+  return emitted;
+}
+
+// Permissions do not stop root, and Windows ignores them on directories.
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "should encode without caching when the cache folder is read-only",
+  async () => {
+    const root = await createFixture();
+    const expected = await emitFrom(await createFixture());
+    const cacheDir = path.join(root, "node_modules/.cache/@askrjs/vite/images");
+    await fs.mkdir(cacheDir, { recursive: true });
+    await fs.chmod(cacheDir, 0o500);
+    try {
+      expect(await emitFrom(root)).toEqual(expected);
+      expect(await files(cacheDir)).toEqual([]);
+    } finally {
+      await fs.chmod(cacheDir, 0o700);
+    }
+  },
+);
+
+it.each(["writeFile", "rename"])(
+  "should keep building and leave no temporary file when %s fails",
+  async (operation) => {
+    const root = await createFixture();
+    const expected = await emitFrom(await createFixture());
+    const writeFile = fs.writeFile.bind(fs);
+    const spy = vi.spyOn(fs, operation).mockImplementation(async (file, data) => {
+      // A full disk leaves part of the file behind.
+      if (operation === "writeFile") await writeFile(file, data.subarray(0, 10));
+      throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+    });
+    try {
+      expect(await emitFrom(root)).toEqual(expected);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await files(path.join(root, "node_modules/.cache/@askrjs/vite/images"))).toEqual([]);
+  },
+);

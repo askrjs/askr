@@ -130,26 +130,44 @@ function positionAt(starts: number[], offset: number): [number, number] {
   return [low, offset - starts[low]!];
 }
 
-function forwardOffset(offset: number, edits: readonly TextEdit[]): number {
-  let delta = 0;
+/** `shifts(edits)[i]` is how far the edits before `edits[i]` move the text after them. */
+function shifts(edits: readonly TextEdit[]): number[] {
+  const output = [0];
   for (const edit of edits) {
-    if (offset < edit.start) break;
-    if (offset < edit.end) return edit.start + delta;
-    delta += edit.replacement.length - (edit.end - edit.start);
+    output.push(output[output.length - 1]! + edit.replacement.length - (edit.end - edit.start));
   }
-  return offset + delta;
+  return output;
 }
 
-function reverseOffset(offset: number, edits: readonly TextEdit[]): number {
-  let delta = 0;
-  for (const edit of edits) {
-    const generatedStart = edit.start + delta;
-    const generatedEnd = generatedStart + edit.replacement.length;
-    if (offset < generatedStart) break;
-    if (offset < generatedEnd) return edit.start;
-    delta += edit.replacement.length - (edit.end - edit.start);
+/** The last of `length` ascending starts at or before `offset`, or -1. */
+function lastStartAtOrBefore(
+  length: number,
+  offset: number,
+  startOf: (index: number) => number,
+): number {
+  let low = 0;
+  let high = length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (startOf(middle) <= offset) low = middle + 1;
+    else high = middle;
   }
-  return offset - delta;
+  return low - 1;
+}
+
+/** `edits` are sorted and do not overlap. */
+function forwardOffset(offset: number, edits: readonly TextEdit[], shift: number[]): number {
+  const index = lastStartAtOrBefore(edits.length, offset, (at) => edits[at]!.start);
+  const edit = edits[index];
+  if (edit && offset < edit.end) return edit.start + shift[index]!;
+  return offset + shift[index + 1]!;
+}
+
+function reverseOffset(offset: number, edits: readonly TextEdit[], shift: number[]): number {
+  const index = lastStartAtOrBefore(edits.length, offset, (at) => edits[at]!.start + shift[at]!);
+  const edit = edits[index];
+  if (edit && offset < edit.start + shift[index]! + edit.replacement.length) return edit.start;
+  return offset - shift[index + 1]!;
 }
 
 function normalize(lines: number[][][]): number[][][] {
@@ -180,23 +198,21 @@ export function remapGenerated(
   const afterStarts = lineStarts(after);
   const decoded = decodeMappings(map.mappings);
   const output: number[][][] = Array.from({ length: afterStarts.length }, () => []);
+  const shift = shifts(edits);
   for (const [line, segments] of decoded.entries()) {
     for (const segment of segments) {
-      const offset = forwardOffset(offsetAt(beforeStarts, line, segment[0]!), edits);
+      const offset = forwardOffset(offsetAt(beforeStarts, line, segment[0]!), edits, shift);
       const [nextLine, nextColumn] = positionAt(afterStarts, offset);
       output[nextLine]!.push([nextColumn, ...segment.slice(1)]);
     }
   }
-  let delta = 0;
-  for (const edit of edits) {
-    if (edit.mapTo !== undefined) {
-      const mapped = mappingAt(decoded, beforeStarts, edit.mapTo);
-      if (mapped) {
-        const [line, column] = positionAt(afterStarts, edit.start + delta);
-        output[line]!.push([column, ...mapped.slice(1)]);
-      }
+  for (const [index, edit] of edits.entries()) {
+    if (edit.mapTo === undefined) continue;
+    const mapped = mappingAt(decoded, beforeStarts, edit.mapTo);
+    if (mapped) {
+      const [line, column] = positionAt(afterStarts, edit.start + shift[index]!);
+      output[line]!.push([column, ...mapped.slice(1)]);
     }
-    delta += edit.replacement.length - (edit.end - edit.start);
   }
   return { ...map, mappings: encodeMappings(normalize(output)) };
 }
@@ -211,10 +227,15 @@ export function remapOriginal(
   const originalStarts = lineStarts(original);
   const rewrittenStarts = lineStarts(rewritten);
   const lines = decodeMappings(map.mappings);
+  const shift = shifts(edits);
   for (const segments of lines) {
     for (const segment of segments) {
       if (segment.length < 4 || segment[1] !== 0) continue;
-      const offset = reverseOffset(offsetAt(rewrittenStarts, segment[2]!, segment[3]!), edits);
+      const offset = reverseOffset(
+        offsetAt(rewrittenStarts, segment[2]!, segment[3]!),
+        edits,
+        shift,
+      );
       const [line, column] = positionAt(originalStarts, offset);
       segment[2] = line;
       segment[3] = column;
@@ -239,9 +260,13 @@ export function sourceMapForRewrite(
   const originalStarts = lineStarts(original);
   const rewrittenStarts = lineStarts(rewritten);
   const lines: number[][][] = Array.from({ length: rewrittenStarts.length }, () => []);
+  const shift = shifts(edits);
   for (let offset = 0; offset < rewritten.length; offset += 1) {
     const [generatedLine, generatedColumn] = positionAt(rewrittenStarts, offset);
-    const [originalLine, originalColumn] = positionAt(originalStarts, reverseOffset(offset, edits));
+    const [originalLine, originalColumn] = positionAt(
+      originalStarts,
+      reverseOffset(offset, edits, shift),
+    );
     lines[generatedLine]!.push([generatedColumn, 0, originalLine, originalColumn]);
   }
   return {

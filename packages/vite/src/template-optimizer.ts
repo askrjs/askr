@@ -130,14 +130,15 @@ export function optimizeTemplateOutputWithEdits(code: string): OptimizedTemplate
       .map(({ start, end, identifier }) => ({ start, end, replacement: identifier }))
       .sort((left, right) => left.start - right.start),
   ];
-  let optimized = code;
-  for (const replacement of replacements.sort((left, right) => right.start - left.start)) {
-    optimized =
-      optimized.slice(0, replacement.start) +
-      replacement.identifier +
-      optimized.slice(replacement.end);
+  // The output is joined once: rebuilding the module for each replacement is quadratic.
+  const parts: string[] = [];
+  let copied = 0;
+  for (const { start, end, replacement } of edits) {
+    parts.push(code.slice(copied, start), replacement);
+    copied = end;
   }
-  return { code: `${prefix}${optimized}`, edits };
+  parts.push(code.slice(copied));
+  return { code: parts.join(""), edits };
 }
 
 export function optimizeTemplateOutput(code: string): string {
