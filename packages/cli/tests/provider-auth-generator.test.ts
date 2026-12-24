@@ -538,3 +538,54 @@ test.each(["build", "preview"])("refuses to replace a custom %s script", async (
   expect(output.errors.join("\n")).toContain(script);
   expect(await contents(root)).toEqual(before);
 });
+
+test.each([
+  [
+    "src/features/session.ts",
+    'import { getSessionEmail } from "../lib/mock-data";\nexport const who = getSessionEmail();\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/features/session.ts",
+    'import { signIn as enter } from "../lib/mock-data.js";\nexport { enter };\n',
+    "signIn",
+  ],
+  [
+    "src/session.tsx",
+    'import * as data from "./lib/mock-data";\nexport const out = () => data.signOut();\n',
+    "signOut",
+  ],
+  [
+    "tests/session.test.ts",
+    'const { isAuthenticated } = await import("../src/lib/mock-data");\nisAuthenticated();\n',
+    "isAuthenticated",
+  ],
+  ["src/data.ts", 'export * from "./lib/mock-data";\n', "signIn"],
+  ["src/alias.ts", 'export { signIn } from "@/lib/mock-data";\n', "signIn"],
+])("writes nothing when %s still uses a removed mock-data export", async (file, source, name) => {
+  const root = await scaffold("startkit");
+  await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+  await fs.writeFile(path.join(root, file), source);
+  const before = await contents(root);
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(1);
+  expect(output.errors.join("\n")).toContain(file);
+  expect(output.errors.join("\n")).toContain(name);
+  expect(await contents(root)).toEqual(before);
+});
+
+test("removes the demo session when other files only use mock-data exports that stay", async () => {
+  const root = await scaffold("startkit");
+  await fs.writeFile(
+    path.join(root, "src/own.ts"),
+    'import * as data from "./lib/mock-data";\nimport { appearanceMode } from "./lib/mock-data";\n// signIn is gone\nexport const mode = [data.appearanceMode(), appearanceMode()];\n',
+  );
+  await fs.mkdir(path.join(root, "node_modules/x"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, "node_modules/x/index.ts"),
+    'import { signIn } from "../../src/lib/mock-data";\n',
+  );
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(0);
+  expect(output.errors).toEqual([]);
+});

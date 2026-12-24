@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr add auth` no longer refuses a project whose dependency versions in
   `package.json` differ from the starter's, and keeps them. It still refuses a
   changed `build` or `preview` script.
+- `askr add auth` in a StartKit project stops, and names the file, when your own
+  code still uses a demo session export of `src/lib/mock-data.ts` that it would
+  remove.
 
 ## [0.8.0] - 2026-12-23
 

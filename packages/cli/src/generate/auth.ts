@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { FileChange } from "../file-changes";
 import { findTemplateDir } from "../template-path";
+import { findExportUse, removedExports } from "./export-use";
 
 const PROVIDERS = ["auth0", "microsoft", "google", "apple"] as const;
 type Provider = (typeof PROVIDERS)[number];
@@ -411,8 +412,9 @@ export async function planProviderAuth(
           ],
         ]),
       );
-      await replace("src/lib/mock-data.ts", (content) =>
-        applyEdits("src/lib/mock-data.ts", content, [
+      let removed: string[] = [];
+      await replace("src/lib/mock-data.ts", (content) => {
+        const edited = applyEdits("src/lib/mock-data.ts", content, [
           [/const sessionStorageKey = ["']startkit:session["'];\n/, ""],
           [/let sessionEmail: string \| null = null;\n/, ""],
           [/\s+sessionEmail = readStorage\(sessionStorageKey\) \?\? sessionEmail;\n/, "\n"],
@@ -421,8 +423,10 @@ export async function planProviderAuth(
             "",
           ],
           ["  signOut();\n", ""],
-        ]),
-      );
+        ]);
+        removed = removedExports("mock-data.ts", content, edited);
+        return edited;
+      });
       await replace("tests/resources.test.ts", (content) =>
         applyEdits("tests/resources.test.ts", content, [
           ["  isAuthenticated,\n", ""],
@@ -431,6 +435,15 @@ export async function planProviderAuth(
           [/\n {2}it\(["']should sign in and sign out session state["'],[\s\S]*?\n {2}\}\);\n/, ""],
         ]),
       );
+      // Every file that this command rewrites no longer needs what it removes.
+      const rewritten = new Set(
+        changes.map((change) => path.relative(root, change.filePath).split(path.sep).join("/")),
+      );
+      const use = await findExportUse(root, "src/lib/mock-data", removed, rewritten);
+      if (use)
+        throw new Error(
+          `Cannot wire auth: ${use.file} still uses ${use.name} from src/lib/mock-data.ts, which this command removes with the demo session. Stop using it there, then run the same command again. Nothing was written.`,
+        );
     } else if (template === "spa") {
       await replace(
         routeFile,

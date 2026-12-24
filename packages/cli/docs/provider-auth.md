@@ -35,6 +35,11 @@ the range of an auth, Node or server package that is already listed, adds a
 missing one with the range of `@askrjs/askr`, and refuses if the `build` or
 `preview` script that it replaces was changed.
 
+In StartKit the command also removes the demo session exports of
+`src/lib/mock-data.ts`, such as `signIn` and `getSessionEmail`. If another
+source file of the project still uses one, the command names that file and
+writes nothing.
+
 ## Server environment
 
 The generator writes blank variable names to `.env.example`. It never reads
