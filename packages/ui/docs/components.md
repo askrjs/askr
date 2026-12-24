@@ -54,6 +54,10 @@ These are documentation groupings only.
 - Toast is a stacked notification family. `ToastHost` owns the registry,
   `ToastViewport` renders the stack, and `Toast` registers entries rather than
   rendering standalone DOM.
+- A `Toast` `id` names one notification in its host. Another `Toast` mounted
+  with an `id` in use replaces that toast's content in place and restarts its
+  duration, or shows it again if it was dismissed. When it unmounts, the toast
+  still declared under the `id` takes its place.
 - Select uses `SelectItemText` as the text slot used by `SelectItem` for
   labeling and styling.
 - `AvatarImage` shows once its image has loaded, including an image that loaded

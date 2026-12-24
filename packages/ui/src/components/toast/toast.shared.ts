@@ -1,11 +1,23 @@
 import { defineScope, readScope } from '@askrjs/askr';
 import type { ToastVariant, ToastProps } from './toast.types';
 
+/** What the `Toast`s of one id share. */
+export type ToastSlot = {
+  declarations: ToastRegistration[];
+  /** The highest `declared` seen. */
+  latest: number;
+  row: number;
+  closed: boolean;
+};
+
 /** Toast Registration. */
 export type ToastRegistration = {
   motion?: string;
   toastId: string;
   content: () => ToastProps;
+  declared: number;
+  slot: ToastSlot;
+  rowKey: string;
 };
 
 /** Shape of the Toast Host Context Value. */
