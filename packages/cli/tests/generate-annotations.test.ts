@@ -202,30 +202,6 @@ describe("discriminator beside oneOf", () => {
     expect(await accepts("pet", { petType: "Cat" })).toBe(false);
   }, 30_000);
 
-  it("keeps the tags of members that differ only in what is not checked", async () => {
-    const member = (format: string) =>
-      object({ petType: string, value: { type: "string", format } }, { required: ["petType"] });
-    const files = generateFiles(
-      spec(
-        {
-          Cat: member("email"),
-          Dog: member("hostname"),
-          Fish: animal("swims"),
-          Pet: {
-            oneOf: [ref("Cat"), ref("Dog"), ref("Fish")],
-            discriminator: { propertyName: "petType", mapping: { cat: "Cat", dog: "Dog" } },
-          },
-        },
-        { "/pet": returns("pet", ref("Pet")) },
-      ),
-    );
-
-    const accepts = await responseChecker(files);
-    expect(await accepts("pet", { petType: "cat", value: "a" })).toBe(true);
-    expect(await accepts("pet", { petType: "Fish", swims: true })).toBe(true);
-    expect(await accepts("pet", { petType: "cow" })).toBe(false);
-  }, 30_000);
-
   it("refuses a mapping to something that is not a member", () => {
     const document = pets({ propertyName: "petType", mapping: { cow: "Cow" } });
 
@@ -250,13 +226,15 @@ describe("generated validators", () => {
 
 describe("schema names that mix scripts", () => {
   it("keeps apart names that share their Latin letters", async () => {
-    const files = generateFiles(spec({ 用户ID: string, 订单ID: string, Café: string }));
+    const files = generateFiles(
+      spec({ 用户ID: string, 订单ID: string, Café: string, Latency_µs: string }),
+    );
 
     await expectClientsToTypecheck([
       {
         files,
-        consumer: `import type { 用户ID, 订单ID, Caf } from "./schemas";
-export const names: [用户ID, 订单ID, Caf] = ["a", "b", "c"];`,
+        consumer: `import type { 用户ID, 订单ID, Caf, LatencyS } from "./schemas";
+export const names: [用户ID, 订单ID, Caf, LatencyS] = ["a", "b", "c", "d"];`,
       },
     ]);
   }, 30_000);

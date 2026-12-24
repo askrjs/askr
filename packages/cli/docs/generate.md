@@ -52,10 +52,16 @@ has `items`, and as an object when it has `properties` or
 lists.
 
 `externalDocs` is accepted and does not change validation. Beside `oneOf`, a
-`discriminator` picks the member: each referenced member accepts only the values
-of `propertyName` that `mapping` gives it, and otherwise its schema name, unless
-the member lists its own with `const` or `enum`. A mapping to something that is
-not a member is rejected. Elsewhere `discriminator` does not change validation.
+`discriminator` picks the member. A referenced object member that takes any
+string as `propertyName` accepts only the values that `mapping` gives it, and
+otherwise its schema name; a nullable one also accepts `null`. A member that
+limits the property with `const` or `enum`, or that is itself a union, decides by
+its own schema. Members are narrowed only when each is a union, `null`, or an
+object, possibly inheriting through `allOf`, whose property resolves to `const`,
+`enum` or a string without other constraints. Generation stops when two members
+could still accept the same value, for example when `propertyName` is optional,
+and for a mapping to something that is not a member. Elsewhere `discriminator`
+does not change validation.
 `type: object` beside `allOf` rejects what is not an object. Content of type
 `application/octet-stream` needs no schema and is typed as `ArrayBuffer`.
 

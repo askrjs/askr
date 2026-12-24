@@ -91,6 +91,18 @@ describe("files that generation did not write", () => {
     },
   );
 
+  it("keeps empty folders, and --check ignores them", async () => {
+    const { output } = await generated(grouped);
+    for (const name of ["cache/deep", "groups/mine"])
+      await mkdir(join(output, name), { recursive: true });
+
+    await expect(writeGenerated(output, grouped, true)).resolves.toBeUndefined();
+    await writeGenerated(output, files, false);
+    await expect(writeGenerated(output, files, true)).resolves.toBeUndefined();
+    expect(await readdir(join(output, "cache"))).toEqual(["deep"]);
+    expect(await readdir(join(output, "groups"))).toEqual(["mine"]);
+  });
+
   it("generates into a directory that holds only such files", async () => {
     const root = await mkdtemp(join(tmpdir(), "askr user files "));
     roots.push(root);

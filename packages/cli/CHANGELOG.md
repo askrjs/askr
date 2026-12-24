@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only in letters of another script than Latin; their types keep those letters. Types for schemas and
   operations named like this may be renamed.
 - `askr generate` accepts `discriminator`, which beside `oneOf` picks the member
-  by its tag, `externalDocs`, `type: object`
+  by its tag and stops generation where it cannot tell members apart, `externalDocs`, `type: object`
   beside `allOf`, and `application/octet-stream` content without a schema, which
   it types as `ArrayBuffer`. An `application/octet-stream` request now sends that
   content type, and validators no longer fail a `no-useless-spread` lint.
