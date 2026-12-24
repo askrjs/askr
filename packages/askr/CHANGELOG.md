@@ -54,6 +54,7 @@
 - Send the streamed content of a `Resolve` inside a `<template>`. It kept its `pending` content.
 - Keep the caret where the user left it in a text field or textarea typed into before hydration. Replaying the typing moved it to the end. `email` and `number` inputs have no selection to restore.
 - Write global attributes such as `draggable`, `spellcheck`, `translate` and `popover` on a custom element as attributes for boolean and number values too, as the server does. The browser assigned them to the built-in property, which wrote something else: `translate={false}` became `translate="no"`, and `contentEditable={1}` threw. A property the element's class defines is still assigned. The server now writes `hidden={true}` on a custom element as `hidden="true"`, as on other elements.
+- Try again to activate the only writer of a `definePortal()` portal after its `deferBelowFold` boundary fails to activate. Its content stayed without handlers, so a form there was only ever submitted by the browser. A boundary that fails no longer keeps the ones after it from being activated for their writer.
 
 ## 0.8.0 - 2026-12-23
 

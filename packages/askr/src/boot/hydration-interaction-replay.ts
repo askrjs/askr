@@ -433,6 +433,8 @@ export function beginHydrationInteractionReplay(
     for (let node: Node | null = target; node; node = node.parentNode) {
       const anchor = heldContent.get(node);
       if (anchor) return findDeferredBoundary(anchor);
+      // Unnamed content: the boundaries are asked in turn for its writer.
+      if (anchor === null) return boundariesAwaitingWriter()[0];
     }
     return undefined;
   }
@@ -467,22 +469,28 @@ export function beginHydrationInteractionReplay(
     }
   }
 
+  /** The boundaries a portal host may learn who wrote its content from. */
+  function boundariesAwaitingWriter(): Element[] {
+    return [...deferredBoundaries]
+      .filter((boundary) => awaitsWriter(root, boundary))
+      .sort((a, b) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+      );
+  }
+
   /**
    * Activate, in document order, what a portal host needs to learn who wrote
-   * its content. A failure leaves the rest waiting.
+   * its content. One that fails stays dormant and the next is asked.
    */
   function activateForWriters(): void {
-    const ordered = [...deferredBoundaries].sort((a, b) =>
-      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-    );
-    for (const boundary of ordered) {
+    for (const boundary of boundariesAwaitingWriter()) {
       if (aborted) return;
+      // An activation before this one may have brought the writer.
       if (!awaitsWriter(root, boundary)) continue;
       try {
         if (activateBoundary(boundary)) deferredBoundaries.delete(boundary);
       } catch (error) {
         reportUncaughtError(clarifyRenderOverflow(error));
-        break;
       }
     }
     notifyIfDeferredBoundariesDrained();
@@ -501,8 +509,12 @@ export function beginHydrationInteractionReplay(
       return;
     }
 
-    const boundary = findDeferredBoundary(interaction.target);
-    if (boundary) {
+    // Unnamed portal content may take several boundaries to find its writer.
+    for (
+      let boundary = findDeferredBoundary(interaction.target);
+      boundary;
+      boundary = findDeferredBoundary(interaction.target)
+    ) {
       // Activation can move streamed portal content, which drops its focus.
       const focused = focusedElement(root);
       try {

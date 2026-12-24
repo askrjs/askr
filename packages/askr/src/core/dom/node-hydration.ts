@@ -270,7 +270,7 @@ export function deferComponentHydration(
         )
       : [];
     for (const { nodes, anchor } of waiting) {
-      if (anchor) for (const dom of nodes) heldContent.set(dom, anchor);
+      for (const dom of nodes) heldContent.set(dom, anchor);
     }
     if (waiting.length) {
       holdFor(outer.options.root ?? container, node);

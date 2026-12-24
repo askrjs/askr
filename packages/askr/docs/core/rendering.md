@@ -1009,7 +1009,12 @@ way.
 No comment names the only writer of a `definePortal()` portal, so it does not
 wait. Once the root has hydrated, the boundaries that `deferBelowFold` marked are
 activated in document order until it has written. If none writes, the content is
-removed and reported.
+removed and reported. One that fails to activate stays dormant and the next is
+activated; an interaction with the content tries again.
+
+A boundary that fails to activate has no handlers, and neither has portal content
+waiting for it, so a form submitted there is sent by the browser, as before
+hydration. Give a form that must work then an `action` and a `method`.
 
 Elements named by `skipSelectors` are never activated. Portal content that a
 writer in such an element may have written stays visible, but does not respond.

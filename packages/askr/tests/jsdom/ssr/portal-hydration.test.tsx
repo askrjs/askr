@@ -1556,6 +1556,79 @@ describe('writers beside one that a streamed boundary still has to run', () => {
       }
     );
 
+    it.each(['click', 'submit'])(
+      'should activate its writer again on a %s after that failed',
+      async (type) => {
+        let fails = false;
+        let submits = 0;
+        const Fragile = () => {
+          if (client && fails) throw new Error('not yet');
+          return <p>ready</p>;
+        };
+        const Page = () => (
+          <main>
+            <Only />
+            <footer class="below">
+              <Fragile />
+              <Only.render>
+                <form
+                  onSubmit={(event: Event) => {
+                    event.preventDefault();
+                    submits++;
+                  }}
+                >
+                  {field()}
+                </form>
+              </Only.render>
+            </footer>
+          </main>
+        );
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        fails = true;
+        await hydrateBelow(Page);
+        const input = container.querySelector<HTMLInputElement>('#s')!;
+        input.value = 'typed';
+        fails = false;
+
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        (type === 'click' ? button() : input.form!).dispatchEvent(event);
+        flushScheduler();
+
+        expect(type === 'click' ? clicks : submits).toBe(1);
+        expect(container.querySelector('#s')).toBe(input);
+        expect(input.value).toBe('typed');
+        errors.mockRestore();
+      }
+    );
+
+    it('should reach its writer past a boundary that fails to activate', async () => {
+      let fails = false;
+      const Fragile = () => {
+        if (client && fails) throw new Error('broken');
+        return <p>ready</p>;
+      };
+      const Page = () => (
+        <main>
+          <Only />
+          <footer class="below">
+            <Fragile />
+          </footer>
+          <footer class="below">
+            <Only.render>{field()}</Only.render>
+          </footer>
+        </main>
+      );
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      fails = true;
+      await hydrateBelow(Page);
+
+      button().click();
+      flushScheduler();
+
+      expect(clicks).toBe(1);
+      errors.mockRestore();
+    });
+
     const toggles = (
       writers: (shown: () => Record<string, boolean>) => unknown
     ) => {
