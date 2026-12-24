@@ -545,6 +545,16 @@ function stableValue(value: unknown, activePath: Set<object> = new Set(), depth 
   }
 }
 
+function hasRepeatedItem(values: readonly unknown[]): boolean {
+  const seen = new Set<string>();
+  for (const value of values) {
+    const stable = stableValue(value);
+    if (seen.has(stable)) return true;
+    seen.add(stable);
+  }
+  return false;
+}
+
 function parsedValuesEqual(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   try {
@@ -861,9 +871,10 @@ function array<T>(items: Schema<T>, options: ArrayOptions = {}): Schema<T[]> {
     if (options.maxItems !== undefined && value.length > options.maxItems) {
       return bad([issue(path, "too_big", `Expected at most ${options.maxItems} items.`)]);
     }
-    if (options.uniqueItems) {
+    // Comparing reads every item, so it is skipped when no further issue is wanted.
+    if (options.uniqueItems && issues.length < limit) {
       try {
-        if (new Set(value.map((item) => stableValue(item))).size !== value.length) {
+        if (hasRepeatedItem(value)) {
           issues.push(issue(path, "not_unique", "Expected unique items."));
         }
       } catch (error) {
