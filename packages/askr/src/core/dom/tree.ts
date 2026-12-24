@@ -192,7 +192,10 @@ export function endOf(parent: Parent): Node | null {
     return parent.tail?.parentNode === parent.el ? parent.tail : null;
   }
   if (isContainer(parent)) return null;
-  return nextDomAfter(parent);
+  // Without DOM of its own, `parent` sits where its nearest DOM neighbour is.
+  return firstDom(parent) === null
+    ? domPositionOf(parent)
+    : nextDomAfter(parent);
 }
 
 /** The first DOM node after `node`'s own DOM within its container. */
@@ -208,6 +211,67 @@ export function nextDomAfter(node: RNode): Node | null {
     for (let i = position + 1; i < siblings.length; i++) {
       const dom = firstDom(siblings[i]);
       if (dom) return dom;
+    }
+    if (parent.kind === ROOT) {
+      return parent.tail?.parentNode === parent.el ? parent.tail : null;
+    }
+    if (isContainer(parent)) return null;
+    current = parent;
+  }
+  return null;
+}
+
+/**
+ * The last DOM node of `node`, or null when it has none. Undefined when it
+ * holds server output the tree does not track yet, so its end is unknown.
+ */
+function lastDom(node: RNode): Node | null | undefined {
+  const pending: RNode[] = [node];
+  while (pending.length) {
+    const current = pending.pop()!;
+    switch (current.kind) {
+      case HOST:
+        return current.el;
+      case TEXT:
+      case NATIVE:
+        return current.node;
+      default:
+        if (current.kind === COMPONENT && current.deferredHydration) {
+          return undefined;
+        }
+        for (const child of current.children) pending.push(child);
+    }
+  }
+  return null;
+}
+
+/**
+ * `nextDomAfter` for a node without DOM of its own, searching both ways at
+ * once. Many empty siblings that fill one by one each find the one filled
+ * before them, instead of walking all the empty ones that follow.
+ */
+function domPositionOf(node: RNode): Node | null {
+  const container = containerOf(node.parent!);
+  let current: RNode = node;
+  for (let parent = current.parent; parent; parent = current.parent) {
+    const siblings = parent.children;
+    const hint = current.index;
+    const position =
+      hint !== undefined && siblings[hint] === current
+        ? hint
+        : siblings.indexOf(current);
+    let before = position - 1;
+    let after = position + 1;
+    while (before >= 0 || after < siblings.length) {
+      if (after < siblings.length) {
+        const dom = firstDom(siblings[after++]);
+        if (dom) return dom;
+      }
+      if (before >= 0) {
+        const dom = lastDom(siblings[before--]);
+        if (dom === undefined) before = -1;
+        else if (dom && dom.parentNode === container) return dom.nextSibling;
+      }
     }
     if (parent.kind === ROOT) {
       return parent.tail?.parentNode === parent.el ? parent.tail : null;

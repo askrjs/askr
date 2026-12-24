@@ -4,6 +4,14 @@
 
 ### Fixed
 
+- Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.
+- Stop losing keys and submissions while `hydrateSPA` is loading. Tab, arrow keys, Home, End, Page Up, Page Down, Escape, input method keys and shortcuts with Ctrl, Meta or Alt were canceled, and a click did not focus its target (a press on the text of a `<label>` focuses only a text, textarea or date control before replay). These now act natively, and Tab is no longer replayed to handlers. Enter and Space now activate the button, link, checkbox or form once handlers are ready, unless a handler cancels them, and a queued form submission now submits the form. A replayed event that throws is reported instead of dropping the events after it.
+- Finish a streamed response when the content of one `Resolve` throws after the shell was sent. The stream previously errored, so later boundaries and the hydration data never arrived. The boundary now shows its `rejected` state, with the reason redacted unless the error has `expose: true`, and the error is logged. `hydrateSPA` does not verify the markup of such a page.
+- Hydrate long lists of elements in time proportional to their length. Each item copied the list of remaining server nodes, which took seconds for tens of thousands of rows.
+- Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
+- Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
+- Insert components that start rendering after being empty without scanning every empty sibling that follows. Filling a long list of such components, as when a filter is cleared, took time growing with the square of its length.
+- Release what `scheduleTimeout`, `scheduleIdle` and `scheduleRetry` captured once the work has run or been cancelled. A component that rescheduled itself kept every past callback until it unmounted.
 - Ignore every prop whose name starts with `on` in any case and is not an event prop, such as
   `OnClick`, `ONMOUSEOVER` or `on`, in the browser as on the server. The browser wrote them as
   attributes, which the server left out, so hydration reported a mismatch. A function under such

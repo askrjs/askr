@@ -569,6 +569,14 @@ server writes only its `pending` content. The same holds for a `Resolve` inside 
 `<template>`, whose content is not part of the document: it keeps its `pending`
 content.
 
+If `children` throws for a settled value after the shell was sent, the server
+logs the error and renders that boundary's `rejected` state, then finishes the
+response. `rejected` receives `Deferred value rejected.` unless the error has
+`expose: true`. If `rejected` throws too, the boundary keeps its `pending`
+content. The browser still receives the value and renders `children` itself.
+Its markup then differs from the server's, so `hydrateSPA` does not verify the
+markup of such a page.
+
 No element wraps a pending boundary. To style the loading state, style the
 `pending` content. Without JavaScript the page keeps showing that content.
 

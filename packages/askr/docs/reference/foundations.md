@@ -49,6 +49,8 @@ instead of implementing press, focus, or hover handling themselves.
   earlier `preventDefault()` before invoking `onPress`. Non-native Enter and
   Space presses still prevent their own keyboard defaults before delivery.
   Disabled handlers also stop propagation, including already cancelled events.
+  A non-native host ignores keys from elements inside it, so a nested input or
+  button keeps its own keyboard behaviour.
 - `focusable({ disabled?, tabIndex? })` returns `tabIndex` and `aria-disabled`
   for a focusable host.
 - `hoverable({ disabled?, onEnter?, onLeave? })` returns pointer enter and leave

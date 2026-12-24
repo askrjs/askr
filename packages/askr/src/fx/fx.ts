@@ -72,10 +72,27 @@ function enqueueUserCallback(fn: () => void) {
 
 const noopRelease = (): void => {};
 
+/** Each owner's scheduled work that has not settled yet. */
+const unsettled = new WeakMap<OwnershipRecord, Set<() => void>>();
+
+// Its own function: the cleanup lives as long as the owner, so it must not
+// share a scope with any one piece of work.
+function trackUnsettled(owner: OwnershipRecord): Set<() => void> {
+  const pending = new Set<() => void>();
+  unsettled.set(owner, pending);
+  // One cleanup however much work is scheduled.
+  owner.onCleanup(() => {
+    unsettled.delete(owner);
+    for (const stop of pending) stop();
+  });
+  return pending;
+}
+
 /**
  * Cancel scheduled work when the component whose committed lifecycle
  * (mount/commit operation, task, watch callback, or event handler) scheduled
- * it is cleaned up. Returns a release function for work that settles first.
+ * it is cleaned up. Returns a release function for work that settles first,
+ * which drops everything the work captured.
  */
 function cancelWithLifecycleOwner(
   owner: OwnershipRecord | null,
@@ -86,12 +103,10 @@ function cancelWithLifecycleOwner(
     cancel();
     return noopRelease;
   }
-  let active = true;
-  owner.onCleanup(() => {
-    if (active) cancel();
-  });
+  const pending = unsettled.get(owner) ?? trackUnsettled(owner);
+  pending.add(cancel);
   return () => {
-    active = false;
+    pending.delete(cancel);
   };
 }
 

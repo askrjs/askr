@@ -28,7 +28,7 @@ export const REDACTED_DEFERRED_ERROR = 'Deferred value rejected.';
  * `expose: true`. Anything else can carry server internals (connection
  * strings, hosts, SQL) into public HTML.
  */
-function exposedDeferredError(error: unknown): string {
+export function exposedDeferredError(error: unknown): string {
   return error instanceof Error &&
     (error as Error & { expose?: unknown }).expose === true
     ? error.message

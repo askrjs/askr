@@ -200,7 +200,7 @@ export class HydrationCursor {
   private takePlanned(container: Node): boolean {
     const plan = this.plans.get(container);
     if (!plan) return true;
-    const step = plan.shift();
+    const step = plan.pop();
     if (plan.length === 0) this.plans.delete(container);
     if (step === null) return false;
     if (step !== undefined) this.next.set(container, step);
@@ -251,7 +251,8 @@ export class HydrationCursor {
       const continuation = i > 0 && owner[i - 1] === token;
       plan.push(continuation ? (target === null ? null : undefined) : target);
     }
-    this.plans.set(container, plan);
+    // Taken from the end: removing from the front copies the whole plan.
+    this.plans.set(container, plan.reverse());
   }
 
   private advance(container: Node, node: Node): void {

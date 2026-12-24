@@ -56,18 +56,37 @@ observe the latest edit even if hydration wrote the initial value. Events for
 controls removed during hydration are discarded. File input values are not
 restored. Aborting replay also discards any remaining queued interactions.
 
-Unmodified printable keys, Backspace, and Delete retain their native editing
-behavior in editable text inputs and textareas before handlers exist. Their
-resulting input events are replayed after hydration; a later handler cannot
-retroactively cancel an edit already made. Enter, modified shortcuts, and
-other activation keys keep their normal temporary cancellation while queued.
-For an immediately activated deferred boundary, a replayed key handler can
-still cancel that native edit.
+Keys keep the browser behaviour that does not depend on handlers: Tab moves
+focus (and is not replayed), arrow keys, Home, End, Page Up, Page Down and
+Escape act natively, shortcuts with Ctrl, Meta or Alt stay with the browser, and
+editable text and date inputs, textareas and `contenteditable` elements accept
+typing and deletion, including through an input method. Those key events other
+than Tab are still replayed, and a later handler cannot retroactively cancel
+what already happened. Pointer presses are not canceled either, so a click moves
+focus at once; the click itself is held and replayed. This also means that a
+`pointerdown` handler cannot keep focus where it is, by calling
+`preventDefault()`, for a press made during hydration. Presses on the text of a
+`<label>` are the exception: they are canceled, so that the replayed click still
+reaches its control, and a text control, textarea or date control is focused at
+once. A press on a link, button or other interactive content inside a label is
+its own. A native drag
+replays `pointercancel` after `pointerdown`.
+
+Enter and Space that would activate or submit are canceled while queued. After
+the key handlers have replayed, and unless one called `preventDefault()`, Askr
+does what the browser would have: it clicks the button or link or the form's
+default button, submits a form without one from its only text field (date and
+time fields do not count), or toggles
+the checkbox or radio. Space acts when the key is released, so not if focus has
+moved away. A replay that throws is reported and the rest still run.
 
 Replayed form submissions retain their original `SubmitEvent.submitter`, so
 handlers can distinguish the submitted button's `name` and `value`. The
 original submitted control remains available if hydration replaces that
-control while retaining the form.
+control while retaining the form. A queued submission is made again with
+`requestSubmit()`, so it validates and submits the form unless a handler cancels
+it. If hydration made its button a plain one, the form is submitted without it. A
+submission whose button hydration replaced only reaches the handlers.
 
 With `deferBelowFold`, a discrete interaction inside a deferred boundary
 activates that boundary immediately and then replays against its committed

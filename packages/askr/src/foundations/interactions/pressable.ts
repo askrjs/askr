@@ -11,6 +11,7 @@
  * - For non-button elements: add `role="button"` and `tabIndex` and keyboard handlers
  * - Activation: `Enter` activates on keydown, `Space` activates on keyup (matches native button)
  * - Disabled: handlers short-circuit and `aria-disabled` is set for all hosts
+ * - Keys from elements inside a non-button host are left alone
  *
  * POLICY DECISIONS (LOCKED):
  *
@@ -90,7 +91,11 @@ export function pressable({
   props.role = 'button';
   props.tabIndex = disabled ? -1 : 0;
 
+  // A key pressed in a field or button inside the host belongs to that element.
+  const fromDescendant = (e: KeyboardLikeEvent) => e.target !== e.currentTarget;
+
   props.onKeyDown = (e) => {
+    if (fromDescendant(e)) return;
     if (disabled) {
       e.preventDefault?.();
       e.stopPropagation?.();
@@ -111,6 +116,7 @@ export function pressable({
   };
 
   props.onKeyUp = (e) => {
+    if (fromDescendant(e)) return;
     if (disabled) {
       e.preventDefault?.();
       e.stopPropagation?.();

@@ -1,3 +1,4 @@
+import { logger } from '../common/logger';
 import type { AuthContext } from '@askrjs/auth';
 import type {
   AccessDenyDecision,
@@ -33,6 +34,9 @@ import {
 import {
   pageRenderEnvelope,
   withPageFramework,
+  createPageRenderEnvelope,
+  FAILED_BOUNDARY,
+  type PageRenderEnvelope,
 } from '../common/page-render-envelope';
 import type { RouteHandler, RouteRecord } from '../common/router';
 import {
@@ -54,9 +58,9 @@ import {
 } from '../common/render-context';
 import {
   serializeHydrationRenderData,
+  exposedDeferredError,
   withHydratedAuth,
 } from './hydration-data';
-import type { PageRenderEnvelope } from '../common/page-render-envelope';
 import { validateCspNonce } from '../csp-nonce';
 import { createBoundaryToken, deferredPatchChunk } from './deferred-patch';
 import type { SSRStyleRegistration } from '../common/ssr';
@@ -145,6 +149,8 @@ function stripHydrationPayload(html: string): string {
 interface BoundaryRenderPass {
   seed: number | undefined;
   data: PageRenderEnvelope | null;
+  /** A boundary failed to render after the shell was sent. */
+  failed?: boolean;
   cspNonce: string | undefined;
   authContext: AuthContext | undefined;
   route: RenderRouteState;
@@ -188,6 +194,37 @@ function renderBoundary(
     }
   );
   return { html: stripHydrationPayload(html), styles, boundaries };
+}
+
+/** Tell the client its markup will not match where a boundary failed. */
+function markFailed(data: PageRenderEnvelope | null): PageRenderEnvelope {
+  return createPageRenderEnvelope({
+    ...data,
+    framework: { ...data?.framework, [FAILED_BOUNDARY]: true },
+  });
+}
+
+/**
+ * A boundary that settled, rendered after the shell was sent. A failure here
+ * cannot fail the response any more: content that throws gives way to the
+ * rejected state, and `null` leaves the pending state in place.
+ */
+function renderSettledBoundary(
+  boundary: DeferredBoundaryRegistration,
+  state: 'fulfilled' | 'rejected',
+  payload: unknown,
+  pass: BoundaryRenderPass
+): ReturnType<typeof renderBoundary> | null {
+  try {
+    return renderBoundary(boundary, state, payload, pass);
+  } catch (error) {
+    logger.error('[Askr] A deferred boundary failed to render:', error);
+    pass.failed = true;
+    if (state === 'rejected') return null;
+    // Redacted like the reason of a rejected value in the hydration data.
+    const reason = new Error(exposedDeferredError(error));
+    return renderSettledBoundary(boundary, 'rejected', reason, pass);
+  }
 }
 
 function escapeHtmlAttribute(value: string): string {
@@ -282,32 +319,39 @@ function createDeferredRenderStream(
         if (cancelled || closed || local.signal.aborted) return;
         ready.push(() => {
           try {
-            const rendered = renderBoundary(boundary, state, payload, pass);
-            const nonce = pass.cspNonce
-              ? ` nonce="${escapeHtmlAttribute(pass.cspNonce)}"`
-              : '';
-            controller.enqueue(
-              encoder.encode(
-                deferredPatchChunk({
-                  token: pass.boundaryToken,
-                  id: boundary.id,
-                  namespace: boundary.site?.namespace,
-                  html: rendered.html,
-                  styles: styleCarrier(rendered.styles, nonce),
-                  nonce,
-                  first: !patched,
-                  last: unsettled === 1 && rendered.boundaries.length === 0,
-                })
-              )
+            const rendered = renderSettledBoundary(
+              boundary,
+              state,
+              payload,
+              pass
             );
-            patched = true;
-            for (const nested of rendered.boundaries) {
-              streamBoundary(controller, nested);
+            if (rendered) {
+              const nonce = pass.cspNonce
+                ? ` nonce="${escapeHtmlAttribute(pass.cspNonce)}"`
+                : '';
+              controller.enqueue(
+                encoder.encode(
+                  deferredPatchChunk({
+                    token: pass.boundaryToken,
+                    id: boundary.id,
+                    namespace: boundary.site?.namespace,
+                    html: rendered.html,
+                    styles: styleCarrier(rendered.styles, nonce),
+                    nonce,
+                    first: !patched,
+                    last: unsettled === 1 && rendered.boundaries.length === 0,
+                  })
+                )
+              );
+              patched = true;
+              for (const nested of rendered.boundaries) {
+                streamBoundary(controller, nested);
+              }
             }
             unsettled -= 1;
             if (unsettled > 0) return;
             const hydration = serializeHydrationRenderData(
-              pass.data ?? undefined,
+              pass.failed ? markFailed(pass.data) : (pass.data ?? undefined),
               runtime
             );
             if (hydration) controller.enqueue(encoder.encode(hydration));

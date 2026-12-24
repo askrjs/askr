@@ -303,7 +303,7 @@ test.each(['checkbox', 'canceled checkbox', 'radio'] as const)(
   }
 );
 
-test('should keep Enter, modified shortcuts and anchor defaults canceled until handlers replay', async () => {
+test('should cancel Enter and anchor defaults but leave shortcuts to the browser', async () => {
   const observed: string[] = [];
   const Page = () => (
     <form>
@@ -327,19 +327,19 @@ test('should keep Enter, modified shortcuts and anchor defaults canceled until h
   const before = window.location.href;
   await duringIdle(Page, (root) => {
     const input = root.querySelector('input')!;
-    for (const init of [
-      { key: 'Enter' },
-      { key: 'a', ctrlKey: true },
-      { key: 's', metaKey: true },
-      { key: 'x', altKey: true },
-    ]) {
+    for (const [init, canceled] of [
+      [{ key: 'Enter' }, true],
+      [{ key: 'a', ctrlKey: true }, false],
+      [{ key: 's', metaKey: true }, false],
+      [{ key: 'x', altKey: true }, false],
+    ] as const) {
       const event = new KeyboardEvent('keydown', {
         ...init,
         bubbles: true,
         cancelable: true,
       });
       input.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
+      expect(event.defaultPrevented).toBe(canceled);
     }
     root.querySelector('a')!.click();
     expect(observed).toEqual([]);
@@ -424,3 +424,256 @@ test('should replay a trusted pointer checkbox activation once after public root
   expect(root.querySelector('input')!.checked).toBe(true);
   expect(observed).toEqual([true]);
 });
+
+test('should keep Tab, arrow keys and Escape working before handlers exist', async () => {
+  const Page = () => (
+    <div>
+      <input value="abc" onInput={() => {}} />
+      <button type="button">next</button>
+    </div>
+  );
+  await duringIdle(Page, async (root) => {
+    const input = root.querySelector('input')!;
+    input.focus();
+    input.setSelectionRange(3, 3);
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(input.selectionStart).toBe(2);
+    const escape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(false);
+    await userEvent.keyboard('{Tab}');
+    expect(document.activeElement).not.toBe(input);
+  });
+});
+
+test.each(['{Enter}', ' '])(
+  'should click a button once for %s pressed before hydration',
+  async (keys) => {
+    const clicks: string[] = [];
+    const Page = () => (
+      <button type="button" onClick={() => clicks.push('click')}>
+        go
+      </button>
+    );
+    await duringIdle(Page, async (root) => {
+      root.querySelector('button')!.focus();
+      await userEvent.keyboard(keys);
+      expect(clicks).toEqual([]);
+    });
+    expect(clicks).toEqual(['click']);
+  }
+);
+
+test('should toggle a checkbox once for Space pressed before hydration', async () => {
+  const observed: boolean[] = [];
+  const Page = () => (
+    <input
+      type="checkbox"
+      onChange={(event: Event) => {
+        observed.push((event.target as HTMLInputElement).checked);
+      }}
+    />
+  );
+  const root = await duringIdle(Page, async (root) => {
+    root.querySelector('input')!.focus();
+    await userEvent.keyboard(' ');
+  });
+  expect(observed).toEqual([true]);
+  expect(root.querySelector('input')!.checked).toBe(true);
+});
+
+test.each([true, false])(
+  'should submit once for Enter pressed in a field before hydration (button: %s)',
+  async (hasButton) => {
+    const seen: string[] = [];
+    const Page = () => (
+      <form
+        onSubmit={(event: Event) => {
+          event.preventDefault();
+          seen.push('submit');
+        }}
+      >
+        <input name="q" />
+        {hasButton ? (
+          <button onClick={() => seen.push('click')}>Go</button>
+        ) : null}
+      </form>
+    );
+    await duringIdle(Page, async (root) => {
+      root.querySelector('input')!.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(seen).toEqual([]);
+    });
+    expect(seen).toEqual(hasButton ? ['click', 'submit'] : ['submit']);
+  }
+);
+
+test('should submit a form natively after a submit event queued before hydration', async () => {
+  const seen: string[] = [];
+  const Page = () => (
+    <form onSubmit={() => void seen.push('handler')}>
+      <input name="q" />
+    </form>
+  );
+  let natively = 0;
+  await duringIdle(Page, (root) => {
+    const form = root.querySelector('form')!;
+    document.addEventListener(
+      'submit',
+      (event) => {
+        // Only a real submission is trusted; a replayed copy does nothing.
+        if (event.isTrusted && !event.defaultPrevented) natively++;
+        event.preventDefault();
+      },
+      { once: true }
+    );
+    form.requestSubmit();
+    expect(seen).toEqual([]);
+  });
+  expect(seen).toEqual(['handler']);
+  expect(natively).toBe(1);
+});
+
+test('should let a click focus and a shortcut act before handlers exist', async () => {
+  const Page = () => (
+    <div>
+      <input id="text" value="abc" onInput={() => {}} />
+      <input id="box" type="checkbox" />
+      <button id="push" type="button">
+        push
+      </button>
+      <div id="rich" contentEditable="true">
+        rich
+      </div>
+    </div>
+  );
+  const ids = ['text', 'box', 'push', 'rich'];
+  const focusedByClick = async (root: Element) => {
+    const focused: boolean[] = [];
+    for (const id of ids) {
+      (document.activeElement as HTMLElement | null)?.blur();
+      const element = root.querySelector<HTMLElement>(`#${id}`)!;
+      await userEvent.click(element);
+      focused.push(document.activeElement === element);
+    }
+    return focused;
+  };
+  // Which controls a click focuses differs between browsers.
+  const plain = serverRoot(Page);
+  const native = await focusedByClick(plain);
+  plain.remove();
+
+  await duringIdle(Page, async (root) => {
+    expect(await focusedByClick(root)).toEqual(native);
+    const input = root.querySelector<HTMLInputElement>('#text')!;
+    input.focus();
+    const selectAll = new KeyboardEvent('keydown', {
+      key: 'a',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(selectAll);
+    expect(selectAll.defaultPrevented).toBe(false);
+  });
+});
+
+test('should leave composition and date entry to the browser', async () => {
+  const Page = () => (
+    <div>
+      <input id="date" type="date" />
+      <input id="text" />
+    </div>
+  );
+  await duringIdle(Page, (root) => {
+    for (const [id, init] of [
+      ['date', { key: '1' }],
+      ['text', { key: 'Enter', isComposing: true }],
+      ['text', { key: 'Process' }],
+    ] as const) {
+      const event = new KeyboardEvent('keydown', {
+        ...init,
+        bubbles: true,
+        cancelable: true,
+      });
+      root.querySelector(`#${id}`)!.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+  });
+});
+
+test.each(['image', 'date'] as const)(
+  'should click the default button for Enter with a %s control',
+  async (kind) => {
+    const seen: string[] = [];
+    const Page = () => (
+      <form
+        onSubmit={(event: SubmitEvent) => {
+          event.preventDefault();
+          seen.push(
+            (event.submitter as HTMLInputElement).getAttribute('name')!
+          );
+        }}
+      >
+        <input id="field" type={kind === 'date' ? 'date' : 'text'} />
+        {kind === 'image' ? <input type="image" name="first" /> : null}
+        <button name="second">Go</button>
+      </form>
+    );
+    await duringIdle(Page, async (root) => {
+      root.querySelector<HTMLElement>('#field')!.focus();
+      await userEvent.keyboard('{Enter}');
+    });
+    expect(seen).toEqual([kind === 'image' ? 'first' : 'second']);
+  }
+);
+
+test.each(['deferred boundary', 'held over hydration'] as const)(
+  'should press a button and a checkbox once with Space in a %s',
+  async (when) => {
+    const seen: string[] = [];
+    const Page = () => (
+      <main>
+        <div
+          style={{ height: when === 'held over hydration' ? '0' : '2000px' }}
+        />
+        <section>
+          <button type="button" onClick={() => seen.push('button')}>
+            go
+          </button>
+          <input type="checkbox" onChange={() => seen.push('box')} />
+        </section>
+      </main>
+    );
+    for (const selector of ['button', 'input']) {
+      seen.length = 0;
+      if (when === 'held over hydration') {
+        let held!: HTMLElement;
+        const root = await duringIdle(Page, async (root) => {
+          held = root.querySelector<HTMLElement>(selector)!;
+          held.focus();
+          await userEvent.keyboard('{ >}');
+        });
+        expect(root.contains(held)).toBe(true);
+        await userEvent.keyboard('{/ }');
+      } else {
+        const root = serverRoot(Page);
+        await hydrateSPA({
+          root,
+          registry: routeRegistryFromTable([{ path: '/', handler: Page }]),
+          hydrate: { deferBelowFold: true, foldThreshold: 100 },
+        });
+        root
+          .querySelector<HTMLElement>(selector)!
+          .focus({ preventScroll: true });
+        await userEvent.keyboard(' ');
+      }
+      expect(seen).toEqual([selector === 'button' ? 'button' : 'box']);
+      while (cleanups.length > 0) cleanups.pop()!();
+    }
+  }
+);
