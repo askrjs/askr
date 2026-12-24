@@ -2,6 +2,7 @@ import { defineScope, readScope, state } from '@askrjs/askr';
 import { getOverlayNodes } from '../_internal/overlay';
 import {
   controlledPartId,
+  dropUnrenderedPart,
   syncControlsAssociation,
   syncIdAssociation,
 } from '../_internal/id-association';
@@ -94,6 +95,11 @@ export function createMenubarIdAssociation(
   const automatic = state({ controls: true, labelledBy: true })();
   const ssrTriggerId = state(createSsrIdRegistration(triggerId))();
   const ssrContentId = state(createSsrIdRegistration())();
+  const verifyContent = () => {
+    const { trigger, content } = getOverlayNodes(identity);
+    dropUnrenderedPart(trigger, content, automatic.controls, ssrContentId.cell);
+  };
+  ssrContentId.verify = verifyContent;
   return {
     automatic,
     ssrTriggerId,
@@ -106,7 +112,8 @@ export function createMenubarIdAssociation(
         nodes.trigger,
         nodes.content,
         automatic.controls,
-        detached
+        detached,
+        verifyContent
       );
       syncIdAssociation(
         nodes.content,

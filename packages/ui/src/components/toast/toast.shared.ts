@@ -1,11 +1,35 @@
 import { defineScope, readScope } from '@askrjs/askr';
 import type { ToastVariant, ToastProps } from './toast.types';
 
+/** What stays with one `Toast` for as long as it is mounted. */
+export type ToastDeclaration = {
+  /** A later mount is higher. */
+  order: number;
+  controlled: boolean;
+  dismissed: boolean;
+  /** Set for the update that answers a request to close. */
+  closing?: ToastRegistration[];
+};
+
+/** What the `Toast`s of one id share. */
+export type ToastSlot = {
+  declarations: ToastRegistration[];
+  /** The one the row was last given. */
+  shown?: ToastDeclaration;
+  /** The highest `order` seen. */
+  latest: number;
+  row: number;
+  closed: boolean;
+};
+
 /** Toast Registration. */
 export type ToastRegistration = {
   motion?: string;
   toastId: string;
   content: () => ToastProps;
+  declaration: ToastDeclaration;
+  slot: ToastSlot;
+  rowKey: string;
 };
 
 /** Shape of the Toast Host Context Value. */

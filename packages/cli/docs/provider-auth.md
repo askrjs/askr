@@ -28,6 +28,19 @@ StartKit gain the existing Askr server development/build pipeline. SSG cannot
 own request-time sessions; use a server-backed starter instead. Unrecognized or
 ambiguous application wiring is rejected with a corrective message.
 
+The source files that the command rewrites must still be the ones this CLI's
+starter contains. `package.json` is edited in place instead, so the project may
+use other versions and add its own dependencies and scripts. The command keeps
+the range of an auth, Node or server package that is already listed, adds a
+missing one with the range of `@askrjs/askr` without its patch versions, and refuses if the `build` or
+`preview` script that it replaces was changed.
+
+In StartKit the command also removes the demo session exports of
+`src/lib/mock-data.ts`, such as `signIn` and `getSessionEmail`. If another
+source file of the project still uses one, the command names that file and
+writes nothing. It also stops when it cannot determine what a file uses, such as
+with `require` or `vi.mock` of that module.
+
 ## Server environment
 
 The generator writes blank variable names to `.env.example`. It never reads

@@ -54,6 +54,13 @@ These are documentation groupings only.
 - Toast is a stacked notification family. `ToastHost` owns the registry,
   `ToastViewport` renders the stack, and `Toast` registers entries rather than
   rendering standalone DOM.
+- A `Toast` `id` names one notification in its host. Another `Toast` mounted
+  with an `id` in use replaces that toast's content in place and restarts its
+  duration, or shows it again if it was dismissed. When it unmounts, the toast
+  still declared under the `id` takes its place, unless it had been dismissed. A
+  later render of an older `Toast` does not take the toast back. Give each `Toast`
+  of a shared `id` its own `key` when one of them is rendered conditionally:
+  without it the two swap places as one comes and goes.
 - Select uses `SelectItemText` as the text slot used by `SelectItem` for
   labeling and styling.
 - `AvatarImage` shows once its image has loaded, including an image that loaded
@@ -87,7 +94,10 @@ percentage, and `--ak-scroll-area-position`, the scroll position from `0` to
 Virtualized lists and tables, sliders, progress indicators and scroll areas
 also work inside a shadow root. Under a Content Security Policy, provide the
 nonce with `CspNonceScope` as usual. One that is
-moved into a shadow root after mounting is styled at its next render.
+moved into a shadow root after mounting is styled when it next renders, as after
+a change of its value. A parent's render reaches it only by passing new props or
+children, so a progress indicator with neither changing stays unstyled: render
+it inside the shadow root instead of moving it there.
 
 ## Overlay positioning and sizing
 
@@ -164,6 +174,10 @@ Non-native `asChild` hosts receive button-role Enter/Space behavior. Component
 defaults run only when neither an ancestor nor the caller canceled the event;
 activation remains exactly once in either path.
 Menu-item links preserve native Enter navigation, while Space maps to one click.
+
+One `Tooltip` shows at a time. When focus or the pointer asks for one, any
+other open tooltip closes, and a controlled one gets `onOpenChange(false)`. A
+closed tooltip does not come back until it is focused or hovered again.
 
 HoverCard is a non-modal interactive preview. Pointer opening does not move
 focus. Tab can enter its content from the trigger, Escape restores the trigger,

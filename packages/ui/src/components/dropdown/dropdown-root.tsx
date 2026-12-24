@@ -11,6 +11,7 @@ import {
 } from '../_internal/overlay';
 import {
   controlledPartId,
+  dropUnrenderedPart,
   syncControlsAssociation,
 } from '../_internal/id-association';
 import {
@@ -55,13 +56,24 @@ export function Dropdown(props: DropdownProps) {
   const automaticIds = state({ controls: true })();
   const ssrContentId = state(createSsrIdRegistration())();
   const contentId = resolvePartId(dropdownId, 'content');
+  const verifyContent = () => {
+    const { trigger, content } = getOverlayNodes(overlayIdentity);
+    dropUnrenderedPart(
+      trigger,
+      content,
+      automaticIds.controls,
+      ssrContentId.cell
+    );
+  };
+  ssrContentId.verify = verifyContent;
   const syncPartIds = (detached?: boolean) => {
     const nodes = getOverlayNodes(overlayIdentity);
     syncControlsAssociation(
       nodes.trigger,
       nodes.content,
       automaticIds.controls,
-      detached
+      detached,
+      verifyContent
     );
   };
   const cleanupSignal = getSignal();
@@ -109,6 +121,9 @@ export function Dropdown(props: DropdownProps) {
     if (mounted) focus();
     else queueMicrotask(focus);
   };
+  // Handlers outlive the render that made them, so they ask here.
+  const latest = state({ open: false })();
+  latest.open = openState();
   const setOpen = (nextOpen: boolean) => {
     resetTypeahead(overlayIdentity);
     openState.set(nextOpen);
@@ -117,6 +132,7 @@ export function Dropdown(props: DropdownProps) {
     ...rootContextBase,
     open: openState(),
     setOpen,
+    isOpen: () => latest.open,
     contentId,
     controlledContentId: () =>
       controlledPartId(

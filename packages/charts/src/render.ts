@@ -339,7 +339,7 @@ function drawMark<Row>(context: CanvasRenderingContext2D, mark: SceneMark<Row>, 
     }
     case "area": {
       const path = new Path2D(areaPath(mark.points, mark.baseline, mark.curve));
-      context.fill(path);
+      if (mark.fill !== "none") context.fill(path);
       if (mark.stroke !== "none") context.stroke(path);
       break;
     }
@@ -356,13 +356,14 @@ function drawMark<Row>(context: CanvasRenderingContext2D, mark: SceneMark<Row>, 
       } else {
         context.arc(mark.x, mark.y, mark.radius, 0, Math.PI * 2);
       }
-      context.fill();
+      // The canvas ignores "none" as a fill style and would paint black.
+      if (mark.fill !== "none") context.fill();
       if (mark.stroke !== "none") context.stroke();
       break;
     }
     case "arc": {
       const path = new Path2D(arcPath(mark));
-      context.fill(path);
+      if (mark.fill !== "none") context.fill(path);
       if (mark.stroke !== "none") context.stroke(path);
       break;
     }
@@ -379,7 +380,7 @@ function drawMark<Row>(context: CanvasRenderingContext2D, mark: SceneMark<Row>, 
       context.font = mark.font || theme.font;
       context.textAlign = mark.align;
       context.textBaseline = mark.baseline;
-      context.fillText(mark.text, mark.x, mark.y);
+      if (mark.fill !== "none") context.fillText(mark.text, mark.x, mark.y);
       break;
     }
   }

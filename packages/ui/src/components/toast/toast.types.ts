@@ -42,6 +42,10 @@ export type ToastVariant =
  */
 export type ToastOwnProps = {
   children?: unknown;
+  /**
+   * Toasts of one host that share an `id` are one notification. Declaring it
+   * again updates it in place, or shows it again if it was dismissed.
+   */
   id?: string;
   open?: boolean;
   defaultOpen?: boolean;
