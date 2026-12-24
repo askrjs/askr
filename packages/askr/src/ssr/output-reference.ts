@@ -31,12 +31,15 @@ export class ReferenceAttributes {
   }
 
   resolve(html: string) {
-    let resolved = html;
-    for (const [token, { name, cell }] of this.entries) {
+    if (this.nonce === null) return html;
+    // One pass over the document, however many tokens it holds.
+    const tokens = new RegExp(`<!--askr-attribute:${this.nonce}:\\d+-->`, 'g');
+    return html.replace(tokens, (token) => {
+      const entry = this.entries.get(token);
+      if (!entry) return token;
       const sink = new StringSink();
-      renderReferenceAttributeCell(name, cell, sink);
-      resolved = resolved.replace(token, () => sink.toString());
-    }
-    return resolved;
+      renderReferenceAttributeCell(entry.name, entry.cell, sink);
+      return sink.toString();
+    });
   }
 }

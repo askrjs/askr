@@ -61,7 +61,6 @@ interface RenderContext {
   resourceDataProvided: boolean;
   mode?: 'ssr' | 'spa';
   queryPrefetch?: QueryPrefetchContext;
-  ssrCleanupFns: Array<() => void>;
   keyCounter: number;
   renderData: PageRenderEnvelope | null;
   hydrationData: PageRenderEnvelope | null;

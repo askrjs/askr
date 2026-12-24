@@ -20,8 +20,8 @@ interface Tracked {
 /** Controls with an `input` or `change` handler, by element. */
 const controls = new WeakMap<Element, Tracked>();
 const composing = new WeakSet<Element>();
-/** The windows and shadow roots already listened on. */
-const heard = new WeakSet<EventTarget>();
+/** The documents and shadow roots whose controls are already heard. */
+const heard = new WeakSet<Node>();
 /** The `change` handlers askr has put on each element. */
 const changeListeners = new WeakMap<Element, Set<Listener>>();
 
@@ -55,17 +55,20 @@ export function trackControl(
  * since a closed one hides them from the window.
  */
 export function watchControls(node: Node): void {
-  const view = node.ownerDocument?.defaultView;
-  if (view) hear(view);
+  const document = node.ownerDocument;
+  // A frame navigated in place keeps its window object but has a new document.
+  if (document?.defaultView) hear(document.defaultView, document);
   const tree = node.getRootNode?.();
-  if (tree && 'host' in tree) hear(tree);
+  if (tree && 'host' in tree) hear(tree, tree);
 }
 
 /** Capturing hears an event before a handler can stop it. */
-function hear(target: EventTarget): void {
-  if (heard.has(target)) return;
+function hear(target: EventTarget, tree: Node): void {
+  if (heard.has(tree)) return;
   target.addEventListener('input', settle, true);
   target.addEventListener('change', settle, true);
+  // Bubbling, so that it follows what an `onReset` handler renders.
+  target.addEventListener('reset', resetTextareas);
   target.addEventListener(
     'compositionstart',
     (event) => composing.add(origin(event)),
@@ -83,7 +86,22 @@ function hear(target: EventTarget): void {
     },
     true
   );
-  heard.add(target);
+  heard.add(tree);
+}
+
+/**
+ * A reset returns a textarea to its content, not to its `value` attribute as
+ * it does an input. Bring the content up to date only now: writing it while
+ * the user types would cost them the browser's undo.
+ */
+function resetTextareas(event: Event): void {
+  const form = event.target as HTMLFormElement;
+  for (const el of Array.from(form.elements ?? [])) {
+    const value = el.getAttribute('value');
+    if (el.localName === 'textarea' && value !== null) {
+      (el as HTMLTextAreaElement).defaultValue = value;
+    }
+  }
 }
 
 /** The element an event is for, inside open shadow roots too. */

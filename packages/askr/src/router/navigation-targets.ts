@@ -4,6 +4,7 @@ import {
   applyHistoryScroll,
   applyNavigationScroll,
   hasSavedScrollPosition,
+  offsetBeforeAnchorJump,
   saveScrollPosition,
 } from './navigation-scroll';
 import { publishLocation } from './route-query';
@@ -322,7 +323,11 @@ export function applyPopStateFragmentChange(
   href: string,
   state: unknown
 ): void {
-  saveScrollPosition(previousHref);
+  // An entry without state is new: an anchor link, not back or forward.
+  saveScrollPosition(
+    previousHref,
+    state === null ? offsetBeforeAnchorJump() : undefined
+  );
   commitHistoryIndex(historyIndex);
   publishLocation(pathname, href);
   // An entry traversed before (back, forward) restores its offset; a fresh

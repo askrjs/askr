@@ -215,10 +215,13 @@ export function webMcpTool<TInput extends Record<string, unknown>, TOutput>(
       previous?.controller.abort();
     };
     const reportFailure = (error: unknown) => {
-      logger.error(
-        `[Askr] WebMCP tool "${tool.name}" registration failed:`,
-        error
-      );
+      // A retry that fails the same way is not news on every commit.
+      if (slot.status !== 'failed') {
+        logger.error(
+          `[Askr] WebMCP tool "${tool.name}" registration failed:`,
+          error
+        );
+      }
       report({ status: 'failed', error });
     };
     if (!document) {
@@ -271,11 +274,17 @@ export function webMcpTool<TInput extends Record<string, unknown>, TOutput>(
     }
 
     const ready = beginWebMcpReadiness(document, registrationSignal);
-    report({ status: 'registering' });
+    // A retry stays `failed` until it succeeds, so that an observer that
+    // renders the status cannot start another one.
+    if (slot.status !== 'failed') report({ status: 'registering' });
 
     const failed = (error: unknown) => {
       if (registrationSignal.aborted) return;
       controller.abort();
+      // The next commit tries again.
+      if (slot.registration?.controller === controller) {
+        slot.registration = null;
+      }
       reportFailure(error);
     };
     const register = () => {

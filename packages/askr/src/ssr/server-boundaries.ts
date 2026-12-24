@@ -11,6 +11,10 @@
  * under the portal content of one writer and host.
  */
 
+import {
+  countResourceVerificationSnapshots,
+  dropResourceVerificationSnapshots,
+} from '../common/render-context';
 import { ComponentInstance } from '../core/component/instance';
 import { Owner } from '../core/reactive/owner';
 import type { RenderContext } from './context';
@@ -158,16 +162,18 @@ export class ServerBoundaries {
 
 /**
  * Take back what a failed subtree added to the request's collected data besides
- * its markup: everything after the given counts, and the resource snapshots,
- * which `hydrationData` holds and replaces without changing in place.
+ * its markup: everything after the given counts. `hydrationData` is replaced
+ * without changing in place, except the resource snapshots, which only grow.
  */
 export function dropCollectedData(
   ctx: RenderContext,
   styles: number,
   deferredBoundaries: number,
-  hydrationData: RenderContext['hydrationData']
+  hydrationData: RenderContext['hydrationData'],
+  snapshots: number
 ): void {
   ctx.hydrationData = hydrationData;
+  dropResourceVerificationSnapshots(ctx, snapshots);
   ctx.deferredBoundaries.length = deferredBoundaries;
   if (ctx.ssrStyles.size === styles) return;
   for (const id of [...ctx.ssrStyles.keys()].slice(styles)) {
@@ -190,12 +196,13 @@ export function renderPasses<T>(
   const styles = ctx.ssrStyles.size;
   const deferred = ctx.deferredBoundaries.length;
   const { hydrationData, keyCounter } = ctx;
+  const snapshots = countResourceVerificationSnapshots(ctx);
   const { nextHostId, nextWriteOrder } = ctx.ssrPortals;
   for (let count = 0; count < MAX_PASSES; count++) {
     boundaries.startPass();
     const result = pass(boundaries);
     if (!boundaries.retry) return result;
-    dropCollectedData(ctx, styles, deferred, hydrationData);
+    dropCollectedData(ctx, styles, deferred, hydrationData, snapshots);
     ctx.keyCounter = keyCounter;
     ctx.ssrPortals = { slots: new Map(), nextHostId, nextWriteOrder };
   }

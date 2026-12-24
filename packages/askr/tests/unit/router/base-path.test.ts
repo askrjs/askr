@@ -29,6 +29,20 @@ describe('route registry base paths', () => {
     expect(() => normalizeRouteBasePath(basePath)).toThrow(/basePath/);
   });
 
+  it.each(['//anything/admin', '/\\anything/admin'])(
+    'should read %s as a path, not as another host',
+    async (target) => {
+      const registry = createRouteRegistry(() => {
+        route('/admin', () => null);
+      });
+
+      expect(await resolveRouteRequest(target, { registry })).toBeNull();
+      expect(await resolveRouteRequest('/admin', { registry })).toMatchObject({
+        kind: 'render',
+      });
+    }
+  );
+
   it('should add and remove a base without changing query or hash', () => {
     expect(addRouteBasePath('/reviews/book?q=yes#details', '/website')).toBe(
       '/website/reviews/book?q=yes#details'

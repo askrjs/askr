@@ -46,6 +46,21 @@ describe('a controlled field under a root of its own', () => {
     await refused(root);
   });
 
+  test('should be written back after its iframe is navigated in place', async () => {
+    const frame = attach(document.createElement('iframe'));
+    const load = (html: string) =>
+      new Promise((resolve) => {
+        frame.addEventListener('load', resolve, { once: true });
+        frame.srcdoc = html;
+      });
+    for (const page of ['first', 'second']) {
+      await load(`<p>${page}</p><div></div>`);
+      const root = frame.contentDocument!.querySelector('div')!;
+      island(root, Masked);
+      await refused(root);
+    }
+  });
+
   test.each(['open', 'closed'] as const)(
     'should be written back in a %s shadow root',
     async (mode) => {

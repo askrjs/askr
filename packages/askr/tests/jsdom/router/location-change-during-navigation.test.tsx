@@ -12,6 +12,7 @@ import { createSPA } from '@askrjs/askr/boot';
 import { resetRouteState } from '../../router-test-utils';
 import {
   blockNavigation,
+  currentRoute,
   navigate,
   routeData,
   updateRouteQuery,
@@ -294,6 +295,57 @@ describe('location changes while the router is busy', () => {
       expect(location()).toBe('/b');
       updateRouteQuery({ q: '1' });
       expect(location()).toBe('/b?q=1');
+    }
+  );
+
+  it('should apply a query update from the cleanup of a component the same page removes', async () => {
+    function Panel() {
+      task(() => () => updateRouteQuery({ detail: null }));
+      return <aside>panel</aside>;
+    }
+    const registry = createRouteRegistry(() => {
+      route('/', () => <p>root</p>);
+      route('/a', () => (
+        <main>{currentRoute().query.get('panel') ? <Panel /> : 'closed'}</main>
+      ));
+    });
+    await createSPA({ root: container, registry });
+    navigate('/a?panel=1&detail=3');
+    await expect.poll(() => container.textContent).toBe('panel');
+    await expect.poll(location).toBe('/a?panel=1&detail=3');
+
+    navigate('/a?detail=3');
+
+    await expect.poll(() => container.textContent).toBe('closed');
+    await expect.poll(location).toBe('/a');
+  });
+
+  it.each([
+    ['its policy throws', { policies: [() => boom()] }],
+    ['it fails to render', {}],
+  ])(
+    'should keep the URL of the page on screen when a navigation from its ref fails because %s',
+    async (_name, options) => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal('reportError', () => {});
+      const registry = createRouteRegistry(() => {
+        route('/', () => <p>root</p>);
+        route('/b', () => (
+          <p ref={(node: Element | null) => node && navigate('/c')}>page-b</p>
+        ));
+        route('/c', () => boom(), options);
+      });
+      await createSPA({ root: container, registry });
+
+      navigate('/b');
+
+      await expect.poll(() => container.textContent).toBe('page-b');
+      expect(location()).toBe('/b');
+      window.history.back();
+      await expect.poll(() => container.textContent).toBe('root');
+      expect(location()).toBe('/');
+      errors.mockRestore();
+      vi.unstubAllGlobals();
     }
   );
 

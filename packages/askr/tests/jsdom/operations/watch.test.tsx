@@ -237,4 +237,36 @@ describe('watch()', () => {
     cleanupApp(container);
     cleanup();
   });
+
+  it('should deliver the next value when the previous cleanup throws', () => {
+    const { container, cleanup } = createTestContainer();
+    const failure = new Error('cleanup failed');
+    const reported: unknown[] = [];
+    vi.stubGlobal('reportError', (error: unknown) => reported.push(error));
+    const seen: number[] = [];
+    let count!: State<number>;
+    const App = () => {
+      count = state(0);
+      watch(count, (value) => {
+        seen.push(value);
+        return () => {
+          if (value === 1) throw failure;
+        };
+      });
+      return null;
+    };
+
+    createIsland({ root: container, component: App });
+    flushScheduler();
+    for (const value of [1, 2, 3]) {
+      count.set(value);
+      flushScheduler();
+    }
+
+    expect(seen).toEqual([0, 1, 2, 3]);
+    expect(reported).toEqual([failure]);
+    vi.unstubAllGlobals();
+    cleanupApp(container);
+    cleanup();
+  });
 });

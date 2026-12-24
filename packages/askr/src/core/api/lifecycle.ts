@@ -114,7 +114,12 @@ function observe<TValue>(
   value: TValue,
   previous: TValue | undefined
 ): void {
-  stopGeneration(slot as WatchSlot<unknown>);
+  try {
+    stopGeneration(slot as WatchSlot<unknown>);
+  } catch (error) {
+    // The failed cleanup must not cost the new value its callback.
+    reportLifecycleError(instance, error);
+  }
   // Abort listeners and cleanup can synchronously unmount the component.
   if (instance.disposed) return;
   const controller = new AbortController();

@@ -485,3 +485,26 @@ describe('history after a redirect', () => {
     );
   });
 });
+
+describe('scroll restoration', () => {
+  it('should restore where an entry was last left, not where it was pushed from', async () => {
+    let scrollY = 0;
+    const scrollTo = vi.fn((_x: number, y: number) => {
+      scrollY = y;
+    });
+    vi.stubGlobal('scrollTo', scrollTo);
+    vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scrollY);
+    await boot(createRouteRegistry(pages));
+    scrollY = 100;
+    await go('/login');
+    await back('/home', '/home');
+    expect(scrollY).toBe(100);
+
+    scrollY = 500;
+    await back('/start', '/start');
+    window.history.forward();
+    await at('/home', '/home');
+
+    expect(scrollY).toBe(500);
+  });
+});

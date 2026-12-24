@@ -9,10 +9,35 @@ export interface HydrationMismatchInfo {
 }
 
 /**
+ * Each element's place among its parent's element children, read once per
+ * parent: walking the siblings for every path takes quadratic time.
+ */
+export type SiblingPositions = WeakMap<Node, Map<Node, number>>;
+
+function positionsIn(
+  parent: Node,
+  element: Node,
+  cache?: SiblingPositions
+): Map<Node, number> {
+  let positions = cache?.get(parent);
+  if (positions?.has(element)) return positions;
+  positions = new Map();
+  for (let child = parent.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType === 1) positions.set(child, positions.size + 1);
+  }
+  cache?.set(parent, positions);
+  return positions;
+}
+
+/**
  * A selector-like path from the children of `root` down to `node`. An element
  * with sibling elements carries `:nth-child(n)`; a text node is `#text`.
  */
-export function domPath(node: Node, root: Node | null = null): string {
+export function domPath(
+  node: Node,
+  root: Node | null = null,
+  cache?: SiblingPositions
+): string {
   const segments: string[] = [];
   for (
     let current: Node | null = node;
@@ -22,17 +47,9 @@ export function domPath(node: Node, root: Node | null = null): string {
     if (current.nodeType === 1) {
       const element = current as Element;
       const tag = element.localName;
-      let position = 0;
-      let total = 0;
-      for (
-        let sibling = element.parentNode!.firstChild;
-        sibling;
-        sibling = sibling.nextSibling
-      ) {
-        if (sibling.nodeType !== 1) continue;
-        total++;
-        if (sibling === element) position = total;
-      }
+      const positions = positionsIn(element.parentNode!, element, cache);
+      const position = positions.get(element);
+      const total = positions.size;
       segments.push(total > 1 ? `${tag}:nth-child(${position})` : tag);
     } else if (current.nodeType === 3) {
       segments.push('#text');

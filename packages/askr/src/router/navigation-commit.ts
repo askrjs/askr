@@ -38,6 +38,7 @@ import {
 } from './route-error';
 export { createDeniedStatusNode } from './route-error';
 import { isStaleRouteRequest } from './navigation-request';
+import { navigationState } from './navigation-state';
 import { isTraversalUnrendered, setTraversalUnrendered } from './history-index';
 import {
   hasCurrentNavigationOwners,
@@ -65,6 +66,9 @@ export function interceptLocationUpdate(update: () => void): boolean {
 }
 
 const renderedRevisions = new WeakMap<object, number>();
+
+/** Roots that navigations have published, to notice another one doing so. */
+let publications = 0;
 
 /** Changes each time a navigation or refresh renders `app`'s route again. */
 export function getRenderedRevision(app: object): number {
@@ -245,6 +249,7 @@ export function commitNavigationRoots(
   const moves = href !== previousHref;
   const arrivals: Array<() => void> = [];
   const outerLocationUpdates = locationUpdates;
+  const publishedBefore = publications;
   const arrive = () => {
     if (isLocated || moves) setTraversalUnrendered(false);
     locationUpdates = moves && !isLocated ? arrivals : null;
@@ -313,7 +318,11 @@ export function commitNavigationRoots(
     // the navigation completes because the page did change.
     const committedFailures: unknown[] = [];
     for (const root of roots) {
-      if (moves) locationUpdates = 'dropped';
+      // What a replaced page runs on its way out has no say in the location. A
+      // page that stays also runs the cleanup of the parts it no longer shows.
+      if (moves) {
+        locationUpdates = root.replaceLifetime ? 'dropped' : arrivals;
+      }
       // The page on screen is the destination's from here on, so its own refs,
       // tasks and watches may change the location.
       const result = root.prepared.publish(arrive);
@@ -323,6 +332,7 @@ export function commitNavigationRoots(
         logger.error('[Askr] navigation failed:', failure);
         throw failure;
       }
+      publications += 1;
       committedFailures.push(...result.errors);
       setRootRendersRouteError(
         root.target.app.instance,
@@ -351,7 +361,17 @@ export function commitNavigationRoots(
     } catch (error) {
       reportUncaughtErrorLater(error);
     }
-    if (isStaleRouteRequest(requestId)) return;
+    // A newer navigation from a ref or task owns the location, unless it
+    // failed: then this page stays on screen and still needs its URL.
+    if (
+      isStaleRouteRequest(requestId) &&
+      (publications - publishedBefore !== roots.length ||
+        navigationState().pending ||
+        getCurrentHref() !== previousHref ||
+        !hasCurrentNavigationOwners(targets))
+    ) {
+      return;
+    }
     try {
       updateHistory();
       setCurrentRouteLocation(pathname, href);

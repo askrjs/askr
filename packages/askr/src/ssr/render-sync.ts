@@ -17,6 +17,7 @@ import { warnInvalidNesting } from '../common/dev-warnings';
 import { isDevelopmentEnvironment } from '../common/env';
 import { logger } from '../common/logger';
 import {
+  countResourceVerificationSnapshots,
   getCurrentRenderData,
   type DeferredBoundaryRegistration,
   type DeferredBoundarySite,
@@ -288,6 +289,7 @@ function renderProtected(
   const styles = ctx.ssrStyles.size;
   const deferred = ctx.deferredBoundaries.length;
   const { hydrationData } = ctx;
+  const snapshots = countResourceVerificationSnapshots(ctx);
   try {
     subtree();
     boundaries.throwRecorded(instance);
@@ -295,7 +297,7 @@ function renderProtected(
   } catch (caught) {
     const error = clarifyRenderOverflow(caught);
     restorePortals();
-    dropCollectedData(ctx, styles, deferred, hydrationData);
+    dropCollectedData(ctx, styles, deferred, hydrationData, snapshots);
     const cleanupErrors = disposeFailedSubtree(instance);
     try {
       if (!boundaries.accept(instance, error)) throw error;
