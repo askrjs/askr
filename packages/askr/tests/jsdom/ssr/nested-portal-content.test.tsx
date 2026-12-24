@@ -962,3 +962,25 @@ describe('streamed portal content that writes to a portal', () => {
     }
   );
 });
+
+describe('an explicit default host that only portal content renders', () => {
+  it('should adopt it, two levels into the content of a named portal', async () => {
+    const page = () => (
+      <main>
+        <Named.render>
+          <Named.render>
+            <DefaultPortal />
+          </Named.render>
+        </Named.render>
+        <Portal>
+          <Portal>
+            <input />
+          </Portal>
+        </Portal>
+        <Named />
+      </main>
+    );
+    container.innerHTML = renderToStringSync(page as never);
+    await keepsInputs(() => hydrate(page));
+  });
+});

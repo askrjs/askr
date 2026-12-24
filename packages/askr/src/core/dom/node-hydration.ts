@@ -284,13 +284,20 @@ export function deferComponentHydration(
       replaying = previous;
     }
   };
-  outer.deferred.push(() => {
+  const hydrate = (): void => {
     if (instance.disposed) return;
-    range = take();
     render();
     // Portal content that hydrates from here on may still write here.
     outer.settling.push(() => adoptAdded());
     outer.finishing.push(keepWaiting);
+  };
+  outer.deferred.push(() => {
+    if (instance.disposed) return;
+    range = take();
+    // Without a server range, the automatic host may have to yield to an
+    // explicit one that portal content has yet to render.
+    if (!range && defaultHost) outer.finishing.push(hydrate);
+    else hydrate();
   });
 
   // What a writer below the fold wrote stays until that writer writes. Content
