@@ -9,6 +9,66 @@ import {
 } from '../../../test-utils/render/test-renderer';
 
 describe('hydration interaction replay', () => {
+  it('should submit without a button that no longer submits', () => {
+    const { container, cleanup } = createTestContainer();
+    container.innerHTML = '<form><button>Save</button></form>';
+    const form = container.querySelector('form')!;
+    const button = container.querySelector('button')!;
+    const replay = beginHydrationInteractionReplay(container, () => true);
+    const seen: Array<string | null> = [];
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      seen.push((event as SubmitEvent).submitter?.localName ?? null);
+    });
+    try {
+      form.dispatchEvent(
+        new SubmitEvent('submit', {
+          bubbles: true,
+          cancelable: true,
+          submitter: button,
+        })
+      );
+      // The client renders a plain button where the server had a submit one.
+      button.type = 'button';
+      replay.complete();
+      expect(seen).toEqual([null]);
+    } finally {
+      replay.abort();
+      cleanup();
+    }
+  });
+  it('should report a replay that throws and go on with the next', () => {
+    const { container, cleanup } = createTestContainer();
+    container.innerHTML = '<form></form><button type="button">b</button>';
+    const form = container.querySelector('form')!;
+    const button = container.querySelector('button')!;
+    const replay = beginHydrationInteractionReplay(container, () => true);
+    const failure = new Error('cannot submit');
+    form.requestSubmit = () => {
+      throw failure;
+    };
+    const reported: unknown[] = [];
+    const report = (event: ErrorEvent) => {
+      event.preventDefault();
+      reported.push(event.error);
+    };
+    window.addEventListener('error', report);
+    let clicks = 0;
+    button.addEventListener('click', () => clicks++);
+    try {
+      form.dispatchEvent(
+        new SubmitEvent('submit', { bubbles: true, cancelable: true })
+      );
+      button.click();
+      expect(() => replay.complete()).not.toThrow();
+      expect(clicks).toBe(1);
+      expect(reported).toEqual([failure]);
+    } finally {
+      window.removeEventListener('error', report);
+      replay.abort();
+      cleanup();
+    }
+  });
   it('should stop a queued batch when a replayed handler aborts it', () => {
     const { container, cleanup } = createTestContainer();
     const button = document.createElement('button');

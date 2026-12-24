@@ -1,3 +1,5 @@
+import { reportUncaughtError } from '../common/report-error';
+
 const HYDRATION_INTERACTION_TYPES = [
   'click',
   'dblclick',
@@ -133,6 +135,7 @@ const NAVIGATION_KEYS = new Set([
   'Escape',
 ]);
 
+/** Fields typed into as text. */
 const TEXT_INPUT_TYPES = new Set([
   'text',
   'search',
@@ -143,10 +146,29 @@ const TEXT_INPUT_TYPES = new Set([
   'number',
 ]);
 
+/** Fields typed into in segments. */
+const DATE_INPUT_TYPES = new Set([
+  'date',
+  'month',
+  'week',
+  'time',
+  'datetime-local',
+]);
+
+const BUTTON_TYPES = new Set(['button', 'submit', 'reset', 'image']);
+const TOGGLE_TYPES = new Set(['checkbox', 'radio']);
+
+function isInputOf(target: EventTarget, types: Set<string>): boolean {
+  return target instanceof HTMLInputElement && types.has(target.type);
+}
+
 function isTextInput(target: EventTarget): boolean {
-  return (
-    target instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(target.type)
-  );
+  return isInputOf(target, TEXT_INPUT_TYPES);
+}
+
+/** A field that typing changes, one of which alone submits on Enter. */
+function isTypedInput(target: EventTarget): boolean {
+  return isTextInput(target) || isInputOf(target, DATE_INPUT_TYPES);
 }
 
 /**
@@ -157,12 +179,13 @@ function keepsNativeDefault(event: Event, target: EventTarget): boolean {
   if (!(event instanceof KeyboardEvent)) return false;
   // Keys an input method takes are part of the text being composed.
   if (event.isComposing || event.key === 'Process') return true;
-  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  // Shortcuts belong to the browser until a handler can claim them.
+  if (event.ctrlKey || event.metaKey || event.altKey) return true;
   if (NAVIGATION_KEYS.has(event.key)) return true;
   const textArea =
     target instanceof HTMLTextAreaElement ||
     (target instanceof HTMLElement && target.isContentEditable);
-  if (!textArea && !isTextInput(target)) return false;
+  if (!textArea && !isTypedInput(target)) return false;
   if ((target as HTMLInputElement).readOnly) return false;
   if ((target as HTMLInputElement).disabled) return false;
   return (
@@ -173,14 +196,21 @@ function keepsNativeDefault(event: Event, target: EventTarget): boolean {
   );
 }
 
-const BUTTON_TYPES = new Set(['button', 'submit', 'reset', 'image']);
-const TOGGLE_TYPES = new Set(['checkbox', 'radio']);
-
 function isButton(target: EventTarget): boolean {
   return (
+    isInputOf(target, BUTTON_TYPES) ||
     target instanceof HTMLButtonElement ||
-    (target instanceof HTMLInputElement && BUTTON_TYPES.has(target.type)) ||
     (target instanceof HTMLElement && target.localName === 'summary')
+  );
+}
+
+function isSubmitButton(
+  control: Element
+): control is HTMLButtonElement | HTMLInputElement {
+  return (
+    (control instanceof HTMLButtonElement && control.type === 'submit') ||
+    (control instanceof HTMLInputElement &&
+      (control.type === 'submit' || control.type === 'image'))
   );
 }
 
@@ -188,47 +218,68 @@ function isButton(target: EventTarget): boolean {
 function submitImplicitly(field: HTMLInputElement): void {
   const form = field.form;
   if (!form) return;
-  const controls = Array.from(form.elements);
-  const button = controls.find(
+  // `form.elements` leaves out image buttons, which can be the default one.
+  const scope = form.getRootNode() as ParentNode;
+  const button = Array.from(scope.querySelectorAll('button, input')).find(
     (control): control is HTMLButtonElement | HTMLInputElement =>
-      (control instanceof HTMLButtonElement ||
-        control instanceof HTMLInputElement) &&
-      (control.type === 'submit' || control.type === 'image')
+      isSubmitButton(control) && control.form === form
   );
   if (button) button.click();
-  else if (controls.filter(isTextInput).length === 1) form.requestSubmit();
+  else if (
+    isTextInput(field) &&
+    Array.from(form.elements).filter(isTypedInput).length === 1
+  ) {
+    form.requestSubmit();
+  }
 }
 
 /**
- * The default the browser did not perform for a canceled key press: Enter
- * activates on keydown, Space on keyup after a keydown that was let through.
+ * The defaults the browser did not perform for canceled key presses: Enter
+ * activates on keydown, Space when the key is released.
  */
-function createKeyDefaults(): (event: Event, target: EventTarget) => void {
-  let spaceDown: EventTarget | undefined;
-  return (event, target) => {
-    const { type, key, ctrlKey, metaKey, altKey } = event as KeyboardEvent;
-    const modified = ctrlKey || metaKey || altKey;
-    if (modified || event.defaultPrevented) return;
-    if (type === 'keydown' && key === 'Enter') {
-      if (isButton(target) || (target as Element).matches?.('a[href]')) {
-        (target as HTMLElement).click();
+function createKeyDefaults(root: Element) {
+  let release = () => {};
+
+  /** The release may be replayed, or arrive live after the keydown. */
+  function pressOnRelease(target: HTMLElement): void {
+    release();
+    // On the root, after the handlers that may cancel it.
+    const onKeyUp = (event: Event) => {
+      if ((event as KeyboardEvent).key !== ' ') return;
+      release();
+      // Moving focus away cancels the press.
+      if (event.target !== target || event.defaultPrevented) return;
+      // Cancels any press of the browser's own, so there is one.
+      event.preventDefault();
+      target.click();
+    };
+    root.addEventListener('keyup', onKeyUp);
+    release = () => root.removeEventListener('keyup', onKeyUp);
+  }
+
+  return {
+    release: () => release(),
+    perform(event: Event, target: EventTarget): void {
+      const { type, key, ctrlKey, metaKey, altKey } = event as KeyboardEvent;
+      const modified = ctrlKey || metaKey || altKey;
+      if (type !== 'keydown' || modified || event.defaultPrevented) return;
+      if (key === 'Enter') {
+        if (isButton(target) || (target as Element).matches?.('a[href]')) {
+          (target as HTMLElement).click();
+        } else if (
+          isTypedInput(target) ||
+          isInputOf(target, TOGGLE_TYPES) ||
+          (target instanceof HTMLInputElement && target.type === 'range')
+        ) {
+          submitImplicitly(target as HTMLInputElement);
+        }
       } else if (
-        target instanceof HTMLInputElement &&
-        (isTextInput(target) || TOGGLE_TYPES.has(target.type))
+        key === ' ' &&
+        (isButton(target) || isInputOf(target, TOGGLE_TYPES))
       ) {
-        submitImplicitly(target);
+        pressOnRelease(target as HTMLElement);
       }
-    } else if (type === 'keydown' && key === ' ') {
-      spaceDown = target;
-    } else if (type === 'keyup' && key === ' ' && spaceDown === target) {
-      spaceDown = undefined;
-      if (
-        isButton(target) ||
-        (target instanceof HTMLInputElement && TOGGLE_TYPES.has(target.type))
-      ) {
-        (target as HTMLElement).click();
-      }
-    }
+    },
   };
 }
 
@@ -243,7 +294,8 @@ function resubmit(event: Event, form: EventTarget): boolean {
     | undefined;
   // A replaced submitter cannot be named to the form; handlers still see it.
   if (submitter && submitter.form !== form) return false;
-  if (submitter) form.requestSubmit(submitter);
+  // Hydration can turn a submit button into a plain one.
+  if (submitter && isSubmitButton(submitter)) form.requestSubmit(submitter);
   else form.requestSubmit();
   return true;
 }
@@ -266,7 +318,7 @@ export function beginHydrationInteractionReplay(
   let replaying = false;
   let hadDeferredBoundaries = false;
   let onDeferredBoundariesDrained: (() => void) | undefined;
-  const performKeyDefault = createKeyDefaults();
+  const keyDefaults = createKeyDefaults(root);
 
   function isPermanentlySkipped(target: EventTarget): boolean {
     const element =
@@ -370,8 +422,11 @@ export function beginHydrationInteractionReplay(
       const { target, event } = interaction;
       if (immediate || !resubmit(event, target)) {
         target.dispatchEvent(event);
-        if (interaction.canceled) performKeyDefault(event, target);
+        if (interaction.canceled) keyDefaults.perform(event, target);
       }
+    } catch (error) {
+      // One replay that fails must not lose the ones after it.
+      reportUncaughtError(error);
     } finally {
       replaying = false;
     }
@@ -399,6 +454,9 @@ export function beginHydrationInteractionReplay(
     // An activated boundary submits the original event itself.
     const keeps =
       keepsNativeDefault(event, target) ||
+      // Canceling these would keep a click from focusing its target.
+      event.type === 'pointerdown' ||
+      event.type === 'pointerup' ||
       (!hydratingRoot && event.type === 'submit');
     const canceled = isKey && !keeps && !event.defaultPrevented;
     if (!keeps) event.preventDefault();
@@ -461,6 +519,7 @@ export function beginHydrationInteractionReplay(
     abort() {
       aborted = true;
       queued.length = 0;
+      keyDefaults.release();
       deferredBoundaries.clear();
       onDeferredBoundariesDrained = undefined;
       hydratingRoot = false;
