@@ -8,7 +8,7 @@ import {
   createServer as createH2cServer,
 } from "node:http2";
 import { request as httpsRequest, createServer as createHttpsServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import { createConnection, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -87,6 +87,16 @@ function h2(
   });
 }
 
+/** One HTTP/2 frame: length, type, flags and stream, then the payload. */
+function frame(type: number, flags: number, stream: number, payload: Buffer): Buffer {
+  const header = Buffer.alloc(9);
+  header.writeUIntBE(payload.length, 0, 3);
+  header.writeUInt8(type, 3);
+  header.writeUInt8(flags, 4);
+  header.writeUInt32BE(stream, 5);
+  return Buffer.concat([header, payload]);
+}
+
 describe("HTTP/2 and TLS requests", () => {
   it.each(["http", "https"])("should serve an %s HTTP/2 request by :authority", async (scheme) => {
     const handler = echo as unknown as Parameters<typeof createH2cServer>[1];
@@ -115,12 +125,18 @@ describe("HTTP/2 and TLS requests", () => {
     expect(warnings).toEqual([]);
   });
 
-  it.each([constants.NGHTTP2_CANCEL, constants.NGHTTP2_NO_ERROR])(
-    "should fail the body of an upload that the client cancels with code %i",
-    async (code) => {
-      let read: (value: string) => void;
+  // Node's client ends a stream before it resets it, so the frames are written by hand.
+  it.each([
+    [constants.NGHTTP2_CANCEL, 0],
+    [constants.NGHTTP2_CANCEL, 100],
+    [constants.NGHTTP2_NO_ERROR, 0],
+    [constants.NGHTTP2_NO_ERROR, 100],
+  ])(
+    "should fail the body of an upload reset with code %i, %i ms after its data",
+    async (code, pause) => {
+      let start: () => void;
       const started = new Promise<void>((resolve) => {
-        read = resolve as () => void;
+        start = resolve;
       });
       let finish: (value: { body: string; aborted: boolean }) => void;
       const outcome = new Promise<{ body: string; aborted: boolean }>((resolve) => {
@@ -129,7 +145,7 @@ describe("HTTP/2 and TLS requests", () => {
       const handler = createNodeHandler(
         {
           fetch: async (request) => {
-            read("");
+            start();
             const body = await request.text().catch(() => "failed");
             finish({ body, aborted: request.signal.aborted });
             return new Response("done");
@@ -143,13 +159,31 @@ describe("HTTP/2 and TLS requests", () => {
           handler as unknown as Parameters<typeof createH2cServer>[1],
         ) as unknown as Server,
       );
-      const session = connect(`http://localhost:${port}`);
-      cleanups.push(() => session.destroy());
-      const stream = session.request({ ":method": "POST", ":path": "/" }, { endStream: false });
-      stream.on("error", () => undefined);
-      stream.write("abc");
+      const socket = createConnection(port, "127.0.0.1");
+      cleanups.push(() => socket.destroy());
+      socket.resume();
+      // POST / to http://localhost, then data that does not end the stream.
+      const headers = Buffer.concat([
+        Buffer.from([0x83, 0x84, 0x86, 0x01, 9]),
+        Buffer.from("localhost"),
+      ]);
+      socket.write(
+        Buffer.concat([
+          Buffer.from("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"),
+          frame(0x4, 0, 0, Buffer.alloc(0)),
+          frame(0x1, 0x4, 1, headers),
+        ]),
+      );
       await started;
-      stream.close(code);
+      const data = frame(0x0, 0, 1, Buffer.from("abc"));
+      const reason = Buffer.alloc(4);
+      reason.writeUInt32BE(code);
+      const reset = frame(0x3, 0, 1, reason);
+      if (pause) {
+        socket.write(data);
+        await new Promise((resolve) => setTimeout(resolve, pause));
+        socket.write(reset);
+      } else socket.write(Buffer.concat([data, reset]));
 
       expect(await outcome).toEqual({ body: "failed", aborted: true });
     },
