@@ -168,7 +168,7 @@ and with a prefix (`accessToken`, `X-Api-Key`, `user[password]`), as well as arb
 added by `apiKeyAuth()`. Names that only contain such a word, such as `tokenize`, `maxTokens` or
 `passwordless`, are logged. Header names arrive in lower case, where no later word can be told
 apart, so a header is also redacted when the name runs on after one of these words other than `sig`
-(`tokenvalue`, `apikeyid`), unless it continues with `s`, `iz`, `is`, `less` or `ar`. Write `sig` in
+(`tokenvalue`, `apikeyid`), unless only a plural `s` follows the word, or it continues with `iz`, `is`, `less` or `ar`. Write `sig` in
 a header as its own part, as in `url-sig`.
 
 Retries default to `GET`, `HEAD`, `PUT`, `DELETE`, and `OPTIONS`, and to statuses `408`, `425`,

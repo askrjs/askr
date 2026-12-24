@@ -138,6 +138,13 @@ describe("logging redaction", () => {
       "signatureversion",
       "credentialid",
       "codeVerifierValue",
+      "tokenString",
+      "tokenSecretString",
+      "passwordSalt",
+      "apiKeyString",
+      "secretSha",
+      "tokenSid",
+      "authorizationSession",
     ]) {
       const { headers } = await logged([name]);
       expect(headers[name.toLowerCase()], name).toBe("[REDACTED]");
@@ -150,6 +157,7 @@ describe("logging redaction", () => {
       "tokenizer",
       "tokenization",
       "secrets",
+      "tokens-left",
       "max_tokens",
       "maxTokens",
       "author",

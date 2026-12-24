@@ -215,7 +215,7 @@ const SENSITIVE_NAME =
  * on is one too, unless it runs on as another English word does. `sig` is too short for that.
  */
 const HEADER_NAME_RUNS_ON =
-  /(authorization|cookie|token|secret|password|api[-_]?key|subscription[-_]?key|signature|credential|code[-_]?verifier)(?!$|s|iz|is|less|ar)/i;
+  /(authorization|cookie|token|secret|password|api[-_]?key|subscription[-_]?key|signature|credential|code[-_]?verifier)(?!$|s(?![a-z])|iz|is|less|ar)/i;
 const isSensitiveHeader = (name: string, marked: readonly string[]): boolean =>
   isSensitive(name, marked) || HEADER_NAME_RUNS_ON.test(name);
 const isSensitive = (name: string, marked: readonly string[]): boolean =>
