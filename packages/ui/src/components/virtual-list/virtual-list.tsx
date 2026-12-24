@@ -32,10 +32,12 @@ import {
   setDynamicStyleRule,
   prepareDynamicStyleRule,
 } from '../_internal/dynamic-style';
+import { setInlineRuleStyles } from '../_internal/inline-style';
 import {
   extendVirtualCompositeIdentity,
   readVirtualCompositeIdentity,
   readVirtualCompositeOwner,
+  registerVirtualScroller,
   type VirtualCompositeScopeValue,
   VirtualCompositeIdentityContext,
 } from '../_internal/virtual-composite';
@@ -119,9 +121,14 @@ type VirtualListEntry<Item> = {
   placements: Map<string, VirtualCompositeScopeValue>;
   followBottomEnabled: boolean;
   followBottomActive: boolean;
+  /** `setFollowBottom`, until the `followBottom` prop next changes. */
+  followBottomOverride: boolean | null;
+  followBottomProp: boolean;
   followBottomThreshold: number;
   pendingUnseenCount: number;
   pendingScrollTop: number | null;
+  /** Frames spent waiting for the list to grow to the pending position. */
+  pendingScrollWaits: number;
   interactionVersion: number;
   pendingCommitFrame: number | null;
   resizeCommitFrame: number | null;
@@ -286,10 +293,19 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
       return;
     }
 
-    if (pendingScrollTop > node.scrollHeight - node.clientHeight) {
+    // A hidden or unsized list cannot scroll. Keep the request for the resize
+    // observer instead of asking again every frame.
+    if (pendingScrollTop > 0 && node.clientHeight === 0) return;
+
+    // Give the new rows a moment to lay out, then take what can be reached:
+    // browsers round sizes, so the computed position may never exist.
+    const reachable = node.scrollHeight - node.clientHeight;
+    if (pendingScrollTop > reachable + 1 && entry.pendingScrollWaits < 2) {
+      entry.pendingScrollWaits += 1;
       schedulePendingScrollTop();
       return;
     }
+    entry.pendingScrollWaits = 0;
 
     const viewportHeight = readViewportHeight() || entry.viewportHeightHint;
     const maxScrollTop = resolveVirtualScrollTopForBottom(
@@ -303,8 +319,8 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
       writeScrollTop(node, nextScrollTop);
     }
 
-    if (readScrollTop() !== nextScrollTop) {
-      setScrollTop(nextScrollTop);
+    if (readScrollTop() !== node.scrollTop) {
+      setScrollTop(node.scrollTop);
     }
 
     entry.handleScroll?.(undefined, true);
@@ -400,6 +416,8 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
     if (readViewportHeight() !== nextViewportHeight) {
       setViewportHeight(nextViewportHeight);
     }
+
+    if (node.clientHeight > 0) schedulePendingScrollTop();
 
     const totalHeight = resolveEntryTotalHeight(entry);
     const maxScrollTop = resolveVirtualScrollTopForBottom(
@@ -499,6 +517,7 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
       return;
     }
 
+    registerVirtualScroller(node, (index) => entry.api.scrollToIndex(index));
     queueMicrotask(() => {
       if (entry.node !== node || attachmentGeneration !== generation) {
         return;
@@ -632,6 +651,7 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
     },
     setFollowBottom(nextFollowBottom: boolean) {
       entry.interactionVersion += 1;
+      entry.followBottomOverride = nextFollowBottom;
       entry.followBottomEnabled = nextFollowBottom;
       entry.followBottomActive =
         nextFollowBottom && entry.visibleRange.isAtBottom;
@@ -666,9 +686,12 @@ function getVirtualListEntry<Item>(key: object): VirtualListEntry<Item> {
     entry.placements ?? new Map<string, VirtualCompositeScopeValue>();
   entry.followBottomEnabled = entry.followBottomEnabled ?? false;
   entry.followBottomActive = entry.followBottomActive ?? false;
+  entry.followBottomOverride = null;
+  entry.followBottomProp = false;
   entry.followBottomThreshold = entry.followBottomThreshold ?? 0;
   entry.pendingUnseenCount = entry.pendingUnseenCount ?? 0;
   entry.pendingScrollTop = entry.pendingScrollTop ?? null;
+  entry.pendingScrollWaits = 0;
   entry.interactionVersion = 0;
   entry.pendingCommitFrame = entry.pendingCommitFrame ?? null;
   entry.resizeCommitFrame = entry.resizeCommitFrame ?? null;
@@ -961,7 +984,14 @@ export function VirtualList<Item>(
   const pendingScrollTopAtRender = committedEntry.pendingScrollTop;
   const interactionVersionAtRender = committedEntry.interactionVersion;
   const unseenCountAtRender = committedEntry.pendingUnseenCount;
-  const layoutStyleRules = new Map<string, () => void>();
+  const layoutStyleRules = new Map<
+    string,
+    {
+      publish: () => void;
+      selector: string;
+      declarations: Parameters<typeof prepareDynamicStyleRule>[2];
+    }
+  >();
   const setLayoutStyleRule: typeof prepareDynamicStyleRule = (
     key,
     selector,
@@ -969,7 +999,7 @@ export function VirtualList<Item>(
     nonce
   ) => {
     const publish = prepareDynamicStyleRule(key, selector, declarations, nonce);
-    layoutStyleRules.set(key, publish);
+    layoutStyleRules.set(key, { publish, selector, declarations });
     return publish;
   };
   let entry = {
@@ -1057,7 +1087,12 @@ export function VirtualList<Item>(
   entry.asChild = asChild;
   entry.onScroll = onScroll;
   entry.rowComponent = RowComponent;
-  entry.followBottomEnabled = Boolean(followBottom);
+  const followBottomProp = Boolean(followBottom);
+  if (entry.followBottomProp !== followBottomProp) {
+    entry.followBottomProp = followBottomProp;
+    entry.followBottomOverride = null;
+  }
+  entry.followBottomEnabled = entry.followBottomOverride ?? followBottomProp;
   entry.followBottomThreshold =
     typeof followBottom === 'boolean'
       ? rowHeight
@@ -1124,6 +1159,8 @@ export function VirtualList<Item>(
     onScroll: entry.onScroll,
     rowComponent: entry.rowComponent,
     followBottomEnabled: entry.followBottomEnabled,
+    followBottomOverride: entry.followBottomOverride,
+    followBottomProp: entry.followBottomProp,
     followBottomThreshold: entry.followBottomThreshold,
     keys: entry.keys,
     keyIndexMap: entry.keyIndexMap,
@@ -1160,13 +1197,23 @@ export function VirtualList<Item>(
     const bindingChanged =
       attachment.node !== node || attachment.binding !== bindingRef;
     if (bindingChanged) releaseAttachment();
-    for (const publish of layoutStyleRules.values()) publish();
+    for (const { publish } of layoutStyleRules.values()) publish();
+    setInlineRuleStyles(
+      node,
+      '[data-slot="virtual-list"]',
+      layoutStyleRules.values()
+    );
     const interactionChanged =
       committedEntry.interactionVersion !== interactionVersionAtRender;
     const pendingScrollTop = committedEntry.pendingScrollTop;
     const pendingScrollChanged =
       interactionChanged || pendingScrollTop !== pendingScrollTopAtRender;
     const followBottomActive = committedEntry.followBottomActive;
+    const {
+      followBottomEnabled,
+      followBottomOverride,
+      followBottomProp: previousFollowBottomProp,
+    } = committedEntry;
     const pendingUnseenCount = committedEntry.pendingUnseenCount;
     const restoreScrollTop =
       scrollTopState() === currentScrollTop && !pendingScrollChanged;
@@ -1174,6 +1221,10 @@ export function VirtualList<Item>(
     if (pendingScrollChanged)
       committedEntry.pendingScrollTop = pendingScrollTop;
     if (interactionChanged) {
+      if (previousFollowBottomProp === followBottomProp) {
+        committedEntry.followBottomEnabled = followBottomEnabled;
+        committedEntry.followBottomOverride = followBottomOverride;
+      }
       committedEntry.followBottomActive = followBottomActive;
       committedEntry.pendingUnseenCount = followBottomActive
         ? 0

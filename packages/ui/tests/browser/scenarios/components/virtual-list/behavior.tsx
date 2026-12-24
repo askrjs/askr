@@ -638,3 +638,93 @@ export async function viewportEdge(
   await flushUpdates();
   return { end: () => api?.getVisibleRange().visibleEndIndex };
 }
+
+export function reachableScroll(
+  root: HTMLElement,
+  options: { rowHeight?: number; height?: string; hidden?: boolean }
+) {
+  let api: VirtualListApi<Item> | null = null;
+  const nativeFrame = window.requestAnimationFrame;
+  let frames = 0;
+  window.requestAnimationFrame = (callback) => {
+    frames += 1;
+    return nativeFrame(callback);
+  };
+  const host = document.createElement('div');
+  if (options.hidden) host.style.display = 'none';
+  root.append(host);
+  mount(
+    <VirtualList
+      style={{ height: options.height ?? '200px', overflowY: 'auto' }}
+      items={createItems(100)}
+      rowHeight={options.rowHeight ?? 20}
+      getKey={(item) => item.id}
+      apiRef={(value: VirtualListApi<Item> | null) => {
+        api = value;
+      }}
+      rowComponent={({ item }) => <span>{item.label}</span>}
+    />,
+    host
+  );
+  const list = () =>
+    host.querySelector<HTMLElement>('[data-slot="virtual-list"]')!;
+
+  return {
+    toBottom: () => api!.scrollToBottom(),
+    toIndex: (index: number) => api!.scrollToIndex(index),
+    /** Grows the list before the scroll has been confirmed in a frame. */
+    toBottomThenGrow: () => {
+      api!.scrollToBottom();
+      list().style.height = '400px';
+    },
+    show: () => (host.style.display = ''),
+    read: () => ({
+      api: api!.getScrollTop(),
+      dom: list().scrollTop,
+      start: api!.getVisibleRange().visibleStartIndex,
+    }),
+    /** Frames requested while the page sits idle. */
+    idleFrames: async () => {
+      for (let i = 0; i < 5; i += 1) await new Promise(nativeFrame);
+      const before = frames;
+      for (let i = 0; i < 20; i += 1) await new Promise(nativeFrame);
+      return frames - before;
+    },
+  };
+}
+
+export function followBottomControl(root: HTMLElement) {
+  let api: VirtualListApi<Item> | null = null;
+  let append: () => void = () => {};
+  let setProp: (value: boolean) => void = () => {};
+  const Feed = () => {
+    const items = state(createItems(40));
+    const follow = state(false);
+    append = () => items.set(createItems(items().length + 5));
+    setProp = (value) => follow.set(value);
+    return (
+      <VirtualList
+        style={{ height: '100px', overflowY: 'auto' }}
+        items={items()}
+        rowHeight={20}
+        followBottom={follow()}
+        getKey={(item) => item.id}
+        apiRef={(value: VirtualListApi<Item> | null) => {
+          api = value;
+        }}
+        rowComponent={({ item }) => <span>{item.label}</span>}
+      />
+    );
+  };
+  mount(<Feed />, root);
+  return {
+    toBottom: () => api!.scrollToBottom(),
+    follow: (value: boolean) => api!.setFollowBottom(value),
+    prop: (value: boolean) => setProp(value),
+    append: () => append(),
+    read: () => ({
+      following: api!.isFollowingBottom(),
+      top: root.querySelector('[data-slot="virtual-list"]')!.scrollTop,
+    }),
+  };
+}

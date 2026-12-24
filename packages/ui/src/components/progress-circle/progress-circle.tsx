@@ -12,6 +12,7 @@ import {
   removeDynamicStyleRuleWhenUnused,
   setCommittedDynamicStyleRule,
 } from '../_internal/dynamic-style';
+import { setInlineStyle } from '../_internal/inline-style';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
 import {
   defaultProgressValueLabel,
@@ -95,12 +96,13 @@ export function ProgressCircle(props: ProgressCircleProps) {
   );
   const progressCirclePercentageValue =
     percentage === null ? '25%' : `${percentage}%`;
+  const styleDeclarations = {
+    '--ak-progress-percentage': progressCirclePercentageValue,
+  };
   setCommittedDynamicStyleRule(
     progressCircleRuleKey,
     progressCircleSelector,
-    {
-      '--ak-progress-percentage': progressCirclePercentageValue,
-    },
+    styleDeclarations,
     nonce
   );
   const finalProps = mergeProps(omitProgressCircleStateAriaProps(rest), {
@@ -111,6 +113,7 @@ export function ProgressCircle(props: ProgressCircleProps) {
         | null
         | undefined,
       (node: HTMLElement | null) => {
+        if (node) setInlineStyle(node, styleDeclarations);
         if (!node) {
           removeDynamicStyleRuleWhenUnused(
             progressCircleRuleKey,

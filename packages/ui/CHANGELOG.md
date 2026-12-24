@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** a `MenubarSubContent` opens beside its trigger, to the right, or
   to the left in right-to-left text, instead of below it over the rest of the
   parent menu. Pass `side="bottom"` to keep the old placement.
+- **Breaking:** `VirtualTable` calls `onRowClick` when `Enter` is pressed on the selected
+  row. The event is now `MouseEvent | KeyboardEvent`: widen the type of a
+  handler that declares `MouseEvent`, and check the event before reading
+  pointer fields.
 
 ### Fixed
 
@@ -56,6 +60,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   element it contains.
 - A controlled `Collapsible` that opens after the user has moved on no longer
   pulls focus back to its trigger.
+- A `Slider` thumb keeps focus after a mouse press on it or on the track, so the
+  arrow keys work afterwards.
+- `VirtualList` no longer requests a frame forever when the position asked for
+  cannot be reached, as with fractional row heights, a viewport that grows or a
+  hidden list. It settles on the nearest position, and a hidden list scrolls
+  once it is shown.
+- `apiRef.setFollowBottom` on `VirtualList` now holds until the `followBottom`
+  prop changes, instead of being undone by the next render.
+- `VirtualList`, `VirtualTable`, `Slider`, `Progress`, `ProgressCircle` and
+  `ScrollArea` apply their layout styles inside a shadow root or another
+  document.
+- `ScrollAreaThumb` can be dragged, and a press beside it scrolls a page. The
+  scrollbar now sets `--ak-scroll-area-thumb-size` and
+  `--ak-scroll-area-position` to size and place the thumb.
+- `VirtualTable` keyboard selection scrolls a partly visible row fully into
+  view, and the grid announces the selected row with
+  `aria-activedescendant`. Rows now have an `id`.
+- Keyboard navigation reaches items outside the mounted window of a
+  `VirtualList` with `getRowHeight`.
 
 ## [0.8.0] - 2026-12-23
 

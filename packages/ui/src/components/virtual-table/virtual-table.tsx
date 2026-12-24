@@ -16,6 +16,7 @@ import {
   type VirtualScrollAlignment,
 } from '../_internal/virtualization';
 import { isJsxElement } from '../_internal/jsx';
+import { resolveCompoundId } from '../_internal/id';
 import {
   readVirtualCompositeIdentity,
   readVirtualCompositeOwner,
@@ -35,6 +36,7 @@ import {
 } from './style-injection';
 import { resolveVirtualTableScope } from './identity-wiring';
 import { prepareDynamicStyleRule } from '../_internal/dynamic-style';
+import { setInlineRuleStyles } from '../_internal/inline-style';
 import {
   buildVirtualTableState,
   syncVirtualTableRows,
@@ -155,7 +157,12 @@ type VirtualTableEntry<Row> = {
   api: VirtualTableApi<Row>;
   visibleRange: VirtualRange;
   onRowClick:
-    | ((row: Row, rowIndex: number, rowKey: string, event: MouseEvent) => void)
+    | ((
+        row: Row,
+        rowIndex: number,
+        rowKey: string,
+        event: MouseEvent | KeyboardEvent
+      ) => void)
     | undefined;
   getKey: ((row: Row, index: number) => string | number) | null;
   layoutRules: Map<string, string>;
@@ -394,6 +401,14 @@ function getVirtualTableEntry<Row>(
             ? currentIndex - pageStep
             : Math.max(0, lastVisibleIndex - pageStep);
         break;
+      case 'Enter': {
+        const row = entry.rowsRef?.[currentIndex];
+        if (currentIndex >= 0 && row !== undefined && entry.onRowClick) {
+          event.preventDefault();
+          entry.onRowClick(row, currentIndex, currentKey!, event);
+        }
+        return;
+      }
       default:
         return;
     }
@@ -520,13 +535,21 @@ function getVirtualTableEntry<Row>(
     }
     entry.selectedKeyState.set(entry.keys[index]);
 
-    if (reveal) {
-      const visibleRange = entry.visibleRange;
+    // The visible range counts a row that shows only a pixel, so compare the
+    // row's edges with the body viewport under the sticky header.
+    const body =
+      (viewportHeightState() || entry.viewportHeightHint) - entry.headerHeight;
+    if (reveal && body > 0) {
+      const scrollTop =
+        entry.pendingScrollTop ??
+        entry.wrapperNode?.scrollTop ??
+        scrollTopState();
+      const top = index * entry.rowHeight;
 
-      if (index < visibleRange.visibleStartIndex) {
+      if (top < scrollTop) {
         scrollToIndex(index, 'start');
-      } else if (index > visibleRange.visibleEndIndex) {
-        scrollToIndex(index, 'end');
+      } else if (top + entry.rowHeight > scrollTop + body) {
+        scrollToIndex(index, entry.rowHeight > body ? 'start' : 'end');
       }
     }
 
@@ -775,7 +798,8 @@ function renderVirtualTableRows<Row>(
     event: MouseEvent
   ) => void | undefined,
   parentVirtualIdentity: string | null,
-  placementEnabled: boolean
+  placementEnabled: boolean,
+  rowId: (index: number) => string
 ) {
   const renderedRows: JSXElement[] = [];
 
@@ -821,6 +845,7 @@ function renderVirtualTableRows<Row>(
     renderedRows.push(
       <tr
         key={rowKey}
+        id={rowId(index)}
         data-slot="virtual-table-row"
         data-row-index={String(index)}
         data-row-key={rowKey}
@@ -998,7 +1023,14 @@ export function VirtualTable<Row>(
     viewportHeightState
   );
   const pendingScrollTopAtRender = committedEntry.pendingScrollTop;
-  const layoutStyleRules = new Map<string, () => void>();
+  const layoutStyleRules = new Map<
+    string,
+    {
+      publish: () => void;
+      selector: string;
+      declarations: Parameters<typeof prepareDynamicStyleRule>[2];
+    }
+  >();
   const setLayoutStyleRule: typeof prepareDynamicStyleRule = (
     key,
     selector,
@@ -1006,7 +1038,7 @@ export function VirtualTable<Row>(
     nonce
   ) => {
     const publish = prepareDynamicStyleRule(key, selector, declarations, nonce);
-    layoutStyleRules.set(key, publish);
+    layoutStyleRules.set(key, { publish, selector, declarations });
     return publish;
   };
   let entry = {
@@ -1138,7 +1170,24 @@ export function VirtualTable<Row>(
 
   entry.visibleRange = visibleRange;
 
+  const tableId = resolveCompoundId(
+    'virtual-table',
+    wrapperRest.id as string | undefined,
+    columns.map((column) => column.id).join(' ')
+  );
+  const rowId = (index: number) => `${tableId}-row-${index}`;
   const selectedRowKeySnapshot = selectedKeyState();
+  const selectedIndex =
+    selectedRowKeySnapshot === null
+      ? -1
+      : (entry.keyIndexMap.get(selectedRowKeySnapshot) ?? -1);
+  // Only a mounted row can be the active descendant.
+  const activeDescendant =
+    selectedIndex >= 0 &&
+    selectedIndex >= visibleRange.renderStartIndex &&
+    selectedIndex <= visibleRange.renderEndIndex
+      ? rowId(selectedIndex)
+      : undefined;
   const stateSnapshot = buildVirtualTableState(
     entry,
     visibleRange,
@@ -1154,6 +1203,7 @@ export function VirtualTable<Row>(
       role: 'grid',
       'aria-rowcount': String(stateSnapshot.count + 1),
       'aria-colcount': String(columns.length),
+      'aria-activedescendant': activeDescendant,
       onKeyDown: entry.handleKeyDown,
     },
     {
@@ -1202,7 +1252,8 @@ export function VirtualTable<Row>(
       onRowClick?.(row, rowIndex, rowKey, event);
     },
     parentVirtualIdentity,
-    virtualCompositeOwner
+    virtualCompositeOwner,
+    rowId
   );
 
   const tableBody = (
@@ -1267,7 +1318,12 @@ export function VirtualTable<Row>(
     const bindingChanged =
       attachment.node !== node || attachment.binding !== bindingRef;
     if (bindingChanged) releaseAttachment();
-    for (const publish of layoutStyleRules.values()) publish();
+    for (const { publish } of layoutStyleRules.values()) publish();
+    setInlineRuleStyles(
+      node,
+      '[data-slot="virtual-table"]',
+      layoutStyleRules.values()
+    );
     const pendingScrollTop = committedEntry.pendingScrollTop;
     const pendingScrollChanged = pendingScrollTop !== pendingScrollTopAtRender;
     const restoreScrollTop =
