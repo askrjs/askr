@@ -56,6 +56,7 @@ import {
   reconcileInitialRouteMetadata,
   resolveInitialRoute,
 } from './route-startup';
+import { beginFirstMount } from '../router/navigation-commit';
 import type { HydrateSPAConfig } from './types';
 import {
   formatHydrationMismatch,
@@ -129,6 +130,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
     }
   };
   let restart = false;
+  const firstMount = beginFirstMount();
   const interactionReplay = beginHydrationInteractionReplay(
     rootElement,
     (boundary) =>
@@ -302,15 +304,17 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
       ...args: Parameters<typeof mountOrUpdate>
     ): void => {
       boot.assertCurrent();
-      mounted = withHydrationRenderData(() =>
-        mountOrUpdate(args[0], args[1], {
-          ...args[2],
-          routed: true,
-          cspNonce: config.cspNonce,
-          hydrate: true,
-          hydrateOptions: hydrationOptions,
-          onCommit: captureClientMarkup,
-        })
+      mounted = firstMount.mount(() =>
+        withHydrationRenderData(() =>
+          mountOrUpdate(args[0], args[1], {
+            ...args[2],
+            routed: true,
+            cspNonce: config.cspNonce,
+            hydrate: true,
+            hydrateOptions: hydrationOptions,
+            onCommit: captureClientMarkup,
+          })
+        )
       );
     };
     // A session change restarts the boot instead, app or no app.
@@ -500,6 +504,7 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
   } finally {
     webMcpReady?.();
     boot.detach();
+    firstMount.release(restart);
   }
   if (restart) await createSPA(config);
 }

@@ -37,6 +37,7 @@ import {
   reconcileInitialRouteMetadata,
   resolveInitialRoute,
 } from './route-startup';
+import { beginFirstMount } from '../router/navigation-commit';
 import type { SPAConfig } from './types';
 import { getDefaultDataRuntime } from '../data/data-runtime';
 import { resolveRootElement } from './root-element';
@@ -115,6 +116,7 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
     boot.signal
   );
   let restart = false;
+  const firstMount = beginFirstMount();
   try {
     const initialRoute = await boot.wait(
       resolveInitialRoute(routeAuth, {
@@ -149,22 +151,24 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
     setServerLocation(currentUrl);
     if (resolved) publishResolvedAuth(resolved);
     settleNavigationChunks();
-    const app = mountOrUpdate(
-      rootElement,
-      !resolved
-        ? () => jsx('div', { children: [] })
-        : resolved.kind === 'deny'
-          ? bindDeniedStatus(resolved)
-          : bindResolvedRouteHandler({
-              handler: resolved.handler,
-              params: resolved.params,
-            }),
-      {
-        routed: true,
-        cleanupStrict: config.cleanupStrict,
-        appRuntime,
-        cspNonce: config.cspNonce,
-      }
+    const app = firstMount.mount(() =>
+      mountOrUpdate(
+        rootElement,
+        !resolved
+          ? () => jsx('div', { children: [] })
+          : resolved.kind === 'deny'
+            ? bindDeniedStatus(resolved)
+            : bindResolvedRouteHandler({
+                handler: resolved.handler,
+                params: resolved.params,
+              }),
+        {
+          routed: true,
+          cleanupStrict: config.cleanupStrict,
+          appRuntime,
+          cspNonce: config.cspNonce,
+        }
+      )
     );
     // A session change during the mount restarts the boot, app or no app.
     boot.assertCurrent();
@@ -210,6 +214,7 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
   } finally {
     webMcpReady?.();
     boot.detach();
+    firstMount.release(restart);
   }
   if (restart) await createSPA(config);
 }

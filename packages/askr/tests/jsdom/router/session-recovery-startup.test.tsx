@@ -551,7 +551,7 @@ it.each(['needs sign-in', 'redirects back'] as const)(
   }
 );
 
-it('should reject on the server without recovering or looping', async () => {
+it('should redirect on the server without loading again', async () => {
   const load = failing();
   const registry = createRouteRegistry(
     () => route('/orders', Orders, { loader: load }),
@@ -560,7 +560,10 @@ it('should reject on the server without recovering or looping', async () => {
 
   await expect(
     renderRouteRequestToString({ url: '/orders', registry })
-  ).rejects.toThrow('interaction required');
+  ).resolves.toMatchObject({
+    kind: 'redirect',
+    to: '/login?next=%2Forders',
+  });
   expect(load).toHaveBeenCalledTimes(1);
 });
 

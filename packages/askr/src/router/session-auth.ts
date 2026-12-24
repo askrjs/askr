@@ -493,6 +493,41 @@ export function createSessionAuth(
       anyAbortSignal([signal, entry.controller.signal])
     );
   };
+  /** Where one failed page signs in, and where it comes back to. */
+  const recoveryTo = (
+    problem: Problem,
+    returnTo: string,
+    basePath: string,
+    onLoginPage: boolean
+  ): SessionRecovery => {
+    if (problem.reason === 'consent') {
+      return {
+        href: loginHref(problem.provider, {
+          returnTo,
+          resource: problem.resource,
+          scopes: problem.scopes,
+        }),
+        document: true,
+      };
+    }
+    // Both are logical here, as navigation adds the base path: `loginPath`
+    // may already include it, and `next` goes from the login page to
+    // `navigate()`.
+    const target = new URL(
+      logicalTarget(loginPath, basePath),
+      'http://askr.invalid'
+    );
+    const next = logicalTarget(returnTo, basePath);
+    target.searchParams.set('next', next);
+    return {
+      href: onLoginPage
+        ? next
+        : `${target.pathname}${target.search}${target.hash}`,
+      document: false,
+    };
+  };
+  const loginNeedsSignIn = (returnTo: string): string =>
+    `the login page ${returnTo} needs sign-in itself`;
   const recover = (
     failure: unknown,
     returnTo: string,
@@ -515,32 +550,7 @@ export function createSessionAuth(
       ? 'replace'
       : pendingNavigationHistory(returnTo);
     invalidate(anonymous);
-    if (problem.reason === 'consent') {
-      recoveryTarget = {
-        href: loginHref(problem.provider, {
-          returnTo,
-          resource: problem.resource,
-          scopes: problem.scopes,
-        }),
-        document: true,
-      };
-    } else {
-      // Both are logical here, as navigation adds the base path: `loginPath`
-      // may already include it, and `next` goes from the login page to
-      // `navigate()`.
-      const target = new URL(
-        logicalTarget(loginPath, basePath),
-        'http://askr.invalid'
-      );
-      const next = logicalTarget(returnTo, basePath);
-      target.searchParams.set('next', next);
-      recoveryTarget = {
-        href: onLoginPage
-          ? next
-          : `${target.pathname}${target.search}${target.hash}`,
-        document: false,
-      };
-    }
+    recoveryTarget = recoveryTo(problem, returnTo, basePath, onLoginPage);
     const target = recoveryTarget;
     lastRecovery = target;
     if (mountedRoots.size) {
@@ -594,7 +604,7 @@ export function createSessionAuth(
         ledAway: false,
       };
       const loop = isLoginPage(returnTo, basePath)
-        ? `the login page ${returnTo} needs sign-in itself`
+        ? loginNeedsSignIn(returnTo)
         : circle.ledAway && circle.pages.has(page)
           ? `${returnTo} still needs sign-in, and the login page ${loginPath} leads back to it`
           : undefined;
@@ -831,6 +841,16 @@ export function createSessionAuth(
       };
     },
     recover: recoverRoute,
+    redirect(failure, returnTo, basePath) {
+      const problem = readProblem(failure);
+      if (!problem) return undefined;
+      if (problem.reason === 'login' && isLoginPage(returnTo, basePath))
+        throw Object.assign(
+          new Error(`${STOPPED} ${loginNeedsSignIn(returnTo)}.`),
+          { cause: failure }
+        );
+      return recoveryTo(problem, returnTo, basePath, false);
+    },
   });
   return Object.freeze(binding);
 }

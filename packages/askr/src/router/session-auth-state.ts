@@ -28,6 +28,15 @@ export interface SessionAuthState {
     basePath?: string,
     owner?: object
   ): SessionRecovery | undefined;
+  /**
+   * The same target for a server request, which changes and remembers nothing.
+   * Throws when the login page itself needs sign-in.
+   */
+  redirect(
+    failure: unknown,
+    returnTo: string,
+    basePath: string
+  ): SessionRecovery | undefined;
 }
 
 const states = new WeakMap<RouteAuthOptions, SessionAuthState>();
