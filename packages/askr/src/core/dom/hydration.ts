@@ -948,9 +948,13 @@ export function syncChildren(
     }
     at = skipAnchors(node.nextSibling);
   }
-  const wrappers = Array.from(cursor?.wrappers ?? []).filter(
-    (wrapper) => wrapper.parentNode === container
-  );
+  // Only a table has them, and the set holds those of every table.
+  const wrappers =
+    (container as Element).localName === 'table' && cursor?.wrappers.size
+      ? Array.from((container as Element).children).filter((child) =>
+          cursor.wrappers.has(child)
+        )
+      : [];
   if (alreadySynchronized && (!at || at === stopAt)) {
     if (markers.size) removeMarkers(pass, container, markers);
     return;
@@ -1059,6 +1063,8 @@ export function focusedElement(node: Node): Element | null {
 export function restoreFocus(element: Element | null | undefined): void {
   if (!element?.isConnected) return;
   const { activeElement, body } = element.ownerDocument;
+  // The body is where a lost focus lands.
+  if (element === body) return;
   if (!activeElement || activeElement === body) {
     (element as HTMLElement).focus?.({ preventScroll: true });
   }

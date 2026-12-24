@@ -3,7 +3,14 @@
  * a `tbody` it makes. Hydration keeps each server node and puts the rows where
  * the client renders them, so what was typed and focused stays.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
 import { hydrateSPA } from '../../../src/boot';
 import { state } from '../../../src';
 import { For } from '../../../src/control';
@@ -191,4 +198,28 @@ it('reports and removes a server row the client does not render', async () => {
   expect(Array.from(container.querySelectorAll('tr'))).toEqual([row]);
   expect(container.querySelector('tbody')).toBeNull();
   expect(mismatches).toHaveLength(1);
+});
+
+describe('many tables with rows written in them', () => {
+  it('should not focus the page for each, nor read a list that grows', async () => {
+    const page = () => (
+      <main>
+        {Array.from({ length: 20 }, (_, index) => (
+          <table key={index}>
+            <tr>
+              <td>cell</td>
+            </tr>
+          </table>
+        ))}
+      </main>
+    );
+    container.innerHTML = renderToStringSync(page);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+    await hydrate(page, false);
+
+    expect(container.querySelector('tbody')).toBeNull();
+    expect(focus).not.toHaveBeenCalled();
+    focus.mockRestore();
+  });
 });
