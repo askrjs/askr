@@ -748,6 +748,8 @@ function indexWriters(root: Node) {
   const nested: Array<[key: string, within: string[]]> = [];
   /** The writers whose content writes; '' for one that no comment names. */
   const writing = new Set<string>();
+  /** The writers that portal content holds. */
+  const inContent = new Set<Node>();
   const walker = root.ownerDocument!.createTreeWalker(root, 128);
   for (let node; (node = walker.nextNode() as Comment | null);) {
     if (RANGE_START.test(node.data)) ranges.push('');
@@ -760,6 +762,7 @@ function indexWriters(root: Node) {
       const key = portalKey(node);
       named ||= isNamedKey(key);
       for (const writer of ranges) writing.add(writer);
+      if (ranges.length) inContent.add(node);
       // One that is not activated yet will take its own.
       if (node.parentElement?.closest('[data-skip-hydrate]')) {
         waiting.set(key, node);
@@ -786,10 +789,13 @@ function indexWriters(root: Node) {
     !unclaimed &&
     !extraWriters.has(root) &&
     !(named && unmarkedWriters.has(root));
-  return { waiting, content, agree, writing };
+  return { waiting, content, agree, writing, inContent };
 }
 
-const writersByHydration = new WeakMap<HydrationOptions, Set<string>>();
+const writersByHydration = new WeakMap<
+  HydrationOptions,
+  ReturnType<typeof indexWriters>
+>();
 
 /**
  * Whether a writer in `element` has server content that writes to a portal.
@@ -800,16 +806,19 @@ export function writesThroughContent(
   element: Element,
   options: HydrationOptions
 ): boolean {
-  let writing = writersByHydration.get(options);
-  if (!writing) {
-    writersByHydration.set(options, (writing = indexWriters(root).writing));
+  let index = writersByHydration.get(options);
+  if (!index) {
+    writersByHydration.set(options, (index = indexWriters(root)));
   }
+  const { writing, inContent } = index;
   if (!writing.size) return false;
   const walker = element.ownerDocument.createTreeWalker(element, 128);
   for (let node; (node = walker.nextNode());) {
     if (
       isSSRPortalWriterAnchor(node) &&
-      (writing.has(portalKey(node)) || writing.has(''))
+      (inContent.has(node) ||
+        writing.has(portalKey(node)) ||
+        writing.has(''))
     ) {
       return true;
     }

@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import { JSDOM } from 'jsdom';
 import { cleanupApp, createIsland, hydrateSPA } from '../../../src/boot';
+import { state } from '../../../src';
 import { reviveDeferredValue } from '../../../src/common/deferred-value';
 import { ErrorBoundary } from '../../../src/components';
 import type { HydrationMismatchInfo } from '../../../src/common/dom-path';
@@ -1002,5 +1003,43 @@ describe('an explicit default host that only portal content renders', () => {
     );
     container.innerHTML = renderToStringSync(page as never);
     await keepsInputs(() => hydrate(page));
+  });
+});
+
+describe('a writer in portal content below the fold, in named markup', () => {
+  it('should update after it is shown', async () => {
+    let set!: (value: number) => void;
+    const value = reviveDeferredValue('fulfilled', 'v', undefined);
+    const page = () => {
+      const [tick, setTick] = state(0);
+      set = setTick;
+      return (
+        <main>
+          <Portal>
+            <footer>
+              <Named.render>
+                <footer>
+                  <b>{() => tick()}</b>
+                </footer>
+              </Named.render>
+            </footer>
+            <Resolve value={value as never} pending="wait">
+              {() => null}
+            </Resolve>
+          </Portal>
+          <Named />
+        </main>
+      );
+    };
+    // As the route renderer writes it, where streaming could add more.
+    container.innerHTML =
+      '<main><!--askr-portal-anchor:0--><!--askr-range-start:s--><!--askr-writer:w1--><footer><b>0</b></footer><!--askr-range-end--></main>' +
+      '<!--askr-range-start:s--><!--askr-writer:0--><footer><!--askr-portal-anchor:w1--></footer><!--askr-range-end-->';
+    expect(await hydrateBelowFold(page)).toEqual([]);
+
+    set(1);
+    flushScheduler();
+
+    expect(container.querySelector('b')!.textContent).toBe('1');
   });
 });
