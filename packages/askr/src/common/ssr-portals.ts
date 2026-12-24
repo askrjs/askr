@@ -5,13 +5,56 @@
  */
 
 import type { RenderableChild } from './vnode';
-import type { SSRPortalWrite } from './render-context';
+import type { SSRPortalState, SSRPortalWrite } from './render-context';
 import { ELEMENT_TYPE, type JSXElement } from './jsx';
 import { getActiveRenderContext } from './render-context';
 import { createSSRPortalHostToken, SSR_PORTAL_HOST } from './portal';
 
 const DEFAULT_SSR_PORTAL_KEY = {};
 const IMPERATIVE_WRITER = {};
+
+/**
+ * Where a write or a host stands, for ordering writers as their places in the
+ * page do: write numbers, and for what portal content wrote, the positions of
+ * the host and of the writer that rendered it.
+ */
+export type SSRPortalPosition = ReadonlyArray<number | SSRPortalPosition>;
+
+// Beside the render context, which is part of the public types.
+const positions = new WeakMap<object, SSRPortalPosition>();
+
+/** The portal content rendering now; server rendering is synchronous. */
+let rendering: {
+  state: SSRPortalState;
+  position: () => SSRPortalPosition;
+} | null = null;
+
+/** The position of the content that `state`'s render is in, if it is in any. */
+function contentPosition(state: SSRPortalState): SSRPortalPosition | undefined {
+  return rendering?.state === state ? rendering.position() : undefined;
+}
+
+/** Where portal content wrote `write`, or undefined for one in the tree. */
+function nestedWritePosition(
+  write: SSRPortalWrite
+): SSRPortalPosition | undefined {
+  return positions.get(write);
+}
+
+/** Run `render` as portal content standing where `position` says. */
+function atPortalPosition<T>(
+  state: SSRPortalState,
+  position: () => SSRPortalPosition,
+  render: () => T
+): T {
+  const previous = rendering;
+  rendering = { state, position };
+  try {
+    return render();
+  } finally {
+    rendering = previous;
+  }
+}
 
 function getSSRPortalSlot(key: object) {
   const context = getActiveRenderContext();
@@ -41,10 +84,17 @@ function createSSRPortalHost(
     return null;
   }
 
-  const token = createSSRPortalHostToken(
-    current.context.ssrPortals.nextHostId++
-  );
-  current.slot.hosts.push({ token, automatic });
+  const state = current.context.ssrPortals;
+  const id = state.nextHostId++;
+  const token = createSSRPortalHostToken(id);
+  const host = { token, automatic };
+  // After the writers so far and before the next one.
+  positions.set(host, [
+    ...(contentPosition(state) ?? []),
+    state.nextWriteOrder - 0.5,
+    id,
+  ]);
+  current.slot.hosts.push(host);
   return {
     $$typeof: ELEMENT_TYPE,
     type: SSR_PORTAL_HOST,
@@ -68,6 +118,8 @@ function writeSSRPortal(
     value: children,
     order: previous?.order ?? current.context.ssrPortals.nextWriteOrder++,
   };
+  const within = contentPosition(current.context.ssrPortals);
+  if (within) positions.set(entry, [...within, entry.order]);
   current.slot.writers.set(writer, entry);
   current.slot.hasValue = true;
   current.slot.value = children;
@@ -80,4 +132,11 @@ export {
   getSSRPortalSlot,
   createSSRPortalHost,
   writeSSRPortal,
+  atPortalPosition,
+  nestedWritePosition,
 };
+
+/** Where `host` stands. */
+export function portalHostPosition(host: object): SSRPortalPosition {
+  return positions.get(host)!;
+}

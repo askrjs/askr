@@ -97,13 +97,24 @@ export class HydrationCursor {
     private readonly successors = new WeakMap<Node, Node | null>(),
     readonly options: HydrationOptions = DEFAULT_HYDRATION_OPTIONS,
     /** Portal hosts that render once the writers are known. */
-    readonly deferred: Array<() => void> = []
+    readonly deferred: Array<() => void> = [],
+    /**
+     * Take the writers that the content of hosts added; false when a host has
+     * none to take.
+     */
+    readonly settling: Array<() => boolean> = []
   ) {}
 
   /** Run the deferred renders, including those that they add. */
   runDeferred(): void {
-    for (let i = 0; i < this.deferred.length; i++) this.deferred[i]();
+    let again = true;
+    for (let i = 0; again;) {
+      while (i < this.deferred.length) this.deferred[i++]();
+      again = false;
+      for (const settle of this.settling) again = settle() || again;
+    }
     this.deferred.length = 0;
+    this.settling.length = 0;
   }
 
   get strict(): boolean {
@@ -451,7 +462,8 @@ export class HydrationCursor {
       stopAt,
       this.successors,
       this.options,
-      this.deferred
+      this.deferred,
+      this.settling
     );
   }
 
@@ -708,10 +720,17 @@ function indexWriters(root: Node) {
   const content = new Map<string, Node>();
   let unclaimed = false;
   let named = false;
+  /** For each host range the walk is in: the writer whose part it is in. */
+  const ranges: string[] = [];
+  /** Anchors inside portal content, with the writers whose content they are in. */
+  const nested: Array<[key: string, within: string[]]> = [];
   const walker = root.ownerDocument!.createTreeWalker(root, 128);
   for (let node; (node = walker.nextNode() as Comment | null);) {
-    if (node.data.startsWith(WRITER_PREFIX)) {
+    if (RANGE_START.test(node.data)) ranges.push('');
+    else if (node.data === RANGE_END) ranges.pop();
+    else if (node.data.startsWith(WRITER_PREFIX)) {
       const key = node.data.slice(WRITER_PREFIX.length);
+      if (ranges.length) ranges[ranges.length - 1] = key;
       if (!content.has(key)) content.set(key, node);
     } else if (isSSRPortalWriterAnchor(node)) {
       const key = portalKey(node);
@@ -719,7 +738,21 @@ function indexWriters(root: Node) {
       // One that is not activated yet will take its own.
       if (node.parentElement?.closest('[data-skip-hydrate]')) {
         waiting.set(key, node);
+      } else if (ranges.length) {
+        // In a range stands portal content, whose writers may be yet to come.
+        nested.push([key, [...ranges]]);
       } else unclaimed ||= !claimedAnchors.has(node);
+    }
+  }
+  // What a waiting writer's content writes waits with it, level by level.
+  for (let found = true; found;) {
+    found = false;
+    for (const [key, within] of nested) {
+      const writer = within.find((name) => waiting.has(name));
+      if (writer !== undefined && !waiting.has(key)) {
+        waiting.set(key, waiting.get(writer)!);
+        found = true;
+      }
     }
   }
   // Whether each writer took its own anchor. Otherwise one may have gone to

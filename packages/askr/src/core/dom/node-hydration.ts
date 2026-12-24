@@ -5,7 +5,7 @@ import type { Props } from '../../common/props';
 import { reportUncaughtErrorLater } from '../../common/report-error';
 import type { ComponentInstance } from '../component/instance';
 import { clarifyRenderError } from '../component/errors';
-import { NATIVE } from '../view/children';
+import { NATIVE, normalizeChildren } from '../view/children';
 import { CommitMutationError, type Pass } from './pass';
 import {
   DEFAULT_HYDRATION_OPTIONS,
@@ -260,6 +260,8 @@ export function deferComponentHydration(
     if (instance.disposed) return;
     range = take();
     render();
+    // Portal content that hydrates from here on may still write here.
+    outer.settling.push(() => adoptAdded());
     // What a writer below the fold wrote stays until that writer writes.
     const waiting = ctx.pass.hasDormantHost
       ? (range ?? outer).waitingParts(
@@ -281,15 +283,53 @@ export function deferComponentHydration(
         waiting,
         writers,
       };
-    } else if (!node.children.length) {
-      // Portal content that renders later may still write here.
-      outer.deferred.push(() => {
-        if (instance.disposed || !instance.computation.stale) return;
-        range ??= take();
-        render();
-      });
     }
   });
+
+  /**
+   * Mount the writers that portal content added since this host rendered, each
+   * over its server content, and keep those it has.
+   */
+  const adoptAdded = (): boolean => {
+    if (instance.disposed || !instance.computation.stale) return false;
+    if (!node.children.length) {
+      range ??= take();
+      render();
+      return true;
+    }
+    const cursor = range ?? outer.claimingNothing(container);
+    cursor.assignParts(container, writers());
+    const inner = { ...ctx, hydrate: { cursor, container } };
+    const previous = replaying;
+    replaying = instance;
+    try {
+      const output = normalizeChildren(renderComponent(inner, node));
+      // Server nodes kept for waiting writers are not the render's.
+      const had = new Map<unknown, RNode>();
+      for (const child of node.children) {
+        if (child.kind !== NATIVE) had.set(child.key, child);
+      }
+      // A host that now shows less updates as any other does.
+      if (output.filter((child) => had.has(child.key)).length < had.size) {
+        instance.computation.invalidate();
+        return false;
+      }
+      const owned = withOwner(inner, instance);
+      const children = output.map((child, index) => {
+        const added =
+          had.get(child.key) ?? ctx.nodes.create(owned, node, child);
+        added.index = index;
+        return added;
+      });
+      const waiting = node.deferredHydration?.waiting;
+      node.children = waiting
+        ? withWaiting(node, children, waiting, writers())
+        : children;
+    } finally {
+      replaying = previous;
+    }
+    return true;
+  };
   return true;
 }
 
@@ -463,7 +503,13 @@ export function hydrateDeferredComponent(
         const doms = collectDom(next[index]);
         for (let item = doms.length - 1; item >= 0; item--) {
           const dom = doms[item];
-          if (dom.parentNode !== container || dom.nextSibling !== before) {
+          // The server's comments stay beside their content, where writers
+          // that are yet to come look for their anchors.
+          let following = dom.nextSibling;
+          while (following !== before && following?.nodeType === 8) {
+            following = following.nextSibling;
+          }
+          if (dom.parentNode !== container || following !== before) {
             container.insertBefore(dom, before);
           }
           before = dom;

@@ -1,0 +1,662 @@
+/**
+ * Content that portal content writes to a portal is in the server's markup,
+ * in the order the browser shows it, and hydration adopts it.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import { JSDOM } from 'jsdom';
+import { cleanupApp, createIsland, hydrateSPA } from '../../../src/boot';
+import { reviveDeferredValue } from '../../../src/common/deferred-value';
+import { ErrorBoundary } from '../../../src/components';
+import type { HydrationMismatchInfo } from '../../../src/common/dom-path';
+import {
+  DefaultPortal,
+  Portal,
+  definePortal,
+  _resetDefaultPortal,
+} from '../../../src/foundations/structures/portal';
+import { defer, Resolve } from '../../../src/router/deferred';
+import { createRouteRegistry, route } from '../../../src/router/route';
+import { renderRouteRequest, renderToStringSync } from '../../../src/ssr';
+import {
+  resetRouteState,
+  routeRegistryFromTable,
+} from '../../router-test-utils';
+import {
+  createTestContainer,
+  flushScheduler,
+} from '../../../test-utils/render/test-renderer';
+
+let container: HTMLDivElement;
+let cleanup: () => void;
+
+beforeEach(() => {
+  _resetDefaultPortal();
+  ({ container, cleanup } = createTestContainer());
+  window.history.replaceState({}, '', '/');
+});
+
+afterEach(() => cleanup());
+
+/** The HTML without the scripts and comments that hydration uses. */
+function visible(html: string): string {
+  return html
+    .replace(/<script[^>]*>.*?<\/script>/g, '')
+    .replace(/<!--.*?-->/g, '');
+}
+
+function forgetExecutionModel(): void {
+  delete (globalThis as Record<symbol, unknown>)[
+    Symbol.for('__ASKR_EXECUTION_MODEL__')
+  ];
+}
+
+function clientMarkup(page: () => unknown): string {
+  forgetExecutionModel();
+  resetRouteState();
+  const root = document.createElement('div');
+  document.body.append(root);
+  createIsland({ root, component: page as never });
+  flushScheduler();
+  const html = visible(root.innerHTML);
+  cleanupApp(root);
+  root.remove();
+  _resetDefaultPortal();
+  forgetExecutionModel();
+  return html;
+}
+
+async function hydrate(page: () => unknown) {
+  const mismatches: HydrationMismatchInfo[] = [];
+  await hydrateSPA({
+    root: container,
+    registry: routeRegistryFromTable([{ path: '/', handler: page as never }]),
+    hydrate: {
+      verifyMarkup: false,
+      onMismatch: (info) => {
+        mismatches.push(info);
+        return 'continue';
+      },
+    },
+  });
+  flushScheduler();
+  return mismatches;
+}
+
+const Named = definePortal();
+const Other = definePortal();
+
+const outerAndInner = (
+  <Portal>
+    <u>outer</u>
+    <Portal>
+      <b>inner</b>
+    </Portal>
+  </Portal>
+);
+
+const pair = (
+  <>
+    <Portal>
+      <u>A</u>
+      <Portal>
+        <b>a</b>
+      </Portal>
+    </Portal>
+    <Portal>
+      <u>B</u>
+      <Portal>
+        <b>b</b>
+      </Portal>
+    </Portal>
+  </>
+);
+
+const layouts: Array<[string, () => unknown]> = [
+  [
+    'DefaultPortal after the writer',
+    () => (
+      <main>
+        {outerAndInner}
+        <DefaultPortal />
+      </main>
+    ),
+  ],
+  [
+    'DefaultPortal before the writer',
+    () => (
+      <main>
+        <DefaultPortal />
+        {outerAndInner}
+      </main>
+    ),
+  ],
+  ['the automatic host', () => <main>{outerAndInner}</main>],
+  [
+    'a portal from definePortal()',
+    () => (
+      <main>
+        <Named.render>
+          <u>outer</u>
+          <Named.render>
+            <b>inner</b>
+          </Named.render>
+        </Named.render>
+        <Named />
+      </main>
+    ),
+  ],
+  [
+    'three levels',
+    () => (
+      <main>
+        <Portal>
+          <u>one</u>
+          <Portal>
+            <u>two</u>
+            <Portal>
+              <u>three</u>
+            </Portal>
+          </Portal>
+        </Portal>
+      </main>
+    ),
+  ],
+  [
+    'two writers before the host, each with an inner one',
+    () => (
+      <main>
+        {pair}
+        <DefaultPortal />
+      </main>
+    ),
+  ],
+  [
+    'two writers after the host, each with an inner one',
+    () => (
+      <main>
+        <DefaultPortal />
+        {pair}
+      </main>
+    ),
+  ],
+  [
+    'two writers with inner ones and the automatic host',
+    () => <main>{pair}</main>,
+  ],
+  [
+    'an inner write before the writers beside its writer',
+    () => (
+      <main>
+        <Portal>
+          <u>A</u>
+          <Portal>
+            <b>a</b>
+          </Portal>
+        </Portal>
+        <DefaultPortal />
+        <Portal>
+          <u>B</u>
+        </Portal>
+      </main>
+    ),
+  ],
+  [
+    'a write from the content of another portal whose host is earlier',
+    () => (
+      <main>
+        <Named />
+        <Portal>
+          <u>outer</u>
+          <Named.render>
+            <b>named</b>
+          </Named.render>
+        </Portal>
+        <DefaultPortal />
+      </main>
+    ),
+  ],
+  [
+    'a write from a host that portal content renders',
+    () => (
+      <main>
+        <Portal>
+          <u>outer</u>
+          <Other />
+        </Portal>
+        <Other.render>
+          <i>other</i>
+          <Portal>
+            <b>late</b>
+          </Portal>
+        </Other.render>
+        <DefaultPortal />
+      </main>
+    ),
+  ],
+  [
+    'writes to two portals from portal content, hosts in either order',
+    () => (
+      <main>
+        <Other />
+        <Named.render>
+          <u>n</u>
+          <Other.render>
+            <b>o</b>
+            <Named.render>
+              <i>n2</i>
+            </Named.render>
+          </Other.render>
+        </Named.render>
+        <Other.render>
+          <b>o0</b>
+        </Other.render>
+        <Named />
+      </main>
+    ),
+  ],
+  [
+    'an empty writer around the inner one',
+    () => (
+      <main>
+        <Portal>
+          <Portal>
+            <b>inner</b>
+          </Portal>
+        </Portal>
+        <DefaultPortal />
+      </main>
+    ),
+  ],
+];
+
+describe('portal content that writes to a portal', () => {
+  it.each(layouts)('should render %s as the browser does', (_, page) => {
+    expect(visible(renderToStringSync(page as never))).toBe(clientMarkup(page));
+  });
+
+  it.each(layouts)('should hydrate %s without a mismatch', async (_, page) => {
+    const expected = clientMarkup(page);
+    container.innerHTML = renderToStringSync(page as never);
+    const before = [...container.querySelectorAll('u, b, i')];
+
+    const mismatches = await hydrate(page);
+
+    expect(mismatches).toEqual([]);
+    expect(visible(container.innerHTML)).toBe(expected);
+    const after = [...container.querySelectorAll('u, b, i')];
+    expect(after).toHaveLength(before.length);
+    before.forEach((node, index) => expect(after[index]).toBe(node));
+  });
+
+  function Broken(): never {
+    throw new Error('inner broke');
+  }
+
+  it('should hand a failure of inner content to its own boundary', async () => {
+    const page = () => (
+      <main>
+        <Portal>
+          <u>outer</u>
+          <ErrorBoundary fallback={<em>failed</em>}>
+            <p>kept out</p>
+            <Portal>
+              <Broken />
+            </Portal>
+          </ErrorBoundary>
+        </Portal>
+        <DefaultPortal />
+      </main>
+    );
+    const html = renderToStringSync(page as never);
+    expect(visible(html)).toBe(clientMarkup(page));
+    expect(visible(html)).toBe('<main><u>outer</u><em>failed</em></main>');
+
+    // As with a writer in the tree, hydration tries the protected content
+    // again before it shows the fallback.
+    container.innerHTML = html;
+    await hydrate(page);
+    expect(visible(container.innerHTML)).toBe(visible(html));
+  });
+
+  it('should hand a failure of inner content to the outer boundary', () => {
+    const page = () => (
+      <main>
+        <ErrorBoundary fallback={<em>failed</em>}>
+          <Portal>
+            <u>outer</u>
+            <Portal>
+              <Broken />
+            </Portal>
+          </Portal>
+        </ErrorBoundary>
+        <DefaultPortal />
+      </main>
+    );
+    expect(visible(renderToStringSync(page as never))).toBe(
+      '<main><em>failed</em></main>'
+    );
+  });
+
+  function Nest(props: { depth: number }): unknown {
+    return props.depth ? (
+      <Portal>
+        <i>{props.depth}</i>
+        <Nest depth={props.depth - 1} />
+      </Portal>
+    ) : null;
+  }
+
+  it('should render content that writes several levels deep', () => {
+    const page = () => <Nest depth={20} />;
+    expect(visible(renderToStringSync(page as never))).toBe(clientMarkup(page));
+  });
+
+  function Endless(): unknown {
+    return (
+      <Portal>
+        <Endless />
+      </Portal>
+    );
+  }
+
+  it('should refuse content that writes portal content without end', () => {
+    expect(() => renderToStringSync(() => (<Endless />) as never)).toThrow(
+      /without end/
+    );
+  });
+
+  it('should still refuse a portal hosted through content it writes', () => {
+    const page = () => (
+      <main>
+        <Named.render>
+          <Other.render>
+            <Named />
+          </Other.render>
+          <Other />
+        </Named.render>
+        <Named />
+      </main>
+    );
+    expect(() => renderToStringSync(page as never)).toThrow(/renders its own/);
+  });
+});
+
+/** Type into each input, hydrate, and expect the same, untouched elements. */
+async function adoptsInputs(page: () => unknown, ids: string[]) {
+  const inputs = ids.map((id) =>
+    container.querySelector<HTMLInputElement>(`#${id}`)!
+  );
+  inputs.forEach((input) => (input.value = `typed ${input.id}`));
+  const focused = inputs[inputs.length - 1]!;
+  focused.focus();
+
+  const mismatches = await hydrate(page);
+
+  expect(mismatches).toEqual([]);
+  expect(container.querySelectorAll('input')).toHaveLength(ids.length);
+  for (const input of inputs) {
+    expect(container.querySelector(`#${input.id}`)).toBe(input);
+    expect(input.value).toBe(`typed ${input.id}`);
+  }
+  expect(document.activeElement).toBe(focused);
+}
+
+describe('hydrating inner portal content', () => {
+  it('should keep what was typed, at two explicit hosts', async () => {
+    const page = () => (
+      <main>
+        <DefaultPortal />
+        <Portal>
+          <u>outer</u>
+          <Portal>
+            <b>inner</b>
+          </Portal>
+        </Portal>
+        <DefaultPortal />
+      </main>
+    );
+    const html = renderToStringSync(page as never);
+    expect(visible(html)).toBe(clientMarkup(page));
+    container.innerHTML = html;
+    expect(await hydrate(page)).toEqual([]);
+    expect(visible(container.innerHTML)).toBe(visible(html));
+  });
+
+  it('should keep typed values and focus at every level', async () => {
+    const page = () => (
+      <main>
+        <section>
+          <DefaultPortal />
+        </section>
+        <Portal>
+          <input id="a" />
+          <Portal>
+            <input id="b" />
+            <Portal>
+              <input id="c" />
+            </Portal>
+          </Portal>
+        </Portal>
+      </main>
+    );
+    container.innerHTML = renderToStringSync(page as never);
+    await adoptsInputs(page, ['a', 'b', 'c']);
+  });
+
+  it.each(['the whole host', 'the writer'])(
+    'should adopt it with %s below the fold',
+    async (below) => {
+      const writer = (
+        <Portal>
+          <input id="a" />
+          <Portal>
+            <input id="b" />
+          </Portal>
+        </Portal>
+      );
+      const page = () => (
+        <main>
+          {below === 'the writer' ? <div id="below">{writer}</div> : writer}
+          {below === 'the writer' ? (
+            <DefaultPortal />
+          ) : (
+            <div id="below">
+              <DefaultPortal />
+            </div>
+          )}
+        </main>
+      );
+      container.innerHTML = renderToStringSync(page as never);
+      const inputs = [...container.querySelectorAll('input')];
+      inputs.forEach((input) => (input.value = `typed ${input.id}`));
+      const rect = Element.prototype.getBoundingClientRect;
+      let top = 1000;
+      Element.prototype.getBoundingClientRect = function () {
+        return { top: this.id === 'below' ? top : 0 } as DOMRect;
+      };
+      const expectKept = () => {
+        expect([...container.querySelectorAll('input')]).toEqual(inputs);
+        inputs.forEach((input) =>
+          expect(input.value).toBe(`typed ${input.id}`)
+        );
+      };
+      try {
+        await hydrateSPA({
+          root: container,
+          registry: routeRegistryFromTable([
+            { path: '/', handler: page as never },
+          ]),
+          hydrate: {
+            deferBelowFold: true,
+            foldThreshold: 100,
+            verifyMarkup: false,
+          },
+        });
+        flushScheduler();
+        // A host that is wholly below the fold has not mounted yet, so the
+        // automatic host stands in for it meanwhile.
+        if (below === 'the writer') expectKept();
+        top = 0;
+        window.dispatchEvent(new Event('scroll'));
+        flushScheduler();
+        expectKept();
+      } finally {
+        Element.prototype.getBoundingClientRect = rect;
+      }
+    }
+  );
+
+  const writerBelow = (
+    <div id="below">
+      <Portal>
+        <input id="low" />
+        <Portal>
+          <input id="low-inner" />
+          <Portal>
+            <input id="low-innermost" />
+          </Portal>
+        </Portal>
+      </Portal>
+    </div>
+  );
+  const writerAbove = (
+    <Portal>
+      <input id="high" />
+      <Portal>
+        <input id="high-inner" />
+      </Portal>
+    </Portal>
+  );
+
+  it.each([
+    [
+      'waiting writers beside inner content above the fold',
+      () => (
+        <main>
+          {writerAbove}
+          {writerBelow}
+          <DefaultPortal />
+        </main>
+      ),
+    ],
+    [
+      'the host before every writer',
+      () => (
+        <main>
+          <DefaultPortal />
+          {writerBelow}
+          {writerAbove}
+        </main>
+      ),
+    ],
+    [
+      'an inner writer that alone is below the fold',
+      () => (
+        <main>
+          <Portal>
+            <input id="high" />
+            <div id="below">
+              <Portal>
+                <input id="low" />
+              </Portal>
+            </div>
+          </Portal>
+          <DefaultPortal />
+        </main>
+      ),
+    ],
+  ])('should adopt %s', async (_, page) => {
+    container.innerHTML = renderToStringSync(page as never);
+    const inputs = [...container.querySelectorAll('input')];
+    inputs.forEach((input) => (input.value = `typed ${input.id}`));
+    const expectKept = () => {
+      expect([...container.querySelectorAll('input')]).toEqual(inputs);
+      inputs.forEach((input) => expect(input.value).toBe(`typed ${input.id}`));
+    };
+    const rect = Element.prototype.getBoundingClientRect;
+    let top = 1000;
+    Element.prototype.getBoundingClientRect = function () {
+      return { top: this.id === 'below' ? top : 0 } as DOMRect;
+    };
+    try {
+      await hydrateSPA({
+        root: container,
+        registry: routeRegistryFromTable([
+          { path: '/', handler: page as never },
+        ]),
+        hydrate: {
+          deferBelowFold: true,
+          foldThreshold: 100,
+          verifyMarkup: false,
+        },
+      });
+      flushScheduler();
+      expectKept();
+      top = 0;
+      window.dispatchEvent(new Event('scroll'));
+      flushScheduler();
+      expectKept();
+    } finally {
+      Element.prototype.getBoundingClientRect = rect;
+    }
+  });
+
+  it.each(['outer', 'inner'])(
+    'should stream and adopt a Resolve around the %s portal',
+    async (around) => {
+      let release!: () => void;
+      const late = defer(
+        new Promise<string>((resolve) => {
+          release = () => resolve('b');
+        })
+      );
+      const page = (value: typeof late) => () => {
+        const inner = (id: string) => (
+          <Portal>
+            <input id={id} />
+          </Portal>
+        );
+        const outer = (content: unknown) => (
+          <Portal>
+            <input id="a" />
+            {content as never}
+          </Portal>
+        );
+        const wait = (content: (id: string) => unknown) => (
+          <Resolve value={value} pending={<p>wait</p>}>
+            {(id) => content(id) as never}
+          </Resolve>
+        );
+        return (
+          <main>
+            {around === 'outer'
+              ? wait((id) => outer(inner(id)))
+              : outer(wait(inner))}
+            <DefaultPortal />
+          </main>
+        );
+      };
+      const registry = createRouteRegistry(() => {
+        route('/', page(late));
+      });
+      const result = await renderRouteRequest({ url: '/', registry });
+      if (result.kind !== 'render') throw new Error('render');
+      release();
+      const html = result.stream
+        ? await new Response(result.stream).text()
+        : result.html!;
+      const { document: served } = new JSDOM(`<div id="root">${html}</div>`, {
+        runScripts: 'dangerously',
+      }).window;
+      container.innerHTML = served.getElementById('root')!.innerHTML;
+      expect(
+        [...container.querySelectorAll('input')].map((input) => input.id).sort()
+      ).toEqual(['a', 'b']);
+
+      await adoptsInputs(
+        page(reviveDeferredValue('fulfilled', 'b', undefined)),
+        [...container.querySelectorAll('input')].map((input) => input.id)
+      );
+    }
+  );
+});

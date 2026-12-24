@@ -935,7 +935,15 @@ render as ordered layers on both the server and client.
 
 Portal values are scoped to one server render root. A portal created with
 `definePortal()` can be reused by application code without carrying content
-between routes or requests. Hydration adopts the server-rendered portal
+between routes or requests.
+
+Portal content may itself write to a portal, the same one or another. The server
+renders it where the browser does: writers are ordered by where they stand, and
+one inside portal content stands at the host that shows that content. Its
+failures reach the boundaries around it in that content, then its writer's.
+Content that writes more portal content 50 levels deep throws.
+
+Hydration adopts the server-rendered portal
 content and attaches its normal bindings. Named portal hosts retain matching
 server nodes with or without a key, whether the writer renders before or after
 the host.
