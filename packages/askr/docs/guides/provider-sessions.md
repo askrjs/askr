@@ -149,9 +149,25 @@ reports the error as uncaught once, not on each later call, until recovery works
 or the count starts again.
 
 Only route loaders and `handleAuthFailure()` start recovery. An error thrown by
-route metadata, or by a loader during server rendering, stays an error.
+route metadata stays an error. So does any other failure, including one that
+only carries `status: 401`.
 If another navigation supersedes a queued recovery before it runs, that newer
 navigation remains in control.
+
+### Server rendering
+
+`renderRouteRequest()` and `renderRouteRequestToString()` answer a loader that
+needs sign-in or consent, such as an `InteractionRequiredError` from
+`@askrjs/auth/server`, with a `redirect` result to the same place the browser
+would go: the login page with `next`, or the provider login route for consent.
+The result arrives before any of the page is streamed. Send it as an HTTP
+redirect, as for a redirect from a route's `auth`.
+
+The server ends in the same `[Askr] Session recovery stopped` error, without
+redirecting, when the login page's loader needs sign-in, or when the login page
+redirects this visitor back to the failing page. A route's `error` component
+renders it with status `500`; without one the call rejects. The server keeps no
+count between requests.
 
 `loginHref(provider, { returnTo, resource?, scopes? })` creates the server's
 `/auth/login/:provider` URL with one `returnTo`, optional `resource` and repeated

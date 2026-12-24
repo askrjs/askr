@@ -14,6 +14,7 @@ import type {
   RouteRenderResult,
   RouteRequestOptions,
   RouteRequestResult,
+  AccessRedirectDecision,
 } from '../common/router';
 import { isPromiseLike } from '../common/promise';
 import { getActiveRenderContext } from '../common/render-context';
@@ -814,6 +815,35 @@ export function resolveOwnedRouteRequest(
   return resolveRouteRequestInternal(target, options, assertCurrent);
 }
 
+/** Whether the redirects from `from`, such as a login page's, reach `page`. */
+async function leadsBack(
+  from: string,
+  page: string,
+  options: RouteRequestOptions,
+  assertCurrent: (() => void) | undefined
+): Promise<boolean> {
+  const pathname = (href: string) =>
+    resolveNavigationUrl(href).pathname.replace(/(.)\/$/, '$1');
+  let next = from;
+  for (let hops = 0; hops < 5 && next.startsWith('/'); hops += 1) {
+    let result: RouteRequestResult;
+    try {
+      result = await resolveRouteRequestInternal(
+        next,
+        { ...options, load: false, prefetch: true, routeErrors: false },
+        assertCurrent
+      );
+    } catch {
+      // The login page reports its own failure when it is requested.
+      return false;
+    }
+    if (result?.kind !== 'redirect') return false;
+    next = result.to;
+    if (pathname(next) === pathname(page)) return true;
+  }
+  return false;
+}
+
 function resolveRouteRequestInternal(
   target: string,
   options: RouteRequestOptions,
@@ -971,8 +1001,56 @@ function resolveRouteRequestInternal(
         url.href === window.location.href ? 'replace' : 'push'
       );
     };
-    const recover = (error: unknown): RouteRequestResult => {
+    // The server sends a failure that needs sign-in where the client would.
+    const redirectToSignIn = (
+      error: unknown
+    ): RouteRequestResult | Promise<RouteRequestResult> | undefined => {
+      if (mode !== 'ssr' || signal.aborted || options.prefetch) return;
+      let target;
+      try {
+        target = getSessionAuthState(authOptions)?.redirect(
+          error instanceof RouteDataLoadError ? error.cause : error,
+          targetHref(),
+          basePath
+        );
+      } catch (stopped) {
+        return showError(stopped);
+      }
+      if (!target) return;
+      const redirect = markRouterRedirect({
+        kind: 'redirect' as const,
+        to: target.href,
+        replace: true,
+      });
+      if (target.document) return redirect;
+      const exposed = basePath ? exposeRedirect(redirect)! : redirect;
+      // A login page that sends this visitor straight back would repeat the
+      // failure without end.
+      const failed = targetHref();
+      return leadsBack(
+        (exposed as AccessRedirectDecision).to,
+        failed,
+        options,
+        assertCurrent
+      ).then((circle) =>
+        circle
+          ? showError(
+              Object.assign(
+                new Error(
+                  `[Askr] Session recovery stopped: ${failed} still needs sign-in, and the login page leads back to it.`
+                ),
+                { cause: error }
+              )
+            )
+          : exposed
+      );
+    };
+    const recover = (
+      error: unknown
+    ): RouteRequestResult | Promise<RouteRequestResult> => {
       assertCurrent?.();
+      const signIn = redirectToSignIn(error);
+      if (signIn !== undefined) return signIn;
       if (serverErrors) return showError(error);
       if (mode !== 'spa' || signal.aborted || options.prefetch) throw error;
       const state = getSessionAuthState(authOptions);
@@ -1027,9 +1105,10 @@ function resolveRouteRequestInternal(
                 ? Promise.resolve(resolved).then(finalize)
                 : finalize(resolved);
             })();
-      return ((mode === 'spa' &&
-        (getSessionAuthState(authOptions) ||
-          (options.routeErrors && routeErrorComponent(match.record)))) ||
+      return (getSessionAuthState(authOptions) ||
+        (mode === 'spa' &&
+          options.routeErrors &&
+          routeErrorComponent(match.record)) ||
         serverErrors) &&
         isPromiseLike(result)
         ? Promise.resolve(result).catch(recover)

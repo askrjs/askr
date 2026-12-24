@@ -236,6 +236,10 @@ renders the same mounted links, so the hosting layer can publish the artifact
 at either `/website` or `/` by changing `basePath` at build time. Bundler asset
 prefixes are configured separately.
 
+Under `createSessionAuth()`, `renderRouteRequest()` also returns a redirect for a
+loader that needs sign-in (see
+[server rendering](./provider-sessions.md#server-rendering)).
+
 When you pass a registry, URL-based SSR applies the registry's synchronous route
 auth and policy decisions before rendering. A redirect or deny decision is not
 rendered: `renderToString()` and `renderToStream()` throw
