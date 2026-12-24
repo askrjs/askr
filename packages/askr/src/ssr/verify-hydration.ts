@@ -58,7 +58,8 @@ function normalizeHydrationHtml(html: string): string {
 /** A template's content is a tree of its own, which no query enters. */
 function normalizeHydrationTree(tree: DocumentFragment): void {
   for (const nested of tree.querySelectorAll('template')) {
-    normalizeHydrationTree(nested.content);
+    // A template in SVG has no content.
+    if (nested.content) normalizeHydrationTree(nested.content);
   }
   for (const carrier of Array.from(
     tree.querySelectorAll(
@@ -149,15 +150,22 @@ export function serializeHydrationMarkup(root: Element): string {
   for (const child of Array.from(root.childNodes)) {
     template.content.appendChild(child.cloneNode(true));
   }
+  restoreLeadingNewlines(template.content);
+  return template.innerHTML;
+}
+
+function restoreLeadingNewlines(tree: DocumentFragment): void {
   for (const element of Array.from(
-    template.content.querySelectorAll('pre, textarea, listing')
+    tree.querySelectorAll('pre, textarea, listing')
   )) {
     const first = element.firstChild;
     if (first?.nodeType === 3 && (first as Text).data.startsWith('\n')) {
       (first as Text).data = '\n' + (first as Text).data;
     }
   }
-  return template.innerHTML;
+  for (const nested of tree.querySelectorAll('template')) {
+    if (nested.content) restoreLeadingNewlines(nested.content);
+  }
 }
 
 /**
@@ -184,6 +192,13 @@ function significantChildren(parent: Node): Node[] {
   return Array.from(parent.childNodes).filter(
     (node) => node.nodeType === 1 || node.nodeType === 3
   );
+}
+
+/** Where the parser put `element`'s children. SVG's template has no content. */
+function childrenOf(element: Element): Node {
+  return element.localName === 'template'
+    ? ((element as HTMLTemplateElement).content ?? element)
+    : element;
 }
 
 /** An element's opening tag, which carries its attributes. */
@@ -255,7 +270,12 @@ function firstDifference(
         actual: openingTag(ae),
       };
     }
-    const nested = firstDifference(ee, ae, expectedRoot, actualRoot);
+    const nested = firstDifference(
+      childrenOf(ee),
+      childrenOf(ae),
+      expectedRoot,
+      actualRoot
+    );
     if (nested) return nested;
   }
   return null;

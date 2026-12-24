@@ -63,9 +63,10 @@ export function createRenderContext(
   pass: Pass,
   owner: Owner | null,
   ns: string | null,
-  hydrate: RenderContext['hydrate'] = null
+  hydrate: RenderContext['hydrate'] = null,
+  doc: Document = document
 ): RenderContext {
-  return { pass, owner, ns, nodes: domNodes, hydrate };
+  return { pass, owner, ns, doc, nodes: domNodes, hydrate };
 }
 
 export const domNodes: NodeKinds = {

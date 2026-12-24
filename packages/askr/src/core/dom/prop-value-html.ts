@@ -1,4 +1,5 @@
 /** Explicit HTML ownership retains matching descendant identities. */
+import { contentOf } from './tree';
 import { isDevelopmentEnvironment } from '../../common/env';
 import { logger } from '../../common/logger';
 
@@ -54,7 +55,7 @@ export function applyDangerousInnerHTMLValue(
 function hasMatchingInnerHTML(el: Element, html: string): boolean {
   try {
     if (el.innerHTML === html) return true;
-    if (el.childNodes.length === 0 || !el.namespaceURI) return false;
+    if (contentOf(el).childNodes.length === 0 || !el.namespaceURI) return false;
     const template = el.ownerDocument.createElement('template');
     const probe = template.content.ownerDocument.createElementNS(
       el.namespaceURI,
