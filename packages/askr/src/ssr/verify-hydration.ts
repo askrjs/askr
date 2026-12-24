@@ -10,6 +10,7 @@ import { renderResolvedForHydrationSync } from './render-resolved';
 import type { PageRenderEnvelope } from '../common/page-render-envelope';
 import { getHydrationRenderUrl } from '../common/page-render-envelope';
 import { withHydrationVerificationRender } from '../common/render-context';
+import { rendersNestedPortals } from '../common/portal';
 import { getRouteRenderContext } from '../router/resolution';
 import { currentAuth } from '../router/auth';
 import { readHydratedLayoutData } from '../router/route-hydration';
@@ -334,23 +335,27 @@ export function checkHydrationSyncForUrl(opts: {
     new URL(url, 'http://localhost').pathname;
   const authContext =
     getRouteRenderContext(resolved as RouteRenderResult)?.auth ?? currentAuth();
-  const expected = withHydrationVerificationRender(() =>
-    renderResolvedForHydrationSync(
-      {
-        url: verificationUrl,
-        registry,
-        handler: resolved.handler,
-        params: resolved.params,
-        options: {
-          ...options,
-          layoutData: readHydratedLayoutData(
-            (resolved as RouteRenderResult).record,
-            options?.envelope?.framework
-          ),
+  // Without the comment, the server left nested portal content out.
+  const fillsOnce = !rendersNestedPortals(root);
+  const expected = withHydrationVerificationRender(
+    () =>
+      renderResolvedForHydrationSync(
+        {
+          url: verificationUrl,
+          registry,
+          handler: resolved.handler,
+          params: resolved.params,
+          options: {
+            ...options,
+            layoutData: readHydratedLayoutData(
+              (resolved as RouteRenderResult).record,
+              options?.envelope?.framework
+            ),
+          },
         },
-      },
-      authContext
-    )
+        authContext
+      ),
+    fillsOnce
   );
 
   return findHydrationMismatch(

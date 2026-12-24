@@ -8,6 +8,7 @@
  * commits in one step.
  */
 
+import { rendersNestedPortals } from '../../common/portal';
 import { clarifyRenderOverflow } from '../../common/render-depth';
 import { reportUncaughtErrorLater } from '../../common/report-error';
 import { Owner, getOwner, runWithOwner } from '../reactive/owner';
@@ -19,7 +20,6 @@ import { ROOT, collectDom, type RootNode } from './tree';
 import {
   beginHydration,
   HydrationCursor,
-  rendersNestedPortals,
   focusedElement,
   restoreFocus,
   syncChildren,

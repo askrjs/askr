@@ -156,3 +156,16 @@ export function isSSRPortalWriterAnchor(node: unknown): node is Comment {
     node.data.startsWith(SSR_PORTAL_ANCHOR_PREFIX)
   );
 }
+
+/**
+ * Whether the server rendered what portal content wrote. Its render leaves a
+ * comment then; without it hydration has no such content to look for.
+ */
+export function rendersNestedPortals(root: Node): boolean {
+  for (let node = root.lastChild; node; node = node.previousSibling) {
+    if (node.nodeType === 8 && (node as Comment).data === SSR_NESTED_PORTALS) {
+      return true;
+    }
+  }
+  return false;
+}

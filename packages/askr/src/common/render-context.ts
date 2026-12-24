@@ -99,6 +99,7 @@ let provider: RenderContextProvider = {
 let hydrationRenderData: PageRenderEnvelope | null = null;
 let hydrationKeyCounter = 0;
 let hydrationVerificationDepth = 0;
+let verificationFillsOnce = false;
 const RESOURCE_VERIFICATION_SNAPSHOTS = 'rv';
 
 export interface ResourceVerificationSnapshot {
@@ -190,14 +191,28 @@ export function stopHydrationRenderPhase(): void {
   hydrationKeyCounter = 0;
 }
 
-/** @internal Run one synchronous client-side markup verification pass. */
-export function withHydrationVerificationRender<T>(fn: () => T): T {
+/**
+ * @internal Run one synchronous client-side markup verification pass. With
+ * `fillsOnce`, it fills each portal host once, as the server render did.
+ */
+export function withHydrationVerificationRender<T>(
+  fn: () => T,
+  fillsOnce = false
+): T {
+  const previous = verificationFillsOnce;
+  verificationFillsOnce = fillsOnce;
   hydrationVerificationDepth += 1;
   try {
     return fn();
   } finally {
     hydrationVerificationDepth -= 1;
+    verificationFillsOnce = previous;
   }
+}
+
+/** @internal Whether this render leaves portal content out, as a server did. */
+export function verifiesOneFill(): boolean {
+  return verificationFillsOnce;
 }
 
 /** @internal Whether resources should reflect their server pending snapshot. */

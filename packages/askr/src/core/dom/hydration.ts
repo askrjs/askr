@@ -32,7 +32,6 @@ import {
   type PortalPart,
   portalKey,
   isNamedKey,
-  SSR_NESTED_PORTALS,
 } from '../../common/portal';
 import { RENDERER_BOOKKEEPING_ATTRS } from '../../common/hydration-bookkeeping';
 import { getRenderedAttributeName } from './element-attributes';
@@ -64,19 +63,6 @@ export interface WaitingPart {
   readonly later: ReadonlySet<string>;
   /** Streamed content, which stands in the boundary and not in the host. */
   readonly away?: boolean;
-}
-
-/**
- * Whether the server rendered what portal content wrote. Its render leaves a
- * comment then; without it hydration has no such content to look for.
- */
-export function rendersNestedPortals(root: Node): boolean {
-  for (let node = root.lastChild; node; node = node.previousSibling) {
-    if (node.nodeType === 8 && (node as Comment).data === SSR_NESTED_PORTALS) {
-      return true;
-    }
-  }
-  return false;
 }
 
 export const DEFAULT_HYDRATION_OPTIONS: HydrationOptions = { strict: false };

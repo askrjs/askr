@@ -6,6 +6,7 @@ import {
   SSR_PORTAL_WRITER_TOKEN,
   SSR_NESTED_PORTALS,
 } from '../common/portal';
+import { verifiesOneFill } from '../common/render-context';
 import {
   atPortalPosition,
   capturePortalWrites,
@@ -227,7 +228,7 @@ export function resolvePortals(
         slot.hosts.length > 0 &&
         [...slot.writers.values()].some(nestedWritePosition)
     );
-  if (streams ? !once : !pass && leftOut()) {
+  if (streams ? !once : !pass && !verifiesOneFill() && leftOut()) {
     passes.set(ctx, streams ? 'stream' : 'nested');
     return null;
   }
