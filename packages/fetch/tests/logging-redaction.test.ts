@@ -12,7 +12,9 @@ async function logged(names: readonly string[]) {
   });
   await execute({
     url: url.href,
-    headers: Object.fromEntries(names.map((name) => [name, "visible"])),
+    headers: Object.fromEntries(
+      names.filter((name) => !name.includes("[")).map((name) => [name, "visible"]),
+    ),
     response: text(),
   });
   const request = events[0] as { url: string; headers: Record<string, string> };
@@ -97,6 +99,33 @@ describe("logging redaction", () => {
     });
   }
 
+  it("should redact bracketed, signature and verifier query parameters and headers", async () => {
+    for (const name of [
+      "token[]",
+      "user[password]",
+      "auth[client_secret]",
+      "auth[accessToken]",
+      "token[0]",
+      "signature",
+      "sig",
+      "url_sig",
+      "urlSig",
+      "X-Amz-Signature",
+      "X-Amz-Credential",
+      "Ocp-Apim-Subscription-Key",
+      "subscriptionKey",
+      "code_verifier",
+      "codeVerifier",
+    ]) {
+      const result = await logged([name]);
+      expect(result.query, name).toEqual({ [name]: "[REDACTED]" });
+      // Brackets are not allowed in a header name.
+      // A header arrives in lower case, where `urlSig` has no part that starts at `sig`.
+      if (!name.includes("[") && name !== "urlSig")
+        expect(result.headers[name.toLowerCase()], name).toBe("[REDACTED]");
+    }
+  });
+
   it("should leave names that only contain a credential word", async () => {
     for (const name of [
       "tokenize",
@@ -110,10 +139,14 @@ describe("logging redaction", () => {
       "apiVersion",
       "key",
       "keyId",
+      "code",
+      "design",
+      "signal",
+      "filter[name]",
     ]) {
       const result = await logged([name]);
       expect(result.query, name).toEqual({ [name]: "visible" });
-      expect(result.headers[name.toLowerCase()], name).toBe("visible");
+      if (!name.includes("[")) expect(result.headers[name.toLowerCase()], name).toBe("visible");
     }
   });
 });

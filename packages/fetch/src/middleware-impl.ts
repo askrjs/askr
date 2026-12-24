@@ -201,7 +201,9 @@ export function retry(options: RetryOptions = {}): Middleware {
  * arrive in lower case, where `xAccessToken` reads `xaccesstoken`. What follows must start a new
  * part, so that `tokenize`, `author` and `passwordless` stay readable.
  */
-const SENSITIVE_NAME = /(authorization|cookie|token|secret(key)?|password|api[-_]?key)($|[-_])/i;
+// `sig` must start a part; brackets separate parts, as in `user[password]`.
+const SENSITIVE_NAME =
+  /(authorization|cookie|token|secret(key)?|password|api[-_]?key|subscription[-_]?key|signature|(?<![a-z\d])sig|credential|code[-_]?verifier)($|[-_[\]])/i;
 const isSensitive = (name: string, marked: readonly string[]): boolean =>
   SENSITIVE_NAME.test(name) ||
   // Camel case parts: `tokenValue`, `APIKeyId`.

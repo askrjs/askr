@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Redact credential names written in camel case or with a glued prefix in `logging()`, such as
   `accessToken`, `refreshToken`, `clientSecret` and `xApiKey`. Paging parameters such as
   `pageToken` are now redacted like `page_token`.
+- Redact bracketed names such as `token[]` and `user[password]`, and signatures and other secrets:
+  `signature`, `sig`, `X-Amz-Credential`, `Ocp-Apim-Subscription-Key` and `code_verifier`.
 
 ## 0.8.0 - 2026-12-23
 
