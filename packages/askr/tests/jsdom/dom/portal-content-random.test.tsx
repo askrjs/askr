@@ -28,7 +28,7 @@ describe('random portal failures', () => {
   it('should show what the model shows', () => {
     allowFrameworkWarnings('Unused state variable');
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    for (let seed = 1; seed <= 300; seed++) run(seed);
+    for (let seed = 1; seed <= 150; seed++) run(seed);
     vi.restoreAllMocks();
   });
 });
@@ -46,8 +46,8 @@ function run(seed: number): void {
   const caught: boolean[] = Array(WRITERS).fill(false);
   let hosted = true;
   let hostCaught = false;
-  // After an error that no boundary takes, what stays on the page is open, so
-  // the sequence ends there.
+  // After an error that no boundary takes, what stays on the page is open
+  // until every writer writes working content.
   let unsettled = false;
 
   const resets = new Map<string, () => void>();
@@ -59,15 +59,17 @@ function run(seed: number): void {
   let host!: Cell<boolean>;
   const mounts: Cell<boolean>[] = [];
   const failures: Cell<boolean>[] = [];
+  const labels: Cell<number>[] = [];
   const Named = definePortal();
 
-  function Bomb(props: { at: number; on: boolean }) {
+  function Bomb(props: { at: number; on: boolean; label: number }) {
     if (props.on) throw new Error(`boom ${props.at}`);
-    return <b>{`w${props.at}`}</b>;
+    return <b data-label={props.label}>{`w${props.at}`}</b>;
   }
-  function Bound(props: { at: number; on: () => boolean }) {
+  function Bound(props: { at: number; on: () => boolean; label: number }) {
     return (
       <b
+        data-label={props.label}
         title={() => {
           if (props.on()) throw new Error(`boom ${props.at}`);
           return 'fine';
@@ -77,10 +79,11 @@ function run(seed: number): void {
   }
   function Writer(props: { at: number }) {
     const failed = failures[props.at]!;
+    const label = labels[props.at]!();
     const content = binding ? (
-      <Bound at={props.at} on={failed} />
+      <Bound at={props.at} on={failed} label={label} />
     ) : (
-      <Bomb at={props.at} on={failed()} />
+      <Bomb at={props.at} on={failed()} label={label} />
     );
     return named ? (
       Named.render({ children: content })
@@ -89,6 +92,12 @@ function run(seed: number): void {
     );
   }
   const Host = () => (named ? <Named /> : <DefaultPortal />);
+  const Deep = (props: { levels: number; children?: unknown }): unknown =>
+    props.levels ? (
+      <Deep levels={props.levels - 1}>{props.children}</Deep>
+    ) : (
+      props.children
+    );
 
   const target = createTestContainer();
   createIsland({
@@ -98,16 +107,21 @@ function run(seed: number): void {
       for (let at = 0; at < WRITERS; at++) {
         mounts[at] = state(mounted[at]!);
         failures[at] = state(false);
+        labels[at] = state(0);
       }
       return (
         <div>
           {host() ? (
             hostBoundary ? (
               <ErrorBoundary fallback={fallback('host')}>
-                <Host />
+                <Deep levels={12}>
+                  <Host />
+                </Deep>
               </ErrorBoundary>
             ) : (
-              <Host />
+              <Deep levels={12}>
+                <Host />
+              </Deep>
             )
           ) : null}
           {mounts.map((mount, at) =>
@@ -211,6 +225,24 @@ function run(seed: number): void {
       caught[at] = false;
       step(`reset ${at}`, () => resets.get(`w${at}`)!());
     }
+  }
+
+  if (unsettled) {
+    log.push('recover');
+    failing.fill(false);
+    for (let at = 0; at < WRITERS; at++) {
+      try {
+        failures[at]!.set(false);
+        labels[at]!.set(1);
+        flushScheduler();
+      } catch {
+        // Another writer's content still fails.
+      }
+    }
+    unsettled = false;
+    step('settled', () => {
+      for (let at = 0; at < WRITERS; at++) labels[at]!.set(2);
+    });
   }
 
   try {

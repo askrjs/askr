@@ -46,6 +46,38 @@ function restoreBoundaryState(slot: BoundarySlot, previous: BoundaryState) {
 const boundarySlots = new WeakMap<Owner, BoundarySlot>();
 const recoveryHolds = new WeakMap<Owner, Set<() => void>>();
 
+const discarded = new WeakMap<Owner, Set<() => void>>();
+
+/**
+ * Call `caught`, once for each catch that stands, if one of `boundaries`
+ * catches the error that is discarding the current render. It does so before
+ * this task ends.
+ */
+export function onCaughtDiscard(
+  boundaries: readonly ComponentInstance[],
+  caught: () => void
+): void {
+  let done = false;
+  const once = () => {
+    if (done) return;
+    done = true;
+    // A fallback that throws takes its catch back; the next boundary out has
+    // to hear.
+    recordUndo(() => {
+      done = false;
+    });
+    caught();
+  };
+  for (const boundary of boundaries) {
+    let waiting = discarded.get(boundary);
+    if (!waiting) discarded.set(boundary, (waiting = new Set()));
+    waiting.add(once);
+  }
+  queueMicrotask(() => {
+    for (const boundary of boundaries) discarded.get(boundary)?.delete(once);
+  });
+}
+
 /**
  * The ErrorBoundaries around `owner`, nearest first. Read while `owner` is
  * alive: disposal takes owners apart before their cleanups run.
@@ -196,6 +228,8 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
       slot.caught = true;
       slot.error = error;
       slot.pending = true;
+      for (const caught of discarded.get(instance) ?? []) caught();
+      discarded.delete(instance);
     }
     // A server render repeats after portal content failed, and reports once.
     if (reported) return true;

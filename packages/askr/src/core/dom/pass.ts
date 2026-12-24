@@ -25,6 +25,7 @@ import {
   withRenderJournal,
 } from '../component/journal';
 import type { RenderJournal } from '../component/journal';
+import type { Computation } from '../reactive/graph';
 import type { Owner } from '../reactive/owner';
 import { holdFlushes, queueTask } from '../reactive/scheduler';
 
@@ -66,10 +67,14 @@ export class Pass {
   private readonly beforeSettle: Op[] = [];
   private readonly commitUndo: Op[] = [];
   private readonly commitSettle: Op[] = [];
-  private readonly journal: RenderJournal = createRenderJournal();
+  private readonly journal: RenderJournal;
   private phase: 'prepared' | 'applied' | 'published' | 'discarded' =
     'prepared';
   private failures: unknown[] = [];
+
+  constructor(update?: Computation) {
+    this.journal = createRenderJournal(update);
+  }
 
   /** Run render work with this pass's provisional undo journal active. */
   run<T>(render: () => T): T {

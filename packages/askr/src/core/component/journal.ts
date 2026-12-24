@@ -4,16 +4,20 @@
  * roots never share entries or clear one another's undo work.
  */
 
+import type { Computation } from '../reactive/graph';
+
 type Undo = () => void;
 
 export interface RenderJournal {
   readonly entries: Undo[];
+  /** The computation whose standalone update this pass is, if it is one. */
+  readonly update?: Computation;
 }
 
 let activeJournal: RenderJournal | null = null;
 
-export function createRenderJournal(): RenderJournal {
-  return { entries: [] };
+export function createRenderJournal(update?: Computation): RenderJournal {
+  return { entries: [], update };
 }
 
 /** Run synchronous render work with `journal` as its undo destination. */
@@ -32,6 +36,10 @@ export function withRenderJournal<T>(
 
 export function recordUndo(undo: Undo, journal = activeJournal): void {
   journal?.entries.push(undo);
+}
+
+export function currentUpdate(): Computation | undefined {
+  return activeJournal?.update;
 }
 
 export function journalMark(journal: RenderJournal): number {

@@ -14,6 +14,7 @@ import {
   updateErrorOwner,
 } from '../component/errors';
 import { type ComponentInstance, setRenderHost } from '../component/instance';
+import type { Computation } from '../reactive/graph';
 import type { Owner } from '../reactive/owner';
 import { schedule, type Job } from '../reactive/scheduler';
 import {
@@ -38,8 +39,12 @@ import {
   type DynamicNode,
 } from './tree';
 
-function runPass(owner: Owner | null, render: (pass: Pass) => void): void {
-  const pass = new Pass();
+function runPass(
+  owner: Owner | null,
+  update: Computation,
+  render: (pass: Pass) => void
+): void {
+  const pass = new Pass(update);
   try {
     pass.run(() => render(pass));
   } catch (error) {
@@ -59,7 +64,7 @@ function rerenderInstance(instance: ComponentInstance): void {
   const node = instance.view as ComponentNode | null;
   if (!node || instance.disposed || !instance.mounted) return;
   if (!instance.computation.stale) return;
-  runPass(updateErrorOwner(instance), (pass) => {
+  runPass(updateErrorOwner(instance), instance.computation, (pass) => {
     // Bring sources up to date; a component whose derived inputs settled to
     // the same values does not run.
     const before = instance.renderCount;
@@ -145,7 +150,7 @@ function scheduleDynamic(node: DynamicNode): void {
 function rerenderDynamic(node: DynamicNode): void {
   const computation = node.computation;
   if (computation.disposed || !computation.stale) return;
-  runPass(node.instance.parent, (pass) => {
+  runPass(node.instance.parent, computation, (pass) => {
     const ctx = createRenderContext(
       pass,
       node.instance,
