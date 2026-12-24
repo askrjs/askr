@@ -470,7 +470,14 @@ test.each(['{Enter}', ' '])(
 
 test('should toggle a checkbox once for Space pressed before hydration', async () => {
   const observed: boolean[] = [];
-  const Page = () => <Toggle observed={observed} />;
+  const Page = () => (
+    <input
+      type="checkbox"
+      onChange={(event: Event) => {
+        observed.push((event.target as HTMLInputElement).checked);
+      }}
+    />
+  );
   const root = await duringIdle(Page, async (root) => {
     root.querySelector('input')!.focus();
     await userEvent.keyboard(' ');
