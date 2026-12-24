@@ -174,3 +174,36 @@ it("should convert the fields of a form posted to an action", async () => {
   });
   expect((await submit('{"count":"2","gift":true}', "application/json")).status).toBe(422);
 });
+
+it("should convert a form posted to an action whose input is a named component", async () => {
+  const api = createApi({ info: { title: "forms", version: "1" } });
+  const Count = api.schema("Count", schema.integer());
+  const descriptor = Object.freeze({
+    id: "order",
+    input: api.schema("Order", schema.object({ count: Count, gift: schema.boolean() })),
+    invalidates: Object.freeze([]),
+  });
+  const actions = defineServerActions(
+    { dependencies: {}, csrf: false },
+    handleAction(descriptor, (_context, input) => ({ result: input })),
+  );
+  const app = createServerApp({
+    fallback: async (context) => {
+      const execution = await actions.execute(context, { authorized: [descriptor] });
+      return execution?.kind === "response" ? execution.response : context.ok(execution);
+    },
+  });
+  const response = await app.fetch(
+    new Request("http://app.test/", {
+      method: "POST",
+      headers: {
+        accept: "application/vnd.askr.action+json;v=1",
+        "content-type": "application/x-www-form-urlencoded",
+        "x-askr-action": "order",
+      },
+      body: "count=2&gift=true",
+    }),
+  );
+
+  expect(await response.json()).toMatchObject({ result: { count: 2, gift: true } });
+});

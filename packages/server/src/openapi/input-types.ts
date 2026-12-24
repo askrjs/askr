@@ -12,6 +12,9 @@ type Components = ReadonlyMap<string, JsonSchema>;
 type Node = Readonly<Record<string, unknown>>;
 type Parsed = ReturnType<Schema["safeParse"]>;
 
+/** The components of the API that registered a named schema, for use where no API is at hand. */
+export const registeredComponents = new WeakMap<object, Components>();
+
 const componentPrefix = "#/components/schemas/";
 const integerText = /^-?(?:0|[1-9]\d*)$/;
 const numberText = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;

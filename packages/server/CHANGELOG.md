@@ -65,7 +65,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for API operations and for action forms. They were rejected with 422. Repeated
   fields fill declared arrays, and a single field or file becomes a one-item
   array. JSON bodies are unchanged. A schema that converts text itself still
-  receives the text first.
+  receives the text first. An action converts the fields of an input that is
+  itself a named component; a component used inside an action's input is not
+  converted.
 
 ## 0.8.0 - 2026-12-23
 

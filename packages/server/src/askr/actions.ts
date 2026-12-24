@@ -1,4 +1,4 @@
-import { parseSource } from "../openapi/input-types";
+import { parseSource, registeredComponents } from "../openapi/input-types";
 import { clientParseOptions } from "../client-issues";
 import type { ActionDescriptor } from "@askrjs/askr/actions";
 import type { ServerContext } from "../contracts";
@@ -205,7 +205,7 @@ export function defineServerActions<Dependencies>(
           ? (parseSource(
               declared,
               submission.values,
-              new Map(),
+              registeredComponents.get(declared) ?? new Map(),
               "form",
               undefined,
               clientParseOptions,
