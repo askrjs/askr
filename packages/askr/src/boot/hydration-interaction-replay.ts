@@ -5,6 +5,7 @@ const HYDRATION_INTERACTION_TYPES = [
   'dblclick',
   'pointerdown',
   'pointerup',
+  'pointercancel',
   'keydown',
   'keyup',
   'input',
@@ -166,7 +167,7 @@ function isTextInput(target: EventTarget): boolean {
   return isInputOf(target, TEXT_INPUT_TYPES);
 }
 
-/** A field that typing changes, one of which alone submits on Enter. */
+/** A field that typing changes. */
 function isTypedInput(target: EventTarget): boolean {
   return isTextInput(target) || isInputOf(target, DATE_INPUT_TYPES);
 }
@@ -227,7 +228,8 @@ function submitImplicitly(field: HTMLInputElement): void {
   if (button) button.click();
   else if (
     isTextInput(field) &&
-    Array.from(form.elements).filter(isTypedInput).length === 1
+    // Date and time fields do not block implicit submission.
+    Array.from(form.elements).filter(isTextInput).length === 1
   ) {
     form.requestSubmit();
   }
@@ -281,6 +283,15 @@ function createKeyDefaults(root: Element) {
       }
     },
   };
+}
+
+/**
+ * The control a press on a label stands for. Firefox does not forward a
+ * replayed click to it once the browser has seen the press itself.
+ */
+function labeledControl(target: EventTarget): HTMLElement | null {
+  const control = (target as Element).closest?.('label')?.control;
+  return control && !control.contains(target as Node) ? control : null;
 }
 
 /** Submit for real: a copy of the event would not send the form. */
@@ -451,12 +462,15 @@ export function beginHydrationInteractionReplay(
     if ((event as KeyboardEvent).key === 'Tab') return;
 
     const isKey = event instanceof KeyboardEvent;
+    const isPress = event.type === 'pointerdown' || event.type === 'pointerup';
+    const labeled = isPress ? labeledControl(target) : null;
+    // Typing may follow at once; the click itself is not heard until replay.
+    if (labeled && isTypedInput(labeled)) labeled.focus();
     // An activated boundary submits the original event itself.
     const keeps =
       keepsNativeDefault(event, target) ||
       // Canceling these would keep a click from focusing its target.
-      event.type === 'pointerdown' ||
-      event.type === 'pointerup' ||
+      (isPress && !labeled) ||
       (!hydratingRoot && event.type === 'submit');
     const canceled = isKey && !keeps && !event.defaultPrevented;
     if (!keeps) event.preventDefault();

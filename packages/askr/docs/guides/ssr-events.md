@@ -63,12 +63,18 @@ editable text and date inputs, textareas and `contenteditable` elements accept
 typing and deletion, including through an input method. Those key events other
 than Tab are still replayed, and a later handler cannot retroactively cancel
 what already happened. Pointer presses are not canceled either, so a click moves
-focus at once; the click itself is held and replayed.
+focus at once; the click itself is held and replayed. This also means that a
+`pointerdown` handler cannot keep focus where it is, by calling
+`preventDefault()`, for a press made during hydration. Presses on the text of a
+`<label>` are the exception: they are canceled, so that the replayed click still
+reaches its control, and a text or date control is focused at once. A native drag
+replays `pointercancel` after `pointerdown`.
 
 Enter and Space that would activate or submit are canceled while queued. After
 the key handlers have replayed, and unless one called `preventDefault()`, Askr
 does what the browser would have: it clicks the button or link or the form's
-default button, submits a form without one from its only text field, or toggles
+default button, submits a form without one from its only text field (date and
+time fields do not count), or toggles
 the checkbox or radio. Space acts when the key is released, so not if focus has
 moved away. A replay that throws is reported and the rest still run.
 

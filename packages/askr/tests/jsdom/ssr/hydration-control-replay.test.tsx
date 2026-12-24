@@ -49,6 +49,7 @@ describe('hydration control state replay', () => {
       'dblclick',
       'pointerdown',
       'pointerup',
+      'pointercancel',
       'keydown',
       'keyup',
       'input',
