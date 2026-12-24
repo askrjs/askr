@@ -35,6 +35,8 @@ async function start(page: () => JSXElement): Promise<HTMLDivElement> {
   return container;
 }
 
+// Each page starts with text: the margin of a first child would move the whole
+// page below the fold, and then nothing in it waits on its own.
 const BELOW = { marginTop: '300vh' };
 
 test('a click, a key and a submission reach content two boundaries deep', async () => {
@@ -42,6 +44,7 @@ test('a click, a key and a submission reach content two boundaries deep', async 
   const Modal = definePortal();
   const root = await start(() => (
     <main>
+      <p>top</p>
       <footer style={BELOW}>
         <Modal.render>
           <p>first</p>
@@ -80,6 +83,7 @@ test('a host in content written below the fold keeps typed text', async () => {
   const Slot = definePortal();
   const root = await start(() => (
     <main>
+      <p>top</p>
       <footer style={BELOW}>
         <Panel.render>
           <Slot />
@@ -108,6 +112,7 @@ test('writers above and below the fold stay in source order', async () => {
   const Toasts = definePortal();
   const root = await start(() => (
     <main>
+      <p>top</p>
       <Other.render>{null}</Other.render>
       <Toasts.render>
         <input id="a" />
