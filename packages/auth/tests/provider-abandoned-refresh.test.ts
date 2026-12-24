@@ -13,6 +13,9 @@ afterEach(closePresetFixtures);
 const resource = "https://api.example.test";
 const wanted = { resource, scopes: ["read:records"] };
 
+/** Time for a revocation that should not happen to reach the provider. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
+
 async function signedIn() {
   const fixture = await presetFixture(
     createAuth0Provider({
@@ -42,7 +45,8 @@ async function signedIn() {
 describe("logout while a refresh is in progress", () => {
   for (const revoke of [true, false]) {
     for (const processes of ["one process", "two processes"]) {
-      it(`should revoke the replacement refresh token in ${processes} when revoke is ${revoke}`, async () => {
+      const outcome = revoke ? "revoke" : "drop";
+      it(`should ${outcome} the replacement refresh token after a logout in ${processes}`, async () => {
         const { fixture, cookie, renew } = await signedIn();
         const release = fixture.holdRefresh();
         const renewal = renew().catch((error: unknown) => error);
@@ -52,12 +56,16 @@ describe("logout while a refresh is in progress", () => {
         expect(response.status).toBe(204);
         release();
         expect(await renewal).toBeInstanceOf(Error);
-        await vi.waitFor(() => expect(fixture.revoked()).toContain("ROTATED_1"));
+        if (revoke) await vi.waitFor(() => expect(fixture.revoked()).toContain("ROTATED_1"));
+        else {
+          await settle();
+          expect(fixture.revoked()).toEqual([]);
+        }
       });
     }
   }
 
-  it("should revoke the replacement refresh token when the session expires", async () => {
+  it("should drop the replacement refresh token when the session expires", async () => {
     const { fixture, renew } = await signedIn();
     const release = fixture.holdRefresh();
     const renewal = renew().catch((error: unknown) => error);
@@ -65,7 +73,8 @@ describe("logout while a refresh is in progress", () => {
     fixture.advance(28_800_000);
     release();
     expect(await renewal).toBeInstanceOf(Error);
-    await vi.waitFor(() => expect(fixture.revoked()).toEqual(["ROTATED_1"]));
+    await settle();
+    expect(fixture.revoked()).toEqual([]);
   });
 
   it("should answer without waiting for a revocation that hangs", async () => {
@@ -73,11 +82,11 @@ describe("logout while a refresh is in progress", () => {
     const release = fixture.holdRefresh();
     const renewal = renew().catch((error: unknown) => error);
     await vi.waitFor(() => expect(fixture.refreshes).toBe(1));
-    await fixture.sibling().logout(fixture.appRequest(cookie));
+    await fixture.sibling().logout(fixture.appRequest(cookie), { revoke: true });
     fixture.holdRevocation();
     release();
     expect(await renewal).toMatchObject({ code: "interaction-required", reason: "login" });
-    await vi.waitFor(() => expect(fixture.revoked()).toEqual(["ROTATED_1"]));
+    await vi.waitFor(() => expect(fixture.revoked()).toEqual(["REFRESH_1", "ROTATED_1"]));
   });
 
   it("should report the lost session when the revocation fails", async () => {
@@ -85,11 +94,11 @@ describe("logout while a refresh is in progress", () => {
     const release = fixture.holdRefresh();
     const renewal = renew().catch((error: unknown) => error);
     await vi.waitFor(() => expect(fixture.refreshes).toBe(1));
-    await fixture.sibling().logout(fixture.appRequest(cookie));
+    await fixture.sibling().logout(fixture.appRequest(cookie), { revoke: true });
     fixture.setRevocationStatus(503);
     release();
     expect(await renewal).toMatchObject({ code: "interaction-required", reason: "login" });
-    await vi.waitFor(() => expect(fixture.revoked()).toEqual(["ROTATED_1"]));
+    await vi.waitFor(() => expect(fixture.revoked()).toEqual(["REFRESH_1", "ROTATED_1"]));
   });
 
   it("should revoke nothing when the refresh completes", async () => {

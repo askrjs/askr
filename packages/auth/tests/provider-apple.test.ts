@@ -623,7 +623,7 @@ describe("Apple server preset", () => {
       try {
         await boundedObservation(() => hold.entered);
         const other = processes === "one process" ? f.engine : f.sibling();
-        await other.logout(f.appRequest(signed.cookie));
+        await other.logout(f.appRequest(signed.cookie), { revoke: true });
       } finally {
         hold.release();
       }

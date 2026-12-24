@@ -344,11 +344,12 @@ always remains available. A remote failure never reverses completed retirement. 
 same-origin path allow-list (default `/`); no arbitrary absolute callback or
 returnTo is sent upstream. Local retirement survives upstream revocation failure.
 
-A refresh can be in flight, in this process or another, while the session is signed out or expires.
-Where the provider supports revocation and the answer carries a new refresh token, that token is
-revoked instead of being stored, whether or not the logout asked for `revoke`. This runs after the
-caller has its answer and its failure is not reported. A request still open in the signing-out
-process is given ten seconds to answer. A session replaced by a new sign-in is left alone, and
+A refresh can be in flight, in this process or another, while the session is signed out. A logout
+with `revoke: true` marks the retired record, and a new refresh token that arrives afterwards is
+revoked instead of being stored. Without `revoke`, and when a session expires, the new token is
+dropped: at some providers revoking one token ends every grant of the user, including a newer
+sign-in and other devices. Revocation runs after the caller has its answer and its failure is not
+reported. A request still open in the signing-out process is given ten seconds to answer, and
 closing the engine or ending the process drops the revocation.
 
 ## Provider capability matrix and honest support status

@@ -33,6 +33,8 @@ import type {
 const sessionCookie = "__Host-askr-session";
 /** How long a refresh may still answer after its session has ended, and a revocation may take. */
 const abandonedRefreshMs = 10_000;
+/** The value of a session record retired by a logout that asked for revocation. */
+const retiredForRevocation = "revoke";
 const callbackParameters: ReadonlySet<string> = new Set([
   "state",
   "code",
@@ -411,13 +413,18 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
       throw new ProviderSessionError("invalid-transaction");
     return { authority: { record: next, value }, issuance };
   }
-  async function consume(id: string, item: ProviderSessionRecord, signal: AbortSignal) {
+  async function consume(
+    id: string,
+    item: ProviderSessionRecord,
+    signal: AbortSignal,
+    value: string | null = null,
+  ) {
     return stored(
       () =>
         store.compareAndSwap(
           id,
           item.revision,
-          { revision: item.revision + 1, expiresAt: item.expiresAt, retired: true, value: null },
+          { revision: item.revision + 1, expiresAt: item.expiresAt, retired: true, value },
           { signal },
         ),
       signal,
@@ -688,7 +695,9 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
   }
   /**
    * Revokes a replacement refresh token that could not be stored because its session was signed
-   * out or has expired. Runs on its own: the caller's answer neither waits for it nor depends on it.
+   * out with `revoke: true`. Otherwise the token is dropped: revoking it ends, at some providers,
+   * every grant of the user. Runs on its own: the caller's answer neither waits for it nor
+   * depends on it.
    */
   function revokeAbandoned(
     provider: ProviderDefinition,
@@ -700,9 +709,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
     if (!provider.capabilities.revocation || issued === undefined || issued === spent) return;
     void (async () => {
       const signal = composed(AbortSignal.timeout(abandonedRefreshMs));
-      // A later sign-in replaces the session under the same id. Some providers revoke every
-      // token of the user with any one of them, which would end that sign-in too.
-      if (await loadAuthority(authorityId, signal)) return;
+      if ((await record(authorityId, signal))?.value !== retiredForRevocation) return;
       const transport = providerTransport(fetcher, signal, async () => {});
       await revokeToken(provider, transport, endpoint!, issued, "refresh_token", signal);
     })().catch(() => undefined);
@@ -1634,7 +1641,8 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                 async () => {
                   const current = await loadAuthority(original.value.id, signal);
                   if (!current || current.value.epoch !== original.value.epoch) return null;
-                  if (!(await consume(current.value.id, current.record, signal)))
+                  const reason = logoutOptions.revoke ? retiredForRevocation : null;
+                  if (!(await consume(current.value.id, current.record, signal, reason)))
                     throw new ProviderSessionError("invalid-transaction");
                   const owner = {
                     id: current.value.id,
