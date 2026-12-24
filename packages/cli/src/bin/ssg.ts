@@ -393,7 +393,7 @@ export async function runSsgCli(
           )
         : undefined;
     if (result.failed === 0 && config.sitemap === false) {
-      await removeGeneratedSitemap(generationOutputDir);
+      await removeGeneratedSitemap(generationOutputDir, config.siteUrl);
     }
     const reportPath =
       result.failed === 0 && config.outputReport !== false
