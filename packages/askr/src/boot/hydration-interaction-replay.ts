@@ -1,4 +1,4 @@
-import { awaitsWriter } from '../core/dom/nodes';
+import { awaitsWriter, heldContainers } from '../core/dom/nodes';
 import { clarifyRenderOverflow } from '../common/render-depth';
 import { heldContent } from '../common/portal';
 import { focusedElement, restoreFocus } from '../core/dom/hydration';
@@ -125,6 +125,65 @@ function restoreControlState(interaction: QueuedHydrationInteraction): void {
   ) {
     target.value = controlState.value;
   }
+}
+
+interface Caret {
+  value: string;
+  start: number;
+  end: number;
+  direction: 'forward' | 'backward' | 'none';
+}
+
+/**
+ * Where the user has the caret in the text fields interacted with. Hydration
+ * and replay write their values, which moves it to the end.
+ */
+function createCaretKeeper() {
+  const carets = new Map<HTMLInputElement | HTMLTextAreaElement, Caret>();
+
+  function put(): void {
+    for (const [field, caret] of carets) {
+      // Selecting in a field without focus focuses it in some browsers.
+      if ((field.getRootNode() as Document).activeElement !== field) continue;
+      const { value } = field;
+      // Writing a value leaves the caret at its end. Elsewhere, a handler
+      // has put it there.
+      if (field.selectionStart !== value.length) continue;
+      // Where a handler changed the value, keep what stood after the caret.
+      const at = (position: number) => {
+        const rest = caret.value.slice(position);
+        return value.endsWith(rest)
+          ? value.length - rest.length
+          : Math.min(position, value.length);
+      };
+      field.setSelectionRange(at(caret.start), at(caret.end), caret.direction);
+    }
+    carets.clear();
+  }
+
+  return {
+    note(target: EventTarget): void {
+      if (
+        !(target instanceof HTMLTextAreaElement) &&
+        !(target instanceof HTMLInputElement)
+      ) {
+        return;
+      }
+      const { value, selectionStart, selectionEnd } = target;
+      // `email`, `number` and the like have no selection to read.
+      if (selectionStart === null) return;
+      carets.set(target, {
+        value,
+        start: selectionStart,
+        end: selectionEnd!,
+        direction: target.selectionDirection ?? 'none',
+      });
+    },
+    /** Once the updates that the replayed handlers asked for are written. */
+    restore(): void {
+      if (carets.size) queueMicrotask(put);
+    },
+  };
 }
 
 /** Keys whose default moves the caret or the view, or dismisses. */
@@ -340,6 +399,7 @@ export function beginHydrationInteractionReplay(
   let hadDeferredBoundaries = false;
   let onDeferredBoundariesDrained: (() => void) | undefined;
   const keyDefaults = createKeyDefaults(root);
+  const carets = createCaretKeeper();
 
   function isPermanentlySkipped(target: EventTarget): boolean {
     const element =
@@ -360,7 +420,10 @@ export function beginHydrationInteractionReplay(
     });
   }
 
-  function findDeferredBoundary(target: EventTarget): Element | undefined {
+  function findDeferredBoundary(
+    target: EventTarget,
+    failed?: ReadonlySet<Element>
+  ): Element | undefined {
     if (!(target instanceof Node)) {
       return undefined;
     }
@@ -369,13 +432,17 @@ export function beginHydrationInteractionReplay(
         boundary.hasAttribute('data-skip-hydrate') &&
         boundary.contains(target)
       ) {
-        return boundary;
+        return failed?.has(boundary) ? undefined : boundary;
       }
     }
     // Portal content kept for a writer in a boundary wakes that boundary.
     for (let node: Node | null = target; node; node = node.parentNode) {
       const anchor = heldContent.get(node);
-      if (anchor) return findDeferredBoundary(anchor);
+      if (anchor) return findDeferredBoundary(anchor, failed);
+      // Unnamed content: the boundaries are asked in turn for its writer.
+      if (anchor === null) {
+        return boundariesAwaitingWriter().find((next) => !failed?.has(next));
+      }
     }
     return undefined;
   }
@@ -410,60 +477,111 @@ export function beginHydrationInteractionReplay(
     }
   }
 
+  /** The boundaries a portal host may learn who wrote its content from. */
+  function boundariesAwaitingWriter(): Element[] {
+    return [...deferredBoundaries]
+      .filter((boundary) => awaitsWriter(root, boundary))
+      .sort((a, b) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+      );
+  }
+
+  /**
+   * Nobody asked for `boundary` to be activated: it is not on screen, and the
+   * user has not used it. Returns how to undo a `focus()` that its mounting
+   * made, which also scrolled the page there.
+   */
+  function holdPlace(boundary: Element): () => void {
+    const focused = focusedElement(root);
+    const scrolled: Array<[Element, number, number]> = [];
+    // Its writer's content may show elsewhere, in a host that scrolls.
+    for (const from of [boundary.parentElement, ...heldContainers(root)]) {
+      for (let el = from; el; el = el.parentElement) {
+        scrolled.push([el, el.scrollLeft, el.scrollTop]);
+      }
+    }
+    return () => {
+      const taken = focusedElement(root) as HTMLElement | null;
+      if (!taken || taken === focused) return;
+      taken.blur();
+      restoreFocus(focused);
+      for (const [el, left, top] of scrolled) {
+        if (el.scrollLeft === left && el.scrollTop === top) continue;
+        el.scrollTo({ left, top, behavior: 'instant' });
+      }
+    };
+  }
+
   /**
    * Activate, in document order, what a portal host needs to learn who wrote
-   * its content. A failure leaves the rest waiting.
+   * its content. One that fails stays dormant and the next is asked.
    */
   function activateForWriters(): void {
-    const ordered = [...deferredBoundaries].sort((a, b) =>
-      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-    );
-    for (const boundary of ordered) {
+    for (const boundary of boundariesAwaitingWriter()) {
       if (aborted) return;
+      // An activation before this one may have brought the writer.
       if (!awaitsWriter(root, boundary)) continue;
+      const unfocus = holdPlace(boundary);
       try {
         if (activateBoundary(boundary)) deferredBoundaries.delete(boundary);
       } catch (error) {
         reportUncaughtError(clarifyRenderOverflow(error));
-        break;
       }
+      unfocus();
     }
     notifyIfDeferredBoundariesDrained();
   }
 
-  /** `immediate`: the original event is still being dispatched. */
+  /**
+   * `immediate`: the original event is still being dispatched. False when no
+   * boundary could be activated for it, so the browser's default is to stay.
+   */
   function replayInteraction(
     interaction: QueuedHydrationInteraction,
     immediate = false
-  ): void {
+  ): boolean {
     if (
       aborted ||
       !(interaction.target instanceof Node) ||
       !root.contains(interaction.target)
     ) {
-      return;
+      return true;
     }
 
-    const boundary = findDeferredBoundary(interaction.target);
-    if (boundary) {
+    const failed = new Set<Element>();
+    // Unnamed portal content may take several boundaries to find its writer.
+    for (
+      let boundary = findDeferredBoundary(interaction.target);
+      boundary;
+      boundary = findDeferredBoundary(interaction.target, failed)
+    ) {
       // Activation can move streamed portal content, which drops its focus.
       const focused = focusedElement(root);
       try {
         if (!activateBoundary(boundary)) {
-          return;
+          return true;
         }
       } catch {
-        return;
+        failed.add(boundary);
+        continue;
       }
       restoreFocus(focused);
       deferredBoundaries.delete(boundary);
       notifyIfDeferredBoundariesDrained();
     }
 
+    // The original event goes on to the browser. A queued one is dispatched
+    // below to content without handlers, which does the same. An edit there
+    // has nobody to hear it.
+    if (failed.size && findDeferredBoundary(interaction.target)) {
+      if (immediate) return false;
+      if (interaction.controlState) return true;
+    }
+
     // Activating a boundary may replace or retire the original control.
     if (aborted || !root.contains(interaction.target)) {
       releaseIfFinished();
-      return;
+      return true;
     }
 
     replaying = true;
@@ -481,6 +599,7 @@ export function beginHydrationInteractionReplay(
       replaying = false;
     }
     releaseIfFinished();
+    return true;
   }
 
   function captureInteraction(event: Event): void {
@@ -497,6 +616,7 @@ export function beginHydrationInteractionReplay(
     if (!hydratingRoot && !boundary) {
       return;
     }
+    carets.note(target);
     // Focus moves at once; a replayed Tab would move it a second time.
     if ((event as KeyboardEvent).key === 'Tab') return;
 
@@ -517,7 +637,8 @@ export function beginHydrationInteractionReplay(
       (isPress && !labeled) ||
       (!hydratingRoot && event.type === 'submit');
     const canceled = isKey && !keeps && !event.defaultPrevented;
-    if (!keeps) event.preventDefault();
+    // With the root hydrated, this waits to see whether a boundary answers.
+    if (!keeps && hydratingRoot) event.preventDefault();
     event.stopImmediatePropagation();
     const interaction = {
       target,
@@ -530,9 +651,12 @@ export function beginHydrationInteractionReplay(
       queued.push(interaction);
       return;
     }
-    replayInteraction(interaction, true);
+    const answered = replayInteraction(interaction, true);
+    carets.restore();
     // An immediately activated boundary can still cancel the native edit.
-    if (interaction.event.defaultPrevented) event.preventDefault();
+    if (interaction.event.defaultPrevented || (answered && !keeps)) {
+      event.preventDefault();
+    }
   }
 
   const installedTypes: string[] = [];
@@ -573,6 +697,7 @@ export function beginHydrationInteractionReplay(
       for (const interaction of pending) {
         replayInteraction(interaction);
       }
+      carets.restore();
       releaseIfFinished();
     },
     abort() {

@@ -244,11 +244,7 @@ export function renderAttrsDirect(
     if (value === true) {
       sink.write(' ');
       sink.write(attrName);
-      // A custom element is given `hidden` as a property, which renders bare.
-      const booleanValue =
-        customElement && attrName === 'hidden'
-          ? ''
-          : booleanAttributeValue(attrName);
+      const booleanValue = booleanAttributeValue(attrName);
       if (booleanValue) {
         sink.write('="');
         sink.write(booleanValue);

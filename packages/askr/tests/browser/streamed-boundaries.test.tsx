@@ -345,13 +345,19 @@ function shapes(doc: Document): Record<string, string> {
   return Object.fromEntries(
     Object.keys(SHAPES).map((name) => {
       const copy = doc.getElementById(name)!.cloneNode(true) as Element;
-      const walker = copy.ownerDocument.createTreeWalker(
+      const trees: Node[] = [
         copy,
-        NodeFilter.SHOW_COMMENT
-      );
-      const comments: Comment[] = [];
-      while (walker.nextNode()) comments.push(walker.currentNode as Comment);
-      for (const comment of comments) comment.remove();
+        ...Array.from(copy.querySelectorAll('template'), (t) => t.content),
+      ];
+      for (const tree of trees) {
+        const walker = tree.ownerDocument!.createTreeWalker(
+          tree,
+          NodeFilter.SHOW_COMMENT
+        );
+        const comments: Comment[] = [];
+        while (walker.nextNode()) comments.push(walker.currentNode as Comment);
+        for (const comment of comments) comment.remove();
+      }
       return [name, copy.innerHTML];
     })
   );

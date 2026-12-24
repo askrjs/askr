@@ -51,37 +51,38 @@ function normalizeStyleDeclarations(style: CSSStyleDeclaration): string {
 function normalizeHydrationHtml(html: string): string {
   const template = document.createElement('template');
   template.innerHTML = html;
+  normalizeHydrationTree(template.content);
+  return template.innerHTML;
+}
+
+/** A template's content is a tree of its own, which no query enters. */
+function normalizeHydrationTree(tree: DocumentFragment): void {
+  for (const nested of tree.querySelectorAll('template')) {
+    normalizeHydrationTree(nested.content);
+  }
   for (const carrier of Array.from(
-    template.content.querySelectorAll(
+    tree.querySelectorAll(
       `script[${SSR_RENDER_DATA_ATTR}],${SSR_STYLE_REGISTRY_SELECTOR}`
     )
   )) {
     carrier.remove();
   }
   for (const name of RENDERER_BOOKKEEPING_ATTRS) {
-    for (const element of Array.from(
-      template.content.querySelectorAll(`[${name}]`)
-    )) {
+    for (const element of Array.from(tree.querySelectorAll(`[${name}]`))) {
       element.removeAttribute(name);
     }
   }
-  for (const element of Array.from(
-    template.content.querySelectorAll('[style]')
-  )) {
+  for (const element of Array.from(tree.querySelectorAll('[style]'))) {
     const style = (element as HTMLElement | SVGElement).style;
     if (!style) continue;
     const cssText = normalizeStyleDeclarations(style);
     if (cssText) element.setAttribute('style', cssText);
     else element.removeAttribute('style');
   }
-  const comments = document.createTreeWalker(
-    template.content,
-    NodeFilter.SHOW_COMMENT
-  );
+  const comments = document.createTreeWalker(tree, NodeFilter.SHOW_COMMENT);
   const found: Node[] = [];
   while (comments.nextNode()) found.push(comments.currentNode);
   for (const comment of found) comment.parentNode?.removeChild(comment);
-  return template.innerHTML;
 }
 
 /**

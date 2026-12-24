@@ -381,7 +381,11 @@ On a custom element, a boolean, number or function value is assigned to the
 property when the element has one by that name at write time (`name in el`, so
 an upgraded element gets a typed value) and is written as an attribute
 otherwise, for example before the element is defined. Strings always stay
-attributes. `prop:` and `attr:` are explicit overrides, and a function given
+attributes. So do the global attributes every element has a property for, such
+as `draggable`, `spellcheck`, `translate`, `popover`, `hidden` and `title`,
+unless the element's class defines the property itself: the server writes the
+attribute, and the built-in property would write something else. `prop:` and
+`attr:` are explicit overrides, and a function given
 `prop:` on a custom element is assigned as-is (a formatter, a callback), not
 called as a reactive binding. On a built-in element `prop:name={() => ...}`
 remains a binding.
@@ -527,9 +531,14 @@ such as `tbody tr` apply to them late. Write the `tbody` yourself to have them
 apply from the start.
 
 Moving such rows blurs a focused field in them, so the response puts its focus
-and selection back; `blur` and `focus` listeners run. Hydration replaces rows
-written directly in a `<table>`, on a settled page too, and the replaced field
-loses focus and typed text. A `tbody` you write avoids both.
+and selection back; `blur` and `focus` listeners run. Hydration moves rows
+written directly in a `<table>` too, on a settled page as well: it keeps each
+server row and puts it where a client render does, so selectors such as
+`tbody tr` stop applying. Typed text, focus and selection stay, though a browser
+without `moveBefore` may run `blur` and `focus` listeners. Custom elements in
+moved rows run `disconnectedCallback` and `connectedCallback`, also where the
+rows move with `moveBefore`. A `tbody` you write
+avoids all of this.
 
 In a `<table>`, give one kind of child from each value: rows, sections
 (`thead`, `tbody`, `tfoot`) or columns (`col`, `colgroup`). The content is
@@ -568,9 +577,10 @@ written: use a row in a `tbody`, a cell in a `tr` and an option in a `select`.
 The browser moves a bare string such as `pending="Loading"` out of a table,
 where no patch can remove it. Do not put a `Resolve` inside `textarea`, `title`
 or another element that holds only text: no patch can reach it there, so the
-server writes only its `pending` content. The same holds for a `Resolve` inside a
-`<template>`, whose content is not part of the document: it keeps its `pending`
-content.
+server writes only its `pending` content. A `Resolve` inside a `<template>`
+receives its content like any other, except in a `<template shadowrootmode>`:
+the browser makes it a shadow root, which no patch reaches, so it keeps its
+`pending` content.
 
 If `children` throws for a settled value after the shell was sent, the server
 logs the error and renders that boundary's `rejected` state, then finishes the
@@ -974,18 +984,21 @@ that only the server or only the client renders does not move the others.
 While a streamed boundary is pending, the server marks where each writer's
 content starts, so each writer adopts its own part. Default-portal content that
 a boundary wrote after the host rendered is streamed where the writer stands,
-and each `<Portal>` adopts its own, wherever that is in the root. If the
-client's `<Portal>` writers differ from the server's, all of the streamed
-content is built anew, without a mismatch report. A writer that only the client
-has, standing exactly where one only the server has stood, takes its content.
-Named portals and `DefaultPortal.render()` have no such streamed content, so
-their writers under `Resolve` cannot be told apart from each other: if the
-server rendered some at the host between two other writers, and the client has
-another number of them there, all of those are built anew, without a report, and
-their typed text is lost. If the client has more writers outside `Resolve` than
-the server rendered, the host builds all of its content anew and reports the
-server's. `verifyMarkup` still compares the page with a server render of the
-client's state.
+and each `<Portal>` adopts its own, wherever that is in the root.
+
+Writers have no names that the server and the browser share, so render the same
+writers on both. Where hydration sees that they differ in number or order, it
+builds the content anew and typed text is lost: streamed content without a
+mismatch report, and at a host outside `Resolve` with one that names the
+server's. It does not see every difference. As many other writers in the same
+places take the server's content, and so can a writer when another one is in an
+element or a deferred boundary that only one side renders, or when it is a
+portal's only writer: a field may then show text typed into another's.
+Named portals and `DefaultPortal.render()` under `Resolve` have no
+streamed content of their own: if the server rendered some at the host between
+two other writers, and the client has another number of them there, all of those
+are built anew, without a report. `verifyMarkup` still compares the page with a
+server render of the client's state.
 
 After a fully hydrated render, server portal content is removed if the client
 has no writer; `verifyMarkup` reports that difference. Content remains visible
@@ -1001,7 +1014,17 @@ way.
 No comment names the only writer of a `definePortal()` portal, so it does not
 wait. Once the root has hydrated, the boundaries that `deferBelowFold` marked are
 activated in document order until it has written. If none writes, the content is
-removed and reported.
+removed and reported. One that fails to activate stays dormant and the next is
+activated; an interaction with the content tries again. A `focus()` made while
+such a boundary mounts, from a ref or a task, also in its portal content, is
+undone, and so is the scroll it caused, since nothing of the boundary was asked
+for. One made later, from a microtask, a timer or a promise, is not.
+
+A boundary that fails to activate has no handlers, and neither has portal content
+waiting for it. A click, key press or submit there that no boundary can be
+activated for does what the browser does without script: a link is followed, and
+a form is submitted with its submitter. Give a form that must work then an
+`action` and a `method`.
 
 Elements named by `skipSelectors` are never activated. Portal content that a
 writer in such an element may have written stays visible, but does not respond.

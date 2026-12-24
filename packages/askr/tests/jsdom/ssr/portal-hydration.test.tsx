@@ -11,6 +11,7 @@ import {
   expect,
   it,
   vi,
+  onTestFinished,
 } from 'vite-plus/test';
 import { JSDOM } from 'jsdom';
 import { ErrorBoundary } from '../../../src/components';
@@ -57,6 +58,14 @@ beforeEach(() => {
 });
 
 afterEach(() => cleanup());
+
+/** Collect the errors that askr reports as uncaught during this test. */
+function collectReports(): string[] {
+  const reports: string[] = [];
+  vi.stubGlobal('reportError', (error: Error) => reports.push(error.message));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  return reports;
+}
 
 function forgetExecutionModel(): void {
   delete (globalThis as Record<symbol, unknown>)[
@@ -1484,8 +1493,13 @@ describe('writers beside one that a streamed boundary still has to run', () => {
       Element.prototype.getBoundingClientRect = rect;
     });
 
-    async function hydrateBelow(Page: () => unknown, skipSelectors?: string[]) {
+    async function hydrateBelow(
+      Page: () => unknown,
+      skipSelectors?: string[],
+      typed?: () => void
+    ) {
       container.innerHTML = renderToStringSync(Page as never);
+      typed?.();
       client = true;
       Element.prototype.getBoundingClientRect = function () {
         return {
@@ -1553,6 +1567,213 @@ describe('writers beside one that a streamed boundary still has to run', () => {
         expect(container.querySelector('#s')).toBe(input);
         expect(input.value).toBe('typed');
         expect(mismatches).toEqual([]);
+      }
+    );
+
+    it.each([
+      ['in one boundary', false],
+      ['in boundaries of their own', true],
+    ])(
+      'should move no text to a writer the server did not have, %s',
+      async (_name, apart) => {
+        const Form = ({ id }: { id: string }) => (
+          <Only.render>
+            <input id={id} />
+          </Only.render>
+        );
+        const Page = () => (
+          <main>
+            <Only />
+            {apart ? (
+              <>
+                {client ? (
+                  <footer class="below">
+                    <Form id="a" />
+                  </footer>
+                ) : null}
+                <footer class="below">
+                  <Form id="b" />
+                </footer>
+              </>
+            ) : (
+              <footer class="below">
+                {client ? <Form id="a" /> : null}
+                <Form id="b" />
+              </footer>
+            )}
+          </main>
+        );
+        await hydrateBelow(Page, undefined, () => {
+          container.querySelector<HTMLInputElement>('#b')!.value = 'typed b';
+        });
+
+        reveal();
+
+        for (const input of container.querySelectorAll('input'))
+          expect(['', `typed ${input.id}`], input.id).toContain(input.value);
+        expect(container.querySelectorAll('input')).toHaveLength(2);
+      }
+    );
+
+    it.each(['click', 'submit'])(
+      'should activate its writer again on a %s after that failed',
+      async (type) => {
+        let fails = false;
+        let submits = 0;
+        const Fragile = () => {
+          if (client && fails) throw new Error('not yet');
+          return <p>ready</p>;
+        };
+        const Page = () => (
+          <main>
+            <Only />
+            <footer class="below">
+              <Fragile />
+              <Only.render>
+                <form
+                  onSubmit={(event: Event) => {
+                    event.preventDefault();
+                    submits++;
+                  }}
+                >
+                  {field()}
+                </form>
+              </Only.render>
+            </footer>
+          </main>
+        );
+        const reports = collectReports();
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        fails = true;
+        await hydrateBelow(Page);
+        const input = container.querySelector<HTMLInputElement>('#s')!;
+        input.value = 'typed';
+        fails = false;
+
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        (type === 'click' ? button() : input.form!).dispatchEvent(event);
+        flushScheduler();
+
+        expect(type === 'click' ? clicks : submits).toBe(1);
+        expect(container.querySelector('#s')).toBe(input);
+        expect(input.value).toBe('typed');
+        expect(reports).toEqual(['not yet']);
+        errors.mockRestore();
+      }
+    );
+
+    it('should reach its writer past a boundary that fails to activate', async () => {
+      let fails = false;
+      const Fragile = () => {
+        if (client && fails) throw new Error('broken');
+        return <p>ready</p>;
+      };
+      const Page = () => (
+        <main>
+          <Only />
+          <footer class="below">
+            <Fragile />
+          </footer>
+          <footer class="below">
+            <Only.render>{field()}</Only.render>
+          </footer>
+        </main>
+      );
+      const reports = collectReports();
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      fails = true;
+      await hydrateBelow(Page);
+
+      button().click();
+      flushScheduler();
+
+      expect(clicks).toBe(1);
+      expect(reports).toEqual(['broken']);
+      errors.mockRestore();
+    });
+
+    const Broken = () => {
+      if (client) throw new Error('broken');
+      return <p>ready</p>;
+    };
+
+    it('should try the next boundary again after one that fails', async () => {
+      let fails = false;
+      const Late = () => {
+        if (client && fails) throw new Error('not yet');
+        return <p>ready</p>;
+      };
+      const Page = () => (
+        <main>
+          <Only />
+          <footer class="below">
+            <Broken />
+          </footer>
+          <footer class="below">
+            <Late />
+            <Only.render>{field()}</Only.render>
+          </footer>
+        </main>
+      );
+      const reports = collectReports();
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      fails = true;
+      await hydrateBelow(Page);
+      fails = false;
+
+      button().click();
+      flushScheduler();
+
+      expect(clicks).toBe(1);
+      expect(reports).toEqual(['broken', 'not yet']);
+      errors.mockRestore();
+    });
+
+    it.each(['a link', 'a submit button'])(
+      'should leave %s to the browser when its writer cannot be activated',
+      async (kind) => {
+        const Page = () => (
+          <main>
+            <Only />
+            <footer class="below">
+              <Broken />
+              <Only.render>
+                <form action="/send">
+                  <a id="link" href="#there">
+                    there
+                  </a>
+                  <button id="send">send</button>
+                </form>
+              </Only.render>
+            </footer>
+          </main>
+        );
+        const reports = collectReports();
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await hydrateBelow(Page);
+        let sent: SubmitEvent | undefined;
+        // Heard before the root hears it. jsdom then sends nothing anywhere.
+        const onSubmit = (event: Event) => {
+          sent = event as SubmitEvent;
+        };
+        window.addEventListener('submit', onSubmit, true);
+        const target = container.querySelector<HTMLElement>(
+          kind === 'a link' ? '#link' : '#send'
+        )!;
+        const click = new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+        });
+
+        if (kind === 'a link') expect(target.dispatchEvent(click)).toBe(true);
+        else {
+          target.click();
+          expect(sent?.submitter).toBe(target);
+          expect(sent?.defaultPrevented).toBe(false);
+        }
+        window.removeEventListener('submit', onSubmit, true);
+        expect(reports).toEqual(['broken']);
+        errors.mockRestore();
       }
     );
 
@@ -2222,4 +2443,219 @@ describe('content that a streamed boundary writes into a portal', () => {
       expect(mismatches).toEqual([]);
     }
   );
+});
+
+describe('writers that differ between the server and the browser', () => {
+  const Named = definePortal();
+
+  async function served(
+    page: (server: boolean, data: unknown) => unknown,
+    streamed: boolean
+  ) {
+    let release!: () => void;
+    const data = defer(
+      new Promise<string>((resolve) => {
+        release = () => resolve('late');
+      })
+    );
+    const registry = createRouteRegistry(() => {
+      route('/', () => page(true, data) as never);
+    });
+    const result = await renderRouteRequest({ url: '/', registry });
+    if (result.kind !== 'render') throw new Error('render');
+    release();
+    const html = streamed
+      ? await new Response(result.stream).text()
+      : (result as { html: string }).html;
+    const { document: parsed } = new JSDOM(`<div id="root">${html}</div>`, {
+      runScripts: 'dangerously',
+    }).window;
+    container.innerHTML = parsed.getElementById('root')!.innerHTML;
+    const value = reviveDeferredValue('fulfilled', 'late', undefined);
+    return () => page(false, value);
+  }
+
+  const form = (kind: string, id: string) =>
+    kind === 'named' ? (
+      <Named.render>
+        <input id={id} />
+      </Named.render>
+    ) : (
+      <Portal>
+        <input id={id} />
+      </Portal>
+    );
+  const host = (kind: string) => (kind === 'named' ? <Named /> : null);
+  const typeEvery = () => {
+    for (const input of container.querySelectorAll('input'))
+      input.value = `typed ${input.id}`;
+  };
+  /** A field may lose its text, but never shows another field's. */
+  const expectNothingMoved = () => {
+    for (const input of container.querySelectorAll('input'))
+      expect(['', `typed ${input.id}`], input.id).toContain(input.value);
+  };
+
+  const between: Record<string, (id: string) => unknown> = {
+    'a heading': (id) => <h3>{id}</h3>,
+    'a rule': () => <hr />,
+    text: () => 'and ',
+    nothing: () => null,
+  };
+
+  async function change(
+    kind: string,
+    separator: string,
+    server: string[],
+    browser: string[],
+    streamed: boolean
+  ) {
+    const client = await served(
+      (onServer, data) => (
+        <main>
+          <div>
+            {(onServer ? server : browser).map((id) => [
+              between[separator]!(id),
+              form(kind, id),
+            ])}
+          </div>
+          {streamed ? (
+            <Resolve value={data as never} pending={<p>wait</p>}>
+              {() => <p>late</p>}
+            </Resolve>
+          ) : null}
+          {host(kind)}
+        </main>
+      ),
+      streamed
+    );
+    typeEvery();
+
+    await hydrate(client);
+
+    expectNothingMoved();
+    expect(
+      Array.from(container.querySelectorAll('input'), (input) => input.id)
+    ).toEqual(browser);
+  }
+
+  describe.each(['default', 'named'])('in a %s portal', (kind) => {
+    describe.each([
+      ['buffered', false],
+      ['streamed', true],
+    ])('%s', (_mode, streamed) => {
+      it.each(Object.keys(between))(
+        'should move no text between writers with %s between them',
+        async (separator) => {
+          for (const [server, browser] of [
+            ['ab', 'b'],
+            ['ab', 'a'],
+            ['abc', 'ac'],
+            ['b', 'ab'],
+            ['a', 'ab'],
+            ['ac', 'abc'],
+            ['ab', 'c'],
+          ]) {
+            cleanupApp(container);
+            _resetDefaultPortal();
+            await change(
+              kind,
+              separator,
+              [...server!],
+              [...browser!],
+              streamed
+            );
+          }
+        }
+      );
+
+      it('should move no text for random writers', async () => {
+        let seed = 7;
+        const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+        const pick = () => [...'abcd'].filter(() => random() < 0.5);
+        const separators = Object.keys(between);
+        for (let round = 0; round < 60;) {
+          const server = pick();
+          const browser = pick();
+          // Writers have no names of their own: as many others in their
+          // places look the same.
+          if (server.length === browser.length && `${server}` !== `${browser}`)
+            continue;
+          round++;
+          const separator = separators[Math.floor(random() * 4)]!;
+          cleanupApp(container);
+          _resetDefaultPortal();
+          await change(kind, separator, server, browser, streamed);
+        }
+      });
+    });
+
+    it.each([
+      ['only the server has', true],
+      ['only the browser has', false],
+    ])(
+      'should move no text when %s a writer elsewhere',
+      async (_name, onServer) => {
+        const client = await served(
+          (server) => (
+            <main>
+              <header>{form(kind, 'a')}</header>
+              <nav>{server === onServer ? form(kind, 'other') : null}</nav>
+              <footer>{form(kind, 'b')}</footer>
+              {host(kind)}
+            </main>
+          ),
+          false
+        );
+        typeEvery();
+
+        await hydrate(client);
+
+        expectNothingMoved();
+      }
+    );
+
+    it('should move no text between elements of one tag', async () => {
+      const client = await served(
+        (server) => (
+          <main>
+            {(server ? ['gone', 'kept'] : ['kept']).map((id) => (
+              <section key={id}>{form(kind, id)}</section>
+            ))}
+            <footer>{form(kind, 'foot')}</footer>
+            {host(kind)}
+          </main>
+        ),
+        false
+      );
+      typeEvery();
+
+      await hydrate(client);
+
+      expectNothingMoved();
+    });
+  });
+
+  it('should move no text into streamed content', async () => {
+    const client = await served(
+      (server, data) => (
+        <main>
+          <header>
+            <Resolve value={data as never} pending={<p>wait</p>}>
+              {() => form('default', 'late')}
+            </Resolve>
+          </header>
+          <nav>{server ? form('default', 'gone') : null}</nav>
+          <footer>{form('default', 'shell')}</footer>
+        </main>
+      ),
+      true
+    );
+    typeEvery();
+
+    await hydrate(client);
+
+    expectNothingMoved();
+    expect(container.querySelector('#gone')).toBeNull();
+  });
 });
