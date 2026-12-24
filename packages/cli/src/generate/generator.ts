@@ -1,4 +1,4 @@
-import { mkdir, lstat, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, lstat, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
@@ -166,6 +166,9 @@ const given = (schema: Json | undefined, at: string): Json =>
  * writes it for `schema.allOf` of objects that reject unknown keys.
  */
 const closesMembers = (schema: Json) => !!schema.allOf && schema.unevaluatedProperties === false;
+/** Whether an `allOf` is an object, whatever its members let through. */
+const isObjectAllOf = (schema: Json) =>
+  closesMembers(schema) || (!!schema.allOf && schema.type === "object");
 /** Per document: which components accept `null`, so that each is looked at once. */
 const nullableComponents = new WeakMap<Json, Map<string, boolean>>();
 /** Whether `null` is accepted, as far as the members of an `allOf` can be. */
@@ -185,17 +188,16 @@ function acceptsNull(schemas: Json, schema: Json): boolean {
   }
   const branches = schema.oneOf ?? schema.anyOf;
   if (branches) return branches.some((branch: Json) => acceptsNull(schemas, branch));
-  // An `allOf` that closes its members is an object.
   if (schema.allOf)
-    return !closesMembers(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
+    return !isObjectAllOf(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
   return schema.type === "null" || (Array.isArray(schema.type) && schema.type.includes("null"));
 }
 /**
- * Whether an `allOf` that closes its members needs telling that it is an object,
- * because every one of them would let `null` through.
+ * Whether an `allOf` that is an object needs telling so, because every one of
+ * its members would let `null` through.
  */
 const losesType = (schemas: Json, schema: Json) =>
-  closesMembers(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
+  isObjectAllOf(schema) && schema.allOf.every((item: Json) => acceptsNull(schemas, item));
 /**
  * The types of a type array that an `enum` or `const` beside it leaves possible,
  * so that `null` is not one unless they list it.
@@ -281,7 +283,7 @@ function schemaType(
       return schema.allOf.length > 1 && rendersUnion(item) ? `(${type})` : type;
     });
     // Members that declare nothing still only let an object through.
-    if (closesMembers(schema) && types.every((type) => type === "unknown")) return "{\n\n}";
+    if (isObjectAllOf(schema) && types.every((type) => type === "unknown")) return "{\n\n}";
     const joined = types.join(" & ");
     return losesType(schemas, schema) ? `(${joined}) & object` : joined;
   }
@@ -468,6 +470,211 @@ const TYPE_KEYWORDS: Record<string, { options: string[]; structural: string[] }>
   boolean: { options: [], structural: [] },
   null: { options: [], structural: [] },
 };
+const schemaName = (ref: unknown) => pointerPart(String(ref).split("/").at(-1)!);
+const target = (schemas: Json, schema: Json): Json | undefined => schemas[schemaName(schema.$ref)];
+
+/** What a discriminator property may hold. Without `literals`, any string. */
+type PropertyLimit = { literals?: Set<unknown> };
+
+const intersect = (left: Set<unknown> | undefined, right: Set<unknown> | undefined) =>
+  left && right ? new Set([...left].filter((value) => right.has(value))) : (left ?? right);
+
+/**
+ * The limit of a property schema, followed through `$ref` and `allOf`, or
+ * `undefined` if anything else constrains it.
+ */
+function propertyLimit(schemas: Json, schema: Json, seen: Set<Json>): PropertyLimit | undefined {
+  if (!schema || seen.has(schema)) return undefined;
+  const inside = new Set(seen).add(schema);
+  if (schema.$ref) return propertyLimit(schemas, target(schemas, schema)!, inside);
+  const listed: unknown[] | undefined =
+    schema.const !== undefined ? [schema.const] : (schema.enum ?? undefined);
+  const known = Object.keys(schema).every(
+    (key) =>
+      ["type", "const", "enum", "allOf"].includes(key) ||
+      (key !== "readOnly" &&
+        key !== "writeOnly" &&
+        (ANNOTATION_KEYWORDS.includes(key) || isAnnotation(key))),
+  );
+  if (!known || CHECKED_STRING_FORMATS.has(schema.format)) return undefined;
+  if (!listed && !schema.allOf && schema.type !== "string") return undefined;
+  let literals = listed && new Set(listed);
+  for (const item of schema.allOf ?? []) {
+    const part = propertyLimit(schemas, item, inside);
+    if (!part) return undefined;
+    literals = intersect(literals, part.literals);
+  }
+  return { literals };
+}
+
+/**
+ * How a plain object schema, with its own properties or `allOf` inheritance,
+ * limits a property. `undefined` if it is of another form.
+ */
+function objectLimit(
+  schemas: Json,
+  schema: Json,
+  property: string,
+): (PropertyLimit & { required: boolean }) | undefined {
+  let required = false;
+  let limit: PropertyLimit | undefined;
+  let resolved = true;
+  const visit = (part: Json, seen: Set<Json>) => {
+    if (!part || seen.has(part)) return void (resolved = false);
+    const inside = new Set(seen).add(part);
+    if (part.$ref) return void visit(target(schemas, part)!, inside);
+    const types = [part.type ?? "object"].flat();
+    if (
+      part.oneOf ||
+      part.anyOf ||
+      part.enum ||
+      part.const !== undefined ||
+      part.items ||
+      !types.includes("object") ||
+      types.some((type) => type !== "object" && type !== "null")
+    )
+      return void (resolved = false);
+    required ||= !!part.required?.includes(property);
+    if (part.properties && Object.hasOwn(part.properties, property)) {
+      const own = propertyLimit(schemas, part.properties[property], new Set());
+      if (!own) resolved = false;
+      else limit = { literals: intersect(limit?.literals, own.literals) };
+    }
+    for (const item of part.allOf ?? []) visit(item, inside);
+  };
+  visit(schema, new Set());
+  return resolved && limit ? { ...limit, required } : undefined;
+}
+
+/** The values a schema may accept, by one property. Without `values`, any. */
+type Accepted = { values?: Set<unknown>; null: boolean };
+
+const apart = (left: Accepted, right: Accepted) =>
+  !(left.null && right.null) &&
+  (left.values?.size === 0 ||
+    right.values?.size === 0 ||
+    (!!left.values && !!right.values && [...left.values].every((v) => !right.values!.has(v))));
+
+/** What a member of a union accepts, taking a union apart into its members. */
+function accepted(
+  schemas: Json,
+  schema: Json,
+  property: string,
+  at: string,
+  seen: Set<Json>,
+): Accepted {
+  const orNull = acceptsNull(schemas, schema);
+  if (seen.has(schema)) return { null: orNull };
+  const inside = new Set(seen).add(schema);
+  if (schema.$ref) {
+    const to = pointer("components", "schemas", schemaName(schema.$ref));
+    const found = accepted(schemas, target(schemas, schema)!, property, to, inside);
+    return { ...found, null: found.null || orNull };
+  }
+  const members: Json[] | undefined = schema.oneOf ?? schema.anyOf;
+  if (members) {
+    const own = schema.oneOf && schema.discriminator?.propertyName === property;
+    const parts = own
+      ? discriminate(schemas, schema, at, inside).members
+      : members.map((item, i) =>
+          accepted(
+            schemas,
+            item,
+            property,
+            `${at}/${schema.oneOf ? "oneOf" : "anyOf"}/${i}`,
+            inside,
+          ),
+        );
+    const values = parts.every((part) => part.values)
+      ? new Set(parts.flatMap((part) => [...part.values!]))
+      : undefined;
+    return { values, null: orNull };
+  }
+  if (schema.type === "null") return { values: new Set(), null: true };
+  const limit = objectLimit(schemas, schema, property);
+  return { values: limit?.required ? limit.literals : undefined, null: orNull };
+}
+
+/** The names of the schemas that unions lead to, their members included. */
+function unionNames(schemas: Json, members: Json[], names = new Set<string>()): Set<string> {
+  for (const member of members) {
+    let schema: Json | undefined = member;
+    if (member.$ref) {
+      const name = schemaName(member.$ref);
+      if (names.has(name)) continue;
+      names.add(name);
+      schema = schemas[name];
+    }
+    unionNames(schemas, schema?.oneOf ?? schema?.anyOf ?? [], names);
+  }
+  return names;
+}
+
+/**
+ * Which tags to narrow each member of a `oneOf` to, and what each then accepts.
+ * A member is narrowed only if it takes any string there: to the values that the
+ * mapping gives it, and else to its schema name. Members of other forms than
+ * plain objects, unions and `null` leave the whole `oneOf` as it is.
+ */
+function discriminate(schemas: Json, schema: Json, at: string, seen = new Set<Json>()) {
+  const property: unknown = schema.discriminator.propertyName;
+  if (typeof property !== "string")
+    fail("discriminator needs a propertyName", `${at}/discriminator`);
+  const names = unionNames(schemas, schema.oneOf);
+  const mapped = new Map<string, string[]>();
+  for (const [tag, value] of Object.entries(schema.discriminator.mapping ?? {})) {
+    const text = String(value);
+    const name = names.has(text)
+      ? text
+      : /^#\/components\/schemas\/[^/]+$/.test(text)
+        ? schemaName(text)
+        : undefined;
+    if (name === undefined || !names.has(name))
+      fail(
+        "discriminator mapping must name a member of oneOf",
+        at + pointer("discriminator", "mapping", tag).slice(1),
+      );
+    mapped.set(name!, [...(mapped.get(name!) ?? []), tag]);
+  }
+  const limits = schema.oneOf.map((member: Json) => {
+    let body: Json | undefined = member;
+    for (const passed = new Set(); body?.$ref && !passed.has(body);) {
+      passed.add(body);
+      body = target(schemas, body);
+    }
+    if (body?.oneOf || body?.anyOf || body?.type === "null") return "other";
+    return objectLimit(schemas, member, property as string);
+  });
+  const narrowable = limits.every(Boolean);
+  const tags: (string[] | undefined)[] = schema.oneOf.map((member: Json, i: number) => {
+    const limit = limits[i];
+    if (!narrowable || !member.$ref || limit === "other" || limit.literals || !limit.required)
+      return undefined;
+    const name = schemaName(member.$ref);
+    return mapped.get(name) ?? [name];
+  });
+  const members: Accepted[] = schema.oneOf.map((member: Json, i: number) =>
+    tags[i]
+      ? { values: new Set(tags[i]), null: acceptsNull(schemas, member) }
+      : accepted(schemas, member, property as string, `${at}/oneOf/${i}`, seen),
+  );
+  return { tags, members };
+}
+
+/** `discriminate`, refusing members that one value could still both match. */
+function discriminatorTags(schemas: Json, schema: Json, at: string) {
+  if (schema.discriminator === undefined) return [];
+  const { tags, members } = discriminate(schemas, schema, at);
+  for (let i = 0; i < members.length; i++)
+    for (let j = i + 1; j < members.length; j++)
+      if (!apart(members[i]!, members[j]!))
+        fail(
+          `discriminator cannot tell oneOf/${i} and oneOf/${j} apart (make ${JSON.stringify(schema.discriminator.propertyName)} required in each member, as a plain string or a distinct const or enum, and let at most one member be null)`,
+          `${at}/discriminator`,
+        );
+  return tags;
+}
+
 /** The schema that the `null` of a type array is checked against. */
 function nullPart(schema: Json): Json {
   const others = new Set(
@@ -488,15 +695,18 @@ function validatorExpression(
   direction: Direction,
   reference: (ref: string, at: string, direction: Direction, member: boolean) => string,
   members: ReturnType<typeof memberCheck>,
+  schemas: Json,
   member = false,
 ): string {
   const render = (child: Json, path: string, inMember = false) =>
-    validatorExpression(child, path, direction, reference, members, inMember);
+    validatorExpression(child, path, direction, reference, members, schemas, inMember);
   if (value.format !== undefined && typeof value.format !== "string")
     fail("Expected a string", at + "/format");
   const check = (...keys: string[]) => {
     for (const key of Object.keys(value)) {
-      if (!ANNOTATION_KEYWORDS.includes(key) && !keys.includes(key) && !key.startsWith("x-"))
+      // Beside `oneOf`, `discriminator` picks the member. Elsewhere it is a hint.
+      const ignored = isAnnotation(key) || key === "discriminator";
+      if (!ANNOTATION_KEYWORDS.includes(key) && !keys.includes(key) && !ignored)
         fail(`Unsupported JSON validation keyword ${key}`, at + pointer(key).slice(1));
     }
   };
@@ -530,13 +740,26 @@ function validatorExpression(
       check(key, "nullable", "type", "unevaluatedProperties");
       if (value.type !== "object")
         fail("unevaluatedProperties: false needs type object beside allOf", at + "/type");
-    } else check(key, "nullable");
+    } else if (key === "allOf" && value.type === "object") check(key, "nullable", "type");
+    else check(key, "nullable");
     const inMember = closes || (key === "allOf" && member);
-    const rendered = value[key].map((child: Json, i: number) =>
-      render(child, at + "/" + key + "/" + i, inMember),
-    );
+    const tags = key === "oneOf" ? discriminatorTags(schemas, value, at) : undefined;
+    // A closed object beside the member accepts no key on its behalf, and only
+    // the member's own tags.
+    const tagged = (child: Json, expression: string, accepted: string[] | undefined) => {
+      if (!accepted) return expression;
+      const literals = accepted.map((tag) => `s.literal(${JSON.stringify(tag)})`);
+      const values = literals.length === 1 ? literals[0] : `s.anyOf(${literals.join(", ")})`;
+      const property = JSON.stringify(value.discriminator.propertyName);
+      const narrowed = `s.allOf(${expression}, s.object({ [${property}]: ${values} }, { additionalProperties: false }))`;
+      return acceptsNull(schemas, child) ? `s.nullable(${narrowed})` : narrowed;
+    };
+    const rendered = value[key].map((child: Json, i: number) => {
+      const path = at + "/" + key + "/" + i;
+      return tagged(child, render(child, path, inMember), tags?.[i]);
+    });
     // Rejects what is not an object, and accepts no key on another member's behalf.
-    if (closes && members.losesType(value))
+    if (closes ? members.losesType(value) : key === "allOf" && value.type === "object")
       rendered.push("s.object({}, { additionalProperties: false })");
     return `s.${key}(${rendered.join(", ")})`;
   }
@@ -611,7 +834,12 @@ function validatorExpression(
       (member && value.additionalProperties === undefined
         ? false
         : value.additionalProperties !== false);
-    return `s.object({ ${fields.join(", ")} }, { ...${JSON.stringify(args)}, additionalProperties: ${typeof additional === "boolean" ? additional : render(additional, at + "/additionalProperties")} })`;
+    // Written out, as spreading an object literal is a lint warning.
+    const settings = [
+      ...Object.entries(args).map(([key, v]) => `${JSON.stringify(key)}: ${JSON.stringify(v)}`),
+      `additionalProperties: ${typeof additional === "boolean" ? additional : render(additional, at + "/additionalProperties")}`,
+    ];
+    return `s.object({ ${fields.join(", ")} }, { ${settings.join(", ")} })`;
   }
   return `s.${type}(${JSON.stringify(args)})`;
 }
@@ -630,9 +858,16 @@ function pickContent(
     imports.add("empty");
     return { type: "undefined", codec: "empty()", media: [] as string[] };
   }
-  if (entries.length > 1) imports.add("content");
+  // Only `content()` sends a content type with bytes.
+  const sendsBytes = direction === "request" && entries[0]![0] === "application/octet-stream";
+  if (entries.length > 1 || sendsBytes) imports.add("content");
   const types = entries.map(([mediaType, value]) => {
     const location = at + pointer("content", mediaType, "schema").slice(1);
+    // Bytes need no schema.
+    if (mediaType === "application/octet-stream" && value.schema === undefined) {
+      imports.add("arrayBuffer");
+      return { mediaType, type: "globalThis.ArrayBuffer", codec: "arrayBuffer()" };
+    }
     const schema = given(value.schema, location);
     const type = schemaType(schemas, schema, location, direction, references);
     const name = codecFor(mediaType);
@@ -645,7 +880,7 @@ function pickContent(
   });
   const union = [...new Set(types.map((v) => v.type))].join(" | ");
   const codec =
-    types.length === 1
+    types.length === 1 && !sendsBytes
       ? types[0]!.codec
       : `content({ ${types.map((v) => `${JSON.stringify(v.mediaType)}: ${v.codec}`).join(", ")} })`;
   return { type: union, codec, media: types.map((v) => v.mediaType) };
@@ -1354,7 +1589,7 @@ export function generateFiles(
           }
           return `s.raw<${name}>({}, value => validate${validator}.safeParse(value))`;
         };
-        return validatorExpression(value, at, direction, reference, memberFit, member);
+        return validatorExpression(value, at, direction, reference, memberFit, schemas, member);
       };
       if (operation.callbacks) fail("Callbacks are unsupported", `${at}/callbacks`, id);
       const parametersByIdentity = new Map<string, Json>();
@@ -1568,6 +1803,22 @@ async function outputEntries(directory: string) {
   }
 }
 
+// Files that systems and Git keep in a directory. They never stop a run, and are
+// carried over as they are.
+const IGNORABLE = new Set([".DS_Store", "Thumbs.db", ".gitkeep", ".gitignore", ".gitattributes"]);
+const isIgnorable = (entry: { name: string; isDirectory(): boolean }) =>
+  IGNORABLE.has(entry.name) && !entry.isDirectory();
+
+async function holdsOnlyIgnorable(directory: string): Promise<boolean> {
+  for (const entry of await outputEntries(directory))
+    if (
+      !isIgnorable(entry) &&
+      !(entry.isDirectory() && (await holdsOnlyIgnorable(join(directory, entry.name))))
+    )
+      return false;
+  return true;
+}
+
 async function checkGenerated(
   output: string,
   files: Record<string, string>,
@@ -1587,15 +1838,78 @@ async function checkGenerated(
   }
   for (const entry of entries) {
     const path = prefix + entry.name;
+    if (isIgnorable(entry)) continue;
     if (entry.isDirectory() && directories.has(path)) {
       await checkGenerated(output, files, directories, path + "/");
-    } else {
+    } else if (!(entry.isDirectory() && (await holdsOnlyIgnorable(join(output, path))))) {
       if (!entry.isFile() || !Object.hasOwn(files, path)) mismatch(path, "unexpected");
       if ((await readFile(join(output, path), "utf8")) !== files[path])
         throw new GenerationError(`Generated file is stale: ${path}`);
     }
   }
 }
+/** What an earlier run says it wrote. Every version of the manifest has listed it. */
+async function previouslyWritten(output: string): Promise<string[]> {
+  try {
+    const manifest = JSON.parse(await readFile(join(output, ".askr-generated.json"), "utf8"));
+    return Array.isArray(manifest.files)
+      ? manifest.files.filter((file: unknown) => typeof file === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The ignorable files to carry over to the new output. Publishing replaces the
+ * whole directory, so anything else that no run wrote stops it.
+ */
+async function assertOnlyGenerated(
+  output: string,
+  files: Record<string, string>,
+): Promise<string[]> {
+  const owned = new Set<string>([...OWNED, ...(await previouslyWritten(output))]);
+  const known = [...owned, ...Object.keys(files)];
+  const kept: string[] = [];
+  const visit = async (prefix: string): Promise<string[]> => {
+    const foreign: string[] = [];
+    const entries = await outputEntries(join(output, prefix));
+    for (const entry of entries) {
+      const path = prefix + entry.name;
+      if (isIgnorable(entry)) kept.push(path);
+      // An empty folder holds nothing to lose, and is kept.
+      else if (
+        entry.isDirectory() &&
+        !Object.hasOwn(files, path) &&
+        !(await outputEntries(join(output, path))).length
+      ) {
+        if (!known.some((file) => file.startsWith(`${path}/`))) kept.push(path);
+      } else if (entry.isDirectory()) {
+        const inside = await visit(`${path}/`);
+        if (known.some((file) => file.startsWith(`${path}/`))) foreign.push(...inside);
+        // Another directory is named as a whole.
+        else if (inside.length) foreign.push(path);
+      } else if (
+        !owned.has(path) &&
+        // What would be written anyway loses nothing.
+        !(
+          entry.isFile() &&
+          Object.hasOwn(files, path) &&
+          (await readFile(join(output, path), "utf8")) === files[path]
+        )
+      )
+        foreign.push(path);
+    }
+    return foreign;
+  };
+  const foreign = await visit("");
+  if (foreign.length)
+    throw new GenerationError(
+      `Refusing to remove what askr generate did not write: ${foreign.sort().join(", ")}. Move it out of ${output} and run again`,
+    );
+  return kept;
+}
+
 export async function writeGenerated(
   directory: string,
   files: Record<string, string>,
@@ -1635,13 +1949,19 @@ async function writeGeneratedUnlocked(
   }
   if (check) return checkGenerated(output, files, directories);
   const entries = await outputEntries(output);
-  if (entries.length && !entries.some((entry) => entry.name === ".askr-generated.json"))
+  if (
+    !entries.some((entry) => entry.name === ".askr-generated.json") &&
+    !(await holdsOnlyIgnorable(output))
+  )
     throw new GenerationError(`Refusing to overwrite non-generated directory: ${output}`);
+  const kept = await assertOnlyGenerated(output, files);
   const stage = await createSiblingStage(output, "askr-generated");
   try {
     for (const directory of directories) await mkdir(join(stage, directory), { recursive: true });
     for (const [name, content] of Object.entries(files))
       await writeFile(join(stage, name), content);
+    for (const name of kept)
+      await cp(join(output, name), join(stage, name), { recursive: true, verbatimSymlinks: true });
     await swapStagedDirectoryLocked(stage, output);
   } catch (error) {
     try {

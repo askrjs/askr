@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `askr skills review` no longer stops on a large lockfile. It does not read the
+  lockfiles of a project.
+- `askr docs check` and `docs snapshot` fail when they find no declaration file,
+  instead of passing with 0 symbols; build the package first. They also read the
+  `types` or `typings` field of a package whose `exports` names no types.
+- `askr ssg` keeps the `Sitemap:` lines of other sitemaps in `robots.txt`, and
+  publishes a route such as `/tag:news` instead of failing. After a change of
+  `siteUrl`, an incremental build over output of an earlier CLI can keep the old
+  line; a full build removes it.
+- `askr generate` no longer deletes files that you added to the output
+  directory. It now stops and names them; move them elsewhere and run it again.
+  `.DS_Store`, `Thumbs.db` and Git files are kept.
+- `askr generate` no longer reports a name collision for schemas whose names differ
+  only in letters of another script than Latin; their types keep those letters. Types for schemas and
+  operations named like this may be renamed.
+- `askr generate` accepts `discriminator`, which beside `oneOf` picks the member
+  by its tag and stops generation where it cannot tell members apart, `externalDocs`, `type: object`
+  beside `allOf`, and `application/octet-stream` content without a schema, which
+  it types as `ArrayBuffer`. An `application/octet-stream` request now sends that
+  content type, and validators no longer fail a `no-useless-spread` lint.
+- `askr add page --force` replaces a page that is already registered instead of
+  failing with "already registered".
+
 ## [0.8.0] - 2026-12-23
 
 ### Changed

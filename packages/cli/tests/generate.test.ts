@@ -273,6 +273,9 @@ paths:
         /unexpected groups\/extra.ts/,
       );
       expect(await readFile(extra, "utf8")).toBe("extra");
+      await expect(generate(groupedFixture, output)).rejects.toThrow(/groups\/extra.ts/);
+      expect(await readFile(extra, "utf8")).toBe("extra");
+      await rm(extra);
 
       const renamed = join(root, "renamed.yaml");
       const spec = await readFile(groupedFixture, "utf8");

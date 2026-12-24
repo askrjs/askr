@@ -69,7 +69,7 @@ function helpText(): string {
     "  --title <text>   Override the generated page title",
     "  --route <path>   Override the generated route path",
     "  --origin <url>   Exact HTTPS application origin for provider-console instructions; repeat for environments",
-    "  --force          Overwrite an existing page file",
+    "  --force          Overwrite existing generated files; a registered page keeps its route",
     "  --help           Show this help message",
     "",
     "Examples:",
@@ -423,17 +423,54 @@ function unusedName(name: string, content: string): string {
   return candidate;
 }
 
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The source with its comments blanked, so that what they hold does not count. */
+function withoutComments(source: string): string {
+  return source.replace(
+    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/.*/g,
+    (_match, string: string | undefined) => string ?? "",
+  );
+}
+
+/**
+ * The name under which the route file already imports this page, and whether it
+ * routes this path to it. `undefined` if the page needs importing, or is routed
+ * elsewhere.
+ */
+function registeredPage(
+  routeFileContent: string,
+  options: { importSpecifier: string; routePath: string },
+): { name: string; routed: boolean } | undefined {
+  const code = withoutComments(routeFileContent);
+  const name = new RegExp(
+    `^import\\s+([\\w$]+)\\s+from\\s+(['"])${escapeRegExp(options.importSpecifier)}\\2`,
+    "m",
+  ).exec(code)?.[1];
+  if (!name) return undefined;
+  const path = `(['"\`])${escapeRegExp(options.routePath)}\\1`;
+  const component = `${escapeRegExp(name)}(?![\\w$])`;
+  if (new RegExp(`\\broute\\(\\s*${path}\\s*,\\s*${component}`).test(code))
+    return { name, routed: true };
+  const elsewhere =
+    new RegExp(`\\broute\\([^,()]*,\\s*${component}`).test(code) ||
+    new RegExp(`\\broute\\(\\s*${path}`).test(code);
+  return elsewhere ? undefined : { name, routed: false };
+}
+
 function createUpdatedRouteFile(
   routeFileContent: string,
-  options: { componentName: string; importSpecifier: string; routePath: string },
+  options: { componentName: string; importSpecifier: string; routePath: string; imported: boolean },
 ): string {
   const normalized = routeFileContent.replace(/\r\n/g, "\n");
+  const code = withoutComments(normalized);
   const importLine = `import ${options.componentName} from '${options.importSpecifier}';`;
   if (
-    normalized.includes(`from '${options.importSpecifier}';`) ||
-    normalized.includes(`from "${options.importSpecifier}";`) ||
-    normalized.includes(`route('${options.routePath}',`) ||
-    normalized.includes(`route("${options.routePath}",`)
+    (!options.imported &&
+      (code.includes(`from '${options.importSpecifier}';`) ||
+        code.includes(`from "${options.importSpecifier}";`))) ||
+    code.includes(`route('${options.routePath}',`) ||
+    code.includes(`route("${options.routePath}",`)
   ) {
     throw new Error(`Route '${options.routePath}' is already registered.`);
   }
@@ -446,7 +483,7 @@ function createUpdatedRouteFile(
     );
   }
   return `${normalized
-    .replace(importMarker, `${importMarker}\n${importLine}`)
+    .replace(importMarker, options.imported ? importMarker : `${importMarker}\n${importLine}`)
     .replace(
       routeMarker,
       `${routeMarker}\n  route(${JSON.stringify(options.routePath)}, ${options.componentName});`,
@@ -562,12 +599,18 @@ async function addPage(parsed: ParsedArgs, io: CliIo, writeChanges: WriteChanges
   let updatedRoutes = "";
   try {
     routeFileContent = await fs.readFile(routesFile, "utf8");
-    componentName = unusedName(componentName, routeFileContent);
-    updatedRoutes = createUpdatedRouteFile(routeFileContent, {
-      componentName,
-      importSpecifier,
-      routePath,
-    });
+    // `--force` replaces a registered page, whose registration then stays.
+    const registered = parsed.force
+      ? registeredPage(routeFileContent, { importSpecifier, routePath })
+      : undefined;
+    componentName = registered?.name ?? unusedName(componentName, routeFileContent);
+    if (!registered?.routed)
+      updatedRoutes = createUpdatedRouteFile(routeFileContent, {
+        componentName,
+        importSpecifier,
+        routePath,
+        imported: registered !== undefined,
+      });
   } catch (error) {
     io.error(error instanceof Error ? error.message : String(error));
     return 1;
@@ -584,7 +627,9 @@ async function addPage(parsed: ParsedArgs, io: CliIo, writeChanges: WriteChanges
           title,
         }),
       },
-      { filePath: routesFile, content: updatedRoutes, expectedContent: routeFileContent },
+      ...(updatedRoutes
+        ? [{ filePath: routesFile, content: updatedRoutes, expectedContent: routeFileContent }]
+        : []),
     ]);
   } catch (error) {
     io.error("Failed to write generated page artifacts.");

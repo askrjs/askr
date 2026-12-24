@@ -82,4 +82,56 @@ describe("docs CLI entry", () => {
     await expect(runDocsCli(["check", `--root=${missing}`, "--json"], json.value)).resolves.toBe(1);
     expect(JSON.parse(json.logs[0]!)).toMatchObject({ error: expect.any(String) });
   });
+
+  it("should fail and say what to do when there is no declaration to read", async () => {
+    const root = await fixture();
+    await fs.rm(path.join(root, "dist"), { recursive: true });
+    for (const command of ["check", "snapshot"]) {
+      const run = io();
+      await expect(runDocsCli([command, "--root", root], run.value)).resolves.toBe(1);
+      expect(run.errors.join("\n")).toContain("./dist/index.d.ts");
+      expect(run.errors.join("\n")).toContain("Build the package");
+    }
+    await expect(fs.stat(path.join(root, "docs"))).rejects.toThrow();
+  });
+
+  it("should read the types field of a package without exports", { timeout: 30_000 }, async () => {
+    const root = await fixture();
+    await fs.writeFile(
+      path.join(root, "package.json"),
+      JSON.stringify({ name: "@fixture/docs", types: "types/api.d.ts" }),
+    );
+    await fs.mkdir(path.join(root, "types"));
+    await fs.writeFile(path.join(root, "types/api.d.ts"), "export declare const b: string;\n");
+
+    const run = io();
+    await expect(runDocsCli(["check", "--root", root], run.value)).resolves.toBe(1);
+    expect(run.errors.join("\n")).toContain("b (types/api.d.ts): missing summary");
+  });
+
+  it.each([
+    ["an exports string beside types", { exports: "./dist/index.js", types: "./types/api.d.ts" }],
+    [
+      "import conditions beside types",
+      { exports: { ".": { import: "./lib/x.js" } }, types: "types/api.d.ts" },
+    ],
+    ["a JavaScript file beside its declaration", { exports: "./types/api.js" }],
+    ["types without an extension", { types: "types/api" }],
+    ["types that name a directory", { types: "./types" }],
+    ["types that name the JavaScript file", { typings: "types/api.js" }],
+  ])("should find the declaration of %s", { timeout: 30_000 }, async (_case, manifest) => {
+    const root = await fixture();
+    await fs.rm(path.join(root, "dist"), { recursive: true });
+    await fs.writeFile(
+      path.join(root, "package.json"),
+      JSON.stringify({ name: "@fixture/docs", ...manifest }),
+    );
+    await fs.mkdir(path.join(root, "types"));
+    for (const name of ["api.d.ts", "index.d.ts"])
+      await fs.writeFile(path.join(root, "types", name), "export declare const b: string;\n");
+
+    const run = io();
+    await expect(runDocsCli(["check", "--root", root], run.value)).resolves.toBe(1);
+    expect(run.errors.join("\n")).toMatch(/b \(types\/(api|index)\.d\.ts\): missing summary/);
+  });
 });

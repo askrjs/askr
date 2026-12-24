@@ -30,7 +30,9 @@ Options:
 - `--cwd <dir>` points the generator at an existing project directory.
 - `--title <text>` overrides the generated page title.
 - `--route <path>` overrides the generated route path.
-- `--force` overwrites an existing page file.
+- `--force` overwrites an existing page file. A page that the route file already
+  imports and routes under the same path keeps that registration. To move a page
+  to another path, edit the route file.
 
 Current support:
 

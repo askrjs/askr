@@ -128,7 +128,13 @@ function resolveSiteUrl(siteUrl: string): URL {
 function resolveLocation(value: string, siteUrl: URL): string {
   let resolved: URL;
   try {
-    resolved = new URL(value.replace(/^\//, ""), siteUrl);
+    // A root-relative path stays under the base path. The `./` keeps `tag:news`
+    // from reading as a scheme.
+    const relative = value.startsWith("/") ? value.slice(1) : undefined;
+    resolved = new URL(
+      relative === undefined ? value : relative.startsWith("/") ? relative : `./${relative}`,
+      siteUrl,
+    );
   } catch {
     throw new Error(`Invalid sitemap URL: ${value}`);
   }
@@ -317,6 +323,8 @@ function sitemapIndex(locations: readonly string[]): string {
 interface SitemapManifest {
   files: string[];
   robots?: string;
+  /** The address in the `Sitemap:` line that was written to `robots`. */
+  sitemapUrl?: string;
 }
 
 async function mapConcurrent<T, R>(
@@ -345,25 +353,47 @@ async function readManifest(outputDir: string): Promise<SitemapManifest> {
         ? parsed.files.filter((value: unknown) => typeof value === "string")
         : [],
       ...(typeof parsed.robots === "string" ? { robots: parsed.robots } : {}),
+      ...(typeof parsed.sitemapUrl === "string" ? { sitemapUrl: parsed.sitemapUrl } : {}),
     };
   } catch {
     return { files: [] };
   }
 }
 
-function withoutSitemapDirective(contents: string): string {
+/** Removes the `Sitemap:` lines that are ours, and keeps those of others. */
+function withoutSitemapDirective(contents: string, ours: (address: string) => boolean): string {
   return contents
     .split(/\r?\n/)
-    .filter((line) => !/^\s*Sitemap\s*:/i.test(line))
+    .filter((line) => {
+      const address = /^\s*Sitemap\s*:\s*(\S*)/i.exec(line)?.[1];
+      return address === undefined || !ours(address);
+    })
     .join("\n")
     .replace(/\n+$/, "");
 }
 
+/**
+ * Recognizes the line of the previous run. An earlier version recorded no
+ * address: it named its first file, under the site URL if that is known.
+ */
+function previousDirective(previous: SitemapManifest, siteUrl?: URL): (address: string) => boolean {
+  const { sitemapUrl, robots, files } = previous;
+  if (sitemapUrl !== undefined) return (address) => address === sitemapUrl;
+  if (!robots || !files[0]) return () => false;
+  if (siteUrl) {
+    const written = resolveLocation(files[0], siteUrl);
+    return (address) => address === written;
+  }
+  const suffix = new URL(files[0], "file:///").pathname;
+  return (address) => address.endsWith(suffix);
+}
+
 async function updateRobots(
   outputDir: string,
-  previousPath: string | undefined,
+  previous: SitemapManifest,
   configured: SitemapConfig["robots"],
-  sitemapUrl: string,
+  sitemapUrl?: string,
+  siteUrl?: URL,
 ): Promise<string | undefined> {
   const nextPath =
     configured === false
@@ -372,15 +402,22 @@ async function updateRobots(
         ? (configured.output ?? "robots.txt")
         : "robots.txt";
   const paths = new Set(
-    [previousPath, nextPath].filter((value): value is string => Boolean(value)),
+    [previous.robots, nextPath].filter((value): value is string => Boolean(value)),
   );
+  const wrote = previousDirective(previous, siteUrl);
   for (const relativePath of paths) {
     const destination = outputPath(outputDir, relativePath);
-    const existing = await readFile(destination, "utf8").catch(() => "");
-    let contents = withoutSitemapDirective(existing);
-    if (relativePath === nextPath) {
+    const existing = await readFile(destination, "utf8").catch(() => undefined);
+    const writes = relativePath === nextPath && sitemapUrl !== undefined;
+    let contents = withoutSitemapDirective(
+      existing ?? "",
+      (address) => wrote(address) || (writes && address === sitemapUrl),
+    );
+    if (writes) {
       if (!contents) contents = "User-agent: *\nAllow: /";
       contents = `${contents}\nSitemap: ${sitemapUrl}`;
+    } else if (contents === withoutSitemapDirective(existing ?? "", () => false)) {
+      continue;
     }
     if (contents) await atomicWrite(destination, `${contents}\n`);
     else await rm(destination, { force: true });
@@ -393,7 +430,7 @@ export async function removeGeneratedSitemap(outputDir: string): Promise<void> {
   await mapConcurrent(previous.files, 32, async (file) =>
     rm(outputPath(outputDir, file), { force: true }),
   );
-  await updateRobots(outputDir, previous.robots, false, "");
+  await updateRobots(outputDir, previous, false);
   await rm(outputPath(outputDir, MANIFEST_PATH), { force: true });
 }
 
@@ -534,10 +571,10 @@ export async function generateSitemap(
     async (file) => rm(outputPath(outputDir, file), { force: true }),
   );
   const sitemapUrl = resolveLocation(relativeOutputPath(outputDir, destination), baseUrl);
-  const robots = await updateRobots(outputDir, previous.robots, config.robots, sitemapUrl);
+  const robots = await updateRobots(outputDir, previous, config.robots, sitemapUrl, baseUrl);
   await atomicWrite(
     outputPath(outputDir, MANIFEST_PATH),
-    `${JSON.stringify({ files: generatedFiles, ...(robots ? { robots } : {}) }, null, 2)}\n`,
+    `${JSON.stringify({ files: generatedFiles, ...(robots ? { robots, sitemapUrl } : {}) }, null, 2)}\n`,
   );
   return destination;
 }

@@ -12,7 +12,7 @@ import {
 // Raise the count to search further, for example ASKR_OPENAPI_SEEDS=500.
 const seeds = Number(process.env.ASKR_OPENAPI_SEEDS ?? 16);
 const first = Number(process.env.ASKR_OPENAPI_FIRST_SEED ?? 1);
-const batch = 16;
+const batch = 4;
 
 // Names that clash with each other, with generated types and with globals.
 const names = [
@@ -383,12 +383,12 @@ async function checkSeeds(from: number, count: number) {
 }
 
 describe("clients of random documents with colliding names", () => {
-  it(
-    "type-check, and validate what the document says",
-    async () => {
-      for (let done = 0; done < seeds; done += batch)
-        await checkSeeds(first + done, Math.min(batch, seeds - done));
-    },
-    30_000 + seeds * 2_000,
-  );
+  // One test for each batch, so that the time limit covers a few documents.
+  for (let done = 0; done < seeds; done += batch) {
+    const from = first + done;
+    const count = Math.min(batch, seeds - done);
+    it(`type-check, and validate what the document says (seeds ${from} to ${from + count - 1})`, async () => {
+      await checkSeeds(from, count);
+    }, 60_000);
+  }
 });
