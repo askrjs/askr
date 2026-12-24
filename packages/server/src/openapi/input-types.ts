@@ -1,8 +1,8 @@
-import type { Issue } from "@askrjs/schema";
+import type { Issue, ParseOptions } from "@askrjs/schema";
 import type { JsonSchema, Schema } from "./types";
 
 /**
- * Query parameters, path parameters and headers arrive as text. A schema that accepts the text
+ * Query parameters, path parameters, headers and form fields arrive as text. A schema that accepts the text
  * keeps it. Where it does not, these helpers convert to the types the declared JSON Schema
  * advertises, so that a client following the generated OpenAPI document is accepted. Text that
  * is not an exact spelling of an advertised type is left for the executable schema to reject.
@@ -11,6 +11,9 @@ import type { JsonSchema, Schema } from "./types";
 type Components = ReadonlyMap<string, JsonSchema>;
 type Node = Readonly<Record<string, unknown>>;
 type Parsed = ReturnType<Schema["safeParse"]>;
+
+/** The components of the API that registered a named schema, for use where no API is at hand. */
+export const registeredComponents = new WeakMap<object, Components>();
 
 const componentPrefix = "#/components/schemas/";
 const integerText = /^-?(?:0|[1-9]\d*)$/;
@@ -87,6 +90,9 @@ function retype(
     // Items stay text here, so that an item schema that parses text gets it.
     return commaSeparated ? value.split(",").map((entry) => entry.trim()) : [value];
   }
+  // A single uploaded file fills an array of them, unless one file is also allowed.
+  if (value instanceof Blob && !nodes.some((node) => allows(node, "string")))
+    return arrays.length ? [value] : value;
   if (!Array.isArray(value) || !arrays.length) return value;
   const items = arrays.flatMap((node) => alternatives(node.items, components));
   const next = value.map((entry, index) =>
@@ -154,13 +160,22 @@ function retypeRejected(
       (name) => !history.names.has(name) && typeof values[name] === "string",
     );
   const names = rejected.size && !piecemeal ? rejected.keys() : Object.keys(values);
-  const properties = isNode(declaration.properties) ? declaration.properties : {};
+  // The source may be declared by reference, or composed of several objects.
+  const roots = alternatives(declaration, components);
+  const declaredProperty = (name: string): unknown => {
+    let found = roots.flatMap(({ properties }) =>
+      isNode(properties) && Object.hasOwn(properties, name) ? [properties[name]] : [],
+    );
+    if (!found.length)
+      found = roots.flatMap((root) =>
+        isNode(root.additionalProperties) ? [root.additionalProperties] : [],
+      );
+    return found.length > 1 ? { anyOf: found } : found[0];
+  };
   let next: Record<string, unknown> | undefined;
   for (const name of names) {
     if (!Object.hasOwn(values, name)) continue;
-    const property = Object.hasOwn(properties, name)
-      ? properties[name]
-      : declaration.additionalProperties;
+    const property = declaredProperty(name);
     if (!isNode(property)) continue;
     const current = values[name];
     const convertible = Array.isArray(current)
@@ -183,9 +198,13 @@ function retypeRejected(
 }
 
 /** Parses a spelling of the request that the schema was not given before. */
-function attempt(schema: Schema, values: Record<string, unknown>): Parsed | undefined {
+function attempt(
+  schema: Schema,
+  values: Record<string, unknown>,
+  options: ParseOptions | undefined,
+): Parsed | undefined {
   try {
-    return schema.safeParse(values);
+    return schema.safeParse(values, options);
   } catch {
     // A parser written for text may throw on a converted value. Keep the text's result.
     return undefined;
@@ -201,15 +220,16 @@ export function parseSource(
   schema: Schema,
   received: Record<string, unknown>,
   components: Components,
-  source: "path" | "query" | "header",
+  source: "path" | "query" | "header" | "form",
   declared?: () => Record<string, unknown>,
+  options?: ParseOptions,
 ): Parsed {
-  let result = schema.safeParse(received);
+  let result = schema.safeParse(received, options);
   if (result.success) return result;
   let values = received;
   if (declared) {
     values = declared();
-    result = attempt(schema, values) ?? result;
+    result = attempt(schema, values, options) ?? result;
   }
   const history: History = { names: new Set(), items: new Map() };
   for (let retry = 0; retry < maxRetries && !result.success; retry += 1) {
@@ -218,11 +238,11 @@ export function parseSource(
       result.issues,
       schema.jsonSchema,
       components,
-      source !== "query",
+      source === "path" || source === "header",
       history,
     );
     if (!next) break;
-    const retried = attempt(schema, next);
+    const retried = attempt(schema, next, options);
     if (!retried) break;
     values = next;
     result = retried;

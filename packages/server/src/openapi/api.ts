@@ -1,3 +1,4 @@
+import { registeredComponents } from "./input-types";
 import { createRouter } from "../router/router";
 import { createDocument, inferredOperationId } from "./document";
 import { operationBodies, operationParameters } from "./operation-definition";
@@ -209,10 +210,12 @@ export function createApi<Dependencies = undefined>(
         // Lets `schema.allOf` see what the reference names.
         target: value,
       };
-      return {
+      const named = {
         ...reference,
         ...("kind" in value ? { kind: value.kind } : {}),
       } as unknown as Value;
+      registeredComponents.set(named, schemas);
+      return named;
     },
     createRouter(dependencies?: Dependencies) {
       createDocument(routes, schemas, options, errors);
