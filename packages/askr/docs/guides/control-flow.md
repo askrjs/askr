@@ -54,6 +54,34 @@ renders or updates, so the nearest `<ErrorBoundary>` around the `<For>` renders
 its fallback, including when the list sits inside a `<Show>` or `<Case>` branch;
 without one, the error propagates from the render or scheduler flush.
 
+## Identity of children without a key
+
+A child without a `key` is identified by where it is written and by its type.
+Children written in one JSX element or fragment each have a place, and an empty
+place still counts, so a conditional child can come and go without moving the
+state or DOM of its siblings:
+
+```tsx
+<form>
+  {showName() ? <input name="name" /> : null}
+  <input name="email" />
+</form>
+```
+
+The email input keeps its typed text, focus and selection while the name input
+appears and disappears. The two branches of `{a ? <input /> : null}{a ? null :
+<input />}` are different places, so they are different inputs.
+
+The items of an array, such as a `map()` result or an array that a component
+builds and returns, share the place of the array. Among themselves they are
+matched by type, in order, so give list items a `key`.
+
+When a component returns JSX of a different shape and a child's place no longer
+exists, the child continues at a new place with a child of the same type, in
+order. It does not move into a place that still exists but is empty or holds
+something else. To move a child between places of one JSX element, such as
+from one side of another child to the other, give it a `key`.
+
 ## Selected-row state
 
 Use `selector()` for a keyed membership test. Only rows whose membership

@@ -4,6 +4,9 @@
 
 ### Changed
 
+- Identify a child without a `key` by its place in the JSX as well as its type. A conditional child that appeared before a sibling of the same type took over its state and DOM node, so typed text moved to another field. Mapped items growing before such a sibling did the same. What you can notice:
+  - Children written at different places of one element or fragment are no longer the same instance. `{a ? <Panel /> : null}{a ? null : <Panel />}` remounts the panel, and so does moving a child from one place to another; give it a `key` to keep it.
+  - A conditional text, such as `{n > 0 ? 'x' : null} text`, adds its own text node and leaves the one beside it alone.
 - Remove `ssrCleanupFns` from the SSR `RenderContext` type. Nothing added to it or ran it; delete any use of the property.
 - Show the `value` or `checked` prop again when a control's own `onInput` or `onChange` handler refuses or masks a change. The field previously kept what the user had entered until an unrelated rerender. Update the state in the handler, not after an `await` or a timer of your own; use `debounceEvent` and friends to delay it, or leave `value` out.
   - The field is written back once the event has been heard everywhere. A text field with an `onChange` handler, on itself or on an element around it, is written back only after `change`. Nothing is written during text composition, and a control without handlers of its own is left alone.

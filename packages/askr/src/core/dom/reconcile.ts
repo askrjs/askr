@@ -2,7 +2,8 @@
  * Child-list reconciliation.
  *
  * Matches a new list of child descriptors against a parent's committed
- * children (by key, else by type in order), asks the node kinds to patch
+ * children (by key; else by type at the same JSX place, in order, and then by
+ * type among the children whose place the new render no longer has), asks the node kinds to patch
  * matches and create the rest, and records one operation that removes
  * departed children and places the remaining ones with a single
  * longest-increasing-subsequence move pass.
@@ -22,9 +23,11 @@ import {
   FRAGMENT,
   TEXT,
   descriptorType,
+  hasPlace,
   normalizeChildren,
   type ChildDescriptor,
   type Key,
+  type Place,
 } from '../view/children';
 import { CommitMutationError, type Pass } from './pass';
 import { elementNamespace } from './node-context';
@@ -191,6 +194,7 @@ export function reconcileChildren(
     const result = next.map((child, index) => {
       const node = ctx.nodes.create(ctx, parent, child);
       node.index = index;
+      node.place = child.place;
       return node;
     });
     if (parent.kind === HOST) {
@@ -221,7 +225,13 @@ export function reconcileChildren(
   if (next.length === previous.length) {
     let samePositions = true;
     for (let i = 0; i < next.length; i++) {
-      if (next[i].key !== previous[i].key || !matches(previous[i], next[i])) {
+      const child = next[i];
+      const node = previous[i];
+      if (
+        child.key !== node.key ||
+        !matches(node, child) ||
+        (child.key === undefined && child.place !== (node.place ?? 0))
+      ) {
         samePositions = false;
         break;
       }
@@ -234,52 +244,25 @@ export function reconcileChildren(
     }
   }
   const slot = ctx.pass.reserve();
-  const index = indexChildren(previous);
+  const sources = matchChildren(previous, next, value);
   const used = new Uint8Array(previous.length);
-  const sources = new Int32Array(next.length).fill(-1);
   const result: RNode[] = [];
-  const cursors = new Map<unknown, number>();
-  let seen: Set<Key> | null = null;
 
   for (let i = 0; i < next.length; i++) {
     const child = next[i];
-    let match = -1;
-    if (child.key !== undefined) {
-      seen ??= new Set();
-      if (seen.has(child.key)) {
-        throw new Error(
-          `[Askr] Duplicate key ${String(child.key)} among siblings.`
-        );
-      }
-      seen.add(child.key);
-      const at = index.keyed?.get(child.key);
-      if (at !== undefined && !used[at] && matches(previous[at], child)) {
-        match = at;
-      }
-    } else {
-      const type = descriptorType(child);
-      const bucket = index.unkeyed?.get(type);
-      if (bucket) {
-        let cursor = cursors.get(type) ?? 0;
-        while (cursor < bucket.length && used[bucket[cursor]]) cursor++;
-        if (
-          cursor < bucket.length &&
-          matches(previous[bucket[cursor]], child)
-        ) {
-          match = bucket[cursor];
-          cursor++;
-        }
-        cursors.set(type, cursor);
-      }
-    }
-
+    const match = sources[i];
     if (match >= 0) {
+      const node = previous[match];
       used[match] = 1;
-      sources[i] = match;
-      ctx.nodes.patch(ctx, previous[match], child);
-      result.push(previous[match]);
+      ctx.nodes.patch(ctx, node, child);
+      if (child.key === undefined && child.place !== (node.place ?? 0)) {
+        movePlace(ctx.pass, node, child.place);
+      }
+      result.push(node);
     } else {
-      result.push(ctx.nodes.create(ctx, parent, child));
+      const node = ctx.nodes.create(ctx, parent, child);
+      node.place = child.place;
+      result.push(node);
     }
   }
 
@@ -423,25 +406,102 @@ function ownsEveryChild(
   return true;
 }
 
-interface ChildIndex {
-  keyed: Map<Key, number> | null;
-  unkeyed: Map<unknown, number[]> | null;
+function movePlace(pass: Pass, node: RNode, place: Place): void {
+  pass.op(() => {
+    const previous = node.place;
+    pass.onReversibleCommit(() => {
+      node.place = previous;
+    });
+    node.place = place;
+  });
 }
 
-function indexChildren(children: RNode[]): ChildIndex {
-  const index: ChildIndex = { keyed: null, unkeyed: null };
-  for (let i = 0; i < children.length; i++) {
-    const node = children[i];
+/** Previous positions of one type, taken in order. */
+interface Bucket {
+  at: number[];
+  taken: number;
+}
+
+type TypeBuckets = Map<unknown, Bucket>;
+
+function addTo(buckets: TypeBuckets, type: unknown, at: number): void {
+  const bucket = buckets.get(type);
+  if (bucket) bucket.at.push(at);
+  else buckets.set(type, { at: [at], taken: 0 });
+}
+
+function takeFrom(buckets: TypeBuckets | undefined, type: unknown): number {
+  const bucket = buckets?.get(type);
+  return bucket && bucket.taken < bucket.at.length
+    ? bucket.at[bucket.taken++]
+    : -1;
+}
+
+/**
+ * For each of `next`, the position in `previous` of the child it continues,
+ * or -1. A child with a key continues the child with that key. A child without
+ * one continues a child of its type at its own place; failing that, one whose
+ * place `value` no longer has, so that it cannot take the node of a child
+ * whose position is merely empty or filled by something else.
+ */
+function matchChildren(
+  previous: readonly RNode[],
+  next: readonly ChildDescriptor[],
+  value: unknown
+): Int32Array {
+  let keyed: Map<Key, number> | null = null;
+  let placed: Map<Place, TypeBuckets> | null = null;
+  for (let i = 0; i < previous.length; i++) {
+    const node = previous[i];
     if (node.key !== undefined) {
-      (index.keyed ??= new Map()).set(node.key, i);
+      (keyed ??= new Map()).set(node.key, i);
       continue;
     }
-    const type = typeOf(node);
-    const bucket = (index.unkeyed ??= new Map()).get(type);
-    if (bucket) bucket.push(i);
-    else index.unkeyed.set(type, [i]);
+    const place = node.place ?? 0;
+    let buckets: TypeBuckets | undefined = (placed ??= new Map()).get(place);
+    if (!buckets) placed.set(place, (buckets = new Map()));
+    addTo(buckets, typeOf(node), i);
   }
-  return index;
+
+  const sources = new Int32Array(next.length).fill(-1);
+  const used = new Uint8Array(previous.length);
+  let seen: Set<Key> | null = null;
+  let unmatched = false;
+  for (let i = 0; i < next.length; i++) {
+    const child = next[i];
+    let match = -1;
+    if (child.key !== undefined) {
+      seen ??= new Set();
+      if (seen.has(child.key)) {
+        throw new Error(
+          `[Askr] Duplicate key ${String(child.key)} among siblings.`
+        );
+      }
+      seen.add(child.key);
+      const at = keyed?.get(child.key);
+      if (at !== undefined && matches(previous[at], child)) match = at;
+    } else {
+      match = takeFrom(placed?.get(child.place), descriptorType(child));
+      if (match < 0) unmatched = true;
+    }
+    if (match >= 0) {
+      sources[i] = match;
+      used[match] = 1;
+    }
+  }
+  if (!unmatched || !placed) return sources;
+
+  const moved: TypeBuckets = new Map();
+  for (let i = 0; i < previous.length; i++) {
+    const node = previous[i];
+    if (used[i] || node.key !== undefined) continue;
+    if (!hasPlace(value, node.place ?? 0)) addTo(moved, typeOf(node), i);
+  }
+  for (let i = 0; i < next.length; i++) {
+    if (sources[i] >= 0 || next[i].key !== undefined) continue;
+    sources[i] = takeFrom(moved, descriptorType(next[i]));
+  }
+  return sources;
 }
 
 // insertBefore detaches even a retained node, losing focus and selection.
