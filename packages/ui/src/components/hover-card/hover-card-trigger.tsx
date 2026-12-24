@@ -89,8 +89,9 @@ export function HoverCardTrigger(
       root.cancelClose();
       root.setOpen(true);
     },
-    onFocusIn: () => {
-      if (disabled) return;
+    // For focus inside the trigger. `onFocus` has handled the trigger itself.
+    onFocusIn: (event: FocusEvent) => {
+      if (disabled || event.target === event.currentTarget) return;
       root.cancelClose();
       root.setOpen(true);
     },

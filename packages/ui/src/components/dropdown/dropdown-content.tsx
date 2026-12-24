@@ -6,10 +6,17 @@ import { mergeComponentProps } from '../_internal/component-props';
 import { registerRenderedPartId } from '../_internal/ssr-id-association';
 import { trackCompositeOrder } from '../_internal/virtual-composite';
 import { rovingFocus } from '../_internal/roving-focus';
-import { handleBoundaryKeyDown } from '../_internal/boundary-focus';
+import {
+  focusBoundaryItem,
+  handleBoundaryKeyDown,
+} from '../_internal/boundary-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
-import { claimOpenAutoFocus, dismissPopupWithTab } from '../_internal/focus';
+import {
+  claimOpenAutoFocus,
+  dismissPopupWithTab,
+  takeLastItemFocus,
+} from '../_internal/focus';
 import { getMenuCollection, getMenuCollectionItems } from '../_internal/menu';
 import {
   clearOverlayPosition,
@@ -18,11 +25,13 @@ import {
   registerOverlayNode,
   syncOverlayPosition,
 } from '../_internal/overlay';
+import { keepTriggerPress } from '../_internal/trigger-press';
 import {
   createDropdownRenderContext,
   DropdownRenderContext,
   readDropdownChildRef,
   readDropdownRootContext,
+  resolveDropdownState,
 } from './dropdown.shared';
 import type {
   DropdownContentAsChildProps,
@@ -102,13 +111,24 @@ export function DropdownContent(
 
     if (claimOpenAutoFocus(root.overlayIdentity, root.open, node)) {
       queueMicrotask(() => {
-        if (
-          overlayNodes.content !== node ||
-          !node.isConnected ||
-          node.contains(node.ownerDocument.activeElement)
-        ) {
+        if (overlayNodes.content !== node || !node.isConnected) return;
+        // Asked for by ArrowUp on the trigger. The focus scope may already
+        // have focused the first item.
+        if (takeLastItemFocus(root.overlayIdentity)) {
+          focusBoundaryItem(-1, node, node, {
+            itemCount: resolveDropdownState({
+              dropdownId: root.dropdownId,
+              currentIndexCandidate: 0,
+            }).itemCount,
+            collection,
+            onNavigate: (index) => {
+              root.setCurrentIndex(index);
+              root.focusItem(index);
+            },
+          });
           return;
         }
+        if (node.contains(node.ownerDocument.activeElement)) return;
 
         const liveItems = getMenuCollectionItems(collection);
         const target =
@@ -202,16 +222,9 @@ export function DropdownContent(
         restoreFocusTarget={() => overlayNodes.trigger}
       >
         <DismissableLayer
-          onPointerDownOutside={(event) => {
-            const trigger = getOverlayNodes(root.overlayIdentity).trigger;
-            if (
-              trigger &&
-              event.target &&
-              'nodeType' in event.target &&
-              trigger.contains(event.target as Node)
-            )
-              event.preventDefault();
-          }}
+          onPointerDownOutside={(event) =>
+            keepTriggerPress(root.overlayIdentity, event)
+          }
           disabled={!root.open}
           onDismiss={() => {
             root.setOpen(false);

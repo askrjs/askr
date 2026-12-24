@@ -10,6 +10,7 @@ import {
   DropdownSeparator,
   DropdownTrigger,
 } from '../../../../../src/components/dropdown';
+import { VirtualList } from '../../../../../src/components/virtual-list';
 import { flushUpdates, mount, spy } from '../../_mount';
 
 export function customContentId(
@@ -404,6 +405,38 @@ export function ancestorCancellation(root: HTMLElement): void {
       <DropdownPortal>
         <DropdownContent>
           <DropdownItem>Action</DropdownItem>
+        </DropdownContent>
+      </DropdownPortal>
+    </Dropdown>,
+    root
+  );
+}
+
+export function closedLongMenu(
+  root: HTMLElement,
+  options: { virtual?: boolean } = {}
+) {
+  const items = Array.from({ length: 100 }, (_, index) => `Item ${index}`);
+  mount(
+    <Dropdown>
+      <DropdownTrigger>Open long menu</DropdownTrigger>
+      <DropdownPortal>
+        <DropdownContent>
+          {options.virtual ? (
+            <VirtualList
+              style={{ height: '60px', overflowY: 'auto' }}
+              items={items}
+              rowHeight={20}
+              getKey={(item) => item}
+              rowComponent={({ item }) => (
+                <DropdownItem value={item}>{item}</DropdownItem>
+              )}
+            />
+          ) : (
+            items
+              .slice(0, 3)
+              .map((item) => <DropdownItem key={item}>{item}</DropdownItem>)
+          )}
         </DropdownContent>
       </DropdownPortal>
     </Dropdown>,

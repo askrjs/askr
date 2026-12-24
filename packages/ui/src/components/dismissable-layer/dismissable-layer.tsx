@@ -80,9 +80,9 @@ function guardOutsidePress(owner: Document, down: PointerEvent) {
 }
 
 function shouldBlockPointerEvent(event: PointerEvent): boolean {
-  const target = event.target;
-  if (!target || !('nodeType' in target)) return false;
-  const targetNode = target as Node;
+  const path = event.composedPath();
+  const targetNode = path[0] as Node | undefined;
+  if (!targetNode || !('nodeType' in targetNode)) return false;
   const activeLayers = Array.from(mountedLayers.keys()).filter(
     (entry) =>
       !entry.disabled &&
@@ -93,7 +93,7 @@ function shouldBlockPointerEvent(event: PointerEvent): boolean {
   for (const entry of activeLayers) {
     if (
       !entry.disableOutsidePointerEvents ||
-      entry.node?.contains(targetNode)
+      (entry.node && path.includes(entry.node))
     ) {
       continue;
     }
@@ -101,7 +101,8 @@ function shouldBlockPointerEvent(event: PointerEvent): boolean {
     const targetIsInHigherLayer = activeLayers.some(
       (other) =>
         other !== entry &&
-        other.node?.contains(targetNode) &&
+        other.node &&
+        path.includes(other.node) &&
         isAbove(other, entry)
     );
     if (!targetIsInHigherLayer) return true;
@@ -233,15 +234,13 @@ function getLayerEntry(identity: object): LayerEntry {
         return;
       }
 
-      if (!event.target || !('nodeType' in event.target)) {
-        return;
-      }
-
-      const target = event.target as Node;
+      // Inside a shadow root `event.target` is only the host.
+      const path = event.composedPath();
+      const trigger = created.getTriggerNode?.();
       if (
         !created.node ||
-        created.node.contains(target) ||
-        created.getTriggerNode?.()?.contains(target) ||
+        path.includes(created.node) ||
+        (trigger && path.includes(trigger)) ||
         !created.isTop?.()
       ) {
         return;

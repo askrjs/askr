@@ -12,8 +12,11 @@ export function snapRangeValue(
     return clampRangeValue(value, min, max);
   }
 
-  const snapped = Math.round((value - min) / step) * step + min;
-  return clampRangeValue(Number(snapped.toFixed(10)), min, max);
+  const onGrid = (steps: number) => Number((steps * step + min).toFixed(10));
+  let steps = Math.round((value - min) / step);
+  // As a native range input does, end on the last step that `max` allows.
+  if (onGrid(steps) > max) steps = Math.floor((max - min) / step);
+  return clampRangeValue(onGrid(steps), min, max);
 }
 
 export function rangePercentage(value: number, min: number, max: number) {
