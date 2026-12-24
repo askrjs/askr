@@ -201,6 +201,20 @@ function sharpArcPath(options: {
   };
   const outerStart = polar(cx, cy, outerRadius, startAngle);
 
+  // A full turn has no edges between its radii: stroking them would draw a seam.
+  if (Math.abs(span) >= Math.PI * 2 - 1e-4) {
+    const turn = Math.sign(span) * Math.PI * 2;
+    const circle = (radius: number, from: number, to: number, direction: number) => {
+      const start = polar(cx, cy, radius, from);
+      return `M${formatNumber(start.x)},${formatNumber(start.y)}${arcs(radius, from, to, direction)}Z`;
+    };
+    const outer = circle(outerRadius, startAngle, startAngle + turn, sweep);
+    // The opposite direction leaves the inner circle unfilled.
+    return innerRadius === 0
+      ? outer
+      : outer + circle(innerRadius, startAngle + turn, startAngle, sweep ? 0 : 1);
+  }
+
   if (innerRadius === 0) {
     return [
       `M${formatNumber(cx)},${formatNumber(cy)}`,

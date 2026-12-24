@@ -73,6 +73,30 @@ describe("mark paths", () => {
     for (const chord of arcs) expect(chord).toBeGreaterThan(innerRadius > 0 ? 30 : 200);
   });
 
+  it.each([
+    ["disc", 0, Math.PI * 2, 1],
+    ["ring", 20, Math.PI * 2, 2],
+    ["nearly full ring", 20, Math.PI * 2 - 1e-5, 2],
+  ])("should outline a full %s without a radial edge", (_, innerRadius, endAngle, outlines) => {
+    const path = arcPath({
+      cx: 300,
+      cy: 160,
+      innerRadius,
+      outerRadius: 133,
+      startAngle: 0,
+      endAngle,
+    });
+
+    expect(path).not.toContain("L");
+    expect(path.match(/M[^MZ]+Z/g)).toHaveLength(outlines);
+  });
+
+  it("should keep the radial edges of an arc with a gap", () => {
+    const options = { cx: 0, cy: 0, innerRadius: 20, outerRadius: 40, startAngle: 0 };
+
+    expect(arcPath({ ...options, endAngle: Math.PI * 2 - 0.01 })).toContain("L");
+  });
+
   it("should clamp oversized corners given a narrow pie sector", () => {
     const path = arcPath({
       cx: 0,
