@@ -123,6 +123,7 @@ export function updateDynamic(ctx: RenderContext, node: DynamicNode): void {
       const oldDom = collectDom(node);
       const replacementDom = collectDom(replacement);
       const index = parent.children.indexOf(node);
+      replacement.place = node.place;
       ctx.pass.onReversibleCommit(
         () => {
           for (const dom of replacementDom) dom.parentNode?.removeChild(dom);

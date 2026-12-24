@@ -224,6 +224,7 @@ function reconcileComponentOutput(
         children: [],
       };
       instance.view = child;
+      child.place = next.place;
       current.children = [child];
     } else {
       const previous = current.children;

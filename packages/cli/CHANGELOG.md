@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `types` or `typings` field of a package whose `exports` names no types.
 - `askr ssg` keeps the `Sitemap:` lines of other sitemaps in `robots.txt`, and
   publishes a route such as `/tag:news` instead of failing. After a change of
-  `siteUrl`, an incremental build over output of an earlier CLI can keep the old
-  line; a full build removes it.
+  `siteUrl`, one incremental build over output of 0.8.0 or earlier, which
+  recorded no address, leaves the old line; a full build removes it.
 - `askr generate` no longer deletes files that you added to the output
   directory. It now stops and names them; move them elsewhere and run it again.
   `.DS_Store`, `Thumbs.db` and Git files are kept.
@@ -53,6 +53,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr ssg` refuses a full build into a generated site that holds a `.git`. It
   replaced the directory and deleted the repository. Build into a separate
   directory, or pass `--incremental`.
+- `askr add auth` no longer refuses a project whose dependency versions in
+  `package.json` differ from the starter's, and keeps them and the file's
+  indentation. The packages that it adds take the range of `@askrjs/askr`
+  without its patch versions. It still refuses a changed `build` or `preview`
+  script.
+- `askr add auth` in a StartKit project stops, and names the file, when your own
+  code still uses a demo session export of `src/lib/mock-data.ts` that it would
+  remove.
+- `askr add` keeps the CRLF line endings of the files it changes, and `add auth`
+  no longer takes a CRLF checkout of a starter for a changed one.
+- With `sitemap: false`, `askr ssg` no longer removes hand-written `Sitemap:`
+  lines of other hosts or paths from `robots.txt` in output of an earlier CLI.
+  Without `siteUrl` it keeps that CLI's own line too.
 - `askr generate` no longer slows down quadratically with the number of members
   of a `oneOf` that uses a format it does not check. 4,000 members took over half
   a minute. Recursive members that differ only deep inside are still compared one
