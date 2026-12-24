@@ -69,6 +69,7 @@
 - Redirect a server-rendered request whose loader needs sign-in or consent, under `createSessionAuth()`, to the login page or provider login the browser would open. `renderRouteRequest()` rendered the route's `error` component with status `500`, or rejected. A host that handled that failure itself now receives a `redirect` result.
 - Write a refused change back to a controlled field that a portal or `ref` shows in a closed shadow root, or in an iframe without an app root, when its `onChange` or capture handler runs. It kept what the visitor had entered. Plain `onInput` handlers still do not run there.
 - Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
+- Run a component that throws inside a function child, `<Show>`, `<Case>` or a `<For>` row once, and report its error once. Without an `ErrorBoundary`, it ran until the flush limit and reported 51 errors. A component that its parent renders again, and that fails in what it renders, no longer renders and fails a second time on its own.
 
 ## 0.8.0 - 2026-12-23
 

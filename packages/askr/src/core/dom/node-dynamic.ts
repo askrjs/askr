@@ -16,7 +16,7 @@ import {
   type RNode,
 } from './tree';
 import { reportTeardown } from './teardown';
-import { componentOutput } from './node-component';
+import { componentOutput, retryIfDiscarded } from './node-component';
 import { nearestInstance } from './node-context';
 import { release } from './node-release';
 
@@ -67,12 +67,6 @@ export function readDynamic(node: DynamicNode, pass?: Pass): unknown {
   const output = node.instance.render(
     pass ? (undo) => pass.onDiscard(undo) : undefined
   );
-  if (pass && node.instance.mounted) {
-    pass.onDiscard(() => {
-      if (pass.commitAborted) node.computation.deferRetry();
-      else node.computation.invalidate();
-    });
-  }
   return componentOutput(output);
 }
 
@@ -86,20 +80,23 @@ export function patchDynamic(
   ctx.pass.onDiscard(() => {
     node.fn = previous;
   });
-  updateDynamic(ctx, node);
+  updateDynamic(ctx, node, node.computation.stale);
 }
 
 /** Reconcile a function child, remounting only when its own hooks change. */
-export function updateDynamic(ctx: RenderContext, node: DynamicNode): void {
+export function updateDynamic(
+  ctx: RenderContext,
+  node: DynamicNode,
+  /** A parent's pass found a change of its own that it has yet to render. */
+  pending = false
+): void {
   const mark = ctx.pass.mark();
+  const { instance, computation } = node;
   try {
-    reconcileChildren(
-      withOwner(ctx, node.instance),
-      node,
-      readDynamic(node, ctx.pass),
-      false,
-      false
-    );
+    const output = readDynamic(node, ctx.pass);
+    if (instance.mounted && pending) retryIfDiscarded(ctx.pass, computation);
+    reconcileChildren(withOwner(ctx, instance), node, output, false, false);
+    if (instance.mounted && !pending) retryIfDiscarded(ctx.pass, computation);
     ctx.pass.markRendered(node.instance);
   } catch (error) {
     if (

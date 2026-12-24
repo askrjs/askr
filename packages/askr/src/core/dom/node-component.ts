@@ -5,6 +5,7 @@ import type { Props } from '../../common/props';
 import { reportUncaughtErrorLater } from '../../common/report-error';
 import { ComponentInstance, getContextEpoch } from '../component/instance';
 import { clarifyRenderError, noteErrorOrigin } from '../component/errors';
+import type { Computation } from '../reactive/graph';
 import {
   COMPONENT,
   normalizeChildren,
@@ -129,6 +130,22 @@ function commitSeenAncestorContextRevision(
   });
 }
 
+/**
+ * If the pass is discarded, render `computation` again on its own: what it
+ * read was consumed without reaching the page.
+ *
+ * A parent's pass calls this once what `computation` rendered has succeeded,
+ * so that a failure there does not schedule the render that would fail again.
+ * With a change of its own still pending it calls this first, to keep that
+ * change. A standalone update is never scheduled by its own failure.
+ */
+export function retryIfDiscarded(pass: Pass, computation: Computation): void {
+  pass.onDiscard(() => {
+    if (pass.commitAborted) computation.deferRetry();
+    else computation.invalidate();
+  });
+}
+
 /** Render and reconcile a component, rewinding its boundary checkpoint on failure. */
 export function renderInstance(
   ctx: RenderContext,
@@ -138,18 +155,19 @@ export function renderInstance(
   const instance = node.instance;
   let inner = withOwner(ctx, instance);
   const mark = ctx.pass.mark();
+  const pending = instance.computation.stale;
   try {
     const output = renderComponent(ctx, node);
     const part = takePart(instance);
     if (part)
       inner = { ...inner, hydrate: { ...inner.hydrate!, cursor: part } };
-    if (instance.mounted) {
-      ctx.pass.onDiscard(() => {
-        if (ctx.pass.commitAborted) instance.computation.deferRetry();
-        else instance.computation.invalidate();
-      });
+    if (instance.mounted && pending) {
+      retryIfDiscarded(ctx.pass, instance.computation);
     }
     const children = reconcileComponentOutput(inner, node, output, fresh);
+    if (instance.mounted && !pending) {
+      retryIfDiscarded(ctx.pass, instance.computation);
+    }
     ctx.pass.markRendered(instance);
     const revision = ancestorContextRevision(instance);
     commitSeenAncestorContextRevision(ctx.pass, instance, revision);
@@ -196,6 +214,7 @@ function reconcileComponentOutput(
   let inner = ctx;
   let creating = fresh;
   const rendered: ComponentNode[] = [];
+  const succeeded: ComponentInstance[] = [];
 
   for (;;) {
     const next =
@@ -255,16 +274,18 @@ function reconcileComponentOutput(
     rendered.push(child);
     inner = withOwner(inner, instance);
     current = child;
+    const pending = instance.computation.stale;
     output = componentOutput(renderComponent(inner, child));
     if (instance.mounted) {
-      ctx.pass.onDiscard(() => {
-        if (ctx.pass.commitAborted) instance.computation.deferRetry();
-        else instance.computation.invalidate();
-      });
+      if (pending) retryIfDiscarded(ctx.pass, instance.computation);
+      else succeeded.push(instance);
     }
     creating = fresh;
   }
 
+  for (const instance of succeeded) {
+    retryIfDiscarded(ctx.pass, instance.computation);
+  }
   for (let i = rendered.length - 1; i >= 0; i--) {
     const instance = rendered[i].instance;
     ctx.pass.markRendered(instance);
