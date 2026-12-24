@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Paint `AppleLogo` and `GitHubLogo` in the `color` prop, which had no visible effect. The other logos keep their brand colors. A value holding `;`, braces or a comment is ignored.
+
 ## [0.8.0] - 2026-12-23
 
 - Align the package version with the coordinated Askr release.

@@ -529,7 +529,8 @@ integration("PostgreSQL adapter conformance", () => {
       ],
     });
     try {
-      await migrations.plan();
+      // Applying nothing creates the ledger that the check below alters.
+      await createMigrationsApi(adapter, { migrations: [] }).apply();
       await pool.query(`ALTER TABLE "_askr_migrations" ADD CHECK ("id" <> '01LEDGERFAILURE')`);
       await expect(migrations.apply()).rejects.toMatchObject({ code: "23514" });
       expect(

@@ -1626,11 +1626,16 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
             ? undefined
             : currentProvider(original.value.provider)
           : currentProvider(logoutOptions.provider);
+      // With no session and no provider named there is nothing to check the options against:
+      // a second logout with the same cookie must not fail.
+      const unsupported = (capability: "providerLogout" | "revocation") =>
+        provider ? !provider.capabilities[capability] : original !== null;
       if (
-        (logoutOptions.provider !== undefined &&
-          original?.value.provider !== logoutOptions.provider) ||
-        (logoutOptions.providerLogout && !provider?.capabilities.providerLogout) ||
-        (logoutOptions.revoke && !provider?.capabilities.revocation)
+        (original &&
+          logoutOptions.provider !== undefined &&
+          original.value.provider !== logoutOptions.provider) ||
+        (logoutOptions.providerLogout && unsupported("providerLogout")) ||
+        (logoutOptions.revoke && unsupported("revocation"))
       )
         throw configurationError();
       const returnTo = localPath(logoutOptions.returnTo ?? "/", origin);
@@ -1641,23 +1646,30 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
               store.withLock(
                 `authority:${original.value.id}`,
                 async () => {
+                  const clearCookies = (revision: number) => {
+                    const owner = { id: original.value.id, revision, retired: true };
+                    stage(request, {
+                      ...owner,
+                      name: sessionCookie,
+                      line: cookieLine(sessionCookie, "", 0),
+                    });
+                    for (const configured of providers.values())
+                      clearTransaction(request, configured, owner);
+                  };
                   const current = await loadAuthority(original.value.id, signal);
-                  if (!current || current.value.epoch !== original.value.epoch) return null;
+                  if (!current) {
+                    // Another logout ended the session since this one read it.
+                    const ended = await record(original.value.id, signal);
+                    if (!ended?.retired) return null;
+                    clearCookies(ended.revision);
+                    const revoking = ended.value === retiredForRevocation;
+                    return { authority: original.value, revoking };
+                  }
+                  if (current.value.epoch !== original.value.epoch) return null;
                   const reason = logoutOptions.revoke ? retiredForRevocation : null;
                   if (!(await consume(current.value.id, current.record, signal, reason)))
                     throw new ProviderSessionError("invalid-transaction");
-                  const owner = {
-                    id: current.value.id,
-                    revision: current.record.revision + 1,
-                    retired: true,
-                  };
-                  stage(request, {
-                    ...owner,
-                    name: sessionCookie,
-                    line: cookieLine(sessionCookie, "", 0),
-                  });
-                  for (const configured of providers.values())
-                    clearTransaction(request, configured, owner);
+                  clearCookies(current.record.revision + 1);
                   retireLocal(
                     current.value,
                     logoutOptions.revoke ? signedOutForRevocation : undefined,
@@ -1667,7 +1679,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                     if (item && !item.retired) await consume(id, item, signal);
                     transactions.get(id)?.abort();
                   }
-                  return current.value;
+                  return { authority: current.value, revoking: false };
                 },
                 { signal },
               ),
@@ -1688,17 +1700,19 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
           providerMetadata(provider, transport, undefined, signal, discovery),
           signal,
         );
-        if (logoutOptions.revoke && retired) {
-          const selected = retired.refreshToken
-            ? [retired.refreshToken]
-            : [...new Set(retired.grants.map((grant) => grant.accessToken))];
+        // A logout that got there first and asked for revocation revokes them itself.
+        if (logoutOptions.revoke && retired && !retired.revoking) {
+          const { refreshToken, grants } = retired.authority;
+          const selected = refreshToken
+            ? [refreshToken]
+            : [...new Set(grants.map((grant) => grant.accessToken))];
           for (const token of selected)
             await revokeToken(
               provider,
               transport,
               metadata.revocation_endpoint!,
               token,
-              retired.refreshToken ? "refresh_token" : "access_token",
+              refreshToken ? "refresh_token" : "access_token",
               signal,
             );
         }

@@ -28,7 +28,10 @@ The runtime and tooling adapters are deliberately separate.
   locked`, whatever the busy timeout. `insertMany` and `upsertMany` read a
   column default for rows that set no columns, so where such a call starts your
   own transaction, make another write before it.
-- `session` pins a physical database session.
+- `session` pins a physical database session. A plain `SET` stays on the
+  PostgreSQL connection after it returns to the pool, inside a session or
+  outside: use `SET LOCAL` in a transaction, or `RESET` what you set before the
+  session ends.
 - `migrationLock` holds the dialect lock for the full plan and apply operation:
   PostgreSQL uses an advisory lock and SQLite uses its serialized connection.
 - `stream` is optional. Calling `.stream()` fails clearly when the adapter does

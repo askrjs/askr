@@ -68,6 +68,14 @@ Call `apply()` without a `plan()` first when instances may start together: while
 a non-transactional migration runs, `plan()` and `migration status` report its
 `applying` entry as an error.
 
+`plan()` and `migration status` write nothing: a database without the ledger
+table has no applied migrations. `apply()` creates the table under the lock.
+
+**PostgreSQL.** `apply()` closes its connection when it is done, so what a
+migration changes with `SET` does not reach later queries. Inside your own
+`session()` it uses that session's connection and leaves it open, with the
+changed settings.
+
 **PostgreSQL.** The lock is a session advisory lock. A waiting runner asks for it
 at intervals of up to half a second and holds no snapshot in between, so another
 runner can build an index concurrently. `statement_timeout` and `lock_timeout` do

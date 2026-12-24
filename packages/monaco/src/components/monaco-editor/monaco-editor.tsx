@@ -29,7 +29,14 @@ import {
 } from './owned-models';
 
 /** The steps whose failures are retried on later renders. */
-type Step = 'load' | 'beforeMount' | 'path' | 'create';
+type Step =
+  | 'load'
+  | 'beforeMount'
+  | 'path'
+  | 'create'
+  | 'updateOptions'
+  | 'layout'
+  | 'setTheme';
 
 type MonacoController = {
   host: HTMLDivElement | null;
@@ -56,7 +63,6 @@ type MonacoController = {
   lastHostRef: Ref<HTMLDivElement>;
   lastEditorRef: Ref<MonacoEditorInstance>;
   lastMonacoRef: Ref<MonacoNamespace>;
-  lastOverrideServices: MonacoEditorProps['overrideServices'] | undefined;
   lastOverflowWidgetsDomNode: HTMLElement | undefined;
   lastAriaContainerElement: HTMLElement | undefined;
   lastOptions: MonacoEditorOptions | undefined;
@@ -102,7 +108,6 @@ function createController(
     lastHostRef: undefined,
     lastEditorRef: undefined,
     lastMonacoRef: undefined,
-    lastOverrideServices: undefined,
     lastOverflowWidgetsDomNode: undefined,
     lastAriaContainerElement: undefined,
     lastOptions: undefined,
@@ -336,7 +341,6 @@ function disposeEditor(
     releaseAll(controller.models);
     controller.lastValue = null;
   }
-  controller.lastOverrideServices = undefined;
   controller.lastOverflowWidgetsDomNode = undefined;
   controller.lastAriaContainerElement = undefined;
   controller.lastOptions = undefined;
@@ -350,13 +354,12 @@ function disposeEditor(
 }
 
 function needsEditorRecreate(controller: MonacoController) {
-  const { options, overrideServices } = controller.currentProps;
+  const { options } = controller.currentProps;
   const { overflowWidgetsDomNode, ariaContainerElement } =
     getCreateOnlyNodes(options);
 
   return (
     controller.editor === null ||
-    controller.lastOverrideServices !== overrideServices ||
     controller.lastOverflowWidgetsDomNode !== overflowWidgetsDomNode ||
     controller.lastAriaContainerElement !== ariaContainerElement
   );
@@ -395,13 +398,12 @@ async function ensureEditor(
       controller.editor.setModel(null);
       throw error;
     }
-    worked();
-
     if (controller.editor.getModel() !== model) {
       controller.editor.setModel(model);
       restoreShownViewState(controller, model);
     }
 
+    worked();
     return;
   }
 
@@ -442,7 +444,6 @@ async function ensureEditor(
 
   worked();
   controller.editor = nextEditor;
-  controller.lastOverrideServices = controller.currentProps.overrideServices;
   controller.lastOverflowWidgetsDomNode =
     controller.currentProps.options?.overflowWidgetsDomNode;
   controller.lastAriaContainerElement =
@@ -456,26 +457,38 @@ async function ensureEditor(
 
 function applyEditorUpdates(
   controller: MonacoController,
-  monaco: MonacoNamespace
+  monaco: MonacoNamespace,
+  progress: { step?: Step }
 ) {
-  if (controller.editor === null) {
+  const editor = controller.editor;
+  if (editor === null) {
     return;
   }
 
   const { options, theme } = controller.currentProps;
+  const run = (step: Step, apply: () => void) => {
+    progress.step = step;
+    apply();
+    controller.reported.delete(step);
+    progress.step = undefined;
+  };
 
   if (controller.lastOptions !== options) {
-    controller.editor.updateOptions(buildUpdateOptions(options));
-    controller.lastOptions = options;
+    run('updateOptions', () => {
+      editor.updateOptions(buildUpdateOptions(options));
+      controller.lastOptions = options;
+    });
   }
 
   if (options?.dimension) {
-    controller.editor.layout(options.dimension);
+    run('layout', () => editor.layout(options.dimension));
   }
 
   if (theme && controller.lastTheme !== theme) {
-    monaco.editor.setTheme(theme);
-    controller.lastTheme = theme;
+    run('setTheme', () => {
+      monaco.editor.setTheme(theme);
+      controller.lastTheme = theme;
+    });
   }
 }
 
@@ -597,7 +610,7 @@ async function applyController(controller: MonacoController) {
       return;
     }
 
-    applyEditorUpdates(controller, monaco);
+    applyEditorUpdates(controller, monaco, progress);
   } catch (error) {
     if (!isApplyCurrent(controller, monaco, generation)) {
       return;

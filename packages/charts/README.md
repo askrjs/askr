@@ -145,4 +145,4 @@ There are no compatibility wrappers in 0.1.
 - [All mark families](./examples/mark-families.tsx)
 - [Live data, interactions, and export](./examples/live-interactions-export.tsx)
 
-`@askrjs/themes` is optional. The stylesheet defines self-contained `--ak-chart-*` tokens and uses compatible Askr theme tokens when they are present.
+`@askrjs/themes` is optional. The stylesheet defines self-contained `--ak-chart-*` tokens and uses compatible Askr theme tokens when they are present. Its dark values apply under `data-theme="dark"` and, without a `data-theme` of `light` or `dark`, where the chart or an ancestor has a dark `color-scheme` (CSS `light-dark()`).

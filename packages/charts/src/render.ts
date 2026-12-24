@@ -35,30 +35,68 @@ export const defaultPlotTheme: PlotTheme = Object.freeze({
   smallFont: "11px system-ui, sans-serif",
 });
 
+/**
+ * A custom property keeps `light-dark()` as text, which not every canvas can paint by the page's
+ * color scheme, so real color properties resolve it. All of them go in at once: each insertion
+ * makes the browser compute styles again.
+ */
+function usedColors(element: Element, values: readonly string[]): readonly string[] {
+  const unresolved = (value: string) => value.includes("light-dark(");
+  if (!values.some(unresolved)) return values;
+  const document = element.ownerDocument;
+  const probe = document.createElement("span");
+  probe.style.display = "none";
+  const parts = values.map((value) => {
+    const part = document.createElement("span");
+    if (unresolved(value)) part.style.color = value;
+    return part;
+  });
+  probe.append(...parts);
+  element.append(probe);
+  const colors = values.map((value, index) =>
+    unresolved(value) ? getComputedStyle(parts[index]!).color || value : value,
+  );
+  probe.remove();
+  return colors;
+}
+
+const themeColors = [
+  ["background", "--ak-chart-bg"],
+  ["surface", "--ak-chart-surface"],
+  ["text", "--ak-chart-text"],
+  ["textMuted", "--ak-chart-text-muted"],
+  ["grid", "--ak-chart-grid"],
+  ["axis", "--ak-chart-axis"],
+  ["focus", "--ak-chart-focus-ring"],
+  ["selection", "--ak-chart-selection"],
+  ["selectionBorder", "--ak-chart-selection-border"],
+  ["crosshair", "--ak-chart-crosshair"],
+] as const;
+
 export function resolvePlotTheme(element: Element | null): PlotTheme {
   if (!element || typeof getComputedStyle !== "function") return defaultPlotTheme;
   const style = getComputedStyle(element);
-  const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
-  const fontFamily = read("--ak-chart-font-family", "system-ui, sans-serif");
-  const fontSize = read("--ak-chart-font-size-small", "12px");
+  const read = (name: string) => style.getPropertyValue(name).trim();
+  const fontFamily = read("--ak-chart-font-family") || "system-ui, sans-serif";
+  const fontSize = read("--ak-chart-font-size-small") || "12px";
+  const colors = usedColors(element, [
+    ...themeColors.map(([, name]) => read(name)),
+    ...defaultPlotTheme.series.map((_, index) => read(`--ak-chart-series-${index + 1}`)),
+  ]);
+  const theme: { -readonly [Key in keyof PlotTheme]: PlotTheme[Key] } = { ...defaultPlotTheme };
+  themeColors.forEach(([key], index) => {
+    theme[key] = colors[index] || defaultPlotTheme[key];
+  });
+  const font = `${fontSize} ${fontFamily}`;
   return Object.freeze({
-    background: read("--ak-chart-bg", defaultPlotTheme.background),
-    surface: read("--ak-chart-surface", defaultPlotTheme.surface),
-    text: read("--ak-chart-text", defaultPlotTheme.text),
-    textMuted: read("--ak-chart-text-muted", defaultPlotTheme.textMuted),
-    grid: read("--ak-chart-grid", defaultPlotTheme.grid),
-    axis: read("--ak-chart-axis", defaultPlotTheme.axis),
-    focus: read("--ak-chart-focus-ring", defaultPlotTheme.focus),
-    selection: read("--ak-chart-selection", defaultPlotTheme.selection),
-    selectionBorder: read("--ak-chart-selection-border", defaultPlotTheme.selectionBorder),
-    crosshair: read("--ak-chart-crosshair", defaultPlotTheme.crosshair),
+    ...theme,
     series: Object.freeze(
-      defaultPlotTheme.series.map((fallback, index) =>
-        read(`--ak-chart-series-${index + 1}`, fallback),
+      defaultPlotTheme.series.map(
+        (fallback, index) => colors[themeColors.length + index] || fallback,
       ),
     ),
-    font: `${fontSize} ${fontFamily}`,
-    smallFont: `${fontSize} ${fontFamily}`,
+    font,
+    smallFont: font,
   });
 }
 

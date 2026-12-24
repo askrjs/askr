@@ -355,9 +355,22 @@ function foreignKeysSql(table: SnapshotTable): string[] {
     });
 }
 
-/** Comments and strings, which name nothing, then quoted names, words and punctuation. */
-const VIEW_TOKEN =
-  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]()]*)\]|([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|([(),.])|\S/g;
+/**
+ * Comments and strings, which name nothing, then quoted names, words and punctuation. SQLite
+ * quotes any name in brackets. PostgreSQL opens arrays with them, whose strings may hold a `]`.
+ */
+function viewTokens(bracketed: RegExp): RegExp {
+  const parts = [
+    /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`/,
+    bracketed,
+    /([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|([(),.])|\S/,
+  ];
+  return new RegExp(parts.map((part) => part.source).join("|"), "g");
+}
+const VIEW_TOKENS = {
+  sqlite: viewTokens(/\[([^\]()]*)\]/),
+  postgres: viewTokens(/\[([^\]()'"]*)\]/),
+};
 /** The words that end a `FROM` list, after which a comma no longer introduces a relation. */
 const AFTER_FROM = new Set(
   "select where group having order limit offset window union except intersect returning".split(" "),
@@ -372,8 +385,8 @@ const SKIPPED = new Set(["only", "lateral"]);
  * The names a view's query reads as relations: those after `FROM`, `JOIN`, a comma in a `FROM`
  * list or `IN`, in the query and its subqueries. A column or alias of the same name is not one.
  */
-function relationsIn(query: string): Set<string> {
-  const tokens = [...query.matchAll(VIEW_TOKEN)].filter(
+function relationsIn(query: string, dialect: "postgres" | "sqlite"): Set<string> {
+  const tokens = [...query.matchAll(VIEW_TOKENS[dialect])].filter(
     (match) => !/^(?:--|\/\*|')/.test(match[0]),
   );
   const names = new Set<string>();
@@ -418,7 +431,10 @@ function relationsIn(query: string): Set<string> {
  * Orders views so that each comes after those it reads. Views that seem to read each other
  * cannot all be right, so they are then left as they were.
  */
-function dependencyOrder<V extends SchemaSnapshot["views"][number]>(views: readonly V[]): V[] {
+function dependencyOrder<V extends SchemaSnapshot["views"][number]>(
+  views: readonly V[],
+  dialect: "postgres" | "sqlite",
+): V[] {
   const ordered: V[] = [];
   const state = new Map<V, "visiting" | "done">();
   let cycle = false;
@@ -426,7 +442,7 @@ function dependencyOrder<V extends SchemaSnapshot["views"][number]>(views: reado
     if (state.get(view) === "visiting") cycle = true;
     if (state.has(view)) return;
     state.set(view, "visiting");
-    const names = relationsIn(view.query);
+    const names = relationsIn(view.query, dialect);
     for (const other of views)
       if (other !== view && names.has(other.name.toLowerCase())) visit(other);
     state.set(view, "done");
@@ -463,7 +479,7 @@ function renderInitialSchema(
       statements.push(...foreignKeysSql(table));
     }
   }
-  for (const view of dependencyOrder(snapshot.views)) {
+  for (const view of dependencyOrder(snapshot.views, dialect)) {
     statements.push(`CREATE VIEW ${qualified(view.schema, view.name, dialect)} AS\n${view.query};`);
   }
   return statements.length === 0 ? "" : `${statements.join("\n\n")}\n`;
@@ -696,7 +712,7 @@ export function diffSnapshots(
 
   const currentViews = byName(current.views);
   const desiredViews = byName(desired.views);
-  for (const view of dependencyOrder(desired.views)) {
+  for (const view of dependencyOrder(desired.views, dialect)) {
     const old = currentViews.get(`${view.schema}.${view.name}`);
     if (!old)
       statements.push(

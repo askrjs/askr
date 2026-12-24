@@ -76,6 +76,21 @@ describe("schema migration generation", () => {
     expect(diffSnapshots(usersSnapshot, usersSnapshot)).toBe("");
   });
 
+  it.each([
+    ["postgres", `SELECT ARRAY['a]'] AS tags FROM "z_base" WHERE n <> 'x'`],
+    ["postgres", `SELECT tags[1] AS first FROM "z_base"`],
+    ["sqlite", `SELECT [it's] FROM [z_base]`],
+  ] as const)("should order %s views past brackets in %s", (dialect, query) => {
+    const view = (name: string, text: string) =>
+      ({ kind: "view", schema: "public", name, query: text }) as const;
+    const sql = diffSnapshots(
+      empty,
+      { ...usersSnapshot, views: [view("a_top", query), view("z_base", "SELECT 1")] },
+      dialect,
+    );
+    expect(sql.indexOf("z_base")).toBeLessThan(sql.indexOf("a_top"));
+  });
+
   it("should require explicit intent for destructive and ambiguous changes", () => {
     expect(() => diffSnapshots(usersSnapshot, empty)).toThrow(/Dropping table users requires/);
     const changed: SchemaSnapshot = {

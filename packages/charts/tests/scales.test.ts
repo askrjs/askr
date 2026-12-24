@@ -647,3 +647,63 @@ describe("resolved scale contract", () => {
     );
   });
 });
+
+describe("narrow domains", () => {
+  it.each([
+    [0.3, 0.7],
+    [0.6, 1.2],
+    [-0.7, -0.3],
+    [0.7, 0.3],
+  ])("should keep a nice domain of %s to %s that already ends on ticks", (start, stop) => {
+    const scale = createScale({ type: "linear", domain: [start, stop], range: [0, 1], nice: true });
+    expect(scale.domain).toEqual([start, stop]);
+  });
+
+  it.each([
+    [{ domain: [2.1, 2.2] }, [2.1, 2.12, 2.14, 2.16, 2.18, 2.2]],
+    [{ domain: [2.2, 2.1] }, [2.2, 2.18, 2.16, 2.14, 2.12, 2.1]],
+    [{ domain: [2.1, 3.5] }, [2.2, 2.4, 2.6, 2.8, 3, 3.2, 3.4]],
+    [{ domain: [2.1, 2.2], base: Math.E }, [2.1, 2.12, 2.14, 2.16, 2.18, 2.2]],
+  ])("should tick a log scale that holds under two multiples: %o", (options, expected) => {
+    const scale = createScale({ type: "log", range: [0, 1], ...options });
+    const ticks = scale.ticks(5);
+    expect(ticks).toEqual(expected);
+  });
+
+  it("should keep the multiples of a log domain that holds two or more", () => {
+    const scale = createScale({ type: "log", domain: [1.5, 3.5], range: [0, 1] });
+    expect(scale.ticks(5)).toEqual([2, 3]);
+  });
+});
+
+describe("nice linear domains", () => {
+  const nice = (start: number, stop: number, count: number) =>
+    createScale({ type: "linear", domain: [start, stop], range: [0, 1], nice: count })
+      .domain as number[];
+
+  it("should not move inwards where a step is near the precision of the values", () => {
+    const [low, high] = nice(1e15 + 0.5, 1e15 + 3, 5);
+    expect(low).toBeLessThanOrEqual(1e15 + 0.5);
+    expect(high).toBeGreaterThanOrEqual(1e15 + 3);
+  });
+
+  it("should contain random domains of every size", () => {
+    // A small linear congruential generator, so that a failure repeats.
+    let seed = 1;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const size = () => (random() - 0.5) * 10 ** Math.floor(random() * 617 - 308);
+    const lost: unknown[] = [];
+    for (let round = 0; round < 20_000; round += 1) {
+      const start = size();
+      // Half of the domains are narrow next to their distance from zero.
+      const stop = round % 2 ? size() : start + start * random() * 10 ** -Math.floor(random() * 17);
+      const count = 1 + Math.floor(random() * 12);
+      const [first, last] = nice(start, stop, count);
+      const low = Math.min(first!, last!);
+      const high = Math.max(first!, last!);
+      if (!(low <= Math.min(start, stop) && high >= Math.max(start, stop)))
+        lost.push({ start, stop, count, domain: [first, last] });
+    }
+    expect(lost.slice(0, 3)).toEqual([]);
+  });
+});
