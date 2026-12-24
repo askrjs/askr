@@ -2,7 +2,7 @@ import { addAbortListener } from "node:events";
 import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { extname, resolve, sep } from "node:path";
+import { extname, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
 import type { ServerApp } from "@askrjs/server";
 import type { ServeOptions, ServedApplication } from "./contracts.js";
@@ -53,6 +53,11 @@ function isWithinRoot(root: string, candidate: string): boolean {
   return candidate === root || candidate.startsWith(prefix);
 }
 
+/** Dotfiles and dot directories are private; `.well-known` is published by convention. */
+function isHidden(segment: string): boolean {
+  return segment.startsWith(".") && segment !== ".well-known";
+}
+
 /**
  * Validators for a static file. The change time counts because builds that normalize timestamps
  * give every revision of a file the same modification time, often with the same size.
@@ -95,7 +100,8 @@ function isNotModified(
  * `options.assets.root` (path-traversal safe, following symlinks) and served
  * directly with appropriate `content-type`/`cache-control` headers and `ETag`/`Last-Modified`
  * validators (a matching conditional request is answered 304) before
- * falling back to the application handler. HTML responses from the
+ * falling back to the application handler. Dotfiles and files in dot directories, apart from
+ * `.well-known`, are not served. HTML responses from the
  * application get a `no-cache` header when they don't already set
  * `cache-control`.
  *
@@ -162,23 +168,34 @@ export async function serve(
       return;
     }
     const method = request.method ?? "GET";
-    if (
-      (method === "GET" || method === "HEAD") &&
-      isAssetPath(pathname) &&
-      !options.assets?.exclude?.(pathname)
-    ) {
-      const extension = extname(pathname).toLowerCase();
+    if ((method === "GET" || method === "HEAD") && isAssetPath(pathname)) {
       const unresolvedCandidate = resolve(root, `.${pathname}`);
       const inside = isWithinRoot(root, unresolvedCandidate);
+      const segments = relative(root, unresolvedCandidate).split(sep);
+      // The path below the root with `.`, `..` and repeated slashes resolved away. `exclude`
+      // and the checks below must all see the same path that is read from disk.
+      const assetPath = `/${segments.join("/")}${pathname.endsWith("/") ? "/" : ""}`;
+      if (inside && options.assets?.exclude?.(assetPath)) {
+        applicationHandler(request, response);
+        return;
+      }
+      const extension = extname(assetPath).toLowerCase();
       let candidate: string | undefined;
       let file: Awaited<ReturnType<typeof stat>> | undefined;
-      if (inside && extension !== ".map") {
+      if (inside && !assetPath.endsWith("/") && !segments.some(isHidden) && extension !== ".map") {
         try {
           const [resolvedCandidate, candidateFile] = await Promise.all([
             realpath(unresolvedCandidate),
             stat(unresolvedCandidate),
           ]);
-          if (isWithinRoot(root, resolvedCandidate)) {
+          // A link may not lead to a dotfile either. Names starting with `..` stay readable:
+          // Kubernetes publishes mounted files as links into such directories.
+          if (
+            isWithinRoot(root, resolvedCandidate) &&
+            !relative(root, resolvedCandidate)
+              .split(sep)
+              .some((segment) => isHidden(segment) && !segment.startsWith(".."))
+          ) {
             candidate = resolvedCandidate;
             file = candidateFile;
           }
@@ -207,7 +224,7 @@ export async function serve(
         etag,
         ...(modified !== undefined && { "last-modified": new Date(modified).toUTCString() }),
         "cache-control":
-          pathname.startsWith("/assets/") && /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(pathname)
+          assetPath.startsWith("/assets/") && /-[A-Za-z0-9_-]{8,}\.[^.]+$/.test(assetPath)
             ? "public, max-age=31536000, immutable"
             : "no-cache",
         "x-content-type-options": "nosniff",

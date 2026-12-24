@@ -10,6 +10,10 @@
 
 ### Fixed
 
+- Serve no dotfiles from the static asset root. Files and directories whose name starts with a
+  dot now answer 404, apart from `.well-known`. Rename a file that a page needs.
+- Give `assets.exclude` the resolved path of the requested file, so that one predicate covers every
+  way of writing the path. A file path ending in `/` is no longer served.
 - Answer a request that offers another protocol, such as `Upgrade: h2c`, as an ordinary HTTP
   request when `websocket` is enabled. It was rejected with 403 and lost its body.
 
