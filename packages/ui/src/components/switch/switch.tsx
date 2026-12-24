@@ -13,10 +13,28 @@ import {
 import { checkablePress } from '../_internal/checkable-press';
 import type { SwitchAsChildProps, SwitchButtonProps } from './switch.types';
 import { formResetRef } from '../_internal/form-reset';
+import { setCommittedDynamicStyleRule } from '../_internal/dynamic-style';
+import { cspNonce, state } from '@askrjs/askr';
+import { task } from '@askrjs/askr/resources';
 
 function readSwitchChildRef(children: unknown): Ref<Element> | undefined {
   if (typeof children !== 'object' || children === null) return undefined;
   return (children as { props?: { ref?: Ref<Element> } }).props?.ref;
+}
+
+/** What the submission input answers with while it holds the focus. */
+function readStandIn(host: HTMLElement, input: HTMLInputElement) {
+  const labelledby = host.getAttribute('aria-labelledby') ?? undefined;
+  const labels =
+    (host as HTMLButtonElement).labels ?? (input.labels as NodeList);
+  const text = Array.from(labels, (label) => label.textContent).join(' ');
+  return {
+    labelledby,
+    label: labelledby
+      ? undefined
+      : (host.getAttribute('aria-label') ?? (text || host.textContent))?.trim(),
+    describedby: host.getAttribute('aria-describedby') ?? undefined,
+  };
 }
 
 function readSwitchForm(props: {
@@ -50,6 +68,37 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
     ...rest
   } = props;
 
+  // A required control has to be rendered for the browser to focus it and show
+  // its message, so it is made invisible instead of `hidden`. That waits for
+  // the mount: server markup stays `hidden`, whether or not the page gets the
+  // stylesheet that hides it otherwise.
+  const mounted = state(false);
+  task(() => {
+    mounted.set(true);
+  });
+  const host = state<{ node: HTMLElement | null }>({ node: null })();
+  // Set while the browser holds the focus on the submission input.
+  const standIn = state<ReturnType<typeof readStandIn> | null>(null);
+  setCommittedDynamicStyleRule(
+    'switch:required-input',
+    '[data-askr-switch-input="required"]',
+    {
+      // Keep the native size: after a keyboard submit, Firefox swallowed the
+      // next clicks while its message was anchored to a 1px control.
+      position: 'absolute',
+      opacity: '0',
+      'pointer-events': 'none',
+    },
+    cspNonce()
+  );
+  // A ring for pages without a theme; any rule of their own outranks it.
+  setCommittedDynamicStyleRule(
+    'switch:stand-in-ring',
+    ':where([data-slot="switch"][data-focus-visible])',
+    { outline: '2px solid Highlight' },
+    cspNonce()
+  );
+
   const checkedState = controllableState({
     value: checked,
     defaultValue: defaultChecked,
@@ -76,6 +125,8 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
       checkedState.set(!currentChecked);
     },
   });
+  // Read on every render, required or not.
+  const stand = standIn();
   const childRef = asChild ? readSwitchChildRef(children) : undefined;
   const formAssociation =
     readSwitchForm(rest) ??
@@ -84,6 +135,7 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
     role: 'switch',
     'aria-checked': currentChecked ? 'true' : 'false',
     'aria-disabled': disabled ? 'true' : undefined,
+    'aria-required': required ? 'true' : undefined,
     tabIndex: disabled ? -1 : 0,
     'data-slot': 'switch',
     'data-disabled': disabled ? 'true' : undefined,
@@ -92,11 +144,23 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
 
   const finalProps = mergeProps(rest, {
     ...interactionProps,
-    ref: composeRefs(ref as Ref<Element> | undefined, childRef, resetRef),
+    ref: composeRefs(
+      ref as Ref<Element> | undefined,
+      childRef,
+      resetRef,
+      (node: Element | null) => {
+        host.node = node as HTMLElement | null;
+      }
+    ),
     ...switchStateProps,
+    'data-focus-visible': stand ? 'true' : undefined,
     ...(!asChild && disabled ? { disabled: true } : {}),
   });
   Object.assign(finalProps, switchStateProps);
+
+  // Read on every render, required or not.
+  const isMounted = mounted();
+  const exposed = required && isMounted;
 
   // A wrapping label activates its first labelable descendant. Keep the
   // submission checkbox after the interactive host.
@@ -104,8 +168,13 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
     <input
       attr:form={formAssociation}
       type="checkbox"
-      hidden
-      aria-hidden="true"
+      hidden={!exposed}
+      data-askr-switch-input={exposed ? 'required' : undefined}
+      role={stand ? 'switch' : undefined}
+      aria-hidden={stand ? undefined : 'true'}
+      aria-label={stand?.label}
+      aria-labelledby={stand?.labelledby}
+      aria-describedby={stand?.describedby}
       tabIndex={-1}
       name={name}
       value={value}
@@ -116,6 +185,21 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
         const input = event.currentTarget as HTMLInputElement;
         checkedState.set(input.checked);
         if (checked !== undefined) input.checked = checked;
+      }}
+      // The browser focuses the input to report it missing, and shows its
+      // message only while the focus stays. So the input answers as the switch
+      // until a key is pressed, which the switch then receives.
+      onFocus={(event: FocusEvent) => {
+        const input = event.currentTarget as HTMLInputElement;
+        if (host.node) standIn.set(readStandIn(host.node, input));
+      }}
+      onBlur={() => standIn.set(null)}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
+        // Neither the input's own toggle nor an implicit submission.
+        if (event.key === ' ' || event.key === 'Enter') event.preventDefault();
+        // Before the key acts, so Tab leaves from the switch's place.
+        host.node?.focus();
       }}
       required={required}
       disabled={disabled}

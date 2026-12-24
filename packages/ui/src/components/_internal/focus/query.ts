@@ -79,13 +79,27 @@ function isDisabledByFieldset(element: HTMLElement): boolean {
 }
 
 function isInsideClosedDetails(element: HTMLElement): boolean {
-  const details = element.closest('details:not([open])');
-  return Boolean(details && !element.closest('summary'));
+  for (
+    let details = element.closest('details:not([open])');
+    details;
+    details = details.parentElement?.closest('details:not([open])') ?? null
+  ) {
+    if (!details.querySelector(':scope > summary')?.contains(element)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isNaturallyFocusable(element: HTMLElement): boolean {
   const tag = element.tagName;
   if (['BUTTON', 'SELECT', 'TEXTAREA', 'IFRAME'].includes(tag)) return true;
+  // Only the first summary of a details element is its control.
+  if (tag === 'SUMMARY')
+    return (
+      element.parentElement?.querySelector(':scope > summary') === element &&
+      element.parentElement.tagName === 'DETAILS'
+    );
   if (tag === 'INPUT') return (element as HTMLInputElement).type !== 'hidden';
   if (tag === 'A' || tag === 'AREA') return element.hasAttribute('href');
   if (tag === 'AUDIO' || tag === 'VIDEO')
@@ -98,8 +112,9 @@ export function isFocusable(element: HTMLElement): boolean {
     !element.hasAttribute('disabled') &&
     !isDisabledByFieldset(element) &&
     !isInsideClosedDetails(element) &&
-    !isHidden(element) &&
-    (element.hasAttribute('tabindex') || isNaturallyFocusable(element))
+    (element.hasAttribute('tabindex') || isNaturallyFocusable(element)) &&
+    // Last: it computes the style of the element and every ancestor.
+    !isHidden(element)
   );
 }
 
@@ -178,4 +193,43 @@ export function focusLastDescendant(root: HTMLElement): boolean {
 
   last.focus();
   return true;
+}
+
+/**
+ * Focuses the first focusable descendant. A dialog with none takes focus
+ * itself, so that it is announced; anything else falls back to `root`.
+ */
+export function focusScopeContent(root: HTMLElement): void {
+  if (focusFirstDescendant(root)) return;
+  const selector = '[role="dialog"], [role="alertdialog"]';
+  const dialog = root.matches(selector)
+    ? root
+    : root.querySelector<HTMLElement>(selector);
+  if (!dialog) {
+    root.focus();
+    return;
+  }
+  if (dialog.hasAttribute('tabindex')) {
+    dialog.focus();
+    return;
+  }
+  // Hydration compares the markup at the end of the commit that can be running
+  // now, so the attribute lands a microtask later.
+  queueMicrotask(() => {
+    if (
+      !dialog.isConnected ||
+      dialog.contains(dialog.ownerDocument.activeElement)
+    ) {
+      return;
+    }
+    // Removed again on leaving, so that content arriving later is preferred.
+    const release = () => {
+      if (dialog.ownerDocument.activeElement === dialog) return;
+      dialog.removeAttribute('tabindex');
+      dialog.removeEventListener('blur', release);
+    };
+    dialog.tabIndex = -1;
+    dialog.addEventListener('blur', release);
+    dialog.focus();
+  });
 }

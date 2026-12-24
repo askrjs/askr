@@ -133,8 +133,25 @@ export function CollapsibleTrigger(
   const restoreFocusRef = (node: Element | null) => {
     if (node && focusRestore.pending) {
       focusRestore.pending = false;
-      (node as HTMLElement).focus?.();
+      // Only recover focus that the replaced trigger dropped on the body.
+      const active = node.ownerDocument.activeElement;
+      if (!active || active === node.ownerDocument.body) {
+        (node as HTMLElement).focus?.();
+      }
     }
+  };
+  // Leaving the trigger gives the claim up. A trigger that was replaced is no
+  // longer connected and keeps it.
+  const releaseFocusClaim = (event: Event) => {
+    const trigger = event.currentTarget as Element;
+    queueMicrotask(() => {
+      if (
+        trigger.isConnected &&
+        trigger.ownerDocument.activeElement !== trigger
+      ) {
+        focusRestore.pending = false;
+      }
+    });
   };
   const toggleOpen = (event?: Event) => {
     if (
@@ -156,6 +173,7 @@ export function CollapsibleTrigger(
   });
   const finalProps = mergeComponentProps(rest, {
     ...interactionProps,
+    onBlur: releaseFocusClaim,
     ref: composeRefs(
       ref as Ref<Element>,
       childRef,

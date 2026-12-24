@@ -107,6 +107,10 @@ clamping alone cannot make oversized content fit.
 Keyboard behavior follows the semantic role of each public component and is
 preserved through `asChild` composition.
 
+To act on an activated item, pass `onSelect` to `DropdownItem` and `MenuItem`,
+and `onPress` to `MenubarItem`. A dialog opened from an item returns focus to
+the menu's trigger when it closes.
+
 | Surface                              | Keyboard contract                                                                                                                                                                                                                                                                                     |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Button-like pressable controls       | `Enter` activates on keydown, `Space` activates on keyup, disabled controls do not activate, and caller cancellation still suppresses the component's default action.                                                                                                                                 |
@@ -124,6 +128,13 @@ preserved through `asChild` composition.
 Horizontal Slider arrows and Menubar submenu open/close arrows also follow the
 nearest computed text direction. ScrollArea arrows remain physical scrolling
 controls, so their left/right meaning does not mirror.
+
+In an open menubar menu, the other horizontal arrow opens the next menu; only a
+submenu trigger uses it to open its submenu. A `MenubarSubContent` opens to the
+right of its trigger, or to the left in right-to-left text, unless `side` says
+otherwise. While a submenu is open, resting the pointer on a sibling item
+replaces or closes it after a short delay, so that the pointer can cross
+siblings on its way into the submenu.
 
 Spaces typed after a typeahead prefix can match multiword values; a standalone
 `Space` remains an activation key. Typeahead only moves focus or selection. A

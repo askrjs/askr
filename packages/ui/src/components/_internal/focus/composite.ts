@@ -160,6 +160,8 @@ export type CompositeItemFocusTracker = {
   disabled: boolean;
   focused: boolean;
   repairQueued: boolean;
+  /** The menu the item was in when it last had focus. */
+  menu?: HTMLElement | null;
 };
 
 const compositeItemFocusTrackers = new WeakMap<
@@ -192,7 +194,10 @@ export function compositeItemFocusProps(): {
   return {
     onFocus: (event) => {
       if (event.currentTarget instanceof HTMLElement) {
-        getCompositeItemFocusTracker(event.currentTarget).focused = true;
+        const tracker = getCompositeItemFocusTracker(event.currentTarget);
+        tracker.focused = true;
+        tracker.menu =
+          event.currentTarget.closest<HTMLElement>('[role="menu"]');
       }
     },
     onBlur: (event) => {

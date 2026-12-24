@@ -8,7 +8,7 @@ import {
   registerRenderedPartId,
   setSsrIdAssociation,
 } from '../_internal/ssr-id-association';
-import { rovingFocus } from '../_internal/roving-focus';
+import { findEnabledIndex, rovingFocus } from '../_internal/roving-focus';
 import { handleBoundaryKeyDown } from '../_internal/boundary-focus';
 import { DismissableLayer } from '../dismissable-layer';
 import { FocusScope } from '../focus-scope';
@@ -83,11 +83,14 @@ function renderMenubarSurfaceContent(
     children,
     forceMount = false,
     ref,
-    side = 'bottom',
+    side: requestedSide,
     align = 'start',
     sideOffset = 0,
     ...rest
   } = props;
+  // A submenu opens beside its parent menu; `path` is one menu deeper.
+  const submenu = owner.path.length > 1;
+  const side = requestedSide ?? (submenu ? 'right' : 'bottom');
   const cleanupSignal = getSignal();
   const currentIndexState = state(0);
   const typeaheadIdentity = state<object>({})();
@@ -173,6 +176,21 @@ function renderMenubarSurfaceContent(
       contentContext.focusItem(index);
     },
   });
+  const openAdjacentMenu = (direction: 1 | -1) => {
+    const { items, itemCount, disabledTriggerIndexes } = root.resolvedState;
+    const current = items.find(
+      (item) => item.menuKey === contentContext.path[0]
+    )?.index;
+    if (current === undefined) return;
+    const next = findEnabledIndex(
+      current,
+      direction,
+      itemCount,
+      root.loop,
+      (index) => disabledTriggerIndexes.includes(index)
+    );
+    if (next !== undefined) root.focusTrigger(next);
+  };
   const setNode = (node: HTMLElement | null) => {
     const ownerDocument =
       node?.ownerDocument ??
@@ -231,13 +249,18 @@ function renderMenubarSurfaceContent(
         return;
       }
 
-      ensureTriggerRegistered();
+      const trigger = ensureTriggerRegistered();
+      const mirrored =
+        requestedSide === undefined &&
+        submenu &&
+        trigger &&
+        getComputedStyle(trigger).direction === 'rtl';
 
       syncOverlayPosition(
         contentContext.overlayIdentity,
         contentContext.overlayId,
         {
-          side,
+          side: mirrored ? 'left' : side,
           align,
           sideOffset,
           zIndex: OVERLAY_Z_INDEX.dropdown,
@@ -334,11 +357,22 @@ function renderMenubarSurfaceContent(
         root.setOpenPath(contentContext.path.slice(0, -1));
       }
 
-      const closeKey =
-        resolveTextDirection(event) === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
+      const rtl = resolveTextDirection(event) === 'rtl';
+      const closeKey = rtl ? 'ArrowRight' : 'ArrowLeft';
+      const nextKey = rtl ? 'ArrowLeft' : 'ArrowRight';
       if (event.key === closeKey && contentContext.path.length > 1) {
         event.preventDefault();
         root.setOpenPath(contentContext.path.slice(0, -1));
+      } else if (
+        (event.key === closeKey || event.key === nextKey) &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        // A text field in the menu keeps its arrows.
+        (event.target as Element).closest('[role^="menu"]') === event.target
+      ) {
+        event.preventDefault();
+        openAdjacentMenu(event.key === nextKey ? 1 : -1);
       }
 
       if (event.key === 'Tab') {

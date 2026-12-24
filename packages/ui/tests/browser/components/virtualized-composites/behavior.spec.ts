@@ -85,20 +85,20 @@ test.describe('virtualized composite navigation', () => {
       { key: 'Home', from: 0, to: 0, start: 9999, end: 1 },
       { key: 'End', from: 9700, to: 9999, start: 2, end: 9699 },
       { key: 'Home', from: 0, to: 299, start: 9999, end: 300 },
-      // Nothing else is enabled.
-      { key: 'End', from: 3, to: 9999, start: 2, end: 2 },
+      // Nothing else is enabled. A short list: the search walks every row.
+      { key: 'End', from: 3, to: 399, start: 2, end: 2, count: 400 },
       // A row without an item, such as a section header. `from > to` is empty.
       { key: 'End', from: 1, to: 0, header: 9999, start: 2, end: 9998 },
       { key: 'Home', from: 1, to: 0, header: 0, start: 9999, end: 1 },
       { key: 'End', from: 9700, to: 9999, header: 9800, start: 2, end: 9699 },
     ];
-    for (const { key, from, to, header, start, end } of cases) {
+    for (const { key, from, to, header, start, end, count } of cases) {
       test(`should step ${name} past disabled rows on ${key} (${from}-${to}, header ${header})`, async ({
         page,
         render,
         run,
       }) => {
-        await render('disabledBoundary', { name, from, to, header });
+        await render('disabledBoundary', { name, from, to, header, count });
         expect(await run('start', start)).toBe(`Item ${start}`);
 
         await page.keyboard.press(key);
@@ -151,7 +151,12 @@ test.describe('virtualized composite navigation', () => {
     render,
     run,
   }) => {
-    await render('disabledBoundary', { name: 'Menu', from: 5000, to: 9999 });
+    await render('disabledBoundary', {
+      name: 'Menu',
+      from: 1000,
+      to: 1999,
+      count: 2000,
+    });
     expect(await run('start', 2)).toBe('Item 2');
 
     await page.keyboard.press('End');
@@ -159,7 +164,7 @@ test.describe('virtualized composite navigation', () => {
 
     await expect
       .poll(() => run('focused'), { timeout: 30_000 })
-      .toEqual({ text: 'Item 4999', lost: 0 });
+      .toEqual({ text: 'Item 999', lost: 0 });
   });
 
   test('should preserve dataset indices inside a virtualized Menubar menu surface', async ({
