@@ -128,9 +128,19 @@ describe("static file paths", () => {
     },
   );
 
-  it("should not find a file under another case", async () => {
-    for (const path of ["/FILES/x.txt", "/Files/x.txt", "/files%2F..%2FPAGE.txt"])
+  // A file system that ignores case or Unicode form finds these; others have no such file.
+  it("should not find a file under another spelling", async () => {
+    await file("caf\u00e9/menu.txt");
+    for (const path of [
+      "/FILES/x.txt",
+      "/Files/x.txt",
+      "/files%2F..%2FPAGE.txt",
+      "/file%C5%BF/x.txt", // long s
+      "/%EF%AC%81les/x.txt", // fi ligature
+      "/cafe%CC%81/menu.txt", // decomposed form of a composed name
+    ])
       expect(await get(path), path).toEqual(missing);
+    expect((await get("/caf%C3%A9/menu.txt")).status).toBe(200);
   });
 
   it.runIf(process.platform === "linux")(

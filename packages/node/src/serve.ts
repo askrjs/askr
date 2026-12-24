@@ -59,17 +59,17 @@ function isHidden(segment: string): boolean {
 }
 
 /**
- * Whether a file system that ignores case found a file under another spelling, which `exclude`
- * would not recognize. A link may differ from its target by case alone, so a linked path is kept.
+ * Whether the file system found a file under another spelling than its own (another case, Unicode
+ * form or short name), which `exclude` would not recognize. A link leads elsewhere by design, so a
+ * path through one is kept.
  */
-async function foundByIgnoringCase(
+async function foundUnderAnotherSpelling(
   root: string,
   segments: readonly string[],
   resolved: string,
 ): Promise<boolean> {
   const requested = segments.join(sep);
-  const actual = relative(root, resolved);
-  if (actual === requested || actual.toLowerCase() !== requested.toLowerCase()) return false;
+  if (relative(root, resolved) === requested) return false;
   for (let length = 1; length <= segments.length; length++)
     if ((await lstat(resolve(root, ...segments.slice(0, length)))).isSymbolicLink()) return false;
   return true;
@@ -207,7 +207,7 @@ export async function serve(
           ]);
           if (
             isWithinRoot(root, resolvedCandidate) &&
-            !(await foundByIgnoringCase(root, segments, resolvedCandidate))
+            !(await foundUnderAnotherSpelling(root, segments, resolvedCandidate))
           ) {
             candidate = resolvedCandidate;
             file = candidateFile;
