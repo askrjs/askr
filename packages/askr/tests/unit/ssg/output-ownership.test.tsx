@@ -116,6 +116,31 @@ test.each(['full', 'incremental'] as const)(
   }
 );
 
+test('leaves a repository in its own output to incremental generation', async () => {
+  const outputDir = path.join(root, 'site');
+  await generate(outputDir);
+  await write('site/.git/HEAD', 'ref: refs/heads/gh-pages');
+  const before = await snapshot(outputDir);
+
+  await expect(generate(outputDir)).rejects.toThrow(/would delete the \.git/);
+  expect(await snapshot(outputDir)).toEqual(before);
+
+  await expect(generate(outputDir, 'incremental')).resolves.toMatchObject({
+    failed: 0,
+  });
+  await expect(
+    fs.readFile(path.join(outputDir, '.git/HEAD'), 'utf8')
+  ).resolves.toContain('gh-pages');
+
+  // Without its manifest the site can only be built in full.
+  await fs.rm(path.join(outputDir, '.askr/ssg-manifest.json'));
+  const damaged = await snapshot(outputDir);
+  await expect(generate(outputDir, 'incremental')).rejects.toThrow(
+    /would delete the \.git/
+  );
+  expect(await snapshot(outputDir)).toEqual(damaged);
+});
+
 test.each([
   // An interrupted or failed incremental run leaves no manifest.
   '.askr/ssg-manifest.json',

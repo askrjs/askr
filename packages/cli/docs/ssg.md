@@ -52,7 +52,9 @@ generated directory are removed by the next full build.
 
 A folder holding only `.git`, `.gitignore`, `.nojekyll` or `CNAME`, such as a new
 `gh-pages` worktree, is refused: the build would delete those files. Build into a
-separate directory, then copy the result into the worktree. Keep `CNAME` and
+separate directory, then copy the result into the worktree. A generated site that
+has a `.git` is refused for the same reason, except with `--incremental`, which
+keeps other files. Keep `CNAME` and
 `.nojekyll` in your project and add them to the site with `assets`:
 
 ```ts

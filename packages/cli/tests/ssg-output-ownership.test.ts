@@ -225,6 +225,56 @@ test("generates into a placeholder directory and regenerates its own output", as
   await expect(fs.access(path.join(root, "site/about/index.html"))).resolves.toBeUndefined();
 });
 
+test("leaves a repository in its own output to incremental builds", async () => {
+  expect(await run([])).toEqual({ code: 0, errors: "" });
+  await write("site/.git/HEAD", "ref: refs/heads/gh-pages");
+  const before = await snapshot();
+
+  for (const args of [[], ["--incremental", "--force-full"]]) {
+    const { code, errors } = await run(args);
+    expect(code).toBe(1);
+    expect(errors).toMatch(/would delete the \.git/);
+    expect(await snapshot()).toEqual(before);
+  }
+
+  expect(await run(["--incremental"])).toEqual({ code: 0, errors: "" });
+  expect(await snapshot()).toMatchObject({
+    "site/.git/HEAD": "ref: refs/heads/gh-pages",
+  });
+
+  // Without its manifest the site can only be built in full.
+  await fs.rm(path.join(root, "site/.askr/ssg-manifest.json"));
+  const damaged = await snapshot();
+  const { code, errors } = await run(["--incremental"]);
+  expect(code).toBe(1);
+  expect(errors).toContain(`nothing was changed: ${path.join(root, "site")}.`);
+  expect(errors).not.toContain("askr-ssg-");
+  expect(await snapshot()).toEqual(damaged);
+  expect(await fs.readdir(root)).toEqual(["site"]);
+});
+
+test("keeps a repository created while an incremental build renders", async () => {
+  expect(await run([])).toEqual({ code: 0, errors: "" });
+  const { code, errors } = await run(["--incremental"], {
+    createStaticGen: (options) => ({
+      async generate(generateOptions) {
+        const result = await createStaticGen({
+          registry: registry(),
+          outputDir: options.outputDir,
+        }).generate(generateOptions as { mode: "incremental" });
+        await write("site/.git/HEAD", "ref: refs/heads/gh-pages");
+        return result;
+      },
+    }),
+  });
+
+  expect(code).toBe(1);
+  expect(errors).toMatch(/would delete the \.git/);
+  expect(await snapshot()).toMatchObject({
+    "site/.git/HEAD": "ref: refs/heads/gh-pages",
+  });
+});
+
 test.each([[[]], [["--incremental"]]])(
   "keeps a file that appears while askr ssg %j renders",
   async (args) => {

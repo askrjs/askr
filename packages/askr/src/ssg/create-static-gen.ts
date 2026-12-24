@@ -325,7 +325,10 @@ export function createStaticGen(options: SSGOptions) {
       generateOptions: SSGGenerateOptions = {}
     ): Promise<SSGResult> {
       return withOutputDirectoryLock(options.outputDir, async () => {
-        await assertReplaceableOutputDirectory(options.outputDir);
+        await assertReplaceableOutputDirectory(
+          options.outputDir,
+          generateOptions.mode === 'incremental'
+        );
         const splitRoutes = await splitStaticRoutes(configuredRoutes);
         const routes = splitRoutes.routes;
         validateRoutes(routes);
@@ -343,6 +346,9 @@ export function createStaticGen(options: SSGOptions) {
           previousManifest === null
             ? 'full'
             : 'incremental';
+        if (requestedMode === 'incremental' && effectiveMode === 'full') {
+          await assertReplaceableOutputDirectory(options.outputDir);
+        }
 
         // Resolve data
         const dataMap = resolveSsgData(routes, {

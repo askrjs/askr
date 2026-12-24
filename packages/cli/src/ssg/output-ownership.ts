@@ -141,10 +141,15 @@ async function holdsGeneratedOutput(directory: string): Promise<boolean> {
 
 /**
  * Publication replaces the whole output directory, so refuse one holding
- * anything that static generation did not put there. `@askrjs/askr` applies the
- * same rule, but it is only handed the stage and may be an older version.
+ * anything that static generation did not put there, or a repository that an
+ * earlier generation has been committed to. `updates` is for incremental
+ * builds, which keep other files. `@askrjs/askr` applies the same rule, but it
+ * is only handed the stage and may be an older version.
  */
-export async function assertReplaceableOutputDirectory(outputDir: string): Promise<void> {
+export async function assertReplaceableOutputDirectory(
+  outputDir: string,
+  updates = false,
+): Promise<void> {
   const directory = path.resolve(outputDir);
   let entries: Dirent[];
   try {
@@ -162,6 +167,11 @@ export async function assertReplaceableOutputDirectory(outputDir: string): Promi
     entries.every((entry) => entry.isFile() && PLACEHOLDER_FILES.has(entry.name)) ||
     (await holdsGeneratedOutput(directory))
   ) {
+    if (!updates && entries.some((entry) => entry.name === ".git")) {
+      throw new Error(
+        `SSG output is a repository, so nothing was changed: ${directory}. A full build replaces the whole directory and would delete the .git in it. Build into a separate directory and copy the site here. An --incremental build keeps it, but only with the manifest and the seed of the last build.`,
+      );
+    }
     return;
   }
 
