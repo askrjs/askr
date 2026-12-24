@@ -57,7 +57,10 @@ These are documentation groupings only.
 - A `Toast` `id` names one notification in its host. Another `Toast` mounted
   with an `id` in use replaces that toast's content in place and restarts its
   duration, or shows it again if it was dismissed. When it unmounts, the toast
-  still declared under the `id` takes its place.
+  still declared under the `id` takes its place, unless it had been dismissed. A
+  later render of an older `Toast` does not take the toast back. Give each `Toast`
+  of a shared `id` its own `key` when one of them is rendered conditionally:
+  without it the two swap places as one comes and goes.
 - Select uses `SelectItemText` as the text slot used by `SelectItem` for
   labeling and styling.
 - `AvatarImage` shows once its image has loaded, including an image that loaded
@@ -91,10 +94,10 @@ percentage, and `--ak-scroll-area-position`, the scroll position from `0` to
 Virtualized lists and tables, sliders, progress indicators and scroll areas
 also work inside a shadow root. Under a Content Security Policy, provide the
 nonce with `CspNonceScope` as usual. One that is
-moved into a shadow root after mounting is styled when that component itself
-next renders, as after a change of its value. A parent's render does not count,
-so a progress indicator whose value never changes stays unstyled: render it
-inside the shadow root instead of moving it there.
+moved into a shadow root after mounting is styled when it next renders, as after
+a change of its value. A parent's render reaches it only by passing new props or
+children, so a progress indicator with neither changing stays unstyled: render
+it inside the shadow root instead of moving it there.
 
 ## Overlay positioning and sizing
 

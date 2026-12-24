@@ -418,6 +418,38 @@ test('should not show a focus ring after a mouse press', async ({
   expect(await ringed(thumb)).toBe(false);
 });
 
+test('should show a focus ring from the first key after a press', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+  const track = root.locator('[data-slider-track]');
+  const outline = () =>
+    thumb.evaluate((node) => getComputedStyle(node).outlineStyle);
+  const ring = async () => {
+    await expect(thumb).toHaveAttribute('data-focus-visible', 'true');
+    await expect.poll(outline).not.toBe('none');
+  };
+  const noRing = async () => {
+    await expect(thumb).not.toHaveAttribute('data-focus-visible');
+  };
+
+  await pressTrackAt(page, track, 0.5);
+  await noRing();
+  await page.keyboard.press('ArrowRight');
+  await ring();
+
+  await pressTrackAt(page, track, 0.4);
+  await noRing();
+  await page.keyboard.press('ArrowRight');
+  await ring();
+
+  await thumb.blur();
+  await noRing();
+});
+
 for (const how of ['pointercancel', 'disabled'] as const) {
   test(`should stop dragging after ${how}`, async ({
     page,

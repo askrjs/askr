@@ -86,6 +86,11 @@
   box-shadow: var(--ak-shadow-sm);
 }
 
+:where([data-slot="slider-thumb"][data-focus-visible]) {
+  outline: var(--ak-focus-ring-width) solid var(--ak-color-focus-ring);
+  outline-offset: var(--ak-focus-ring-offset);
+}
+
 :where([data-slot="slider-thumb"]:active) {
   cursor: grabbing;
 }
