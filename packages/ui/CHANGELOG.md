@@ -107,6 +107,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show one `Tooltip` at a time. One opened by focus stayed open beside one opened by the pointer. Opening a tooltip now closes the others and calls `onOpenChange(false)` on controlled ones; `Tooltip` content may still hold another tooltip.
 - Drop the `aria-controls` of a trigger when `asChild` content renders nothing, instead of naming an element that does not exist. This covers `Accordion`, `Collapsible`, `Dialog`, `Popover`, `HoverCard`, `Dropdown`, `Menubar` and `Select`. Server-rendered markup still carries the attribute until the page starts.
 - Treat a `Toast` mounted with an `id` already in use as an update of that toast: its duration starts over, and it is shown again if the earlier one was dismissed, where it stayed hidden. Unmounting it gives the row back to the `Toast` still declared under that `id` instead of removing it.
+- Show a required `Switch` to assistive technology again as soon as a move in the document takes the focus from its submission input. In Firefox and WebKit it stayed `aria-hidden` until the switch was focused.
 
 ## [0.8.0] - 2026-12-23
 
