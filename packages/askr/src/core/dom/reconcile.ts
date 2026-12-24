@@ -40,7 +40,11 @@ import {
   type RNode,
 } from './tree';
 import { reportTeardown } from './teardown';
-import { syncChildren, type HydrationCursor } from './hydration';
+import {
+  isFormattingWhitespace,
+  syncChildren,
+  type HydrationCursor,
+} from './hydration';
 
 export interface NodeKinds {
   create(ctx: RenderContext, parent: Parent, child: ChildDescriptor): RNode;
@@ -374,6 +378,8 @@ function collectExpected(
     if (child.kind === ELEMENT) {
       out.push({ tag: child.tag, ns: elementNamespace(child.tag, ctx.ns) });
     } else if (child.kind === TEXT && child.text !== '') {
+      // A plan cannot tell this text from the whitespace between elements.
+      if (isFormattingWhitespace(child.text)) return false;
       out.push(null);
     } else if (child.kind === FRAGMENT) {
       if (!collectExpected(ctx, normalizeChildren(child.children), out)) {

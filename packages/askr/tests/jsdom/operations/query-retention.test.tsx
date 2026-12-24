@@ -153,3 +153,75 @@ describe('retained query cleanup', () => {
     }
   );
 });
+
+describe('a held ownerless query handle', () => {
+  it.each([
+    ['before the reader', 0],
+    ['before the reader', 60_000],
+    ['after the reader', 0],
+  ])(
+    'should still refresh when taken %s and the reader leaves (gcTime %i)',
+    async (order, gcTime) => {
+      const runtime = createDataRuntime();
+      const key = 'held:ownerless';
+      const outside = vi.fn(async () => 'outside');
+      const inside = vi.fn(async () => 'inside');
+      const take = () => createQuery({ key, fetch: outside, gcTime, runtime });
+      const view = createTestContainer();
+      let handle = order === 'before the reader' ? take() : undefined;
+      await settle();
+
+      createIsland({
+        root: view.container,
+        component: () => {
+          createQuery({ key, fetch: inside, gcTime, runtime });
+          return null;
+        },
+      });
+      flushScheduler();
+      handle ??= take();
+      view.cleanup();
+      await settle();
+
+      const calls = outside.mock.calls.length;
+      const refresh = handle.refresh();
+      flushScheduler();
+      await refresh;
+      expect(outside).toHaveBeenCalledTimes(calls + 1);
+      expect(handle.data).toBe('outside');
+    }
+  );
+
+  it.each([
+    [0, 0, false],
+    [1000 * 60_000, 999 * 60_000, true],
+    [1000 * 60_000, 1001 * 60_000, false],
+  ])(
+    'should leave the cache after the gcTime %i of its reader (%i ms later)',
+    async (gcTime, later, cached) => {
+      vi.useFakeTimers();
+      try {
+        const runtime = createDataRuntime();
+        const key = 'held:retention';
+        const fetch = async () => 'value';
+        createQuery({ key, fetch, runtime });
+        const view = createTestContainer();
+        createIsland({
+          root: view.container,
+          component: () => {
+            createQuery({ key, fetch, gcTime, runtime });
+            return null;
+          },
+        });
+        flushScheduler();
+        await settle();
+        view.cleanup();
+        await vi.advanceTimersByTimeAsync(later);
+
+        expect(runtime.queryCache.has(key)).toBe(cached);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+});

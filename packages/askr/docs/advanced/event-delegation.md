@@ -96,6 +96,10 @@ handlers outside it.
 
 Limits:
 
+- A delegated handler does not see an event dispatched with `bubbles: false`,
+  which is the default of `new Event('click')` and `new Event('input')`,
+  although a native listener on the same element does. Pass `bubbles: true`
+  when a test or a widget dispatches one of the delegated types.
 - Nodes inside a **closed** shadow root are hidden from listeners outside it:
   the app root sees the event retargeted to the shadow host, so delegated
   handlers (`onClick`, `onInput`, `onKeyDown`, ...) inside the closed tree do

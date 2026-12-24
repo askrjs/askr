@@ -4,11 +4,13 @@
 
 ### Changed
 
+- Remove `ssrCleanupFns` from the SSR `RenderContext` type. Nothing added to it or ran it; delete any use of the property.
 - Show the `value` or `checked` prop again when a control's own `onInput` or `onChange` handler refuses or masks a change. The field previously kept what the user had entered until an unrelated rerender. Update the state in the handler, not after an `await` or a timer of your own; use `debounceEvent` and friends to delay it, or leave `value` out.
   - The field is written back once the event has been heard everywhere. A text field with an `onChange` handler, on itself or on an element around it, is written back only after `change`. Nothing is written during text composition, and a control without handlers of its own is left alone.
 
 ### Fixed
 
+- Run a `watch()` callback for the new value when the previous cleanup throws. The error is reported and the value was skipped.
 - Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.
 - Stop losing keys and submissions while `hydrateSPA` is loading. Tab, arrow keys, Home, End, Page Up, Page Down, Escape, input method keys and shortcuts with Ctrl, Meta or Alt were canceled, and a click did not focus its target (a press on the text of a `<label>` focuses only a text, textarea or date control before replay). These now act natively, and Tab is no longer replayed to handlers. Enter and Space now activate the button, link, checkbox or form once handlers are ready, unless a handler cancels them, and a queued form submission now submits the form. A replayed event that throws is reported instead of dropping the events after it.
 - Finish a streamed response when the content of one `Resolve` throws after the shell was sent. The stream previously errored, so later boundaries and the hydration data never arrived. The boundary now shows its `rejected` state, with the reason redacted unless the error has `expose: true`, and the error is logged. `hydrateSPA` does not verify the markup of such a page.
@@ -21,6 +23,22 @@
   `OnClick`, `ONMOUSEOVER` or `on`, in the browser as on the server. The browser wrote them as
   attributes, which the server left out, so hydration reported a mismatch. A function under such
   a name is no longer called.
+- Release what a `store()` keeps for a deleted key once nothing reads it. Every key ever read was kept.
+- Try a failed `webMcpTool()` registration again when the component next renders, for example once another tool with the same name is gone. The status stays `failed` until it succeeds.
+- Keep a controlled `<textarea>` at its state across `form.reset()`, as inputs and selects are. It returned to the value it was mounted with.
+- Keep half-typed text in a controlled number or date field, such as `5e`, when the component rerenders with the same value.
+- Write a refused change back to a controlled field in an iframe that has been navigated in place.
+- Write one `class` attribute in server output for an element given both `class` and `className`, with the value the client keeps. The browser kept the first of the two.
+- Render `hidden={true}` on a custom element bare in server output, as the client does, instead of `hidden="true"`.
+- Resolve derived ARIA ids in server output in one pass. A page with thousands of them took seconds.
+- Render many `resource()` calls that return `null` on the server in time proportional to their number. Thousands took seconds.
+- Stop reporting hydration mismatches that are not there for a newline-only text child, such as in a `<pre>`, and for an empty string child.
+- Report many hydration mismatches in time proportional to their number. With `onMismatch`, thousands of rows took seconds.
+- Match no route for a request path that begins `//`, such as `//anything/admin`. `resolveRouteRequest()` read the first segment as a host and rendered the rest.
+- Restore the scroll offset an entry was last left at. After leaving a page by back or forward, returning to it restored the older offset from when a navigation had last left it.
+- Keep a `createQuery()` handle taken outside any component refreshing after the components reading the same key unmount. Its `refresh()` resolved without fetching.
+- Apply `updateRouteQuery()` from the cleanup of a component that a navigation to the same pathname removes. The update was dropped.
+- Write the URL of the page on screen when a navigation started from one of its refs fails. The previous URL stayed in the address bar.
 
 ## 0.8.0 - 2026-12-23
 

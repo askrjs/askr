@@ -21,6 +21,7 @@ import {
   describeText,
   domPath,
   type HydrationMismatchInfo,
+  type SiblingPositions,
 } from '../../common/dom-path';
 import { ATTRIBUTE_PROP_PREFIX } from '../../common/dom-properties';
 import { isSSRPortalHydrationAnchor } from '../../common/portal';
@@ -51,6 +52,11 @@ export class HydrationCursor {
   private readonly next = new Map<Node, Node | null>();
   /** Per container: the server node each upcoming claim should take. */
   private readonly plans = new Map<Node, Array<Node | null | undefined>>();
+  /**
+   * For the paths of this cursor's reports. A boundary activated later has a
+   * cursor of its own, so it does not see where siblings used to be.
+   */
+  private readonly positions: SiblingPositions = new WeakMap();
   /** Renders to run after the root's hydrating render (portal hosts). */
   readonly deferred: DeferredHydration[] = [];
 
@@ -80,7 +86,7 @@ export class HydrationCursor {
     if (!onMismatch || !node || reported?.has(node)) return;
     reported?.add(node);
     onMismatch({
-      path: domPath(node, this.options.root ?? null),
+      path: domPath(node, this.options.root ?? null, this.positions),
       expected,
       actual: describeNode(node),
     });
@@ -177,7 +183,8 @@ export class HydrationCursor {
     return later;
   }
 
-  private peek(container: Node): Node | null {
+  /** `wanted` keeps the formatting whitespace a client text is looking for. */
+  private peek(container: Node, wanted?: string): Node | null {
     let node = this.next.has(container)
       ? this.next.get(container)!
       : container.firstChild;
@@ -186,7 +193,9 @@ export class HydrationCursor {
       node &&
       node !== this.stopAt &&
       (node.nodeType === 8 ||
-        (node.nodeType === 3 && isInsignificantWhitespace(node as Text)))
+        (node.nodeType === 3 &&
+          isInsignificantWhitespace(node as Text) &&
+          !(wanted && (node as Text).data.startsWith(wanted))))
     ) {
       node = this.followingSibling(node);
     }
@@ -285,18 +294,16 @@ export class HydrationCursor {
    * server text is claimed and corrected at commit.
    */
   claimText(container: Node, text: string): Text | null {
+    // The server writes nothing for an empty text, and no plan includes one.
+    if (text === '') return null;
     const planned = this.takePlanned(container);
-    const node = this.peek(container);
+    const node = this.peek(container, text);
     if (!planned || !node || node.nodeType !== 3) {
-      if (text !== '') this.mismatch(container, node, describeText(text));
+      this.mismatch(container, node, describeText(text));
       return null;
     }
     const textNode = node as Text;
-    if (
-      text.length > 0 &&
-      textNode.data.length > text.length &&
-      textNode.data.startsWith(text)
-    ) {
+    if (textNode.data.length > text.length && textNode.data.startsWith(text)) {
       // The adopted node is live DOM. Keep the unclaimed suffix detached so
       // a discarded render never changes the server tree; syncChildren places
       // it only when the hydration pass commits.
@@ -407,8 +414,12 @@ function isRangeMarker(node: Node, data: string): boolean {
   return node.nodeType === 8 && (node as Comment).data === data;
 }
 
+export function isFormattingWhitespace(text: string): boolean {
+  return text.trim() === '' && text.includes('\n');
+}
+
 function isInsignificantWhitespace(node: Text): boolean {
-  return node.data.trim() === '' && node.data.includes('\n');
+  return isFormattingWhitespace(node.data);
 }
 
 /**

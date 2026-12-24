@@ -281,6 +281,14 @@ export function applyFormControlProp(
       tagNamesEqualIgnoreCase(tagName, 'textarea')
     ) {
       const control = el as HTMLInputElement | HTMLTextAreaElement;
+      // Half-typed number or date text reads as empty. Unless the value to
+      // show has changed, rewriting it would erase what the user is typing.
+      if (
+        control.validity?.badInput &&
+        el.getAttribute('value') === stringValue
+      ) {
+        return;
+      }
       if (control.value !== stringValue && !sameNumber(control, stringValue)) {
         control.value = stringValue;
       }

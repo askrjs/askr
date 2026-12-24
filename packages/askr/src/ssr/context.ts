@@ -43,7 +43,6 @@ export interface RenderContext {
   resourceDataProvided: boolean;
   mode?: 'ssr' | 'spa';
   queryPrefetch?: import('../data/types').QueryPrefetchContext;
-  ssrCleanupFns: Array<() => void>;
   // Per-render key state (moved from render-keys.ts globals)
   keyCounter: number;
   renderData: PageRenderEnvelope | null;
@@ -157,7 +156,6 @@ export function createRenderContext(
     resourceDataProvided: opts.envelope
       ? Object.keys(envelope.resources).some((key) => key.startsWith('r:'))
       : opts.data !== undefined,
-    ssrCleanupFns: [],
     keyCounter: 0,
     renderData: envelope,
     hydrationData: hydrationEnvelope,

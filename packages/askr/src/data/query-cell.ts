@@ -152,8 +152,8 @@ export class QueryCell<T> {
   retireInactiveReaderCacheEntry(): boolean {
     return this.lifetime.retireInactiveReaderCacheEntry();
   }
-  scheduleUnownedCacheEviction(gcTime: number): void {
-    this.lifetime.scheduleUnownedCacheEviction(gcTime);
+  hold(options: QueryCellOptions<T>, gcTime: number): void {
+    this.lifetime.hold(options, gcTime);
   }
   private destroy(): void {
     this.lifetime.destroy();
@@ -627,9 +627,7 @@ function createLegacyQuery<T extends {}>(
     } else {
       cell.warnOnConflictingDefinition(options);
     }
-    cell.scheduleUnownedCacheEviction(
-      options.gcTime ?? DEFAULT_OWNERLESS_GC_TIME_MS
-    );
+    cell.hold(options, options.gcTime ?? DEFAULT_OWNERLESS_GC_TIME_MS);
     return cell as unknown as Query<T>;
   }
 

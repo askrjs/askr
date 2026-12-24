@@ -92,11 +92,16 @@ export function removeRouteBasePath(
   target: string,
   basePath: string
 ): string | undefined {
-  const parsed = parsedTarget(target);
-  if (!basePath) {
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  // Appended rather than resolved, a path beginning `//` cannot name a host.
+  const parsed = parsedTarget(
+    /^[/\\]{2}/.test(target) ? `http://askr.invalid${target}` : target
+  );
+  const logicalPath = basePath
+    ? stripRouteBasePath(parsed.pathname, basePath)
+    : parsed.pathname;
+  // No route path begins `//`, and matching would read one as a host.
+  if (logicalPath === undefined || logicalPath.startsWith('//')) {
+    return undefined;
   }
-  const logicalPath = stripRouteBasePath(parsed.pathname, basePath);
-  if (logicalPath === undefined) return undefined;
   return `${logicalPath}${parsed.search}${parsed.hash}`;
 }

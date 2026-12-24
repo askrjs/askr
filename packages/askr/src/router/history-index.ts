@@ -38,6 +38,11 @@ function stampActiveEntry(state: unknown, index: number): void {
   );
 }
 
+/** The position of the entry whose page is rendered. */
+export function getRenderedHistoryIndex(): number | undefined {
+  return renderedIndex;
+}
+
 /**
  * The index an entry written with `mode` occupies. The active entry must still
  * carry the index Askr last tracked; otherwise other code wrote an entry and

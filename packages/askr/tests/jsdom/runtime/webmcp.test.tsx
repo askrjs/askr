@@ -561,3 +561,56 @@ test('should cancel calls independently on browser abort and cancel remaining ca
   );
   expect(calls).toHaveLength(2);
 });
+
+test('should register a failed tool again on a later commit', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const register = mockContext();
+  let taken = true;
+  register.mockImplementation(() => {
+    if (taken) throw new Error('name is taken');
+  });
+  const statuses: string[] = [];
+  let rerender!: (value: number) => void;
+  createIsland({
+    root: fixture.container,
+    component: () => {
+      const [version, setVersion] = state(1);
+      // An observer that renders its status must not cause a retry loop.
+      const [status, setStatus] = state('');
+      rerender = setVersion;
+      webMcpTool({
+        name: 'lookup',
+        description: 'Look up stock.',
+        input: schema.object({ id: schema.integer() }),
+        execute: () => ({}),
+        onStatusChange: (next) => {
+          statuses.push(next.status);
+          setStatus(next.status);
+        },
+      });
+      return (
+        <p>
+          {version()}:{status()}
+        </p>
+      );
+    },
+  });
+  for (let turn = 0; turn < 5; turn++) {
+    flushScheduler();
+    await Promise.resolve();
+  }
+  // Showing `failed` rerendered once, and that retry ended there.
+  expect(statuses).toEqual(['registering', 'failed']);
+  expect(register).toHaveBeenCalledTimes(2);
+
+  taken = false;
+  rerender(2);
+  for (let turn = 0; turn < 5; turn++) {
+    flushScheduler();
+    await Promise.resolve();
+  }
+
+  expect(statuses).toEqual(['registering', 'failed', 'registered']);
+  expect(register).toHaveBeenCalledTimes(3);
+  expect(fixture.container.textContent).toBe('2:registered');
+});

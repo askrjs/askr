@@ -364,6 +364,35 @@ describe('store()', () => {
     ).toThrow(/cannot be called during component render/);
   });
 
+  it('should keep notifying readers of a key that is deleted and added again', () => {
+    let value!: Record<string, number | undefined> & { show?: number };
+    let other!: number[];
+    const { container, cleanup } = mount(() => {
+      value = store<Record<string, number | undefined>>({ a: 1, show: 1 });
+      other = store([1, 2]);
+      return (
+        <p>{`${value.show ? (value.a ?? '-') : 'hidden'}|${other[1] ?? '-'}`}</p>
+      );
+    });
+    const step = (change: () => void, text: string) => {
+      change();
+      flushScheduler();
+      expect(container.textContent).toBe(text);
+    };
+    try {
+      step(() => delete value.a, '-|2');
+      step(() => (value.a = 2), '2|2');
+      step(() => (value.show = 0), 'hidden|2');
+      step(() => delete value.a, 'hidden|2');
+      step(() => (value.show = 1), '-|2');
+      step(() => (value.a = 3), '3|2');
+      step(() => (other.length = 0), '3|-');
+      step(() => other.push(4, 5), '3|5');
+    } finally {
+      cleanup();
+    }
+  });
+
   it('should render store reads on the server', () => {
     const Component = () => {
       const s = store({ name: 'Ada', tags: ['a', 'b'], nested: { n: 2 } });

@@ -82,6 +82,20 @@ function signalFor(meta: Meta, key: PropertyKey): Signal<number> {
   return signal;
 }
 
+/** Forget a removed key's signal once nothing reads it. */
+function release(meta: Meta, key: PropertyKey): void {
+  const signal: (Signal<number> & { _unobserved?(): void }) | undefined =
+    meta.signals?.get(key);
+  if (!signal) return;
+  const drop = () => {
+    if (!Object.prototype.hasOwnProperty.call(meta.target, key)) {
+      meta.signals!.delete(key);
+    }
+  };
+  if (signal._observers?.size) signal._unobserved = drop;
+  else drop();
+}
+
 function isIndex(key: PropertyKey): boolean {
   return typeof key === 'string' && /^(?:0|[1-9]\d*)$/.test(key);
 }
@@ -229,6 +243,7 @@ function handlerFor(meta: Meta): ProxyHandler<object> {
           for (const [signalKey, signal] of meta.signals) {
             if (isIndex(signalKey) && Number(signalKey) >= nextLength) {
               bump(signal);
+              release(meta, signalKey);
             }
           }
         }
@@ -256,6 +271,7 @@ function handlerFor(meta: Meta): ProxyHandler<object> {
       if (!Reflect.deleteProperty(target, key)) return false;
       if (hadKey) {
         bump(meta.signals?.get(key));
+        release(meta, key);
         bump(meta.keys);
         if (Array.isArray(target)) bump(meta.version);
       }

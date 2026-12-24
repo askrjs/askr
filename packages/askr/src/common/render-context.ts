@@ -226,6 +226,31 @@ export function getResourceVerificationSnapshot(
     : null;
 }
 
+/**
+ * The snapshot record each render context has put in its envelope, and its
+ * keys in order. The record grows in place: copying it for every resource
+ * takes quadratic time.
+ */
+const collected = new WeakMap<
+  ActiveRenderContext,
+  { snapshots: Record<string, unknown>; keys: string[] }
+>();
+
+/** @internal How many snapshots a render has collected so far. */
+export function countResourceVerificationSnapshots(ctx: object): number {
+  return collected.get(ctx as ActiveRenderContext)?.keys.length ?? 0;
+}
+
+/** @internal Forget the snapshots collected after the first `count`. */
+export function dropResourceVerificationSnapshots(
+  ctx: object,
+  count: number
+): void {
+  const own = collected.get(ctx as ActiveRenderContext);
+  if (!own) return;
+  for (const key of own.keys.splice(count)) delete own.snapshots[key];
+}
+
 /** @internal Preserve a JSON-safe server branch solely for markup verification. */
 export function recordResourceVerificationSnapshot(
   key: string,
@@ -236,17 +261,23 @@ export function recordResourceVerificationSnapshot(
   if (!ctx || !envelope) return;
 
   const current = envelope.framework[RESOURCE_VERIFICATION_SNAPSHOTS];
-  const snapshots =
-    current && typeof current === 'object' && !Array.isArray(current)
-      ? (current as Readonly<Record<string, unknown>>)
-      : {};
-  ctx.hydrationData = withPageFramework(envelope, {
-    ...envelope.framework,
-    [RESOURCE_VERIFICATION_SNAPSHOTS]: {
-      ...snapshots,
-      [key]: snapshot,
-    },
-  });
+  let own = collected.get(ctx);
+  if (!own || own.snapshots !== current) {
+    const snapshots: Record<string, unknown> =
+      current && typeof current === 'object' && !Array.isArray(current)
+        ? { ...current }
+        : {};
+    own = { snapshots, keys: Object.keys(snapshots) };
+    collected.set(ctx, own);
+    ctx.hydrationData = withPageFramework(envelope, {
+      ...envelope.framework,
+      [RESOURCE_VERIFICATION_SNAPSHOTS]: snapshots,
+    });
+  }
+  if (!Object.prototype.hasOwnProperty.call(own.snapshots, key)) {
+    own.keys.push(key);
+  }
+  own.snapshots[key] = snapshot;
 }
 
 export function startRenderPhase(data: PageRenderEnvelope | null): void {

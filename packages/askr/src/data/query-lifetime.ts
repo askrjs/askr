@@ -56,6 +56,10 @@ export class QueryLifetime<T> {
 
   private readonly warnedDefinitionConflictKeys = new Set<string>();
 
+  // What a caller outside any component asked with. Its handle must keep
+  // working after the component readers of the key have left.
+  private held: QueryCellOptions<T> | null = null;
+
   // The reader whose render supplied `options`. Its later renders replace the
   // definition, so inline callbacks never go stale or read as conflicts.
   private definitionOwner: object | null = null;
@@ -170,6 +174,17 @@ export class QueryLifetime<T> {
     this.ownerCount -= 1;
     if (hooks.size === 0) {
       this.owners.delete(generation);
+    }
+
+    if (this.ownerCount <= 0 && this.held && !isServerQueryRender()) {
+      // Leave the cache when the reader's entry would, but stay usable.
+      const retention =
+        this.work.snapshot().data === null ? 0 : (this.options.gcTime ?? 0);
+      this.options = this.held;
+      this.definitionOwner = null;
+      this.definitionOwnerHook = -1;
+      this.scheduleUnownedCacheEviction(retention);
+      return;
     }
 
     if (this.ownerCount <= 0) {
@@ -341,8 +356,14 @@ export class QueryLifetime<T> {
     return true;
   }
 
+  /** A handle taken outside any component: `options` may be a reader's. */
+  hold(options: QueryCellOptions<T>, gcTime: number): void {
+    this.held = options;
+    this.scheduleUnownedCacheEviction(gcTime);
+  }
+
   /** Ownerless handles stay usable after their cache lookup window expires. */
-  scheduleUnownedCacheEviction(gcTime: number): void {
+  private scheduleUnownedCacheEviction(gcTime: number): void {
     if (isServerQueryRender() || this.ownerCount > 0 || this.destroyed) return;
     this.clearUnownedTimer();
     if (gcTime === 0) {

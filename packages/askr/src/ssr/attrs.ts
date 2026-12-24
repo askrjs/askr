@@ -136,6 +136,20 @@ function getEscapedAttrValue(value: string): string {
 }
 
 /**
+ * `class` and `className` name one attribute, and the client leaves the last
+ * of them that has a value. The server writes that one only.
+ */
+function winningClassKey(props: Record<string, unknown>): string | undefined {
+  let winner: string | undefined;
+  for (const key in props) {
+    if (key !== 'class' && key !== 'className') continue;
+    const value = normalizeClassValue(resolvePropValue(props[key]));
+    if (value !== null && value !== undefined && value !== false) winner = key;
+  }
+  return winner;
+}
+
+/**
  * Render attributes directly to a sink without intermediate string allocations.
  * This is the hot path for streaming SSR.
  *
@@ -153,6 +167,10 @@ export function renderAttrsDirect(
   const customElement = isCustomElementName(tagName);
 
   const propsObj = props as Record<string, unknown>;
+  const classKey =
+    'class' in propsObj && 'className' in propsObj
+      ? winningClassKey(propsObj)
+      : undefined;
   for (const key in propsObj) {
     // Skip special props
     if (isSkippedProp(key) || key === 'dangerouslySetInnerHTML') continue;
@@ -184,6 +202,9 @@ export function renderAttrsDirect(
       continue;
     }
 
+    if (classKey && (key === 'class' || key === 'className')) {
+      if (key !== classKey) continue;
+    }
     let value = resolvePropValue(propsObj[key]);
     if (key === 'class' || key === 'className')
       value = normalizeClassValue(value);
@@ -223,7 +244,11 @@ export function renderAttrsDirect(
     if (value === true) {
       sink.write(' ');
       sink.write(attrName);
-      const booleanValue = booleanAttributeValue(attrName);
+      // A custom element is given `hidden` as a property, which renders bare.
+      const booleanValue =
+        customElement && attrName === 'hidden'
+          ? ''
+          : booleanAttributeValue(attrName);
       if (booleanValue) {
         sink.write('="');
         sink.write(booleanValue);

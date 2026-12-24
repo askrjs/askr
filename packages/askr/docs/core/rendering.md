@@ -434,6 +434,9 @@ A `type="number"` input is compared by number: while the user types `1.0` or
 `1.5e2` the text is not rewritten when it equals the rendered value
 numerically, so the caret and the typed text survive a re-render.
 
+A form reset returns a controlled `<input>`, `<textarea>` or `<select>` to the
+current `value` prop, not to the value it was mounted with.
+
 Removing `value` from an `<input>`, `<textarea>` or `<select>` resets the
 control to `''`. A checkbox or radio goes back to its default value, `on`, and a
 submit or reset input to its default label. On any other element (`<option>`, `<button>`, `<li>`,

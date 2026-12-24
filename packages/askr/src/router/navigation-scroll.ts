@@ -9,6 +9,8 @@ export type ScrollRestorationOptions = {
   history?: HistoryScrollBehavior;
 };
 
+import { getRenderedHistoryIndex, readHistoryIndex } from './history-index';
+
 type NormalizedScrollRestorationOptions = {
   enabled: boolean;
   navigation: NavigationScrollBehavior;
@@ -25,6 +27,7 @@ let scrollRestorationOptions: NormalizedScrollRestorationOptions = {
   ...DEFAULT_SCROLL_RESTORATION,
 };
 
+// By href, and by history entry where its position is known.
 const scrollPositions = new Map<string, { x: number; y: number }>();
 let capturedActivationFocus: FocusDescriptor | undefined;
 let pendingNavigationFocus: FocusDescriptor | undefined;
@@ -186,13 +189,30 @@ function writeHistoryScrollPosition(
   pendingNavigationFocus = undefined;
 }
 
-export function saveScrollPosition(href: string): void {
+// The offset as of the last scroll event. An anchor link has already moved the
+// page in some browsers when its popstate fires, but that event has not yet.
+let lastScroll: { x: number; y: number } | undefined;
+
+function noteScroll(): void {
+  lastScroll = readScrollPosition();
+}
+
+/** Where the page was before the browser followed an anchor link. */
+export function offsetBeforeAnchorJump(): { x: number; y: number } | undefined {
+  return lastScroll;
+}
+
+export function saveScrollPosition(
+  href: string,
+  position = readScrollPosition()
+): void {
   if (!scrollRestorationOptions.enabled || typeof window === 'undefined') {
     return;
   }
 
-  const position = readScrollPosition();
   scrollPositions.set(href, position);
+  const index = getRenderedHistoryIndex();
+  if (index !== undefined) scrollPositions.set(`${index} ${href}`, position);
   writeHistoryScrollPosition(href, position);
 }
 
@@ -280,12 +300,15 @@ export function applyHistoryScroll(
     state && typeof state === 'object' && 'scroll' in state
       ? (state.scroll as { x?: unknown; y?: unknown })
       : undefined;
+  // The entry's state is written only when a push leaves it, so leaving it by
+  // back or forward is recorded in memory alone and is the newer position.
   const saved =
-    fromState &&
+    scrollPositions.get(`${readHistoryIndex(state)} ${href}`) ??
+    (fromState &&
     typeof fromState.x === 'number' &&
     typeof fromState.y === 'number'
       ? { x: fromState.x, y: fromState.y }
-      : scrollPositions.get(href);
+      : scrollPositions.get(href));
 
   scrollToPosition(saved ?? { x: 0, y: 0 });
 
@@ -348,6 +371,11 @@ export function configureScrollRestoration(
     return;
   }
 
+  // No scroll event may come before the first anchor link is followed.
+  noteScroll();
+  // Adding the same listener again does nothing.
+  document.addEventListener('scroll', noteScroll, { passive: true });
+
   if ('scrollRestoration' in window.history) {
     try {
       window.history.scrollRestoration = scrollRestorationOptions.enabled
@@ -366,4 +394,8 @@ export function resetNavigationScroll(): void {
   capturedActivationFocus = undefined;
   pendingNavigationFocus = undefined;
   focusAtHistoryNavigationStart = null;
+  lastScroll = undefined;
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('scroll', noteScroll);
+  }
 }
