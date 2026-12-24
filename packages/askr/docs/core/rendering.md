@@ -976,7 +976,8 @@ clear the other writers' layers.
 An error while rendering portal content reaches the writer's nearest
 `ErrorBoundary`, or a boundary around the host when the writer has none, on the
 first render and on updates. Content that failed is rendered again when a writer
-of that portal next writes.
+of that portal next writes. A host that failed to mount is mounted then,
+and the components above it render again.
 While an explicit `DefaultPortal` host is mounted, the automatic host renders
 nothing. When the explicit host unmounts, content returns to the automatic
 host, except while an `ErrorBoundary` fallback has replaced the explicit host:

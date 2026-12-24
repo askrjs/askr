@@ -70,6 +70,7 @@
 - Write a refused change back to a controlled field that a portal or `ref` shows in a closed shadow root, or in an iframe without an app root, when its `onChange` or capture handler runs. It kept what the visitor had entered. Plain `onInput` handlers still do not run there.
 - Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
 - Show only the fallback when a `<DefaultPortal />` inside an `ErrorBoundary` fails as it first mounts. The automatic host kept showing the old content beside it.
+- Show a portal host that failed to mount once a writer of that portal writes again. It stayed blank until something mounted it again. The components above the host render again then.
 
 ## 0.8.0 - 2026-12-23
 

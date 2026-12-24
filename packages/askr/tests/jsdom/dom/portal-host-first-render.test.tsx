@@ -92,4 +92,34 @@ describe('portal content that fails as its host mounts', () => {
     change(() => host.set(false));
     expect(container.textContent).toBe('content');
   });
+
+  it.each(['the component that places it', 'a child of that component'])(
+    'should show a host that failed to mount in %s once its content works',
+    (where) => {
+      const Layer = definePortal();
+      let bad!: Cell<boolean>;
+      let host!: Cell<boolean>;
+      const Writer = () => Layer.render({ children: <Content bad={bad()} /> });
+      const Toggle = (props: { on: boolean }) => (props.on ? <Layer /> : null);
+      mount(() => {
+        bad = state(true);
+        host = state(false);
+        return (
+          <div>
+            {where === 'a child of that component' ? (
+              <Toggle on={host()} />
+            ) : host() ? (
+              <Layer />
+            ) : null}
+            <Writer />
+          </div>
+        );
+      });
+
+      expect(() => change(() => host.set(true))).toThrow('boom');
+      change(() => bad.set(false));
+
+      expect(container.textContent).toBe('content');
+    }
+  );
 });

@@ -13,9 +13,9 @@
 import { ELEMENT_TYPE, Fragment, type JSXElement } from '../../common/jsx';
 import { recordUndo } from '../component/journal';
 import {
+  ComponentInstance,
   getRenderHost,
   requireInstance,
-  type ComponentInstance,
 } from '../component/instance';
 import { Owner, getOwner } from '../reactive/owner';
 import { Signal } from '../reactive/graph';
@@ -148,7 +148,7 @@ function PortalLayer(props: {
     },
     // The host's render may be discarded with this layer in it, leaving
     // nothing to hear the writer's next content.
-    () => failedChannels.add(props.channel)
+    () => noteFailure(props.channel, props.host)
   );
   if (slot.failed) {
     // The boundary that accepted normally removes the writer. If the writer
@@ -165,8 +165,28 @@ function PortalLayer(props: {
   } as unknown as JSXElement;
 }
 
-/** Channels whose content failed with no boundary of its writer to take it. */
-const failedChannels = new WeakSet<PortalChannel>();
+/**
+ * Channels whose content failed with no boundary of its writer to take it, each
+ * with the mounted components above the hosts it failed in.
+ */
+const failedChannels = new WeakMap<PortalChannel, Set<ComponentInstance>>();
+
+/**
+ * A host that failed to mount was discarded with the render that placed it, so
+ * one of the mounted components above it has to render again. Which one is not
+ * known here.
+ */
+function noteFailure(
+  channel: PortalChannel,
+  host: ComponentInstance | null
+): void {
+  let above = failedChannels.get(channel);
+  if (!above) failedChannels.set(channel, (above = new Set()));
+  if (!host || host.mounted) return;
+  for (let owner = host.parent; owner; owner = owner.parent) {
+    if (owner instanceof ComponentInstance && owner.mounted) above.add(owner);
+  }
+}
 
 /** A host inside its own portal's content would render that content again. */
 function refuseCycle(channel: PortalChannel): void {
@@ -269,9 +289,12 @@ function writeContent(
  * automatic host then reads only the count of explicit hosts.
  */
 function wakeHosts(channel: PortalChannel): void {
-  if (!failedChannels.delete(channel)) return;
+  const above = failedChannels.get(channel);
+  if (!above) return;
+  failedChannels.delete(channel);
   channel.explicitHosts.write(channel.explicitHosts.peek(), true);
   channel.writes.write(channel.writes.peek(), true);
+  for (const owner of above) owner.computation.invalidate();
 }
 
 const reorderers = new WeakMap<PortalChannel, () => void>();
