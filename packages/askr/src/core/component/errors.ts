@@ -32,7 +32,8 @@ export function relayErrors(
 ): void {
   relays.set(instance, host);
   instance.boundary = (error) => {
-    if (!deliverToBoundary(source, error, true)) {
+    // The host's boundaries are left to the render stack this error is on.
+    if (!deliver(source, error, true, false)) {
       onRefused();
       return false;
     }
@@ -66,21 +67,32 @@ export function noteErrorOrigin(owner: Owner | null, error: unknown): void {
 
 /**
  * Deliver `error` to the nearest boundary at or above `owner` and schedule it
- * to re-render. Returns false when no boundary accepted it. `relayed` marks a
- * failure a portal layer hands on, or one of portal content, which a host's
- * boundary may get from several writers before it renders its fallback.
+ * to re-render. Returns false when no boundary accepted it.
  */
 export function deliverToBoundary(
   owner: Owner | null,
+  error: unknown
+): boolean {
+  return deliver(owner, error, false, true);
+}
+
+/**
+ * `relayed` marks a failure of portal content, which a host's boundary may get
+ * from several writers before it renders its fallback. `tryHosts` also tries the
+ * boundaries around the hosts of the portals that `owner` is in.
+ */
+function deliver(
+  owner: Owner | null,
   error: unknown,
-  relayed?: boolean
+  relayed: boolean,
+  tryHosts: boolean
 ): boolean {
   let hosts: Owner[] | null = null;
   for (let o = owner; o; o = o.parent) {
     if (o instanceof ComponentInstance && o.boundary && !o.disposed) {
       if (relays.has(o)) {
         const host = relays.get(o);
-        if (host && !relayed) (hosts ??= []).push(host);
+        if (host && tryHosts) (hosts ??= []).push(host);
         continue;
       }
       if (o.boundary(error, relayed)) {
@@ -92,7 +104,7 @@ export function deliverToBoundary(
   // No boundary of the writer took it: those around the portal's host may,
   // the innermost portal's first.
   for (const host of hosts ?? []) {
-    if (deliverToBoundary(host, error, true)) return true;
+    if (deliver(host, error, true, true)) return true;
   }
   return false;
 }

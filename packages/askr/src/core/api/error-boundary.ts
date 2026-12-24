@@ -60,6 +60,11 @@ export function enclosingErrorBoundaries(owner: Owner): ComponentInstance[] {
   return boundaries;
 }
 
+/** Whether `boundary` is showing its fallback. */
+export function showsFallback(boundary: ComponentInstance): boolean {
+  return boundarySlots.get(boundary)?.caught === true;
+}
+
 /**
  * While one of `boundaries` shows its fallback, defer `release` until that
  * boundary commits a recovery or ends. One that ends because an outer fallback
@@ -214,6 +219,8 @@ export function ErrorBoundary(props: ErrorBoundaryProps): unknown {
   if (!slot.caught) {
     if (recoveryHolds.has(instance)) {
       onCommit(instance, () => {
+        // A binding can fail while this render commits.
+        if (slot.caught) return;
         for (const release of takeHolds(instance)) release();
       });
     }

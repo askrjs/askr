@@ -25,6 +25,7 @@ import { relayErrors } from '../component/errors';
 import {
   enclosingErrorBoundaries,
   holdUntilBoundaryRecovers,
+  showsFallback,
 } from './error-boundary';
 import {
   DEFAULT_SSR_PORTAL_KEY,
@@ -487,12 +488,16 @@ export function DefaultPortal(props?: {
     // task: a host can be unmounted in the flush that mounted it, before
     // post-commit work runs. A discarded render undoes the count instead.
     let counted = true;
+    // A boundary already showing its fallback did not discard this host: the
+    // host is part of that fallback.
+    const boundaries = enclosingErrorBoundaries(instance).filter(
+      (boundary) => !showsFallback(boundary)
+    );
     recordUndo(() => {
       counted = false;
       explicitHosts.delete(instance);
       channel.explicitHosts.write(channel.explicitHosts.peek() - 1);
     });
-    const boundaries = enclosingErrorBoundaries(instance);
     instance.onCleanup(() => {
       if (!counted) return;
       counted = false;
@@ -500,9 +505,7 @@ export function DefaultPortal(props?: {
         channel.explicitHosts.write(channel.explicitHosts.peek() - 1);
       // A host that a boundary fallback discarded keeps the content off the
       // automatic host until the boundary recovers.
-      if (!holdUntilBoundaryRecovers(boundaries, release)) {
-        release();
-      }
+      if (!holdUntilBoundaryRecovers(boundaries, release)) release();
     });
   }
   if (deferWhileHydrating(channel, true)) return null;
