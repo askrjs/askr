@@ -8,6 +8,7 @@ import {
   activeRouteRevalidations,
   onRouteRevalidationChange,
 } from './route-loader-cache';
+import type { ArrivingEntry } from './navigation-types';
 
 /** What the router is doing about navigation right now; see {@link navigationState}. */
 export interface NavigationState {
@@ -35,6 +36,7 @@ let snapshot: NavigationState = IDLE;
 let pendingRequest: number | null = null;
 let pendingTo: string | null = null;
 let pendingHistory: () => 'push' | 'replace' = () => 'replace';
+let pendingStartedBy: ArrivingEntry | null | undefined;
 let blockedTo: string | null = null;
 const source = createSource();
 
@@ -60,9 +62,11 @@ onRouteRevalidationChange(publish);
 export function beginPendingNavigation(
   id: number,
   to: string,
-  history: () => 'push' | 'replace'
+  history: () => 'push' | 'replace',
+  startedBy?: ArrivingEntry | null
 ): void {
   pendingHistory = history;
+  pendingStartedBy = startedBy;
   pendingRequest = id;
   pendingTo = to;
   publish();
@@ -77,6 +81,17 @@ export function pendingNavigationHistory(to: string): 'push' | 'replace' {
   return pendingRequest !== null && pendingTo === to
     ? pendingHistory()
     : 'replace';
+}
+
+/** The navigation that is still resolving, if there is one. */
+export function getPendingNavigation() {
+  return pendingRequest === null
+    ? null
+    : {
+        to: pendingTo,
+        history: pendingHistory,
+        startedBy: pendingStartedBy,
+      };
 }
 
 /** Resolution of request `id` finished; a newer request keeps its own state. */

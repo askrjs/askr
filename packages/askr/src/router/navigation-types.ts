@@ -41,6 +41,8 @@ export type NavigationRedirectState = {
    * saying how to write history.
    */
   startedBy?: ArrivingEntry | null;
+  /** How the pending navigation that this one repeats writes history. */
+  repeats?: () => 'push' | 'replace';
   redirects: number;
   visited: Set<string>;
   /** Blockers were consulted by the caller (a traversal, a session retry). */

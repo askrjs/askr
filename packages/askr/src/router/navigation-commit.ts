@@ -69,6 +69,63 @@ export function getArrivingEntry(): ArrivingEntry | null {
   return arrivingEntry;
 }
 
+/** Apps whose first page is mounting, and what was started meanwhile. */
+let firstMounts = 0;
+const heldNavigations: Array<() => void> = [];
+
+/** Keep a navigation until the router knows the page that is mounting. */
+export function holdNavigationForFirstMount(navigate: () => void): boolean {
+  if (firstMounts === 0) return false;
+  const entry = arrivingEntry;
+  heldNavigations.push(() => {
+    const outer = arrivingEntry;
+    arrivingEntry = entry;
+    try {
+      navigate();
+    } finally {
+      arrivingEntry = outer;
+    }
+  });
+  return true;
+}
+
+/**
+ * Hold navigations from the mount of an app's first page until `release()`,
+ * which boot calls once the app is registered or has failed. Those that the
+ * mounting page starts find its entry written, as for any arriving page.
+ */
+export function beginFirstMount() {
+  let holding = false;
+  return {
+    mount<T>(work: () => T): T {
+      if (!holding) firstMounts += 1;
+      holding = true;
+      const outer = arrivingEntry;
+      arrivingEntry = { written: true };
+      try {
+        return work();
+      } finally {
+        arrivingEntry = outer;
+      }
+    },
+    /** `discard` when the boot starts over and the page will mount again. */
+    release(discard = false): void {
+      if (!holding) return;
+      holding = false;
+      firstMounts -= 1;
+      if (discard) heldNavigations.length = 0;
+      if (firstMounts > 0) return;
+      for (const navigate of heldNavigations.splice(0)) {
+        try {
+          navigate();
+        } catch (error) {
+          reportUncaughtErrorLater(error);
+        }
+      }
+    },
+  };
+}
+
 /**
  * The href that the arriving page's navigations start from, while its URL is
  * not written yet; otherwise `null`.

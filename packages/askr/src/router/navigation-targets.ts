@@ -147,6 +147,7 @@ export function getEntryHistoryMode(
   options: NavigateOptions,
   redirectState: NavigationRedirectState
 ): 'push' | 'replace' {
+  if (redirectState.repeats) return redirectState.repeats();
   return redirectState.startedBy?.written
     ? 'replace'
     : getNavigationHistoryMode(options);

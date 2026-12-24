@@ -53,6 +53,7 @@
 - Keep the address bar, the router and the page together when a `ref` of an arriving page navigates. The new page stayed under the previous URL while that navigation was still resolving, and for good if it failed or was cancelled, and navigating back to the previous path or to `#fragment` showed or addressed the wrong page. The arriving page now has its URL at once. A navigation it started without a `history` option that resolves later replaces that entry, so Back does not return to a page that only forwards; pass `history: 'push'` to keep the entry.
 - Redirect a server-rendered request whose loader needs sign-in or consent, under `createSessionAuth()`, to the login page or provider login the browser would open. `renderRouteRequest()` rendered the route's `error` component with status `500`, or rejected. A host that handled that failure itself now receives a `redirect` result.
 - Write a refused change back to a controlled field that a portal or `ref` shows in a closed shadow root, or in an iframe without an app root, when its `onChange` or capture handler runs. It kept what the visitor had entered. Plain `onInput` handlers still do not run there.
+- Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
 
 ## 0.8.0 - 2026-12-23
 

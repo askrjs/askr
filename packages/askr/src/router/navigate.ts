@@ -55,6 +55,7 @@ import {
   deferNavigationUntilCommitSettles,
   getArrivingEntry,
   getArrivingHref,
+  holdNavigationForFirstMount,
 } from './navigation-commit';
 import {
   cancelHistoryReturn,
@@ -79,6 +80,7 @@ import {
   beginPendingNavigation,
   clearPendingNavigation,
   endPendingNavigation,
+  getPendingNavigation,
   reportBlockedNavigation,
 } from './navigation-state';
 
@@ -187,10 +189,10 @@ export function navigateToPublicHref(
   options: NavigateOptions = {},
   internal?: { skipBlockers?: boolean }
 ): void {
+  const later = () => navigateToPublicHref(href, options, internal);
   if (
-    deferNavigationUntilCommitSettles(() =>
-      navigateToPublicHref(href, options, internal)
-    )
+    deferNavigationUntilCommitSettles(later) ||
+    holdNavigationForFirstMount(later)
   ) {
     return;
   }
@@ -247,6 +249,8 @@ function navigateWithRedirectState(
     return;
   }
 
+  // Read before this navigation takes the pending one's place.
+  const superseded = getPendingNavigation();
   const request = beginRouteRequest();
   if (isStaleRouteRequest(request.id)) return;
   beginNavigationChunkTracking();
@@ -267,6 +271,21 @@ function navigateWithRedirectState(
   const pathname = target.pathname;
   const href = `${target.pathname}${target.search}${target.hash}`;
   const currentHref = getCurrentHref();
+  if (
+    superseded &&
+    options.history === undefined &&
+    options.replace === undefined
+  ) {
+    // Asking again for what is resolving, as a ref that runs again does, is
+    // the same navigation. Another target in its place still leaves behind no
+    // entry for a page that was only forwarding.
+    if (superseded.to === href) {
+      redirectState.repeats = superseded.history;
+      redirectState.startedBy = superseded.startedBy;
+    } else {
+      redirectState.startedBy ??= superseded.startedBy;
+    }
+  }
   if (href !== currentHref && hasRegisteredApps()) {
     const current = parseTargetUrl(currentHref);
     if (
@@ -306,8 +325,11 @@ function navigateWithRedirectState(
 
   if (isPromiseLike(resolvedTargets)) {
     const webMcpReady = beginWebMcpReadiness(document, request.signal);
-    beginPendingNavigation(request.id, href, () =>
-      getEntryHistoryMode(options, redirectState)
+    beginPendingNavigation(
+      request.id,
+      href,
+      () => getEntryHistoryMode(options, redirectState),
+      redirectState.startedBy
     );
     const resolving = Promise.resolve(resolvedTargets).then(
       (targets) => {
