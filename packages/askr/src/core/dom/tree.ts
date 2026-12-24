@@ -26,7 +26,12 @@ import {
   type Key,
 } from '../view/children';
 import type { ListenerMap } from './events';
-import type { HydrationCursor, HydrationOptions } from './hydration';
+import type {
+  HydrationCursor,
+  HydrationOptions,
+  WaitingPart,
+} from './hydration';
+import type { PortalPart } from '../../common/portal';
 
 export { COMPONENT, FRAGMENT, NATIVE, TEXT, type Key };
 export const HOST = ELEMENT;
@@ -82,8 +87,13 @@ export interface ComponentNode extends Base {
   kind: typeof COMPONENT;
   instance: ComponentInstance;
   children: RNode[];
-  /** Server portal output held until a deferred writer hydrates. */
-  deferredHydration?: { cursor: HydrationCursor; container: Node } | null;
+  /** Server portal output kept until a deferred writer hydrates. */
+  deferredHydration?: {
+    cursor: HydrationCursor;
+    container: Node;
+    waiting: readonly WaitingPart[];
+    writers: () => readonly PortalPart[];
+  } | null;
 }
 
 export interface FragmentNode extends Base {
@@ -280,4 +290,26 @@ function domPositionOf(node: RNode): Node | null {
     current = parent;
   }
   return null;
+}
+
+/**
+ * Whether `node` comes before `target` in the document. It may render no DOM
+ * of its own, so it stands before the first node that follows it.
+ */
+export function isBefore(node: RNode, target: Node): boolean {
+  const container = containerOf(node.parent!);
+  // The child of that element which holds the target, if one does.
+  let child = target;
+  while (child.parentNode && child.parentNode !== container) {
+    child = child.parentNode;
+  }
+  const following = Node.DOCUMENT_POSITION_FOLLOWING;
+  if (!child.parentNode) {
+    return (container.compareDocumentPosition(target) & following) !== 0;
+  }
+  const next = nextDomAfter(node);
+  return (
+    !!next &&
+    (next === child || (next.compareDocumentPosition(child) & following) !== 0)
+  );
 }

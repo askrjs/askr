@@ -24,7 +24,13 @@ import {
   type SiblingPositions,
 } from '../../common/dom-path';
 import { ATTRIBUTE_PROP_PREFIX } from '../../common/dom-properties';
-import { isSSRPortalHydrationAnchor } from '../../common/portal';
+import {
+  isSSRPortalHydrationAnchor,
+  isSSRPortalWriterAnchor,
+  type PortalPart,
+  portalKey,
+  isNamedKey,
+} from '../../common/portal';
 import { RENDERER_BOOKKEEPING_ATTRS } from '../../common/hydration-bookkeeping';
 import { getRenderedAttributeName } from './element-attributes';
 import { parseEventProp } from './events';
@@ -42,10 +48,26 @@ export interface HydrationOptions {
   readonly root?: Node;
 }
 
+/** Server nodes of a portal writer that waits to be activated. */
+export interface WaitingPart {
+  /** The writer's name, or null when the range names none. */
+  readonly key: string | null;
+  /** Null when the range names no writer. */
+  readonly anchor: Comment | null;
+  readonly nodes: Node[];
+  /** The names of the parts after it. */
+  readonly later: ReadonlySet<string>;
+  /** Streamed content, which stands in the boundary and not in the host. */
+  readonly away?: boolean;
+}
+
 export const DEFAULT_HYDRATION_OPTIONS: HydrationOptions = { strict: false };
 
-export interface DeferredHydration {
-  readonly render: () => void;
+interface RangeRun {
+  readonly at: Node | null | undefined;
+  readonly ranges: HydrationCursor[];
+  readonly full: HydrationCursor[];
+  readonly hosts: Array<() => boolean>;
 }
 
 export class HydrationCursor {
@@ -57,14 +79,32 @@ export class HydrationCursor {
    * cursor of its own, so it does not see where siblings used to be.
    */
   private readonly positions: SiblingPositions = new WeakMap();
-  /** Renders to run after the root's hydrating render (portal hosts). */
-  readonly deferred: DeferredHydration[] = [];
+  /** Whether this cursor claims inside a server range. */
+  ranged = false;
+  /** Where each writer's content stands, in a range the server split. */
+  split: Array<{ from: Node; to: Node; key: string }> | null = null;
+  /** In such a range: the cursor of each client writer that has one. */
+  assigned: Map<number, HydrationCursor> | null = null;
+  /** Whether this range or a part of it gave away a node. */
+  used = { claimed: false };
+  /** From a server node: where a search for resource slots ends without one. */
+  private readonly bare = new Map<Node, Node>();
+  /** Per container: the adjacent ranges that hosts at one position share. */
+  private readonly runs = new Map<Node, RangeRun>();
 
   constructor(
     private readonly stopAt: Node | null = null,
     private readonly successors = new WeakMap<Node, Node | null>(),
-    readonly options: HydrationOptions = DEFAULT_HYDRATION_OPTIONS
+    readonly options: HydrationOptions = DEFAULT_HYDRATION_OPTIONS,
+    /** Portal hosts that render once the writers are known. */
+    readonly deferred: Array<() => void> = []
   ) {}
+
+  /** Run the deferred renders, including those that they add. */
+  runDeferred(): void {
+    for (let i = 0; i < this.deferred.length; i++) this.deferred[i]();
+    this.deferred.length = 0;
+  }
 
   get strict(): boolean {
     return this.options.strict;
@@ -104,11 +144,18 @@ export class HydrationCursor {
     let node = this.next.has(container)
       ? this.next.get(container)!
       : container.firstChild;
+    const start = node;
+    // Writers beside each other look past the same anchors.
+    const stop = start && this.bare.get(start);
+    if (stop) node = stop;
     for (; node && node !== this.stopAt; node = this.followingSibling(node)) {
       if (node.nodeType === 3 && isInsignificantWhitespace(node as Text)) {
         continue;
       }
-      if (node.nodeType !== 8) return null;
+      if (node.nodeType !== 8) {
+        this.bare.set(start!, node);
+        return null;
+      }
       const match = /^askr-resource:(r:\d+(?:,r:\d+)*)$/.exec(
         (node as Comment).data
       );
@@ -118,24 +165,78 @@ export class HydrationCursor {
       }
       // Range comments delimit reserved portal output, so they belong to the
       // cursor protocol and must not be skipped by resource metadata lookup.
-      if (
-        isRangeMarker(node, 'askr-range-start') ||
-        isRangeMarker(node, 'askr-range-end')
-      ) {
+      if (isRangeMarker(node)) {
+        this.bare.set(start!, node);
         return null;
       }
     }
     return null;
   }
 
+  /**
+   * Take the anchor of the `<Portal>` rendering here: the first untaken one
+   * between the content around the cursor. The cursor stays, since hosts
+   * reserve ranges on both sides of a writer in either order.
+   */
+  claimAnchor(container: Node, portal: boolean): Comment | undefined {
+    const at = this.next.has(container)
+      ? this.next.get(container)!
+      : container.firstChild;
+    let first: Node | null = at;
+    // Where the search of this run of anchors may resume, for each kind.
+    let run: Node[] | undefined;
+    const kind = portal ? 1 : 0;
+    let back = at ? at.previousSibling : container.lastChild;
+    for (let depth = 0; back; first = back, back = back.previousSibling) {
+      if (back.nodeType !== 8) {
+        if (!depth && !isWhitespace(back)) break;
+      } else if ((back as Comment).data === RANGE_END) depth++;
+      else if (depth) depth -= isRangeStart(back) ? 1 : 0;
+      else if (isRangeMarker(back)) break;
+      else if ((run = claimedAnchors.get(back))) {
+        first = run[kind]!;
+        break;
+      }
+    }
+    for (let node = first; node; node = node.nextSibling) {
+      if (node.nodeType !== 8) {
+        if (!isWhitespace(node)) break;
+      } else if (isRangeStart(node)) node = rangeEnd(node);
+      else if (isRangeMarker(node)) break;
+      else if (claimedAnchors.has(node)) {
+        // Writers claim in order, so skip the anchors they took before.
+        if (run) continue;
+        run = claimedAnchors.get(node)!;
+        if (claimedAnchors.has(run[kind]!)) node = run[kind]!;
+      } else if (
+        isSSRPortalWriterAnchor(node) &&
+        isNamedKey(portalKey(node)) !== portal
+      ) {
+        run ??= [first!, first!];
+        run[kind] = node;
+        claimedAnchors.set(node, run);
+        return node;
+      }
+    }
+    // The client has a writer that the server did not.
+    (portal ? extraWriters : unmarkedWriters).add(
+      this.options.root ?? container
+    );
+    return undefined;
+  }
+
   /** Server nodes reserved for a portal host whose writer has not hydrated. */
   heldNodes(container: Node): Node[] {
     if (!this.stopAt) return [];
-    const nodes: Node[] = [];
-    let node = this.next.has(container)
+    const from = this.next.has(container)
       ? this.next.get(container)!
       : container.firstChild;
-    while (node && node !== this.stopAt) {
+    return this.nodesBetween(from, this.stopAt);
+  }
+
+  private nodesBetween(from: Node | null, to: Node | null): Node[] {
+    const nodes: Node[] = [];
+    for (let node = from; node && node !== to;) {
       if (node.nodeType !== 8) nodes.push(node);
       node = this.followingSibling(node);
     }
@@ -152,35 +253,206 @@ export class HydrationCursor {
     let node = this.next.has(container)
       ? this.next.get(container)!
       : container.firstChild;
+    // Comments before the range, such as a writer's anchor, do not hide it.
     while (
       node &&
       node !== this.stopAt &&
-      node.nodeType === 3 &&
-      isInsignificantWhitespace(node as Text)
+      (isPatchStart(node) ||
+        (node.nodeType === 8 && !isRangeMarker(node)) ||
+        (node.nodeType === 3 && isInsignificantWhitespace(node as Text)))
     ) {
-      node = this.followingSibling(node);
+      node = this.followingSibling(
+        isPatchStart(node) ? this.skipPatch(node) : node
+      );
     }
-    if (node && isRangeMarker(node, 'askr-range-start')) {
+    const start =
+      node && node !== this.stopAt && node.nodeType === 8
+        ? RANGE_START.exec((node as Comment).data)
+        : null;
+    if (start) {
       let depth = 0;
       let end: Node | null = node;
+      const writers: Comment[] = [];
       for (; end && end !== this.stopAt; end = this.followingSibling(end)) {
-        if (isRangeMarker(end, 'askr-range-start')) depth++;
-        else if (isRangeMarker(end, 'askr-range-end') && --depth === 0) break;
+        if (!isRangeMarker(end)) continue;
+        const { data } = end as Comment;
+        if (RANGE_START.test(data)) depth++;
+        else if (data !== RANGE_END) {
+          if (depth === 1) writers.push(end as Comment);
+        } else if (--depth === 0) break;
       }
       if (end && end !== this.stopAt) {
         this.next.set(container, this.followingSibling(end));
-        const inner = new HydrationCursor(end, this.successors, this.options);
-        inner.next.set(container, this.followingSibling(node));
+        const inner = this.within(end);
+        inner.next.set(container, this.followingSibling(node!));
+        inner.ranged = true;
+        if (start[1] === ':s') {
+          inner.split = writers.map((from, index) => ({
+            from,
+            to: writers[index + 1] ?? end!,
+            key: from.data.slice(from.data.indexOf(':') + 1),
+          }));
+        }
         return inner;
       }
     }
-    const later = new HydrationCursor(
-      this.stopAt,
-      this.successors,
-      this.options
-    );
+    const later = this.within(this.stopAt);
     later.next.set(container, node);
     return later;
+  }
+
+  /**
+   * Give writers their server nodes. In a range the server split, a writer
+   * claims the part with its name, and a writer in a streamed patch the content
+   * of that name there. Returns the names taken from this range.
+   */
+  assignParts(container: Node, writers: readonly PortalPart[]): Set<object> {
+    const split = this.split;
+    const assigned = new Map<number, HydrationCursor>();
+    const taken = new Set<object>();
+    const root = this.options.root ?? container;
+    let index: ReturnType<typeof indexWriters> | undefined;
+    for (const { id, anchor } of writers) {
+      const key = anchor ? portalKey(anchor) : '';
+      const streamed = key.includes('/');
+      if (!split && !streamed) continue;
+      // An anchor may have gone to another's writer: claim nothing by name.
+      const { agree, content } = (index ??= indexWriters(root));
+      const own = split?.find(
+        (part) => part.key === key && !taken.has(part) && (agree || !key)
+      );
+      if (own) taken.add(own);
+      const from = streamed && agree ? content.get(key) : undefined;
+      const part = own ?? (from && patchPart(from, this.options.reported));
+      assigned.set(
+        id,
+        part
+          ? this.claimingFrom(
+              container,
+              this.followingSibling(part.from),
+              part.to
+            )
+          : this.claimingNothing(container)
+      );
+    }
+    this.assigned = split || assigned.size ? assigned : null;
+    return taken;
+  }
+
+  /** A cursor over the server nodes from `from` up to `to`. */
+  claimingFrom(
+    container: Node,
+    from: Node | null,
+    to: Node | null
+  ): HydrationCursor {
+    const cursor = this.within(to);
+    cursor.next.set(container, from);
+    cursor.used = this.used;
+    return cursor;
+  }
+
+  /**
+   * The server content of writers that wait to be activated, by their names,
+   * in the order it stands in. It stays until each of them writes.
+   */
+  waitingParts(
+    container: Node,
+    taken: ReadonlySet<object>,
+    known: number,
+    defaultHost: boolean
+  ): WaitingPart[] {
+    const root = this.options.root ?? container;
+    const { waiting, content } = indexWriters(root);
+    let parts: WaitingPart[] = [];
+    if (this.split) {
+      parts = this.split.flatMap((part, index, split) => {
+        const anchor = waiting.get(part.key);
+        if (!anchor || taken.has(part)) return [];
+        const nodes = this.nodesBetween(
+          this.followingSibling(part.from),
+          part.to
+        );
+        const later = new Set(split.slice(index + 1).map(({ key }) => key));
+        return [{ key: part.key, anchor, nodes, later }];
+      });
+    } else if (!known && this.ranged) {
+      // A range that names no writer is that of the only one, and no comment
+      // says which boundary it waits in.
+      this.used.claimed = true;
+      const nodes = this.heldNodes(container);
+      // Only a `<Portal>` says where it waits: by its anchor, which is not named.
+      const own =
+        defaultHost && [...waiting].find(([key]) => !isNamedKey(key))?.[1];
+      parts = [{ key: null, anchor: own || null, nodes, later: new Set() }];
+    }
+    for (const [key, anchor] of waiting) {
+      const from = key.includes('/') && content.get(key);
+      if (!from) continue;
+      const part = patchPart(from);
+      const nodes = this.nodesBetween(part.from.nextSibling, part.to);
+      parts.push({ key, anchor, nodes, later: new Set(), away: true });
+    }
+    return parts.filter((part) => part.nodes.length);
+  }
+
+  /**
+   * Reserve the range of a host that renders later; the result takes it, or
+   * null. Adjacent ranges are shared by the hosts that reach them, so that an
+   * empty host on one side only does not move the others: they pair up in
+   * order, or else each host with writers takes the first range with content
+   * that no host before it took a node from.
+   */
+  reserveHost(
+    container: Node,
+    writes: () => boolean
+  ): () => HydrationCursor | null {
+    let run = this.runs.get(container);
+    if (!run || run.at !== this.next.get(container)) {
+      const ranges: HydrationCursor[] = [];
+      for (;;) {
+        const range = this.reserve(container);
+        if (!range.ranged) break;
+        ranges.push(range);
+      }
+      run = {
+        at: this.next.get(container),
+        ranges,
+        full: ranges.filter((range) => range.peek(container)),
+        hosts: [],
+      };
+      this.runs.set(container, run);
+    }
+    const { ranges, full, hosts } = run;
+    const index = hosts.push(writes) - 1;
+    return () => {
+      const own = ranges.length === hosts.length ? ranges[index] : null;
+      // As many on both sides can still be other hosts: a writer's host passes
+      // over an empty range, unless a boundary may still fill it.
+      if (own && (own.split || full.includes(own) || !writes())) return own;
+      if (!writes()) return null;
+      return full.find((range) => !range.used.claimed) ?? own;
+    };
+  }
+
+  /** The server nodes left here are replaced as expected: do not report them. */
+  expectRebuild(container: Node): void {
+    for (const node of this.heldNodes(container)) {
+      this.options.reported?.add(node);
+    }
+  }
+
+  /** A cursor that claims no server node. */
+  claimingNothing(container: Node): HydrationCursor {
+    return this.claimingFrom(container, null, null);
+  }
+
+  private within(stopAt: Node | null): HydrationCursor {
+    return new HydrationCursor(
+      stopAt,
+      this.successors,
+      this.options,
+      this.deferred
+    );
   }
 
   /** `wanted` keeps the formatting whitespace a client text is looking for. */
@@ -188,7 +460,15 @@ export class HydrationCursor {
     let node = this.next.has(container)
       ? this.next.get(container)!
       : container.firstChild;
-    // Comments and whitespace between server nodes carry no content.
+    node = this.content(node, wanted);
+    return node === this.stopAt ? null : node;
+  }
+
+  /**
+   * Past what carries no content of the render: comments, whitespace and the
+   * ranges a streamed patch wrote, which only their writers claim.
+   */
+  private content(node: Node | null, wanted?: string): Node | null {
     while (
       node &&
       node !== this.stopAt &&
@@ -197,9 +477,20 @@ export class HydrationCursor {
           isInsignificantWhitespace(node as Text) &&
           !(wanted && (node as Text).data.startsWith(wanted))))
     ) {
-      node = this.followingSibling(node);
+      node = this.followingSibling(
+        isPatchStart(node) ? this.skipPatch(node) : node
+      );
     }
-    return node === this.stopAt ? null : node;
+    return node;
+  }
+
+  /** The end of a streamed range, whose nodes may be built anew. */
+  private skipPatch(start: Node): Node {
+    const end = rangeEnd(start);
+    for (let node = start; node !== end; node = node.nextSibling!) {
+      if (node.nodeType !== 8) this.options.reported?.add(node);
+    }
+    return end;
   }
 
   /**
@@ -230,15 +521,7 @@ export class HydrationCursor {
     let node = this.peek(container);
     while (node && node !== this.stopAt) {
       if (node.nodeType === 1 || node.nodeType === 3) server.push(node);
-      node = this.followingSibling(node);
-      while (
-        node &&
-        node !== this.stopAt &&
-        (node.nodeType === 8 ||
-          (node.nodeType === 3 && isInsignificantWhitespace(node as Text)))
-      ) {
-        node = this.followingSibling(node);
-      }
+      node = this.content(this.followingSibling(node));
     }
     // Adjacent client texts are one server text node.
     const tokens: Array<{ tag: string; ns: string | null } | null> = [];
@@ -265,6 +548,7 @@ export class HydrationCursor {
   }
 
   private advance(container: Node, node: Node): void {
+    this.used.claimed = true;
     this.next.set(container, this.followingSibling(node));
   }
 
@@ -310,6 +594,7 @@ export class HydrationCursor {
       const remainder = document.createTextNode(
         textNode.data.slice(text.length)
       );
+      this.used.claimed = true;
       this.successors.set(remainder, this.followingSibling(textNode));
       this.next.set(container, remainder);
       return textNode;
@@ -410,12 +695,100 @@ function alignChildren(
   return result;
 }
 
-function isRangeMarker(node: Node, data: string): boolean {
-  return node.nodeType === 8 && (node as Comment).data === data;
+const claimedAnchors = new WeakMap<Node, Node[]>();
+/** Roots where a `<Portal>` found no anchor, and where another writer did. */
+const extraWriters = new WeakSet<Node>();
+const unmarkedWriters = new WeakSet<Node>();
+
+/** What one walk over `root` says about its portal writers. */
+function indexWriters(root: Node) {
+  /** The anchors of the writers that wait to be activated, by name. */
+  const waiting = new Map<string, Comment>();
+  /** The comment before each writer's content, by name. */
+  const content = new Map<string, Node>();
+  let unclaimed = false;
+  let named = false;
+  const walker = root.ownerDocument!.createTreeWalker(root, 128);
+  for (let node; (node = walker.nextNode() as Comment | null);) {
+    if (node.data.startsWith(WRITER_PREFIX)) {
+      const key = node.data.slice(WRITER_PREFIX.length);
+      if (!content.has(key)) content.set(key, node);
+    } else if (isSSRPortalWriterAnchor(node)) {
+      const key = portalKey(node);
+      named ||= isNamedKey(key);
+      // One that is not activated yet will take its own.
+      if (node.parentElement?.closest('[data-skip-hydrate]')) {
+        waiting.set(key, node);
+      } else unclaimed ||= !claimedAnchors.has(node);
+    }
+  }
+  // Whether each writer took its own anchor. Otherwise one may have gone to
+  // another's writer. Writers other than `<Portal>` have none unless named.
+  const agree =
+    !unclaimed &&
+    !extraWriters.has(root) &&
+    !(named && unmarkedWriters.has(root));
+  return { waiting, content, agree };
+}
+
+const RANGE_START = /^askr-range-start(:[sp])?$/;
+const RANGE_END = 'askr-range-end';
+/** Where a writer's part starts in a split range. */
+const WRITER_PREFIX = 'askr-writer:';
+
+function isRangeMarker(node: Node): boolean {
+  if (node.nodeType !== 8) return false;
+  const data = (node as Comment).data;
+  return (
+    data === RANGE_END ||
+    RANGE_START.test(data) ||
+    data.startsWith(WRITER_PREFIX)
+  );
 }
 
 export function isFormattingWhitespace(text: string): boolean {
   return text.trim() === '' && text.includes('\n');
+}
+
+function isRangeStart(node: Node): boolean {
+  return RANGE_START.test((node as Comment).data);
+}
+
+function isPatchStart(node: Node): boolean {
+  return node.nodeType === 8 && (node as Comment).data === 'askr-range-start:p';
+}
+
+/** The comment that closes the range `from` opens. */
+function rangeEnd(from: Node): Node {
+  let to = from;
+  for (let depth = 0; to.nextSibling; to = to.nextSibling) {
+    if (to.nodeType !== 8) continue;
+    if (isRangeStart(to)) depth++;
+    else if ((to as Comment).data === RANGE_END && --depth === 0) break;
+  }
+  return to;
+}
+
+/**
+ * The content named `key` in a streamed range: what follows its comment. The
+ * key holds the response's token, so page content cannot name one.
+ */
+function patchPart(
+  from: Node,
+  reported?: WeakSet<Node>
+): { from: Node; to: Node | null } {
+  let to = from.nextSibling;
+  for (let depth = 0; to; to = to.nextSibling) {
+    if (to.nodeType !== 8) reported?.add(to);
+    else if (isRangeStart(to)) depth++;
+    else if (depth) depth -= (to as Comment).data === RANGE_END ? 1 : 0;
+    else if (isRangeMarker(to)) break;
+  }
+  return { from, to };
+}
+
+function isWhitespace(node: Node): boolean {
+  return node.nodeType === 3 && isInsignificantWhitespace(node as Text);
 }
 
 function isInsignificantWhitespace(node: Text): boolean {
@@ -425,6 +798,9 @@ function isInsignificantWhitespace(node: Text): boolean {
 /**
  * Put `container`'s content in the order `expected`, removing any server
  * node that was not claimed. Nodes after `stopAt` are left alone.
+ *
+ * Portal range markers are removed first: moving an adopted element past one
+ * would take the focus from it.
  */
 export function syncChildren(
   pass: Pass,
@@ -436,8 +812,11 @@ export function syncChildren(
   // SSR portal anchors stay where the server put them. Hydration normally
   // claims nodes in their existing order, so avoid copying every container's
   // children into an undo snapshot when no DOM write is needed.
+  let marked = false;
   const skipAnchors = (node: Node | null): Node | null => {
-    while (node && node !== stopAt && isSSRPortalHydrationAnchor(node)) {
+    while (node && node !== stopAt) {
+      if (isRangeMarker(node)) marked = true;
+      else if (!isSSRPortalHydrationAnchor(node)) break;
       node = node.nextSibling;
     }
     return node;
@@ -451,14 +830,35 @@ export function syncChildren(
     }
     at = skipAnchors(node.nextSibling);
   }
-  if (alreadySynchronized && (!at || at === stopAt)) return;
+  if (alreadySynchronized && (!at || at === stopAt) && !marked) return;
 
   const previous = Array.from(container.childNodes);
   pass.onReversibleCommit(() => restoreChildren(container, previous));
 
   try {
+    for (let node = container.firstChild; node && node !== stopAt;) {
+      const next = node.nextSibling;
+      if (isRangeMarker(node)) container.removeChild(node);
+      node = next;
+    }
+    const wanted = new Set(expected);
+    const discard = (node: Node) => {
+      cursor?.reportRemoved(node);
+      container.removeChild(node);
+    };
     at = skipAnchors(container.firstChild);
+    const focused = container.ownerDocument?.activeElement;
     for (const node of expected) {
+      // Unclaimed nodes go first: moving an adopted one past them would take
+      // the focus from it.
+      while (at && at !== stopAt && at !== node && !wanted.has(at)) {
+        const next = skipAnchors(at.nextSibling);
+        discard(at);
+        at = next;
+      }
+      if (node !== at && node.parentNode === container) {
+        if (node.contains(focused!)) at = makeWay(container, at, node, stopAt);
+      }
       if (node === at) {
         at = skipAnchors(at.nextSibling);
       } else {
@@ -467,14 +867,48 @@ export function syncChildren(
     }
     while (at && at !== stopAt) {
       const next = at.nextSibling;
-      if (!isSSRPortalHydrationAnchor(at)) {
-        cursor?.reportRemoved(at);
-        container.removeChild(at);
-      }
+      if (!isSSRPortalHydrationAnchor(at)) discard(at);
       at = next;
     }
   } catch (error) {
     throw new CommitMutationError(error);
+  }
+}
+
+/**
+ * Move what stands between the cursor and the focused `node` behind it, since
+ * moving `node` would take the focus. Does nothing unless `node` follows.
+ */
+function makeWay(
+  container: Node,
+  at: Node | null,
+  node: Node,
+  stopAt: Node | null
+): Node | null {
+  const between: Node[] = [];
+  let next = at;
+  for (; next && next !== stopAt && next !== node; next = next.nextSibling) {
+    if (!isSSRPortalHydrationAnchor(next)) between.push(next);
+  }
+  if (next !== node) return at;
+  for (const other of between) container.insertBefore(other, stopAt);
+  return node;
+}
+
+/** What has the focus where `node` stands, which may be a shadow root. */
+export function focusedElement(node: Node): Element | null {
+  return (node.getRootNode() as Document | ShadowRoot).activeElement ?? null;
+}
+
+/**
+ * Give the focus back to `element` if moving content lost it. A focus that the
+ * application set meanwhile stays.
+ */
+export function restoreFocus(element: Element | null | undefined): void {
+  if (!element?.isConnected) return;
+  const { activeElement, body } = element.ownerDocument;
+  if (!activeElement || activeElement === body) {
+    (element as HTMLElement).focus?.({ preventScroll: true });
   }
 }
 

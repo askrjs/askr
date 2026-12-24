@@ -1,4 +1,5 @@
 /** Component rendering and boundary recovery use the Pass's checkpoints. */
+import type { PortalPart } from '../../common/portal';
 import type { ComponentFunction } from '../../common/component';
 import type { Props } from '../../common/props';
 import { reportUncaughtErrorLater } from '../../common/report-error';
@@ -13,7 +14,11 @@ import {
 import type { Pass } from './pass';
 import { reconcileChildren, withOwner, type RenderContext } from './reconcile';
 import type { ComponentNode, Parent, RNode } from './tree';
-import { renderComponent, deferComponentHydration } from './node-hydration';
+import {
+  renderComponent,
+  deferComponentHydration,
+  takePart,
+} from './node-hydration';
 
 export function createComponent(
   ctx: RenderContext,
@@ -131,10 +136,13 @@ export function renderInstance(
   fresh: boolean
 ): RNode[] {
   const instance = node.instance;
-  const inner = withOwner(ctx, instance);
+  let inner = withOwner(ctx, instance);
   const mark = ctx.pass.mark();
   try {
     const output = renderComponent(ctx, node);
+    const part = takePart(instance);
+    if (part)
+      inner = { ...inner, hydrate: { ...inner.hydrate!, cursor: part } };
     if (instance.mounted) {
       ctx.pass.onDiscard(() => {
         if (ctx.pass.commitAborted) instance.computation.deferRetry();
@@ -288,6 +296,15 @@ export function componentOutput(value: unknown): unknown {
   return typeof value === 'function' ? null : value;
 }
 
-export function deferHydratingRender(instance: ComponentInstance): boolean {
-  return deferComponentHydration(instance, renderInstance);
+export function deferHydratingRender(
+  instance: ComponentInstance,
+  writers: () => readonly PortalPart[],
+  defaultHost: boolean
+): boolean {
+  return deferComponentHydration(
+    instance,
+    writers,
+    renderInstance,
+    defaultHost
+  );
 }

@@ -18,6 +18,8 @@ import { reconcileChildren } from './reconcile';
 import { ROOT, collectDom, type RootNode } from './tree';
 import {
   HydrationCursor,
+  focusedElement,
+  restoreFocus,
   syncChildren,
   type HydrationOptions,
 } from './hydration';
@@ -109,9 +111,11 @@ export function createRoot(
             return;
           }
           const children = reconcileChildren(ctx, node, value, true);
-          // Hosts that rendered before their portal content was written.
-          for (const deferred of cursor?.deferred ?? []) deferred.render();
+          // Portal hosts render once every writer has.
+          cursor?.runDeferred();
           const adopting = ctx.hydrate !== null;
+          // Content may move between elements, which takes the focus.
+          const focused = adopting ? focusedElement(container) : null;
           pass.op(() => {
             const before =
               node.tail?.parentNode === container ? node.tail : null;
@@ -122,6 +126,7 @@ export function createRoot(
                 node.children = previous;
               });
               syncChildren(pass, container, dom, before, cursor ?? undefined);
+              restoreFocus(focused);
               node.children = children;
               return;
             }

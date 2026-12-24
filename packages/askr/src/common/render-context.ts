@@ -33,7 +33,6 @@ export interface DeferredBoundaryRegistration {
 export interface SSRPortalHostRegistration {
   token: string;
   automatic: boolean;
-  defaultPortal?: boolean;
 }
 
 export interface SSRPortalSlot {
@@ -50,6 +49,8 @@ export interface SSRPortalWrite {
   readonly owner: unknown;
   readonly value: RenderableChild | undefined;
   readonly order: number;
+  /** Names the writer's content, for hydration. */
+  key?: string;
 }
 
 export interface SSRPortalState {

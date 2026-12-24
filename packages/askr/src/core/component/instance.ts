@@ -8,6 +8,7 @@
  * must claim the same kinds in the same order.
  */
 
+import type { PortalPart } from '../../common/portal';
 import type {
   ComponentContext,
   ComponentFunction,
@@ -37,12 +38,26 @@ export interface RenderHost {
   rerender(instance: ComponentInstance): void;
   /** Whether the component rendering now is claiming server markup. */
   isHydrating(): boolean;
+  /** Whether what `instance` renders stands before `node` in the document. */
+  isBefore(instance: ComponentInstance, node: Node): boolean;
   /**
    * While hydrating, render `instance` again once the rest of its root has
    * rendered, claiming server nodes from where it rendered first. Returns
    * false when not hydrating.
    */
-  deferHydration(instance: ComponentInstance): boolean;
+  deferHydration(
+    instance: ComponentInstance,
+    writers: () => readonly PortalPart[],
+    defaultHost: boolean
+  ): boolean;
+  /** While hydrating a `<Portal>`: the server's comment where it stands. */
+  claimWriterAnchor(portal: boolean): Comment | undefined;
+  /** `instance` renders writer `id`: claim that writer's server nodes. */
+  adoptPart(
+    instance: ComponentInstance,
+    id: number,
+    anchor: Comment | undefined
+  ): void;
 }
 
 let renderHost: RenderHost | null = null;

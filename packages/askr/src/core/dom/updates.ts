@@ -23,9 +23,10 @@ import {
   setDynamicUpdateScheduler,
   updateDynamic,
 } from './nodes';
+import { adoptPart, claimWriterAnchor } from './node-hydration';
 import { Pass } from './pass';
 import { reconcileChildren, withOwner } from './reconcile';
-import type { ComponentNode, DynamicNode } from './tree';
+import { isBefore, type ComponentNode, type DynamicNode } from './tree';
 
 function runPass(owner: Owner | null, render: (pass: Pass) => void): void {
   const pass = new Pass();
@@ -148,6 +149,10 @@ export function installRenderUpdates(): void {
     rerender: rerenderInstance,
     isHydrating: isHydratingRender,
     deferHydration: deferHydratingRender,
+    adoptPart,
+    claimWriterAnchor,
+    isBefore: (instance, node) =>
+      isBefore(instance.view as ComponentNode, node),
   });
   setDynamicUpdateScheduler(scheduleDynamic);
 }

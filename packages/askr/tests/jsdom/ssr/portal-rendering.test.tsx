@@ -9,6 +9,7 @@ import {
 } from 'vite-plus/test';
 import { ErrorBoundary } from '@askrjs/askr/components';
 import { state } from '../../../src';
+import { For } from '../../../src/control';
 import {
   DefaultPortal,
   Portal,
@@ -16,12 +17,26 @@ import {
   definePortal,
 } from '../../../src/foundations/structures/portal';
 import { hydrateSPA } from '../../../src/boot';
-import { renderToStringSync } from '../../../src/ssr';
+import { renderRouteRequest, renderToStringSync } from '../../../src/ssr';
+import { createRouteRegistry, route } from '../../../src/router/route';
+import { cleanupApp, createIsland, createSPA } from '../../../src/boot';
+import { logger } from '../../../src/common/logger';
 import { routeRegistryFromTable } from '../../router-test-utils';
 import {
   createTestContainer,
   flushScheduler,
 } from '../../../test-utils/render/test-renderer';
+
+/** The HTML without the scripts and comments that hydration uses. */
+function withoutBookkeeping(html: string): string {
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  for (const script of body.querySelectorAll('script')) script.remove();
+  const comments = document.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
+  const found: Node[] = [];
+  while (comments.nextNode()) found.push(comments.currentNode);
+  for (const comment of found) comment.parentNode?.removeChild(comment);
+  return body.innerHTML;
+}
 
 describe('SSR portal rendering', () => {
   beforeEach(() => {
@@ -77,7 +92,7 @@ describe('SSR portal rendering', () => {
     ));
 
     expect(html).toBe(
-      '<main><!--askr-range-start--><i>first</i><b>second</b><!--askr-range-end--><!--askr-portal-anchor:1--><!--askr-portal-anchor:2--></main>'
+      '<main><!--askr-range-start:s--><!--askr-writer:1--><i>first</i><!--askr-writer:2--><b>second</b><!--askr-range-end--><!--askr-portal-anchor:1--><!--askr-portal-anchor:2--></main>'
     );
   });
 
@@ -218,8 +233,12 @@ describe('SSR portal rendering', () => {
       </main>
     ));
 
-    expect(hostBeforeWriter).toBe('<main><strong>early-host</strong></main>');
-    expect(writerBeforeHost).toBe('<main><strong>late-host</strong></main>');
+    expect(hostBeforeWriter).toBe(
+      '<main><!--askr-range-start--><strong>early-host</strong><!--askr-range-end--></main>'
+    );
+    expect(writerBeforeHost).toBe(
+      '<main><!--askr-range-start--><strong>late-host</strong><!--askr-range-end--></main>'
+    );
   });
 
   it('should render every defined-portal writer in source order', () => {
@@ -235,7 +254,9 @@ describe('SSR portal rendering', () => {
       </main>
     ));
 
-    expect(html).toBe('<main><i>first</i><b>second</b></main>');
+    expect(html).toBe(
+      '<main><!--askr-range-start:s--><!--askr-writer:w0--><i>first</i><!--askr-writer:w1--><b>second</b><!--askr-range-end--><!--askr-portal-anchor:w0--><!--askr-portal-anchor:w1--></main>'
+    );
   });
 
   it('should collect nested writers while resolving portal content', () => {
@@ -259,7 +280,9 @@ describe('SSR portal rendering', () => {
       </main>
     ));
 
-    expect(html).toBe('<main><section><em>nested</em></section></main>');
+    expect(html).toBe(
+      '<main><!--askr-range-start--><section><!--askr-range-start--><em>nested</em><!--askr-range-end--></section><!--askr-range-end--></main>'
+    );
   });
 
   it('should isolate defined portal state between server render roots', () => {
@@ -279,8 +302,12 @@ describe('SSR portal rendering', () => {
       </main>
     ));
 
-    expect(first).toBe('<main><strong>first</strong></main>');
-    expect(second).toBe('<main></main>');
+    expect(first).toBe(
+      '<main><!--askr-range-start--><strong>first</strong><!--askr-range-end--></main>'
+    );
+    expect(second).toBe(
+      '<main><!--askr-range-start--><!--askr-range-end--></main>'
+    );
   });
 
   it('should hydrate server-rendered default portal content', async () => {
@@ -451,6 +478,308 @@ describe('SSR portal rendering', () => {
         expect(serverButton?.textContent).toBe('second');
       } finally {
         cleanup();
+      }
+    }
+  );
+});
+
+describe('SSR portal content that renders its own host', () => {
+  beforeEach(() => _resetDefaultPortal());
+
+  it.each([
+    [
+      'once',
+      () => {
+        const Named = definePortal();
+        return () => (
+          <main>
+            <Named.render>
+              <Named />
+            </Named.render>
+            <Named />
+          </main>
+        );
+      },
+    ],
+    [
+      'twice',
+      () => {
+        const Named = definePortal();
+        return () => (
+          <main>
+            <Named.render>
+              <Named />
+              <Named />
+            </Named.render>
+            <Named />
+          </main>
+        );
+      },
+    ],
+    [
+      'through another portal',
+      () => {
+        const First = definePortal();
+        const Second = definePortal();
+        return () => (
+          <main>
+            <First.render>
+              <Second />
+            </First.render>
+            <Second.render>
+              <First />
+            </Second.render>
+            <First />
+          </main>
+        );
+      },
+    ],
+  ])('should throw when the host is rendered %s', (_name, make) => {
+    expect(() => renderToStringSync(make())).toThrow(
+      /Portal content renders its own host/
+    );
+  });
+
+  it('should render a chain of hosts inside portal content', () => {
+    const portals = Array.from({ length: 20 }, () => definePortal());
+    const [First] = portals;
+    const html = renderToStringSync(() => (
+      <main>
+        {portals.map((Portal, index) => {
+          const Next = portals[index + 1];
+          return <Portal.render>{Next ? <Next /> : <b>end</b>}</Portal.render>;
+        })}
+        <First />
+      </main>
+    ));
+    expect(html).toContain('<b>end</b>');
+  });
+});
+
+describe('portal content that renders its own host inside an ErrorBoundary', () => {
+  beforeEach(() => _resetDefaultPortal());
+
+  function page() {
+    const First = definePortal();
+    const Second = definePortal();
+    return () => (
+      <main>
+        <ErrorBoundary fallback={<em>failed</em>}>
+          <First.render>
+            <Second />
+          </First.render>
+        </ErrorBoundary>
+        <Second.render>
+          <First />
+        </Second.render>
+        <First />
+      </main>
+    );
+  }
+
+  it('should render the fallback of the boundary around the writer', () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    expect(withoutBookkeeping(renderToStringSync(page()))).toBe(
+      '<main><em>failed</em></main>'
+    );
+  });
+
+  it('should render that fallback when streaming', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const App = page();
+    const registry = createRouteRegistry(() => route('/', App));
+    const result = await renderRouteRequest({ url: '/', registry });
+    if (result.kind !== 'render') throw new Error('expected a page');
+    const html = result.stream
+      ? await new Response(result.stream).text()
+      : result.html;
+
+    expect(withoutBookkeeping(html)).toContain('<main><em>failed</em></main>');
+  });
+
+  async function boot(App: () => unknown, root: HTMLElement) {
+    await createSPA({
+      root,
+      registry: routeRegistryFromTable([{ path: '/', handler: App as never }]),
+    });
+    flushScheduler();
+  }
+
+  it('should show the fallback and say why in the browser', async () => {
+    const errors = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const Named = definePortal();
+    const { container, cleanup } = createTestContainer();
+
+    try {
+      await boot(
+        () => (
+          <main>
+            <ErrorBoundary fallback={<em>failed</em>}>
+              <Named.render>
+                <Named />
+              </Named.render>
+            </ErrorBoundary>
+            <Named />
+          </main>
+        ),
+        container
+      );
+      expect(withoutBookkeeping(container.innerHTML)).toBe(
+        '<main><em>failed</em></main>'
+      );
+      expect(errors.mock.calls.flat().map(String).join()).toContain(
+        'Portal content renders its own host'
+      );
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('should throw the same message in the browser without a boundary', async () => {
+    const Named = definePortal();
+    const { container, cleanup } = createTestContainer();
+
+    const reported: unknown[] = [];
+    vi.stubGlobal('reportError', (error: unknown) => reported.push(error));
+    try {
+      await boot(
+        () => (
+          <main>
+            <Named.render>
+              <Named />
+            </Named.render>
+            <Named />
+          </main>
+        ),
+        container
+      ).catch((error: unknown) => reported.push(error));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(reported.map(String).join()).toContain(
+        'Portal content renders its own host'
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      cleanup();
+    }
+  });
+});
+
+function resetExecutionModel(): void {
+  delete (globalThis as Record<symbol, unknown>)[
+    Symbol.for('__ASKR_EXECUTION_MODEL__')
+  ];
+}
+
+describe('portal writers in roots that are nested', () => {
+  beforeEach(() => _resetDefaultPortal());
+
+  it.each([
+    ['before', 'xy'],
+    ['after', 'yx'],
+  ])(
+    'should keep document order for a root %s the outer writer',
+    (side, expected) => {
+      const Named = definePortal();
+      const writer = (name: string) => (
+        <Named.render>
+          <b>{name}</b>
+        </Named.render>
+      );
+      const host = createTestContainer();
+      const outer = createTestContainer();
+      resetExecutionModel();
+
+      try {
+        createIsland({ root: host.container, component: () => <Named /> });
+        createIsland({
+          root: outer.container,
+          component: () => (
+            <main>
+              {side === 'before' ? <div id="slot" /> : null}
+              <section>{writer('y')}</section>
+              {side === 'after' ? <div id="slot" /> : null}
+            </main>
+          ),
+        });
+        flushScheduler();
+        const slot = outer.container.querySelector<HTMLElement>('#slot')!;
+        createIsland({
+          root: slot,
+          component: () => <div>{writer('x')}</div>,
+        });
+        flushScheduler();
+
+        expect(host.container.textContent).toBe(expected);
+        cleanupApp(slot);
+      } finally {
+        outer.cleanup();
+        host.cleanup();
+        resetExecutionModel();
+      }
+    }
+  );
+});
+
+describe('portal writers in rows that change order', () => {
+  beforeEach(() => {
+    _resetDefaultPortal();
+    resetExecutionModel();
+  });
+
+  it.each(['direct', 'nested'])(
+    'should follow the rows of a sorted For with %s writers',
+    (depth) => {
+      let set!: (rows: string[]) => void;
+      const Row = ({ name }: { name: string }) => (
+        <li>
+          <Portal>
+            <b>{name}</b>
+          </Portal>
+        </li>
+      );
+      const Wrapped = ({ name }: { name: string }) => <Row name={name} />;
+      const { container, cleanup } = createTestContainer();
+
+      try {
+        createIsland({
+          root: container,
+          component: () => {
+            const rows = state(['a', 'b', 'c']);
+            set = rows.set;
+            return (
+              <main>
+                <ul>
+                  <For each={rows()} by={(name) => name}>
+                    {(name) =>
+                      depth === 'direct' ? (
+                        <Row name={name} />
+                      ) : (
+                        <Wrapped name={name} />
+                      )
+                    }
+                  </For>
+                </ul>
+                <footer>
+                  <DefaultPortal />
+                </footer>
+              </main>
+            );
+          },
+        });
+        flushScheduler();
+        const footer = container.querySelector('footer')!;
+        const first = footer.querySelector('b');
+
+        set(['c', 'b', 'a']);
+        flushScheduler();
+
+        expect(footer.textContent).toBe('cba');
+        expect(footer.lastElementChild).toBe(first);
+      } finally {
+        cleanup();
+        resetExecutionModel();
       }
     }
   );

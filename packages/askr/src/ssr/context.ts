@@ -51,6 +51,8 @@ export interface RenderContext {
   deferredBoundaries: import('../common/render-context').DeferredBoundaryRegistration[];
   /** Marks the boundaries of a response that streams; made with the first. */
   boundaryToken?: string;
+  /** This render is the patch of the boundary with this id. */
+  patch?: string;
   /** Set by a render whose pending boundaries will be patched. */
   createBoundaryToken?: () => string;
   ssrStyles: Map<string, SSRStyleRegistration>;

@@ -12,6 +12,34 @@ export interface PortalWriterOwner {
   readonly ownedIndex: number;
 }
 
+/**
+ * Run when committed children change order. A portal with several writers
+ * listens, since it shows them in the order they stand in.
+ */
+export const reorderListeners = new Set<() => void>();
+
+/**
+ * Set on a host's list of content to its own portal's listener, which has no
+ * need to hear that the list is now in the order it asked for.
+ */
+export const OWN_ORDER = Symbol('askr.portal-order');
+
+/**
+ * Server nodes kept for a writer that waits to be activated, each with that
+ * writer's anchor, which stands inside the boundary to activate.
+ */
+export const heldContent = new WeakMap<Node, Comment>();
+
+/** A writer as hydration matches it against the server's range. */
+export interface PortalPart {
+  readonly id: number;
+  /** The server's comment where the writer stands, if it found one. */
+  readonly anchor?: Comment;
+}
+
+export const PORTAL_CYCLE_MESSAGE =
+  '[Askr] Portal content renders its own host, directly or through another portal, without end.';
+
 /** Compare writer positions in their owner trees, independent of activation order. */
 export function comparePortalWriterOrder(
   left: PortalWriterOwner | null,
@@ -63,8 +91,25 @@ export function createSSRPortalHostToken(id: number): string {
   return `<!--${SSR_PORTAL_HOST_PREFIX}${id}-->`;
 }
 
-export function createSSRPortalAnchorToken(id: number): string {
+export function createSSRPortalAnchorToken(id: number | string): string {
   return `<!--${SSR_PORTAL_ANCHOR_PREFIX}${id}-->`;
+}
+
+/** Where a writer other than `<Portal>` stands, until its hosts are known. */
+export const SSR_PORTAL_WRITER_TOKEN = /<!--askr-portal-writer:([^>]*)-->/g;
+
+export function createSSRPortalWriterToken(key: string): string {
+  return `<!--askr-portal-writer:${key}-->`;
+}
+
+/** `<Portal>` writers are named by number, other writers are not. */
+export function isNamedKey(key: string): boolean {
+  return /(^|\/)w\d+$/.test(key);
+}
+
+/** The name the server gave the content of the writer at `anchor`. */
+export function portalKey(anchor: Comment): string {
+  return anchor.data.slice(SSR_PORTAL_ANCHOR_PREFIX.length);
 }
 
 function isSSRPortalMarkerData(data: string, prefix: string): boolean {
@@ -72,6 +117,11 @@ function isSSRPortalMarkerData(data: string, prefix: string): boolean {
     return false;
   }
   const id = data.slice(prefix.length);
+  // A writer in a streamed patch also names the patch.
+  if (prefix === SSR_PORTAL_ANCHOR_PREFIX) {
+    // A writer in a streamed patch also names the patch.
+    return /(^|\/)w?\d+$/.test(id);
+  }
   return (
     id.length > 0 && Array.from(id).every((char) => char >= '0' && char <= '9')
   );

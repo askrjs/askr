@@ -65,7 +65,10 @@ describe('nested portals after server rendering', () => {
     );
     const { container, cleanup } = createTestContainer();
     container.innerHTML = renderToStringSync(App);
-    expect(container.innerHTML).toBe('<main><b>0</b></main>');
+    // Each host's content stands in a range of its own.
+    expect(
+      container.innerHTML.replace(/<!--askr-range-(start|end)-->/g, '')
+    ).toBe('<main><b>0</b></main>');
     const content = container.querySelector('b');
     await hydrateSPA({
       root: container,

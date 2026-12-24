@@ -48,6 +48,8 @@ export {
 } from './node-dynamic';
 export {
   dormantHostFor,
+  settleHeldContent,
+  awaitsWriter,
   hydrateDeferredComponent,
   isHydratingRender,
 } from './node-hydration';

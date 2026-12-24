@@ -956,13 +956,55 @@ mounts appears when that root mounts. With multiple connected roots, the write
 is ambiguous and appears in none of them.
 
 SSR and SSG retain internal comment anchors at default-portal writer positions
-and around default-portal host content. Hydration adopts the host range in
-place, including when an explicit host precedes its writer or has no content.
-The anchors keep adjacent application nodes in position without a visible
-wrapper element. Unused or explicitly suppressed automatic hosts are omitted.
+and around the content of every portal host, including an explicit host with no
+content. Hydration renders each host after the rest of the tree and adopts the
+server's elements inside its range, wherever the host stands, so typed text,
+focus and selection stay as they do outside portals. Portal content therefore
+mounts after the components around its host. A node in that range that does not
+match the client is replaced and reported like any other mismatch. The anchors
+keep adjacent application nodes in position without a visible wrapper element.
+Unused or explicitly suppressed automatic hosts are omitted.
+
+An `ErrorBoundary` around a host takes a failure in its content during
+hydration too. It shows its fallback right after the hydration commit.
+
+Ranges that stand next to each other are matched as a group, so an empty host
+that only the server or only the client renders does not move the others.
+
+While a streamed boundary is pending, the server marks where each writer's
+content starts, so each writer adopts its own part. Default-portal content that
+a boundary wrote after the host rendered is streamed where the writer stands,
+and each `<Portal>` adopts its own, wherever that is in the root. If the
+client's `<Portal>` writers differ from the server's, all of the streamed
+content is built anew, without a mismatch report. A writer that only the client
+has, standing exactly where one only the server has stood, takes its content.
+Named portals and `DefaultPortal.render()` have no such streamed content, so
+their writers under `Resolve` cannot be told apart from each other: if the
+server rendered some at the host between two other writers, and the client has
+another number of them there, all of those are built anew, without a report, and
+their typed text is lost. If the client has more writers outside `Resolve` than
+the server rendered, the host builds all of its content anew and reports the
+server's. `verifyMarkup` still compares the page with a server render of the
+client's state.
+
 After a fully hydrated render, server portal content is removed if the client
 has no writer; `verifyMarkup` reports that difference. Content remains visible
 while its writer is in a deferred hydration boundary and is claimed on reveal.
+Where a portal has several writers, or a `Resolve` is still pending, the server
+names each writer's content in comments so that each writer finds its own. With
+`deferBelowFold`, a hydrated writer then never waits for one below the fold: its
+fields and buttons respond at once. The waiting writer's content stays where the
+server put it. A click, key press, typing or submit in it activates the writer's
+boundary and is handled then. A `<Portal>` that is the only writer waits the same
+way.
+
+No comment names the only writer of a `definePortal()` portal, so it does not
+wait. Once the root has hydrated, the boundaries that `deferBelowFold` marked are
+activated in document order until it has written. If none writes, the content is
+removed and reported.
+
+Elements named by `skipSelectors` are never activated. Portal content that a
+writer in such an element may have written stays visible, but does not respond.
 
 ## Static Site Generation (SSG)
 

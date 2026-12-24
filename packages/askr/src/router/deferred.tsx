@@ -181,3 +181,5 @@ export function Resolve<T>(props: ResolveProps<T>): JSXElement {
     return (props.pending ?? null) as unknown as JSXElement;
   return props.children(result.value) as unknown as JSXElement;
 }
+
+// Portal content written under it may be missing from the server's host.

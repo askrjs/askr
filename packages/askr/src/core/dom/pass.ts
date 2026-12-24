@@ -46,14 +46,15 @@ export interface PassMark {
   readonly beforeSettle: number;
   readonly commitUndo: number;
   readonly commitSettle: number;
-  readonly dormantPortalWriter: boolean;
+  readonly dormantHost: boolean;
 }
 
 const NOOP: Op = () => {};
 
 export class Pass {
   /** A server portal writer is inside a selectively hydrated host. */
-  hasDormantPortalWriter = false;
+  /** Some element of this pass waits below the fold. */
+  hasDormantHost = false;
   /** Prevent an aborted DOM commit from retrying itself in the same flush. */
   commitAborted = false;
   private readonly ops: Array<Op | null> = [];
@@ -131,7 +132,7 @@ export class Pass {
       beforeSettle: this.beforeSettle.length,
       commitUndo: this.commitUndo.length,
       commitSettle: this.commitSettle.length,
-      dormantPortalWriter: this.hasDormantPortalWriter,
+      dormantHost: this.hasDormantHost,
     };
   }
 
@@ -141,7 +142,7 @@ export class Pass {
     this.ops.length = mark.ops;
     this.afterCommit.length = mark.after;
     this.renderedInstances.length = mark.rendered;
-    this.hasDormantPortalWriter = mark.dormantPortalWriter;
+    this.hasDormantHost = mark.dormantHost;
     this.beforeSettle.length = mark.beforeSettle;
     this.commitUndo.length = mark.commitUndo;
     this.commitSettle.length = mark.commitSettle;
@@ -165,7 +166,7 @@ export class Pass {
       beforeSettle: 0,
       commitUndo: 0,
       commitSettle: 0,
-      dormantPortalWriter: false,
+      dormantHost: false,
     });
   }
 

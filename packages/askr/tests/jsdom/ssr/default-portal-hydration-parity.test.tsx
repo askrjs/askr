@@ -393,3 +393,144 @@ describe('default portal hydration parity', () => {
     }
   });
 });
+
+describe('default portal writers in different elements', () => {
+  beforeEach(() => _resetDefaultPortal());
+  afterEach(() => _resetDefaultPortal());
+
+  const clicks: string[] = [];
+  const field = (name: string) => (
+    <Portal>
+      <input data-field={name} onClick={() => clicks.push(name)} />
+    </Portal>
+  );
+  const names = (root: Element) =>
+    Array.from(root.querySelectorAll('input'), (input) =>
+      input.getAttribute('data-field')
+    );
+
+  const pages = [
+    [
+      'the first one deeper',
+      () => (
+        <>
+          <div>{field('a')}</div>
+          {field('b')}
+        </>
+      ),
+    ],
+    [
+      'the second one deeper, before their host',
+      () => (
+        <main>
+          {field('a')}
+          <section>
+            <div>{field('b')}</div>
+          </section>
+          <DefaultPortal />
+        </main>
+      ),
+    ],
+    [
+      'their host in an element between them',
+      () => (
+        <main>
+          <div>{field('a')}</div>
+          <aside>
+            <DefaultPortal />
+          </aside>
+          {field('b')}
+        </main>
+      ),
+    ],
+  ] as const;
+
+  it.each(pages)(
+    'should show them in source order with %s',
+    async (_name, Page) => {
+      const registry = routeRegistryFromTable([{ path: '/', handler: Page }]);
+      const { container, cleanup } = createTestContainer();
+      try {
+        await createSPA({ root: container, registry });
+        flushScheduler();
+        expect(names(container)).toEqual(['a', 'b']);
+      } finally {
+        cleanupApp(container);
+        cleanup();
+      }
+    }
+  );
+
+  // Content of the middle page is recreated on hydration whatever its order.
+  it.each(
+    [pages[0], pages[2]].flatMap(([name, Page]) =>
+      [true, false].map((verifyMarkup) => [name, verifyMarkup, Page] as const)
+    )
+  )(
+    'should hydrate them in place with %s (verifyMarkup=%s)',
+    async (_name, verifyMarkup, Page) => {
+      const { container, cleanup } = createTestContainer();
+      try {
+        container.innerHTML = renderToStringSync(Page);
+        expect(names(container)).toEqual(['a', 'b']);
+        const [a, b] = container.querySelectorAll('input');
+        a.value = 'typed in a';
+
+        await hydrateSPA({
+          root: container,
+          registry: routeRegistryFromTable([{ path: '/', handler: Page }]),
+          hydrate: { verifyMarkup },
+        });
+        flushScheduler();
+
+        const after = container.querySelectorAll('input');
+        expect(after).toHaveLength(2);
+        expect(after[0]).toBe(a);
+        expect(after[1]).toBe(b);
+        expect(names(container)).toEqual(['a', 'b']);
+        expect(a.value).toBe('typed in a');
+        clicks.length = 0;
+        a.click();
+        b.click();
+        expect(clicks).toEqual(['a', 'b']);
+      } finally {
+        cleanupApp(container);
+        cleanup();
+      }
+    }
+  );
+
+  it('should keep source order when a writer mounts later', async () => {
+    let show!: (value: boolean) => void;
+    const Late = () => {
+      const visible = state(false);
+      show = visible.set;
+      return <div>{visible() ? field('a') : null}</div>;
+    };
+    const { container, cleanup } = createTestContainer();
+    try {
+      await createSPA({
+        root: container,
+        registry: routeRegistryFromTable([
+          {
+            path: '/',
+            handler: () => (
+              <main>
+                <Late />
+                {field('b')}
+              </main>
+            ),
+          },
+        ]),
+      });
+      flushScheduler();
+      expect(names(container)).toEqual(['b']);
+      show(true);
+      flushScheduler();
+      expect(names(container)).toEqual(['a', 'b']);
+    } finally {
+      cleanupApp(container);
+      cleanup();
+    }
+  });
+});

@@ -22,7 +22,11 @@ import {
   provideDefaultPortal,
   withoutPortalWritesUnder,
 } from '../core/api/portal';
-import { dormantHostFor, hydrateDormantHost } from '../core/dom/nodes';
+import {
+  dormantHostFor,
+  hydrateDormantHost,
+  settleHeldContent,
+} from '../core/dom/nodes';
 import { Pass } from '../core/dom/pass';
 import { createRoot, type Root } from '../core/dom/root';
 import type { HydrationOptions } from '../core/dom/hydration';
@@ -396,6 +400,7 @@ export function activateHydrationBoundary(
   const heldBefore = getHeldBatchCount();
   whileCommitting(app, true, () => {
     pass.commit();
+    settleHeldContent(rootElement);
     // Activation is routed boot work, but its callers take a throw as a failed
     // activation, so only a write during the commit is reported.
     flushCommit(false, heldBefore);

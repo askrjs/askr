@@ -11,6 +11,13 @@
 ### Fixed
 
 - Run a `watch()` callback for the new value when the previous cleanup throws. The error is reported and the value was skipped.
+- Adopt the server's portal content during hydration. With the automatic host, a host after its writers, or a `definePortal()` portal in several layouts, the content was built again, silently dropping typed text, focus and selection.
+  - With `deferBelowFold`, hydrated portal writers respond at once while another writer waits below the fold, whose content stays until it is revealed or used: an interaction with it activates its boundary. The only writer of a `definePortal()` portal is activated at once.
+  - Hydrating many portal writers takes time in proportion to their number.
+  - The server now also writes comments that name each writer's content when a portal has several writers. Update tests that compare that markup exactly.
+  - The server now writes the range comments around the content of `definePortal()` hosts and of empty explicit hosts too. Update tests that compare that markup exactly.
+  - Portal content now mounts after the components around its host when a page hydrates.
+- Show the fallback of an `ErrorBoundary` around a portal host when its content fails during hydration. `hydrateSPA` rejected, leaving the server's markup without handlers.
 - Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.
 - Stop losing keys and submissions while `hydrateSPA` is loading. Tab, arrow keys, Home, End, Page Up, Page Down, Escape, input method keys and shortcuts with Ctrl, Meta or Alt were canceled, and a click did not focus its target (a press on the text of a `<label>` focuses only a text, textarea or date control before replay). These now act natively, and Tab is no longer replayed to handlers. Enter and Space now activate the button, link, checkbox or form once handlers are ready, unless a handler cancels them, and a queued form submission now submits the form. A replayed event that throws is reported instead of dropping the events after it.
 - Refuse a full static generation into an earlier one that holds a `.git`. It replaced the directory and deleted the repository. Incremental generation still updates such a directory.
@@ -40,6 +47,9 @@
 - Keep a `createQuery()` handle taken outside any component refreshing after the components reading the same key unmount. Its `refresh()` resolved without fetching.
 - Apply `updateRouteQuery()` from the cleanup of a component that a navigation to the same pathname removes. The update was dropped.
 - Write the URL of the page on screen when a navigation started from one of its refs fails. The previous URL stayed in the address bar.
+- Throw from a server render when portal content renders its own host, directly or through another portal. The render previously never finished and used memory until the process crashed. An `ErrorBoundary` around a writer takes this error on the server, as in the browser, and the browser reports the same message instead of a `RenderDepthError`.
+- Show portal writers in source order in the browser when they are in different elements. A writer in an ancestor element was shown first, so the order differed from the server's: hydration moved typed text and event handlers to another writer's content, or rejected the page with `verifyMarkup`.
+- Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
 
 ## 0.8.0 - 2026-12-23
 

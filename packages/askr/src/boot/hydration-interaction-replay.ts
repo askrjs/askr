@@ -1,3 +1,7 @@
+import { awaitsWriter } from '../core/dom/nodes';
+import { clarifyRenderOverflow } from '../common/render-depth';
+import { heldContent } from '../common/portal';
+import { focusedElement, restoreFocus } from '../core/dom/hydration';
 import { reportUncaughtError } from '../common/report-error';
 
 const HYDRATION_INTERACTION_TYPES = [
@@ -368,6 +372,11 @@ export function beginHydrationInteractionReplay(
         return boundary;
       }
     }
+    // Portal content kept for a writer in a boundary wakes that boundary.
+    for (let node: Node | null = target; node; node = node.parentNode) {
+      const anchor = heldContent.get(node);
+      if (anchor) return findDeferredBoundary(anchor);
+    }
     return undefined;
   }
 
@@ -401,6 +410,27 @@ export function beginHydrationInteractionReplay(
     }
   }
 
+  /**
+   * Activate, in document order, what a portal host needs to learn who wrote
+   * its content. A failure leaves the rest waiting.
+   */
+  function activateForWriters(): void {
+    const ordered = [...deferredBoundaries].sort((a, b) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+    );
+    for (const boundary of ordered) {
+      if (aborted) return;
+      if (!awaitsWriter(root, boundary)) continue;
+      try {
+        if (activateBoundary(boundary)) deferredBoundaries.delete(boundary);
+      } catch (error) {
+        reportUncaughtError(clarifyRenderOverflow(error));
+        break;
+      }
+    }
+    notifyIfDeferredBoundariesDrained();
+  }
+
   /** `immediate`: the original event is still being dispatched. */
   function replayInteraction(
     interaction: QueuedHydrationInteraction,
@@ -416,6 +446,8 @@ export function beginHydrationInteractionReplay(
 
     const boundary = findDeferredBoundary(interaction.target);
     if (boundary) {
+      // Activation can move streamed portal content, which drops its focus.
+      const focused = focusedElement(root);
       try {
         if (!activateBoundary(boundary)) {
           return;
@@ -423,6 +455,7 @@ export function beginHydrationInteractionReplay(
       } catch {
         return;
       }
+      restoreFocus(focused);
       deferredBoundaries.delete(boundary);
       notifyIfDeferredBoundariesDrained();
     }
@@ -535,6 +568,7 @@ export function beginHydrationInteractionReplay(
         return;
       }
       hydratingRoot = false;
+      activateForWriters();
       const pending = queued.splice(0);
       for (const interaction of pending) {
         replayInteraction(interaction);
