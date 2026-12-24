@@ -24,22 +24,33 @@ type When = 'deferUntilIdle' | 'deferBelowFold';
 async function serve(
   Tag: 'input' | 'textarea',
   controlled: boolean,
-  when: When
+  when: When,
+  uppercase = false
 ) {
-  const seen = { state: '', handled: '' };
+  const seen = { state: '', handled: '', set: (_next: string) => {} };
   const page = (): JSXElement => {
     const value = state('');
     seen.state = value();
+    seen.set = (next) => value.set(next);
     return (
       <main>
         {when === 'deferBelowFold' ? <div style="height:3000px" /> : null}
-        <section>
+        <section
+          onInput={(event: Event) => {
+            if (!uppercase) return;
+            value.set((event.target as Field).value.toUpperCase());
+          }}
+        >
           <Tag
             {...(controlled ? { value: value() } : {})}
-            onInput={(event: Event) => {
-              seen.handled = (event.target as Field).value;
-              value.set(seen.handled);
-            }}
+            {...(uppercase
+              ? {}
+              : {
+                  onInput: (event: Event) => {
+                    seen.handled = (event.target as Field).value;
+                    value.set(seen.handled);
+                  },
+                })}
           />
           <output>{value()}</output>
         </section>
@@ -148,6 +159,34 @@ describe.runIf(server.browser === 'chromium')('an input method', () => {
     }
   );
 
+  test('text typed before a composition is not written over it', async () => {
+    const page = await serve('input', true, 'deferUntilIdle');
+    await commit('a');
+
+    await compose('に');
+    await page.finish();
+    await compose('にほ');
+    await commit('日本');
+
+    expect(page.field.value).toBe('a日本');
+    expect(page.seen.state).toBe('a日本');
+  });
+
+  test.each(['deferUntilIdle', 'deferBelowFold'] as const)(
+    'a value the state changed while composing is shown afterwards, with %s',
+    async (when) => {
+      const page = await serve('input', true, when, true);
+
+      await compose('x');
+      await page.finish();
+      await compose('xy');
+      await commit('xy');
+
+      expect(page.seen.state).toBe('XY');
+      expect(page.field.value).toBe('XY');
+    }
+  );
+
   test('a composition that ends before hydration is replayed', async () => {
     const page = await serve('input', true, 'deferUntilIdle');
 
@@ -198,3 +237,31 @@ test.each(['deferUntilIdle', 'deferBelowFold'] as const)(
     expect(field.value).toBe('に');
   }
 );
+
+/** A composition the browser drops need not say that it ended. */
+test.each([
+  ['the field loses focus', (field: Field) => field.blur()],
+  [
+    'ordinary input follows',
+    (field: Field) =>
+      field.dispatchEvent(new InputEvent('input', { bubbles: true })),
+  ],
+])('a composition is over once %s', async (_name, drop) => {
+  const page = await serve('input', true, 'deferUntilIdle');
+  const { field } = page;
+  field.dispatchEvent(
+    new CompositionEvent('compositionstart', { bubbles: true })
+  );
+  field.value = 'に';
+  field.dispatchEvent(
+    new InputEvent('input', { bubbles: true, isComposing: true })
+  );
+  await page.finish();
+
+  drop(field);
+  await settle();
+  page.seen.set('');
+  await settle();
+
+  expect(field.value).toBe('');
+});

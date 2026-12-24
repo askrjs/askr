@@ -62,6 +62,7 @@
 - Keep the selection that a handler sets when its interaction is replayed after hydration.
 - Leave links and forms to the browser when no deferred boundary can be activated for them, and try the next boundary when one fails.
 - Keep text composed with an input method from being duplicated when its field hydrates during the composition.
+- Keep the Enter that ends a composition in Safari from submitting a form when it is replayed after hydration.
 
 ## 0.8.0 - 2026-12-23
 

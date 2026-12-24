@@ -1,7 +1,12 @@
 import { awaitsWriter, heldContainers } from '../core/dom/nodes';
 import { clarifyRenderOverflow } from '../common/render-depth';
 import { heldContent } from '../common/portal';
-import { isComposing, noteComposition } from '../common/composition';
+import {
+  endComposition,
+  isComposing,
+  noteComposition,
+  noteRepeated,
+} from '../common/composition';
 import { focusedElement, restoreFocus } from '../core/dom/hydration';
 import { reportUncaughtError } from '../common/report-error';
 
@@ -246,8 +251,11 @@ function isTypedInput(target: EventTarget): boolean {
  */
 function keepsNativeDefault(event: Event, target: EventTarget): boolean {
   if (!(event instanceof KeyboardEvent)) return false;
-  // Keys an input method takes are part of the text being composed.
-  if (event.isComposing || event.key === 'Process') return true;
+  // Keys an input method takes are part of the text being composed. Safari
+  // reports the one that ends a composition by this key code only.
+  if (event.isComposing || event.key === 'Process' || event.keyCode === 229) {
+    return true;
+  }
   // Shortcuts belong to the browser until a handler can claim them.
   if (event.ctrlKey || event.metaKey || event.altKey) return true;
   if (NAVIGATION_KEYS.has(event.key)) return true;
@@ -599,6 +607,7 @@ export function beginHydrationInteractionReplay(
       restoreControlState(interaction);
       const { target, event } = interaction;
       if (immediate || !resubmit(event, target)) {
+        noteRepeated(event);
         target.dispatchEvent(event);
         if (interaction.canceled) keyDefaults.perform(event, target);
       }
@@ -622,8 +631,10 @@ export function beginHydrationInteractionReplay(
       return;
     }
 
-    // A composition may have begun before anyone listened for its start.
+    // A composition may have begun before anyone listened for its start, and
+    // may be dropped without saying that it ended.
     if ((event as InputEvent).isComposing) captureComposition(event);
+    else if (event.type === 'input') endComposition(target);
     const boundary = findDeferredBoundary(target);
     if (!hydratingRoot && !boundary) {
       return;
