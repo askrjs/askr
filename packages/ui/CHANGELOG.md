@@ -105,6 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VirtualList` with `getRowHeight`.
 - A controlled `Dropdown` that refuses to open on `ArrowUp` no longer focuses its last item when it is later opened another way. An `onOpenChange` that opens it later, after an `await` or a timer, now focuses the first item.
 - Show one `Tooltip` at a time. One opened by focus stayed open beside one opened by the pointer. Opening a tooltip now closes the others and calls `onOpenChange(false)` on controlled ones; `Tooltip` content may still hold another tooltip.
+- Drop the `aria-controls` of a trigger when `asChild` content renders nothing, instead of naming an element that does not exist. This covers `Accordion`, `Collapsible`, `Dialog`, `Popover`, `HoverCard`, `Dropdown`, `Menubar` and `Select`. Server-rendered markup still carries the attribute until the page starts.
 
 ## [0.8.0] - 2026-12-23
 
