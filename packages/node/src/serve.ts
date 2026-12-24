@@ -1,6 +1,6 @@
 import { addAbortListener } from "node:events";
 import { createReadStream } from "node:fs";
-import { lstat, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { extname, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
@@ -60,19 +60,25 @@ function isHidden(segment: string): boolean {
 
 /**
  * Whether the file system found a file under another spelling than its own (another case, Unicode
- * form or short name), which `exclude` would not recognize. A link leads elsewhere by design, so a
- * path through one is kept.
+ * form or short name), which `exclude` would not recognize. A link leads elsewhere by design, so
+ * only its own name has to match, and the path is followed on from its target.
  */
 async function foundUnderAnotherSpelling(
   root: string,
   segments: readonly string[],
   resolved: string,
 ): Promise<boolean> {
-  const requested = segments.join(sep);
-  if (relative(root, resolved) === requested) return false;
-  for (let length = 1; length <= segments.length; length++)
-    if ((await lstat(resolve(root, ...segments.slice(0, length)))).isSymbolicLink()) return false;
-  return true;
+  if (relative(root, resolved) === segments.join(sep)) return false;
+  let directory = root;
+  for (const segment of segments) {
+    const path = resolve(directory, segment);
+    const link = (await lstat(path)).isSymbolicLink();
+    // Resolving a link gives its target, so its own name is looked up where it is listed.
+    if (link && !(await readdir(directory)).includes(segment)) return true;
+    directory = await realpath(path);
+    if (!link && directory !== path) return true;
+  }
+  return false;
 }
 
 /**
