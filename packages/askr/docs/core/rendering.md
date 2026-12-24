@@ -1064,10 +1064,10 @@ Where a portal has several writers, or a `Resolve` is still pending, the server
 names each writer's content in comments so that each writer finds its own. With
 `deferBelowFold`, a hydrated writer then never waits for one below the fold: its
 fields and buttons respond at once. A writer below the fold whose content writes
-to a portal is hydrated at once, with the element it is in. The waiting writer's content stays where the
-server put it. A click, key press, typing or submit in it activates the writer's
-boundary and is handled then. A `<Portal>` that is the only writer waits the same
-way.
+to a portal is hydrated at once, with the element it is in. The waiting writer's
+content stays where the server put it. A click, key press, typing or submit in it
+activates the writer's boundary and is handled then. A `<Portal>` that is the only
+writer waits the same way.
 
 No comment names the only writer of a `definePortal()` portal, so it does not
 wait. Once the root has hydrated, the boundaries that `deferBelowFold` marked are
