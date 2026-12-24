@@ -21,6 +21,7 @@ import type { PopoverProps } from './popover.types';
 import { OverlayPortalHost } from '../_internal/overlay-portal-host';
 import {
   controlledPartId,
+  dropUnrenderedPart,
   syncControlsAssociation,
   syncIdAssociation,
 } from '../_internal/id-association';
@@ -58,10 +59,23 @@ export function Popover(props: PopoverProps) {
   const triggerNodeOwner = {};
   const contentNodeOwner = {};
   let contentPosition: PopoverPositionOptions = resolvePopoverPositionOptions();
+  const verifyContent = () =>
+    dropUnrenderedPart(
+      overlayNodes.trigger,
+      overlayNodes.content,
+      associations.controls,
+      ssrContent.cell
+    );
   const syncAssociations = (detached?: boolean) => {
     const trigger = overlayNodes.trigger;
     const content = overlayNodes.content;
-    syncControlsAssociation(trigger, content, associations.controls, detached);
+    syncControlsAssociation(
+      trigger,
+      content,
+      associations.controls,
+      detached,
+      verifyContent
+    );
     syncIdAssociation(content, trigger, 'aria-labelledby', associations.label);
   };
 
@@ -83,6 +97,8 @@ export function Popover(props: PopoverProps) {
     },
   });
 
+  const ssrCommittedContent = withCommittedIdSync(ssrContent);
+  ssrCommittedContent.verify = verifyContent;
   const rootContext: PopoverRootContextValue = {
     popoverId,
     get open() {
@@ -105,7 +121,7 @@ export function Popover(props: PopoverProps) {
     controlledContentId: () =>
       controlledPartId(overlayNodes.content, ssrContent.cell),
     ssrTrigger: withCommittedIdSync(ssrTrigger),
-    ssrContent: withCommittedIdSync(ssrContent),
+    ssrContent: ssrCommittedContent,
     portal,
     registerContentPosition: (nextPosition: PopoverPositionOptions) => {
       contentPosition = nextPosition;

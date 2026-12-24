@@ -6,6 +6,7 @@ import { formResetRef } from '../_internal/form-reset';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
 import {
   controlledPartId,
+  dropUnrenderedPart,
   syncControlsAssociation,
 } from '../_internal/id-association';
 import {
@@ -69,13 +70,24 @@ export function Select(props: SelectProps) {
   const automaticIds = state({ controls: true })();
   const ssrContentId = state(createSsrIdRegistration())();
   const contentId = resolvePartId(selectId, 'content');
+  const verifyContent = () => {
+    const { trigger, content } = getOverlayNodes(overlayIdentity);
+    dropUnrenderedPart(
+      trigger,
+      content,
+      automaticIds.controls,
+      ssrContentId.cell
+    );
+  };
+  ssrContentId.verify = verifyContent;
   const syncPartIds = (detached?: boolean) => {
     const nodes = getOverlayNodes(overlayIdentity);
     syncControlsAssociation(
       nodes.trigger,
       nodes.content,
       automaticIds.controls,
-      detached
+      detached,
+      verifyContent
     );
   };
   const cleanupSignal = getSignal();

@@ -199,6 +199,45 @@ describe('select with an absent value', () => {
     }
   }
 
+  for (const bound of [false, true]) {
+    for (const multiple of [false, true]) {
+      const kind = `${bound ? 'bound' : 'static'}, ${multiple ? 'multiple' : 'single'}`;
+
+      it(`should keep a choice when an option component changes selected (${kind})`, () => {
+        let marked!: State<boolean>;
+        function Option({ value }: { value: string }) {
+          const own = state(false);
+          if (value === 'b') marked = own;
+          return (
+            <option value={value} selected={bound ? () => own() : own()}>
+              {value}
+            </option>
+          );
+        }
+        const app = render(() => (
+          <select multiple={multiple} value={undefined}>
+            <Option value="a" />
+            <Option value="b" />
+          </select>
+        ));
+        cleanups.push(app.cleanup);
+        const select = app.container.querySelector('select')!;
+        const selected = () =>
+          Array.from(select.options)
+            .filter((option) => option.selected)
+            .map((option) => option.value);
+        select.options[1].selected = true;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+
+        for (const next of [true, false]) {
+          marked.set(next);
+          app.flush();
+          expect(selected()).toEqual(['b']);
+        }
+      });
+    }
+  }
+
   it('should clear an option marked selected when a multiple value is cleared', () => {
     const view = mount(
       { value: ['b'] },

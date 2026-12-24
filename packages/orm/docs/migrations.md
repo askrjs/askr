@@ -70,6 +70,12 @@ a non-transactional migration runs, `plan()` and `migration status` report its
 
 `plan()` and `migration status` write nothing: a database without the ledger
 table has no applied migrations. `apply()` creates the table under the lock.
+A table of that name that lacks a ledger column, or whose `id` is not unique, is
+refused and left as it is.
+
+On PostgreSQL, `apply()` keeps its ledger in the schema that is current when it
+starts, even if a migration sets `search_path`. The new `search_path` still
+applies to the later migrations of that run.
 
 **PostgreSQL.** `apply()` closes its connection when it is done, so what a
 migration changes with `SET` does not reach later queries. Inside your own

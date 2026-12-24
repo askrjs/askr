@@ -24,6 +24,7 @@ import type { HoverCardProps } from './hover-card.types';
 import { OverlayPortalHost } from '../_internal/overlay-portal-host';
 import {
   controlledPartId,
+  dropUnrenderedPart,
   syncControlsAssociation,
   syncIdAssociation,
 } from '../_internal/id-association';
@@ -79,12 +80,20 @@ export function HoverCard(props: HoverCardProps) {
   const portal = getPersistentPortal(overlayIdentity);
   const overlayNodes = getOverlayNodes(overlayIdentity);
   const associations = state({ controls: true, label: true })();
+  const verifyContent = () =>
+    dropUnrenderedPart(
+      overlayNodes.trigger,
+      overlayNodes.content,
+      associations.controls,
+      ssrContent.cell
+    );
   const syncAssociations = (detached?: boolean) => {
     syncControlsAssociation(
       overlayNodes.trigger,
       overlayNodes.content,
       associations.controls,
-      detached
+      detached,
+      verifyContent
     );
     syncIdAssociation(
       overlayNodes.content,
@@ -176,6 +185,8 @@ export function HoverCard(props: HoverCardProps) {
     },
   });
 
+  const ssrCommittedContent = withCommittedIdSync(ssrContent);
+  ssrCommittedContent.verify = verifyContent;
   const rootContext: HoverCardRootContextValue = {
     hoverCardId,
     get open() {
@@ -237,7 +248,7 @@ export function HoverCard(props: HoverCardProps) {
     controlledContentId: () =>
       controlledPartId(overlayNodes.content, ssrContent.cell),
     ssrTrigger: withCommittedIdSync(ssrTrigger),
-    ssrContent: withCommittedIdSync(ssrContent),
+    ssrContent: ssrCommittedContent,
     portal,
     registerContentPosition: (nextPosition: HoverCardPositionOptions) => {
       contentPosition = nextPosition;

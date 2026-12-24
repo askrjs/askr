@@ -188,7 +188,7 @@
     background: Canvas;
   }
 
-  :where([data-slot="slider-thumb"]):focus-visible {
+  :where([data-slot="slider-thumb"]):is(:focus-visible, [data-focus-visible]) {
     outline-color: Highlight;
   }
 

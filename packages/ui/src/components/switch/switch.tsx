@@ -40,6 +40,25 @@ function readStandIn(host: HTMLElement, input: HTMLInputElement) {
   };
 }
 
+/**
+ * Calls `onDropped` when a DOM change leaves the input without the focus: a
+ * move can drop it without a `blur`.
+ */
+function watchFocusKept(input: HTMLInputElement, onDropped: () => void) {
+  const observer = new MutationObserver(() => {
+    const root = input.getRootNode() as Document | ShadowRoot;
+    if (!input.isConnected || root.activeElement !== input) onDropped();
+  });
+  // A mutation does not reach an observer outside its shadow tree.
+  let root = input.getRootNode();
+  while (root !== input) {
+    observer.observe(root, { childList: true, subtree: true });
+    if (!('host' in root)) break;
+    root = (root as ShadowRoot).host.getRootNode();
+  }
+  return observer;
+}
+
 function readSwitchForm(props: {
   [attribute: string]: unknown;
   'attr:form'?: JSX.IntrinsicElements['input']['attr:form'];
@@ -79,9 +98,14 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
   task(() => {
     mounted.set(true);
   });
-  const host = state<{ node: HTMLElement | null; reported?: boolean }>({
+  const host = state<{
+    node: HTMLElement | null;
+    reported?: boolean;
+    watching?: MutationObserver;
+  }>({
     node: null,
   })();
+  task(() => () => host.watching?.disconnect());
   // Set while the browser holds the focus on the submission input.
   const standIn = state<ReturnType<typeof readStandIn> | null>(null);
   setCommittedDynamicStyleRule(
@@ -155,6 +179,7 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
 
   const ownHidden = (rest as { 'aria-hidden'?: 'true' })['aria-hidden'];
   const release = () => {
+    host.watching?.disconnect();
     // Now, not on the next render: the switch may be next to take focus.
     if (ownHidden === undefined) host.node?.removeAttribute('aria-hidden');
     standIn.set(null);
@@ -225,6 +250,8 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
           nonce
         );
         standIn.set(readStandIn(host.node, input));
+        host.watching?.disconnect();
+        host.watching = watchFocusKept(input, release);
       }}
       onBlur={release}
       onKeyDown={(event: KeyboardEvent) => {

@@ -14,7 +14,8 @@ function minimalError(response: ServerResponse, error: unknown): void {
     for (const name of response.getHeaderNames()) response.removeHeader(name);
     const clientError = error instanceof NodeRequestError;
     response.statusCode = clientError ? 400 : 500;
-    response.statusMessage = clientError ? "Bad Request" : "Internal Server Error";
+    if (response.req?.httpVersionMajor !== 2)
+      response.statusMessage = clientError ? "Bad Request" : "Internal Server Error";
     response.setHeader("content-type", "text/plain; charset=utf-8");
     response.end(clientError ? "Bad Request" : "Internal Server Error");
   } catch {
