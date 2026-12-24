@@ -165,6 +165,16 @@ export function disabledCompositeItemIndexes(
   return items.filter((item) => item.disabled).map((item) => item.index);
 }
 
+// A list knows where rows of differing heights start; the DOM does not.
+const virtualScrollers = new WeakMap<Element, (index: number) => void>();
+
+export function registerVirtualScroller(
+  viewport: Element,
+  scrollToIndex: (index: number) => void
+) {
+  virtualScrollers.set(viewport, scrollToIndex);
+}
+
 export function scrollVirtualCompositeToIndex(index: number) {
   const active =
     document.activeElement instanceof HTMLElement
@@ -181,7 +191,10 @@ export function scrollVirtualCompositeToIndex(index: number) {
       row?.getAttribute('data-askr-virtual-table-row-height')
   );
 
-  if (viewport && Number.isFinite(rowHeight) && rowHeight > 0) {
+  const scrollToIndex = viewport && virtualScrollers.get(viewport);
+  if (scrollToIndex) {
+    scrollToIndex(index);
+  } else if (viewport && Number.isFinite(rowHeight) && rowHeight > 0) {
     viewport.scrollTop = index * rowHeight;
     viewport.dispatchEvent(new Event('scroll'));
   }

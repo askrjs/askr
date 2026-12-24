@@ -15,6 +15,7 @@ import {
   removeDynamicStyleRuleWhenUnused,
   setCommittedDynamicStyleRule,
 } from '../_internal/dynamic-style';
+import { setInlineStyle } from '../_internal/inline-style';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
 import {
   rangePercentage,
@@ -48,6 +49,12 @@ type SliderEntry = {
   pointerCaptureNode: HTMLElement | null;
   pointerId: number | null;
   cleanupSignal: AbortSignal | null;
+};
+
+// A press moves focus as a native control would: without the keyboard ring.
+const POINTER_FOCUS: FocusOptions & { focusVisible?: boolean } = {
+  preventScroll: true,
+  focusVisible: false,
 };
 
 const sliderEntries = new WeakMap<object, SliderEntry>();
@@ -142,7 +149,7 @@ function updateSliderValueFromPointer(
   );
 
   root.setValue(nextValue);
-  entry.thumb?.focus?.();
+  entry.thumb?.focus?.(POINTER_FOCUS);
 }
 
 function beginSliderDrag(
@@ -179,6 +186,8 @@ function beginSliderDrag(
   };
   entry.dragEnd = (endEvent: PointerEvent) => {
     if (endEvent.pointerId === pointerId) {
+      // Safari does not focus a pressed button.
+      if (endEvent.type === 'pointerup') entry.thumb?.focus?.(POINTER_FOCUS);
       endSliderDrag(identity);
     }
   };
@@ -307,12 +316,13 @@ export function Slider(props: SliderProps) {
     'data-askr-slider-id',
     sliderId
   );
+  const styleDeclarations = {
+    '--ak-slider-percentage': `${percentage}%`,
+  };
   setCommittedDynamicStyleRule(
     sliderRuleKey,
     sliderSelector,
-    {
-      '--ak-slider-percentage': `${percentage}%`,
-    },
+    styleDeclarations,
     nonce
   );
   const finalProps = mergeProps(rest, {
@@ -324,6 +334,7 @@ export function Slider(props: SliderProps) {
         | undefined,
       resetRef,
       (node: HTMLElement | null) => {
+        if (node) setInlineStyle(node, styleDeclarations);
         if (!node) {
           removeDynamicStyleRuleWhenUnused(sliderRuleKey, sliderSelector);
         }
@@ -396,6 +407,8 @@ export function SliderTrack(props: SliderTrackProps | SliderTrackAsChildProps) {
       }
 
       if (beginSliderDrag(liveRoot.identity, liveRoot.sliderId, event)) {
+        // The default mouse action would take focus off the thumb again.
+        event.preventDefault();
         updateSliderValueFromPointer(event, liveRoot);
       }
     },
@@ -488,10 +501,13 @@ export function SliderThumb(props: SliderThumbProps | SliderThumbAsChildProps) {
         return;
       }
 
-      if (beginSliderDrag(root.identity, root.sliderId, event)) {
-        event.preventDefault();
-      }
+      // The default stays: the browser's own focus lets a later key show the
+      // focus ring, which a script's focus does not in Chromium.
+      beginSliderDrag(root.identity, root.sliderId, event);
     },
+    // What preventing the press would also have stopped.
+    onSelectStart: (event: Event) => event.preventDefault(),
+    onDragStart: (event: Event) => event.preventDefault(),
     onKeyDown: (event: KeyboardEvent) => {
       if (event.defaultPrevented || root.disabled) {
         return;

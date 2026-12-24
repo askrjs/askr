@@ -12,6 +12,7 @@ import {
   removeDynamicStyleRuleWhenUnused,
   setCommittedDynamicStyleRule,
 } from '../_internal/dynamic-style';
+import { setInlineStyle } from '../_internal/inline-style';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
 import {
   defaultProgressValueLabel,
@@ -85,12 +86,13 @@ export function Progress(props: ProgressProps) {
   const progressSelector = dynamicAttributeSelector('id', progressId);
   const progressPercentageValue =
     percentage === null ? '100%' : `${percentage}%`;
+  const styleDeclarations = {
+    '--ak-progress-percentage': progressPercentageValue,
+  };
   setCommittedDynamicStyleRule(
     progressRuleKey,
     progressSelector,
-    {
-      '--ak-progress-percentage': progressPercentageValue,
-    },
+    styleDeclarations,
     nonce
   );
   const finalProps = mergeProps(omitProgressStateAriaProps(rest), {
@@ -101,6 +103,7 @@ export function Progress(props: ProgressProps) {
         | null
         | undefined,
       (node: HTMLElement | null) => {
+        if (node) setInlineStyle(node, styleDeclarations);
         if (!node) {
           removeDynamicStyleRuleWhenUnused(progressRuleKey, progressSelector);
         }

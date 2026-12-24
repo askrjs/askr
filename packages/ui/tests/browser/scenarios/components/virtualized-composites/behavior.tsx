@@ -1,4 +1,9 @@
 import { state } from '@askrjs/askr';
+import {
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+} from '../../../../../src/components/accordion';
 import type { JSX } from '@askrjs/askr/jsx-runtime';
 import {
   Dropdown,
@@ -502,4 +507,26 @@ export async function disabledBoundary(
     setRowHeight: (height: number) => setRowHeight(height),
     filter: (length: number) => setCount(length),
   };
+}
+
+const sections = Array.from({ length: 200 }, (_, index) => `s${index}`);
+
+export function variableHeightAccordion(root: HTMLElement) {
+  mount(
+    <Accordion type="single" collapsible>
+      <VirtualList
+        style={{ height: '200px', overflowY: 'auto' }}
+        items={sections}
+        rowHeight={30}
+        getRowHeight={(_, index) => (index < 100 ? 30 : 90)}
+        getKey={(item) => item}
+        rowComponent={({ item }) => (
+          <AccordionItem value={item}>
+            <AccordionTrigger>{item}</AccordionTrigger>
+          </AccordionItem>
+        )}
+      />
+    </Accordion>,
+    root
+  );
 }

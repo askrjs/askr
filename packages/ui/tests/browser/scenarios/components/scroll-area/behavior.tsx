@@ -5,6 +5,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '../../../../../src/components/scroll-area';
+import themeCss from '../../../../../../themes/src/themes/default/styles/display/scroll-area.css?raw';
 import { mount, spy } from '../../_mount';
 
 export function canonicalHooks(root: HTMLElement): void {
@@ -221,6 +222,41 @@ export function cancelledKeyboard(
         />
       </ScrollArea>
     </>,
+    root
+  );
+}
+
+export function thumbGeometry(
+  root: HTMLElement,
+  options: { orientation: 'vertical' | 'horizontal'; dir?: 'rtl' }
+) {
+  const vertical = options.orientation === 'vertical';
+  const style = document.createElement('style');
+  style.textContent = `${themeCss}
+    #mount-root [data-slot="scroll-area-viewport"] { width: 200px; height: 200px; overflow: auto; }
+    #mount-root [data-slot="scroll-area-scrollbar"] {
+      width: ${vertical ? 10 : 200}px; height: ${vertical ? 200 : 10}px; padding: 0;
+    }`;
+  root.append(style);
+  mount(
+    <div dir={options.dir}>
+      <ScrollArea>
+        <ScrollAreaViewport>
+          <div
+            style={{
+              width: vertical ? '100px' : '1000px',
+              height: vertical ? '1000px' : '100px',
+            }}
+          />
+        </ScrollAreaViewport>
+        <ScrollAreaScrollbar
+          aria-label="Scroll"
+          orientation={options.orientation}
+        >
+          <ScrollAreaThumb />
+        </ScrollAreaScrollbar>
+      </ScrollArea>
+    </div>,
     root
   );
 }

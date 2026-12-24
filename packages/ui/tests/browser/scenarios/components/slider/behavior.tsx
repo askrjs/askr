@@ -315,3 +315,49 @@ export async function iframeDrag(root: HTMLElement): Promise<void> {
   );
   await flushUpdates();
 }
+
+/** The thumb inside the track or beside it, so both presses are covered. */
+export function focusAfterPointer(root: HTMLElement) {
+  withLayout(root);
+  mount(
+    <Slider defaultValue={20}>
+      <SliderTrack>
+        <SliderRange />
+        <SliderThumb aria-label="Volume" />
+      </SliderTrack>
+    </Slider>,
+    root
+  );
+}
+
+export function disabledMidDrag(root: HTMLElement) {
+  withLayout(root);
+  let disable: () => void = () => {};
+  const Volume = () => {
+    const disabled = state(false);
+    disable = () => disabled.set(true);
+    return (
+      <Slider defaultValue={20} disabled={disabled()}>
+        <SliderTrack>
+          <SliderThumb aria-label="Volume" />
+        </SliderTrack>
+      </Slider>
+    );
+  };
+  mount(<Volume />, root);
+  return { disable: () => disable() };
+}
+
+export function buttonThumb(root: HTMLElement) {
+  withLayout(root);
+  mount(
+    <Slider defaultValue={20}>
+      <SliderTrack>
+        <SliderThumb asChild>
+          <button type="button" aria-label="Volume" />
+        </SliderThumb>
+      </SliderTrack>
+    </Slider>,
+    root
+  );
+}

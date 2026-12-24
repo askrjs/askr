@@ -242,3 +242,20 @@ test.describe('virtualized composite navigation', () => {
     }
   });
 });
+
+test('should reach the last item of an accordion with rows of differing height', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('variableHeightAccordion');
+  await root.getByRole('button', { name: 's0', exact: true }).focus();
+  await page.keyboard.press('End');
+  await expect(
+    root.getByRole('button', { name: 's199', exact: true })
+  ).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(
+    root.getByRole('button', { name: 's0', exact: true })
+  ).toBeFocused();
+});

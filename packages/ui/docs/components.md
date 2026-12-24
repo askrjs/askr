@@ -74,6 +74,21 @@ These are documentation groupings only.
 - `VirtualTable` is a fixed-height table windowing primitive with a sticky
   head, stable keys, selection, and keyboard navigation.
 
+`followBottom` sets whether a `VirtualList` follows its end.
+`apiRef.setFollowBottom` overrides it until the prop changes.
+
+A `ScrollAreaScrollbar` can be dragged by its `ScrollAreaThumb`, and a press
+beside the thumb scrolls one page. The thumb is unstyled. Size and place it
+with the two custom properties set on the scrollbar:
+`--ak-scroll-area-thumb-size`, the visible share of the content as a
+percentage, and `--ak-scroll-area-position`, the scroll position from `0` to
+`1`. Give the scrollbar `touch-action: none` to drag it by touch.
+
+Virtualized lists and tables, sliders, progress indicators and scroll areas
+also work inside a shadow root. Under a Content Security Policy, provide the
+nonce with `CspNonceScope` as usual. One that is
+moved into a shadow root after mounting is styled at its next render.
+
 ## Overlay positioning and sizing
 
 Anchored overlay families (`Popover`, `HoverCard`, `Tooltip`, `Dropdown`,
@@ -226,6 +241,11 @@ virtual table an accessible name and a bounded viewport. Keyboard row selection
 is handled only while the grid itself has focus; links, buttons, and form
 controls rendered inside cells retain their native click, focus, and keyboard
 behavior.
+
+The arrow, `Home`, `End`, `PageUp` and `PageDown` keys select a row and bring it
+fully into view. `Enter` calls `onRowClick` for the selected row, so the event
+is a `MouseEvent` or a `KeyboardEvent`. The grid points
+`aria-activedescendant` at the selected row while that row is mounted.
 
 Accordion items may be rendered as VirtualList or VirtualTable rows. Their
 roving-focus positions use the full dataset indices exposed by the virtual row,

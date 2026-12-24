@@ -267,3 +267,130 @@ for (const cancellation of ['ancestor', 'caller'] as const) {
     expect(await viewport.evaluate((node) => node.scrollTop)).toBe(0);
   });
 }
+
+for (const options of [
+  { orientation: 'vertical' },
+  { orientation: 'horizontal' },
+  { orientation: 'horizontal', dir: 'rtl' },
+] as const) {
+  test(`should size, move and drag the ${options.orientation} thumb ${'dir' in options ? options.dir : ''}`, async ({
+    page,
+    render,
+    root,
+  }) => {
+    await render('thumbGeometry', options);
+    const vertical = options.orientation === 'vertical';
+    const rtl = 'dir' in options;
+    const viewport = root.locator('[data-slot="scroll-area-viewport"]');
+    const bar = root.getByRole('scrollbar');
+    const thumb = root.locator('[data-slot="scroll-area-thumb"]');
+    /** Thumb size and its distance from the start of the track. */
+    const geometry = async () => {
+      const outer = (await bar.boundingBox())!;
+      const inner = (await thumb.boundingBox())!;
+      return vertical
+        ? [inner.height, inner.y - outer.y]
+        : [
+            inner.width,
+            rtl
+              ? outer.x + outer.width - inner.x - inner.width
+              : inner.x - outer.x,
+          ];
+    };
+    const offset = () =>
+      viewport.evaluate(
+        (node, down) => Math.abs(down ? node.scrollTop : node.scrollLeft),
+        vertical
+      );
+
+    // A fifth of the content is on screen.
+    await expect.poll(geometry).toEqual([40, 0]);
+
+    const box = (await thumb.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    // Half the free track, far outside the scrollbar across its axis.
+    await page.mouse.move(
+      vertical ? x + 300 : x + (rtl ? -80 : 80),
+      vertical ? y + 80 : y + 300,
+      { steps: 4 }
+    );
+    await page.mouse.up();
+    await expect.poll(offset).toBe(400);
+    await expect.poll(geometry).toEqual([40, 80]);
+    await expect(bar).toHaveAttribute('aria-valuenow', '50');
+
+    // A press beyond the thumb pages towards it.
+    const track = (await bar.boundingBox())!;
+    await page.mouse.click(
+      vertical ? track.x + 5 : track.x + (rtl ? 5 : track.width - 5),
+      vertical ? track.y + track.height - 5 : track.y + 5
+    );
+    await expect.poll(offset).toBe(600);
+  });
+}
+
+test('should drag the thumb of a zoomed scroll area', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('thumbGeometry', { orientation: 'vertical' });
+  await root.evaluate((node) => {
+    node.style.zoom = '1.5';
+  });
+  const viewport = root.locator('[data-slot="scroll-area-viewport"]');
+  const thumb = root.locator('[data-slot="scroll-area-thumb"]');
+  await expect.poll(async () => (await thumb.boundingBox())!.height).toBe(60);
+  const box = (await thumb.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 120, { steps: 4 });
+  await page.mouse.up();
+
+  // Half the free track on screen is half the way through the content.
+  await expect
+    .poll(async () =>
+      Math.abs((await viewport.evaluate((node) => node.scrollTop)) - 400)
+    )
+    .toBeLessThan(2);
+});
+
+test('should stop dragging the thumb when the pointer is cancelled', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('thumbGeometry', { orientation: 'vertical' });
+  const viewport = root.locator('[data-slot="scroll-area-viewport"]');
+  const bar = root.getByRole('scrollbar');
+  const thumb = root.locator('[data-slot="scroll-area-thumb"]');
+  await expect.poll(async () => (await thumb.boundingBox())!.height).toBe(40);
+  const box = (await thumb.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await bar.evaluate((node) =>
+    node.addEventListener('pointerdown', (event) => {
+      (window as { pressed?: number }).pressed = event.pointerId;
+    })
+  );
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await bar.evaluate((node) =>
+    node.dispatchEvent(
+      new PointerEvent('pointercancel', {
+        pointerId: (window as { pressed?: number }).pressed,
+      })
+    )
+  );
+  await page.mouse.move(x, y + 80, { steps: 4 });
+  await page.mouse.up();
+
+  expect(await viewport.evaluate((node) => node.scrollTop)).toBe(0);
+});

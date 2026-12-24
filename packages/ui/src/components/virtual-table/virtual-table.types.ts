@@ -91,7 +91,7 @@ export type VirtualTableProps<Row> = VirtualTableRootProps & {
     row: Row,
     rowIndex: number,
     rowKey: string,
-    event: MouseEvent
+    event: MouseEvent | KeyboardEvent
   ) => void;
   onScroll?: (event: Event) => void;
   viewport?: VirtualTableViewport;
@@ -119,7 +119,7 @@ export type VirtualTableAsChildProps<Row> = Omit<
     row: Row,
     rowIndex: number,
     rowKey: string,
-    event: MouseEvent
+    event: MouseEvent | KeyboardEvent
   ) => void;
   onScroll?: (event: Event) => void;
   viewport?: VirtualTableViewport;

@@ -20,6 +20,8 @@
 - Point the `MenubarSubTrigger` chevron to the side where the submenu opens in
   right-to-left text; it pointed up. Copied theme templates need the same rule.
 - Publish generated layout styles faster when a page uses many different values.
+- The `ScrollArea` thumb shows how much content is visible and where, instead of
+  filling its whole track. This needs the matching `@askrjs/ui` release.
 
 ## 0.8.0 - 2026-12-23
 

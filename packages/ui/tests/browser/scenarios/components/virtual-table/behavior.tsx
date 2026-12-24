@@ -1128,3 +1128,41 @@ export async function viewportEdge(
   await flushUpdates();
   return { end: () => api?.getVisibleRange().visibleEndIndex };
 }
+
+export function keyboardGrid(root: HTMLElement) {
+  const clicks: [number, string][] = [];
+  mount(
+    <VirtualTable
+      aria-label="People"
+      style={{ height: '210px', overflowY: 'auto' }}
+      rows={createRows(100)}
+      rowHeight={40}
+      headerHeight={40}
+      getKey={(row) => row.id}
+      columns={columns}
+      onRowClick={(_row, index, _key, event) => {
+        clicks.push([index, event.type]);
+      }}
+    />,
+    root
+  );
+  return {
+    clicks: () => clicks,
+    /** The row assistive technology is told about, and where it shows. */
+    active: () => {
+      const grid = root.querySelector('[role="grid"]')!;
+      const id = grid.getAttribute('aria-activedescendant');
+      const row = id ? document.getElementById(id) : null;
+      if (!row) return null;
+      const view = root
+        .querySelector('[data-slot="virtual-table"]')!
+        .getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      return {
+        index: Number(row.dataset.rowIndex),
+        selected: row.getAttribute('aria-selected'),
+        visible: box.top >= view.top + 39 && box.bottom <= view.bottom + 1,
+      };
+    },
+  };
+}

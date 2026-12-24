@@ -66,6 +66,7 @@ import { createCompositeOrderHandle } from '../_internal/composite-order';
 import {
   claimVirtualCompositePlacement,
   resolveVirtualCompositePlacement,
+  scrollVirtualCompositeToIndex,
   trackCompositeOrder,
   VirtualCompositeOwnerContext,
   type CompositePlacement,
@@ -87,24 +88,7 @@ function focusAccordionItem(
   }
 
   pendingFocus.index = index;
-  const active =
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-  const row = active?.closest<HTMLElement>(
-    '[data-slot="virtual-list-row"], [data-slot="virtual-table-row"]'
-  );
-  const viewport = row?.closest<HTMLElement>(
-    '[data-slot="virtual-list"], [data-slot="virtual-table"]'
-  );
-  const rowHeight = Number(
-    row?.getAttribute('data-askr-virtual-list-row-height') ??
-      row?.getAttribute('data-askr-virtual-table-row-height')
-  );
-  if (viewport && Number.isFinite(rowHeight) && rowHeight > 0) {
-    viewport.scrollTop = index * rowHeight;
-    viewport.dispatchEvent(new Event('scroll'));
-  }
+  scrollVirtualCompositeToIndex(index);
 }
 
 /**

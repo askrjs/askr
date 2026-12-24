@@ -291,3 +291,60 @@ test('should include the row clipped by the viewport bottom', async ({
   await expect(rows).toHaveCount(0);
   expect(await run<number>('end')).toBe(-1);
 });
+
+for (const [label, options, control, args] of [
+  ['a fractional row height', { rowHeight: 32.404 }, 'toBottom', []],
+  ['rows that round short', { rowHeight: 33.333 }, 'toIndex', [99]],
+  ['a viewport that grows', {}, 'toBottomThenGrow', []],
+] as const) {
+  test(`should settle on a reachable scroll position with ${label}`, async ({
+    render,
+    run,
+  }) => {
+    await render('reachableScroll', options);
+    // Wait for the list to measure itself.
+    expect(await run<number>('idleFrames')).toBe(0);
+    await run(control, ...args);
+
+    expect(await run<number>('idleFrames')).toBe(0);
+    const position = await run<{ api: number; dom: number }>('read');
+    expect(Math.abs(position.api - position.dom)).toBeLessThan(1.5);
+    expect(position.dom).toBeGreaterThan(0);
+  });
+}
+
+test('should scroll a hidden list once it is shown, without polling', async ({
+  render,
+  run,
+}) => {
+  await render('reachableScroll', { hidden: true });
+  await run('toIndex', 50);
+  expect(await run<number>('idleFrames')).toBe(0);
+  await run('show');
+  await expect
+    .poll(() => run('read'))
+    .toEqual({ api: 1000, dom: 1000, start: 50 });
+});
+
+test('should keep setFollowBottom until the followBottom prop changes', async ({
+  render,
+  run,
+}) => {
+  await render('followBottomControl');
+  await run('toBottom');
+  await expect.poll(() => run('read')).toMatchObject({ top: 700 });
+  await run('follow', true);
+  await run('append');
+  await expect.poll(() => run('read')).toEqual({ following: true, top: 800 });
+
+  await run('prop', true);
+  await run('follow', false);
+  await run('append');
+  await expect.poll(() => run('read')).toEqual({ following: false, top: 800 });
+
+  await run('prop', false);
+  await run('prop', true);
+  await run('toBottom');
+  await run('append');
+  await expect.poll(() => run('read')).toEqual({ following: true, top: 1000 });
+});

@@ -522,3 +522,40 @@ test('should include the row clipped by the viewport bottom', async ({
   await expect(rows).toHaveCount(0);
   expect(await run<number>('end')).toBe(-1);
 });
+
+test('should show, announce and activate the row chosen by keyboard', async ({
+  page,
+  render,
+  root,
+  run,
+}) => {
+  await render('keyboardGrid');
+  const grid = root.getByRole('grid');
+  await expect(
+    root.locator('[data-slot="virtual-table-row"]').first()
+  ).toBeVisible();
+  await grid.focus();
+  await page.keyboard.press('Enter');
+  expect(await run('clicks')).toEqual([]);
+
+  for (let index = 0; index < 8; index += 1) {
+    await page.keyboard.press('ArrowDown');
+    await expect
+      .poll(() => run('active'))
+      .toEqual({ index, selected: 'true', visible: true });
+  }
+  for (let index = 6; index >= 0; index -= 1) {
+    await page.keyboard.press('ArrowUp');
+    await expect
+      .poll(() => run('active'))
+      .toEqual({ index, selected: 'true', visible: true });
+  }
+  await page.keyboard.press('Enter');
+  expect(await run('clicks')).toEqual([[0, 'keydown']]);
+
+  // A row scrolled out of the window is no longer referenced.
+  await root.locator('[data-slot="virtual-table"]').evaluate((node) => {
+    node.scrollTop = 2000;
+  });
+  await expect(grid).not.toHaveAttribute('aria-activedescendant');
+});

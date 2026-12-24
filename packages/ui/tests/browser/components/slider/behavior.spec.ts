@@ -374,3 +374,168 @@ test('should stop updating after native pointercancel ends a slider drag', async
   );
   expect(await run('changes')).toEqual([]);
 });
+
+test('should keep focus on the thumb after a mouse press', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+  const track = root.locator('[data-slider-track]');
+
+  await pressTrackAt(page, track, 0.5);
+  await expect(thumb).toHaveAttribute('aria-valuenow', '50');
+  await expect(thumb).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(thumb).toHaveAttribute('aria-valuenow', '51');
+
+  await thumb.blur();
+  await thumb.click();
+  await expect(thumb).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(thumb).toHaveAttribute('aria-valuenow', '100');
+});
+
+const ringed = (thumb: Locator) =>
+  thumb.evaluate((node) => node.matches(':focus-visible'));
+
+test('should not show a focus ring after a mouse press', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+
+  await pressTrackAt(page, root.locator('[data-slider-track]'), 0.5);
+  await expect(thumb).toBeFocused();
+  expect(await ringed(thumb)).toBe(false);
+
+  await thumb.blur();
+  await thumb.click();
+  await expect(thumb).toBeFocused();
+  expect(await ringed(thumb)).toBe(false);
+});
+
+for (const how of ['pointercancel', 'disabled'] as const) {
+  test(`should stop dragging after ${how}`, async ({
+    page,
+    render,
+    root,
+    run,
+  }) => {
+    await render('disabledMidDrag');
+    const thumb = root.getByRole('slider');
+    const track = root.locator('[data-slider-track]');
+    const box = (await track.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await track.evaluate((node) =>
+      node.addEventListener('pointerdown', (event) => {
+        (window as { pressed?: number }).pressed = event.pointerId;
+      })
+    );
+
+    await page.mouse.move(box.x + box.width * 0.5, y);
+    await page.mouse.down();
+    await expect(thumb).toHaveAttribute('aria-valuenow', '50');
+    if (how === 'disabled') {
+      await run('disable');
+      await expect(thumb).toHaveAttribute('aria-disabled', 'true');
+    } else {
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new PointerEvent('pointercancel', {
+            pointerId: (window as { pressed?: number }).pressed,
+          })
+        )
+      );
+    }
+    await page.mouse.move(box.x + box.width * 0.9, y, { steps: 3 });
+    await page.mouse.up();
+
+    await expect(thumb).toHaveAttribute('aria-valuenow', '50');
+  });
+}
+
+test.describe('touch', () => {
+  test.use({ hasTouch: true });
+
+  test('should set and focus the slider on a tap on the track', async ({
+    page,
+    render,
+    root,
+  }) => {
+    await render('focusAfterPointer');
+    const thumb = root.getByRole('slider');
+    const box = (await root.locator('[data-slider-track]').boundingBox())!;
+
+    await page.touchscreen.tap(
+      box.x + box.width * 0.75,
+      box.y + box.height / 2
+    );
+
+    await expect(thumb).toHaveAttribute('aria-valuenow', '75');
+    await expect(thumb).toBeFocused();
+    expect(await ringed(thumb)).toBe(false);
+  });
+});
+
+test('should ring a pressed thumb at the next key as other controls do', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  const thumb = root.getByRole('slider');
+  await root.evaluate((node) => {
+    const plain = document.createElement('div');
+    plain.tabIndex = 0;
+    plain.textContent = 'Plain control';
+    node.prepend(plain);
+  });
+  const plain = root.getByText('Plain control');
+  await plain.click();
+  await page.keyboard.press('ArrowRight');
+  const expected = await ringed(plain);
+
+  await thumb.click();
+  expect(await ringed(thumb)).toBe(false);
+  await page.keyboard.press('ArrowRight');
+  expect(await ringed(thumb)).toBe(expected);
+});
+
+test('should not select page text while the thumb is dragged', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('focusAfterPointer');
+  await root.evaluate((node) => {
+    const text = document.createElement('p');
+    text.textContent = 'Text beside the slider '.repeat(20);
+    node.append(text);
+  });
+  const box = (await root.getByRole('slider').boundingBox())!;
+
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 150, box.y + 150, { steps: 6 });
+  await page.mouse.up();
+
+  expect(await page.evaluate(() => String(getSelection()))).toBe('');
+});
+
+test('should focus a button thumb after a mouse press', async ({
+  page,
+  render,
+  root,
+}) => {
+  await render('buttonThumb');
+  const thumb = root.getByRole('slider');
+
+  await thumb.click();
+  await expect(thumb).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(thumb).toHaveAttribute('aria-valuenow', '21');
+});
