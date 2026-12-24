@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       harness:
-        description: Optional shared benchmark harness commit for baseline recaptures
+        description: Optional shared benchmark harness commit for baseline recaptures; needs a monorepo baseline
         required: false
         type: string
       tier:
@@ -102,6 +102,16 @@ jobs:
         with:
           ref: ${{ inputs.baseline }}
           path: .benchmark-baseline
+
+      # The harness replaces files under packages/askr. A baseline from before the
+      # monorepo has none there, so it would keep measuring with its own.
+      - name: Verify the baseline can take the shared benchmark harness
+        if: inputs.baseline != '' && inputs.harness != ''
+        run: |
+          if [ ! -f .benchmark-baseline/packages/askr/package.json ]; then
+            echo "::error::The baseline $BASELINE is from before the monorepo (no packages/askr), so the shared benchmark harness cannot be used with it. Pick a later baseline, or leave harness empty to compare each commit's own benchmarks."
+            exit 1
+          fi
 
       - name: Install and build the baseline
         if: inputs.baseline != ''
