@@ -758,6 +758,80 @@ const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [
     }
   });
 
+  // A definition cannot declare the column's collation, only what an index key says.
+  it.each([
+    ["a", "a", 'a COLLATE "POSIX"'],
+    ["a", 'a COLLATE "C"', 'a COLLATE "default"'],
+    ['a COLLATE "C"', "a", 'a COLLATE "POSIX"'],
+    ['a COLLATE "C"', 'a COLLATE "C"', 'a COLLATE "default"'],
+    ['a COLLATE "default"', 'a COLLATE "default"', "a"],
+    ['a COLLATE "POSIX" DESC', 'a COLLATE "POSIX" DESC', "a DESC"],
+    ["lower(a)", "lower(a)", 'lower(a) COLLATE "POSIX"'],
+    ["lower(a)", 'lower(a) COLLATE "C"', 'lower(a) COLLATE "default"'],
+    ['lower(a) COLLATE "default"', 'lower(a) COLLATE "default"', "lower(a)"],
+  ])(
+    "matches the index key %s of a column with its own collation by %s",
+    async (inHistory, matching, differing) => {
+      const project = await historyProject(
+        `CREATE TABLE t (id integer PRIMARY KEY, a text COLLATE "C"); CREATE INDEX i ON t (${inHistory})`,
+      );
+      const declare = (key: string) =>
+        project.declare(
+          `import { index } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [index([${JSON.stringify(key)}], { name: "i" })] });`,
+          "t",
+        );
+      try {
+        await declare(matching);
+        expect(await project.run("generate"), project.output()).toBe(0);
+        expect(await project.run("validate"), project.output()).toBe(0);
+        expect(await project.migrations()).toHaveLength(1);
+        await declare(differing);
+        for (const command of ["generate", "validate"] as const) {
+          expect(await project.run(command)).toBe(1);
+          // The report names the index and which side has which key.
+          expect(project.output()).toMatch(/"name":"i"[^}]*\} only in the migrations/);
+          expect(project.output()).toMatch(/"name":"i"[^}]*\} only in the definition/);
+        }
+      } finally {
+        await project.remove();
+      }
+    },
+  );
+
+  it("matches an index key of a renamed column with its own collation", async () => {
+    const project = await historyProject(
+      'CREATE TABLE t (id integer PRIMARY KEY, a text COLLATE "C"); CREATE INDEX i ON t (a)',
+    );
+    try {
+      await project.declare(
+        `import { index } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), b: text().renamedFrom("a") }, { constraints: [index(['b COLLATE "C"'], { name: "i" })] });`,
+        "t",
+      );
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect((await project.migrations()).at(-1)).toContain('RENAME COLUMN "a" TO "b"');
+    } finally {
+      await project.remove();
+    }
+  });
+
+  it("tells what a type change of a column with its own collation would affect", async () => {
+    const project = await historyProject(
+      'CREATE TABLE t (id integer PRIMARY KEY, a text COLLATE "C")',
+    );
+    try {
+      await project.declare(
+        `const t = table("t", { id: integer().primaryKey(), a: integer().convertUsing("a::integer") });`,
+        "t",
+      );
+      expect(await project.run("generate")).toBe(1);
+      expect(project.output()).toMatch(/t\.a would affect.*COLLATE "C"/);
+    } finally {
+      await project.remove();
+    }
+  });
+
   it("writes the direction and collation of a new table's index", async () => {
     const project = await historyProject("CREATE TABLE unrelated (id integer PRIMARY KEY)");
     try {

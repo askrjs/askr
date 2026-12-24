@@ -265,8 +265,12 @@ function constantDefault(expression: string): boolean {
   );
 }
 
-function columnSql(column: SnapshotColumn, dialect: "postgres" | "sqlite" = "postgres"): string {
+/** A column as rendered into the scratch database, which may give it a collation. */
+type RenderedColumn = SnapshotColumn & { readonly collation?: string };
+
+function columnSql(column: RenderedColumn, dialect: "postgres" | "sqlite" = "postgres"): string {
   const parts = [quoteIdentifier(column.name), physicalType(column.dataType, dialect)];
+  if (column.collation) parts.push(`COLLATE ${column.collation}`);
   if (column.generated) {
     parts.push(`GENERATED ALWAYS AS (${column.generated}) STORED`);
   } else if (column.default) {
@@ -696,7 +700,7 @@ export function diffSnapshots(
     const renamed = table.renamedFrom || table.columns.some((column) => column.renamedFrom);
     if (!renamed && JSON.stringify(existing.constraints) !== JSON.stringify(table.constraints)) {
       throw new Error(
-        `Changing constraints or indexes on ${table.name} requires a manual migration.`,
+        `Changing constraints or indexes on ${table.name} requires a manual migration. Differences: ${constraintDifferences(table.name, existing.constraints, table.constraints).join("; ")}.`,
       );
     }
   }
@@ -1083,6 +1087,45 @@ async function sqlitePhysicalSnapshot(
   return withIntent(physical, declared);
 }
 
+const TEXT_TYPE =
+  /^(?:text|citext|name|(?:character(?: varying)?|varchar|char|bpchar)(?: ?\([^)]*\))?)(?:\[\])*$/i;
+
+/**
+ * The declaration on columns collated as the history has them. A definition cannot declare a
+ * column's collation, and PostgreSQL writes an index key's collation only where it differs from
+ * the column's, so without this some indexes could not be declared at all.
+ */
+function withHistoryCollations(declared: SchemaSnapshot, history: SchemaSnapshot): SchemaSnapshot {
+  return {
+    ...declared,
+    tables: declared.tables.map((table) => {
+      const old =
+        history.tables.find(
+          (entry) => entry.schema === table.schema && entry.name === table.name,
+        ) ??
+        history.tables.find(
+          (entry) => entry.schema === table.schema && entry.name === table.renamedFrom,
+        );
+      return {
+        ...table,
+        columns: table.columns.map((column) => {
+          const name = old?.columns.some((entry) => entry.name === column.name)
+            ? column.name
+            : column.renamedFrom;
+          const collation = old?.features?.find(
+            (feature) => feature.column === name && feature.collation !== undefined,
+          )?.collation;
+          const type = old?.columns.find((entry) => entry.name === name)?.dataType;
+          // A column that changes to a type without collations must still be created.
+          return collation && (column.dataType === type || TEXT_TYPE.test(column.dataType))
+            ? { ...column, collation }
+            : column;
+        }),
+      };
+    }),
+  };
+}
+
 /** Let the database normalize types/expressions; PostgreSQL rolls back its probe DDL. */
 async function desiredPhysicalSnapshot(
   database: LoadedDatabase,
@@ -1115,7 +1158,9 @@ async function desiredPhysicalSnapshot(
       await scratch.execute(`DROP TABLE IF EXISTS ${qualified(table.schema, table.name)} CASCADE`);
     for (const value of current.enums)
       await scratch.execute(`DROP TYPE IF EXISTS ${qualified(value.schema, value.name)} CASCADE`);
-    await scratch.execute(renderInitialSchema(activeSnapshot(declared), "postgres"));
+    await scratch.execute(
+      renderInitialSchema(withHistoryCollations(activeSnapshot(declared), current), "postgres"),
+    );
     const physical = (await scratch.introspect()) as SchemaSnapshot;
     // A materialized view that reads no table outlives the drops above.
     result = withIntent(
@@ -1266,6 +1311,23 @@ function physicalIdentity(snapshot: SchemaSnapshot, declared: SchemaSnapshot): s
 
 const INSTRUCTIONS = new Set(["property", "name", "renamedFrom", "convertUsing"]);
 
+function constraintDifferences(
+  table: string,
+  history: readonly object[],
+  definition: readonly object[],
+): string[] {
+  const migrated = history.map(canonicalJson);
+  const wanted = definition.map(canonicalJson);
+  return [
+    ...migrated
+      .filter((value) => !wanted.includes(value))
+      .map((entry) => `table ${table} has ${entry} only in the migrations`),
+    ...wanted
+      .filter((value) => !migrated.includes(value))
+      .map((entry) => `table ${table} has ${entry} only in the definition`),
+  ];
+}
+
 /** Names what a history and its definition disagree on. */
 function differences(history: SchemaSnapshot, definition: SchemaSnapshot): string {
   const found: string[] = [];
@@ -1314,12 +1376,7 @@ function differences(history: SchemaSnapshot, definition: SchemaSnapshot): strin
         (name) => `column ${table.name}.${name}`,
         (column, other) => values(`column ${table.name}.${column.name}`, column, other),
       );
-      const migrated = constraints.map(canonicalJson);
-      const wanted = declaredConstraints.map(canonicalJson);
-      for (const entry of migrated.filter((value) => !wanted.includes(value)))
-        found.push(`table ${table.name} has ${entry} only in the migrations`);
-      for (const entry of wanted.filter((value) => !migrated.includes(value)))
-        found.push(`table ${table.name} has ${entry} only in the definition`);
+      found.push(...constraintDifferences(table.name, constraints, declaredConstraints));
     },
   );
   pair(
@@ -1355,7 +1412,10 @@ function mismatch(
         ? [`${tableLabel(table)} has ${describeFeatures(features)}`]
         : [];
     });
-    if (found.length > 0) return new Error(`${message} ${found.join("; ")}. ${BY_HAND}`);
+    if (found.length > 0)
+      return new Error(
+        `${message} ${found.join("; ")}. Differences: ${differences(comparisonSnapshot(history, declared), comparisonSnapshot(physical, declared))}. ${BY_HAND}`,
+      );
   }
   const found = differences(
     comparisonSnapshot(history, declared),

@@ -36,8 +36,11 @@
   and what to do. It is left as it is. `apply()` and `plan()` failed with a database error
   about a column, or `apply()` only after running a migration.
 - Compare the direction, null order, operator class and collation of PostgreSQL index keys, and
-  write them into generated migrations, which dropped them. If `generate` now reports an index
-  that it accepted before, repeat those words in the key, as in `index(['name DESC'])`.
+  write them into generated migrations. Earlier releases dropped them: `index(["a DESC"])`
+  generated an index on `(a)` and reported it in sync. `generate` and `validate` now report such
+  an index. Create a migration with `migration create` that drops the index and creates it again
+  with those words, for example `DROP INDEX "i"; CREATE INDEX "i" ON "t" (a DESC);`. Where the
+  index in the database has words that the definition lacks, add them to the key instead.
 
 ## 0.8.0 - 2026-12-23
 
