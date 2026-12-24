@@ -30,6 +30,8 @@
 - Reject `client.queries.*` calls with `DatabaseError`, like the table methods. They rejected with the driver's error, which stays on `cause`.
 - Treat `or()` with no predicates as false, and run `offset()` without `limit()` on SQLite. Both produced SQL that the database rejected. An empty `and()` is still rejected, so that a lost filter cannot match every row.
 - Split wide `insertMany` and `upsertMany` batches to SQLite's limit of 32,766 parameters. Batches of 1,000 rows with more than 32 columns failed with `too many SQL variables`.
+- Keep the PostgreSQL migration ledger in its schema when a migration sets `search_path`.
+  `apply()` failed with `relation "_askr_migrations" does not exist`, or wrote to another schema's ledger.
 
 ## 0.8.0 - 2026-12-23
 

@@ -73,8 +73,11 @@ export interface MigrationsApi {
   resolve(id: string, resolution: "applied" | "rolled-back", options?: QueryOptions): Promise<void>;
 }
 
-const LEDGER_SQL = `
-CREATE TABLE IF NOT EXISTS "_askr_migrations" (
+const LEDGER = '"_askr_migrations"';
+
+const ledgerSql = (ledger: string) =>
+  `
+CREATE TABLE IF NOT EXISTS ${ledger} (
   "id" text PRIMARY KEY,
   "parent" text,
   "checksum" text NOT NULL,
@@ -99,15 +102,31 @@ function validateManifest(manifest: MigrationManifest): void {
   }
 }
 
-async function createLedger(
-  adapter: DatabaseAdapter,
-  options: QueryOptions,
-): Promise<readonly AppliedMigration[]> {
-  await adapter.execute({ text: LEDGER_SQL, values: [] }, options);
-  return readLedger(adapter, options);
+/**
+ * The ledger's name for the whole run. A migration may `SET search_path`, after which the bare
+ * name would mean another schema, so on PostgreSQL it names the schema in force beforehand.
+ */
+async function ledgerName(adapter: DatabaseAdapter, options: QueryOptions): Promise<string> {
+  if (adapter.dialect !== "postgres") return LEDGER;
+  const { rows } = await adapter.execute<{ schema: string | null }>(
+    { text: `SELECT quote_ident(current_schema()) AS "schema"`, values: [] },
+    options,
+  );
+  const schema = rows[0]?.schema;
+  // Without a current schema, creating the ledger reports that none is selected.
+  return schema ? `${schema}.${LEDGER}` : LEDGER;
 }
 
-/** A row when the ledger is not where `LEDGER_SQL` would create it. */
+async function createLedger(
+  adapter: DatabaseAdapter,
+  ledger: string,
+  options: QueryOptions,
+): Promise<readonly AppliedMigration[]> {
+  await adapter.execute({ text: ledgerSql(ledger), values: [] }, options);
+  return readLedger(adapter, ledger, options);
+}
+
+/** A row when the ledger is not where `ledgerSql` would create it. */
 const LEDGER_MISSING = {
   sqlite: `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM sqlite_master WHERE "type" = 'table' AND "name" = '_askr_migrations')`,
   postgres: `SELECT 1 WHERE to_regclass(quote_ident(current_schema()) || '."_askr_migrations"') IS NULL`,
@@ -120,16 +139,18 @@ async function history(
 ): Promise<readonly AppliedMigration[]> {
   const text = LEDGER_MISSING[adapter.dialect ?? "postgres"];
   const { rows } = await adapter.execute({ text, values: [] }, options);
-  return rows.length > 0 ? [] : readLedger(adapter, options);
+  if (rows.length > 0) return [];
+  return readLedger(adapter, LEDGER, options);
 }
 
 async function readLedger(
   adapter: DatabaseAdapter,
+  ledger: string,
   options: QueryOptions,
 ): Promise<readonly AppliedMigration[]> {
   const result = await adapter.execute<Record<string, unknown>>(
     {
-      text: `SELECT "id", "parent", "checksum", "state", "started_at" AS "startedAt", "finished_at" AS "finishedAt", "duration_ms" AS "durationMs" FROM "_askr_migrations" ORDER BY "started_at", "id"`,
+      text: `SELECT "id", "parent", "checksum", "state", "started_at" AS "startedAt", "finished_at" AS "finishedAt", "duration_ms" AS "durationMs" FROM ${ledger} ORDER BY "started_at", "id"`,
       values: [],
     },
     options,
@@ -200,6 +221,7 @@ async function buildPlan(
 
 async function recordState(
   adapter: DatabaseAdapter,
+  ledger: string,
   migration: BundledMigration,
   state: AppliedMigration["state"],
   durationMs: number | null,
@@ -207,7 +229,7 @@ async function recordState(
 ): Promise<void> {
   await adapter.execute(
     {
-      text: `INSERT INTO "_askr_migrations" ("id", "parent", "checksum", "state", "started_at", "finished_at", "duration_ms")
+      text: `INSERT INTO ${ledger} ("id", "parent", "checksum", "state", "started_at", "finished_at", "duration_ms")
 VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CASE WHEN $4 = 'applying' THEN NULL ELSE CURRENT_TIMESTAMP END, $5)
 ON CONFLICT ("id") DO UPDATE SET "state" = EXCLUDED."state", "finished_at" = EXCLUDED."finished_at", "duration_ms" = EXCLUDED."duration_ms"
 WHERE "_askr_migrations"."state" <> 'applied'`,
@@ -223,10 +245,13 @@ WHERE "_askr_migrations"."state" <> 'applied'`,
  */
 async function alreadyApplied(
   transaction: DatabaseAdapter,
+  ledger: string,
   migration: BundledMigration,
   options: QueryOptions,
 ): Promise<boolean> {
-  const entry = (await readLedger(transaction, options)).find((row) => row.id === migration.id);
+  const entry = (await readLedger(transaction, ledger, options)).find(
+    (row) => row.id === migration.id,
+  );
   if (!entry) return false;
   if (entry.state !== "applied") {
     throw new Error(
@@ -242,6 +267,7 @@ async function alreadyApplied(
 /** Returns false when there was nothing left to do. */
 async function applyOne(
   adapter: DatabaseAdapter,
+  ledger: string,
   migration: BundledMigration,
   options: MigrationApplyOptions,
 ): Promise<boolean> {
@@ -250,24 +276,29 @@ async function applyOne(
   options.onEvent?.({ type: "started", migration: migration.id });
   if (migration.transactional) {
     const ran = await adapter.transaction(async (inside) => {
-      if (await alreadyApplied(inside, migration, options)) return false;
+      if (await alreadyApplied(inside, ledger, migration, options)) return false;
       await executeScript(inside, migration.sql, options);
-      await recordState(inside, migration, "applied", performance.now() - started, options);
+      await recordState(inside, ledger, migration, "applied", performance.now() - started, options);
       return true;
     }, transaction);
     if (!ran) return false;
   } else {
     // Its script manages its own transactions, so only the migration lock covers this claim.
-    if (await alreadyApplied(adapter, migration, options)) return false;
-    await recordState(adapter, migration, "applying", null, options);
+    if (await alreadyApplied(adapter, ledger, migration, options)) return false;
+    await recordState(adapter, ledger, migration, "applying", null, options);
     try {
       await executeStandalone(adapter, migration.sql, options);
       // What the script did is recorded even if the signal has aborted since.
-      await recordState(adapter, migration, "applied", performance.now() - started, {});
+      await recordState(adapter, ledger, migration, "applied", performance.now() - started, {});
     } catch (error) {
-      await recordState(adapter, migration, "failed", performance.now() - started, {}).catch(
-        () => undefined,
-      );
+      await recordState(
+        adapter,
+        ledger,
+        migration,
+        "failed",
+        performance.now() - started,
+        {},
+      ).catch(() => undefined);
       throw error;
     }
   }
@@ -349,7 +380,7 @@ async function isSettled(adapter: DatabaseAdapter, manifest: MigrationManifest):
         return { rows, rowCount: rows.length };
       },
     };
-    const applied = await readLedger(ledger as DatabaseAdapter, {});
+    const applied = await readLedger(ledger as DatabaseAdapter, LEDGER, {});
     return (await buildPlan(manifest, applied)).pending.length === 0;
   } catch {
     // No ledger yet, or a migration that is still running: decide under the lock.
@@ -386,10 +417,11 @@ export function createMigrationsApi(
           async (session) => {
             options.onEvent?.({ type: "lock-acquired" });
             const applied: string[] = [];
-            const plan = await buildPlan(manifest, await createLedger(session, options));
+            const ledger = await ledgerName(session, options);
+            const plan = await buildPlan(manifest, await createLedger(session, ledger, options));
             for (const migration of plan.pending) {
               try {
-                if (await applyOne(session, migration, options)) applied.push(migration.id);
+                if (await applyOne(session, ledger, migration, options)) applied.push(migration.id);
               } catch (error) {
                 options.onEvent?.({ type: "failed", migration: migration.id });
                 throw error;
@@ -425,7 +457,7 @@ export function createMigrationsApi(
           options,
         );
       } else {
-        await recordState(adapter, bundled, "applied", entry.durationMs, options);
+        await recordState(adapter, LEDGER, bundled, "applied", entry.durationMs, options);
       }
     },
   };
