@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-23
-
-### Changed
-
-- Create projects with Vite+ 1.11.1, TypeScript 7.1 and jsdom 31.3.
-- Refresh the `js-yaml`, `minimatch` and `tsx` dependencies.
-
 ### Fixed
 
 - `askr skills review` no longer stops on a large lockfile. It does not read the
@@ -38,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   content type, and validators no longer fail a `no-useless-spread` lint.
 - `askr add page --force` replaces a page that is already registered instead of
   failing with "already registered".
+
+## [0.8.0] - 2026-12-23
+
+### Changed
+
+- Create projects with Vite+ 1.11.1, TypeScript 7.1 and jsdom 31.3.
+- Refresh the `js-yaml`, `minimatch` and `tsx` dependencies.
+
+### Fixed
+
 - `askr generate` no longer fails on the `uri-reference` format of the `Problem`
   schema that `@askrjs/server` adds to every document. The generated client
   checks that format, so update `@askrjs/schema` together with the CLI. Some
