@@ -464,6 +464,37 @@ function bindController<Row>(state: ControllerState<Row>): void {
     });
   }
 
+  // The above settles once. A web font first used later, such as by a new
+  // theme, is picked up here.
+  if (fonts?.addEventListener) {
+    const seen = new WeakSet<FontFace>();
+    const newlyLoaded = () => {
+      const faces: FontFace[] = [];
+      fonts.forEach((face) => {
+        if (face.status !== "loaded" || seen.has(face)) return;
+        seen.add(face);
+        faces.push(face);
+      });
+      return faces;
+    };
+    newlyLoaded();
+    let active = true;
+    const loaded = () => {
+      if (!active || !paintsWithFont(state, newlyLoaded())) return;
+      state.renderedConfig = null;
+      scheduleCompile(state);
+    };
+    // WebKit announces only the start of a load, not the end.
+    const loading = () => void fonts.ready.then(loaded);
+    fonts.addEventListener("loading", loading);
+    fonts.addEventListener("loadingdone", loaded);
+    state.cleanups.push(() => {
+      active = false;
+      fonts.removeEventListener("loading", loading);
+      fonts.removeEventListener("loadingdone", loaded);
+    });
+  }
+
   if (typeof matchMedia === "function") {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => {
@@ -530,14 +561,45 @@ function sizeChanged<Row>(state: ControllerState<Row>): boolean {
   return Math.abs(state.scene.width - width) > 1 || Math.abs(state.scene.height - height) > 1;
 }
 
+const PAINT_MEDIA = [
+  "(prefers-color-scheme: dark)",
+  "(forced-colors: active)",
+  "(prefers-contrast: more)",
+] as const;
+
+/** Whether the plot draws text in any of these web fonts. */
+function paintsWithFont<Row>(state: ControllerState<Row>, faces: readonly FontFace[]): boolean {
+  if (faces.length === 0) return false;
+  const fonts: (string | null | undefined)[] = [
+    state.theme.smallFont,
+    state.scene.meterLabel?.font,
+  ];
+  for (const mark of state.scene.marks) if (mark.kind === "text") fonts.push(mark.font);
+  // A font shorthand lists families by comma, the first one after its size.
+  const families = fonts.flatMap((font) =>
+    (font?.split(",") ?? []).map((entry) => familyName(entry.replace(FONT_SIZE_PREFIX, ""))),
+  );
+  return faces.some((face) => families.includes(familyName(face.family)));
+}
+
+/** Everything in a font shorthand up to and including its size. */
+const FONT_SIZE_PREFIX = /^.*(?:\d(?:px|r?em|pt|%|v[wh])|\))(?:\s*\/\s*[\w.%]+)?\s+/i;
+
+function familyName(value: string): string {
+  return value.replace(/["']/g, "").trim().toLowerCase();
+}
+
 /** Reads the theme and reports whether anything the canvases paint with changed. */
 function refreshTheme<Row>(state: ControllerState<Row>): boolean {
   const theme = resolvePlotTheme(state.host);
   // Paints such as `currentColor` and `light-dark()` follow the canvas's own style.
   const style = typeof getComputedStyle === "function" && getComputedStyle(state.marksCanvas);
+  // System colors and `light-dark()` also change with these, without the text changing.
+  const media = typeof matchMedia === "function" && PAINT_MEDIA.map((q) => matchMedia(q).matches);
   const key = JSON.stringify([
     theme,
     style && [style.color, style.colorScheme, style.fontSize, style.direction],
+    media,
   ]);
   const changed = key !== state.themeKey;
   state.theme = theme;

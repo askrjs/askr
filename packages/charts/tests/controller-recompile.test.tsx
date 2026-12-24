@@ -182,4 +182,49 @@ describe("work done by a mounted plot", () => {
 
     expect(paint).toHaveBeenCalled();
   });
+
+  describe("web fonts that load after mounting", () => {
+    let fonts: EventTarget & { faces: { family: string; status: string }[] };
+    const load = (event: "loading" | "loadingdone", ...families: string[]) => {
+      fonts.faces.push(...families.map((family) => ({ family, status: "loaded" })));
+      fonts.dispatchEvent(new Event(event));
+    };
+
+    beforeEach(() => {
+      fonts = Object.assign(new EventTarget(), {
+        faces: [] as { family: string; status: string }[],
+        status: "loaded",
+        ready: Promise.resolve(),
+        forEach(visit: (face: { family: string; status: string }) => void) {
+          this.faces.forEach(visit);
+        },
+      });
+      Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document, "fonts");
+    });
+
+    // WebKit announces only that a load has started.
+    it.each(["loading", "loadingdone"] as const)(
+      "compiles and repaints for the chart's font only on %s",
+      async (event) => {
+        document.body.style.setProperty("--ak-chart-font-family", '"Brand Sans", serif');
+        mount();
+
+        expect(await compilesFor(() => load(event, "Other", "Sans"))).toBe(0);
+        paint.mockClear();
+        expect(await compilesFor(() => load(event, '"Brand Sans"'))).toBe(1);
+        expect(paint).toHaveBeenCalled();
+      },
+    );
+
+    it("stops listening when the plot unmounts", async () => {
+      mount();
+      await settle();
+      cleanupApp(container);
+
+      expect(await compilesFor(() => load("loadingdone", "system-ui"))).toBe(0);
+    });
+  });
 });
