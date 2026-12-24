@@ -28,6 +28,9 @@ import {
   type OwnedModels,
 } from './owned-models';
 
+/** The steps whose failures are retried on later renders. */
+type Step = 'load' | 'beforeMount' | 'path' | 'create';
+
 type MonacoController = {
   host: HTMLDivElement | null;
   editor: MonacoEditorInstance | null;
@@ -42,7 +45,12 @@ type MonacoController = {
   applyGeneration: number;
   loadGeneration: number;
   loadingPromise: Promise<void> | null;
-  loadingLoader: MonacoLoader;
+  /** `beforeMount` calls that no editor has been created after yet. */
+  beforeMounts: WeakMap<MonacoNamespace, Promise<void>>;
+  /** The error last given to `onError` for each step that has not worked since. */
+  reported: Map<Step, string>;
+  /** The `path`, `model` and `monaco` props those errors belong to. */
+  reportedFor: unknown[];
   fallbackLoader: NonNullable<MonacoLoader>;
   monacoSource: 'provided' | 'loaded' | null;
   lastHostRef: Ref<HTMLDivElement>;
@@ -86,7 +94,9 @@ function createController(
     applyGeneration: 0,
     loadGeneration: 0,
     loadingPromise: null,
-    loadingLoader: undefined,
+    beforeMounts: new WeakMap(),
+    reported: new Map(),
+    reportedFor: [],
     fallbackLoader,
     monacoSource: null,
     lastHostRef: undefined,
@@ -266,15 +276,23 @@ function notifyError(handler: MonacoErrorHandler, error: unknown) {
   });
 }
 
-async function runBeforeMount(
-  beforeMount: MonacoBeforeMount,
+/** Renders that happen while `beforeMount` is pending wait for the same call. */
+function runBeforeMount(
+  controller: MonacoController,
   monaco: MonacoNamespace
-) {
-  if (!beforeMount) {
-    return;
-  }
+): Promise<void> | undefined {
+  const beforeMount: MonacoBeforeMount = controller.currentProps.beforeMount;
+  if (!beforeMount) return;
 
-  await beforeMount(monaco);
+  let pending = controller.beforeMounts.get(monaco);
+  if (!pending) {
+    pending = (async () => {
+      await beforeMount(monaco);
+    })();
+    controller.beforeMounts.set(monaco, pending);
+    pending.catch(() => controller.beforeMounts.delete(monaco));
+  }
+  return pending;
 }
 
 function runMountHandler(
@@ -356,12 +374,20 @@ function restoreShownViewState(
 async function ensureEditor(
   controller: MonacoController,
   monaco: MonacoNamespace,
-  generation: number
+  generation: number,
+  /** Set to the step in progress, so that a failure can be told apart. */
+  progress: { step?: Step }
 ) {
+  const worked = () => {
+    controller.reported.delete(progress.step!);
+    progress.step = undefined;
+  };
+
   const shouldRecreate = needsEditorRecreate(controller);
 
   if (!shouldRecreate && controller.editor !== null) {
     let model: MonacoTextModel | null;
+    progress.step = 'path';
     try {
       model = resolveModel(controller, monaco).model;
     } catch (error) {
@@ -369,6 +395,7 @@ async function ensureEditor(
       controller.editor.setModel(null);
       throw error;
     }
+    worked();
 
     if (controller.editor.getModel() !== model) {
       controller.editor.setModel(model);
@@ -380,13 +407,21 @@ async function ensureEditor(
 
   disposeEditor(controller, false, true);
 
-  await runBeforeMount(controller.currentProps.beforeMount, monaco);
+  progress.step = 'beforeMount';
+  await runBeforeMount(controller, monaco);
 
   if (!isApplyCurrent(controller, monaco, generation)) {
     return;
   }
 
+  // The next editor gets its own `beforeMount` call.
+  controller.beforeMounts.delete(monaco);
+  worked();
+
+  progress.step = 'path';
   const { model, created } = resolveModel(controller, monaco);
+  worked();
+  progress.step = 'create';
 
   if (controller.currentProps.theme) {
     monaco.editor.setTheme(controller.currentProps.theme);
@@ -405,6 +440,7 @@ async function ensureEditor(
     throw error;
   }
 
+  worked();
   controller.editor = nextEditor;
   controller.lastOverrideServices = controller.currentProps.overrideServices;
   controller.lastOverflowWidgetsDomNode =
@@ -443,18 +479,50 @@ function applyEditorUpdates(
   }
 }
 
+function describeError(error: unknown) {
+  return error instanceof Error
+    ? `${error.name}: ${error.message}`
+    : String(error);
+}
+
+/**
+ * Report a failed step. A later render tries it again, so the same error is not
+ * given to `onError` twice: one that stores it in state would render without end.
+ */
+function reportFailure(
+  controller: MonacoController,
+  step: Step,
+  error: unknown
+) {
+  const description = describeError(error);
+  if (controller.reported.get(step) === description) return;
+  controller.reported.set(step, description);
+  notifyError(controller.currentProps.onError, error);
+}
+
+/** Errors are reported anew for another `path`, `model` or `monaco`. */
+function forgetReportsForOtherProps(controller: MonacoController) {
+  const { path, model, monaco } = controller.currentProps;
+  const next = [path?.toString(), model, monaco];
+  if (next.some((value, index) => value !== controller.reportedFor[index])) {
+    controller.reported.clear();
+    controller.reportedFor = next;
+  }
+}
+
 function startLoadingMonaco(
   controller: MonacoController,
   loader: MonacoLoader
 ) {
   const load = loader ?? controller.fallbackLoader;
 
-  if (controller.loadingPromise && controller.loadingLoader === load) {
+  // The first loader is kept until it settles, also when another one is passed:
+  // an inline `loadMonaco` is a new function on every render.
+  if (controller.loadingPromise) {
     return;
   }
 
   const generation = ++controller.loadGeneration;
-  controller.loadingLoader = load;
   controller.loadingPromise = Promise.resolve()
     .then(load)
     .then(
@@ -468,6 +536,7 @@ function startLoadingMonaco(
         }
 
         controller.loadingPromise = null;
+        controller.reported.delete('load');
         controller.monaco = monaco;
         controller.monacoSource = 'loaded';
         syncMonacoRef(controller);
@@ -476,7 +545,7 @@ function startLoadingMonaco(
       (error) => {
         if (!controller.disposed && controller.loadGeneration === generation) {
           controller.loadingPromise = null;
-          notifyError(controller.currentProps.onError, error);
+          reportFailure(controller, 'load', error);
         }
       }
     );
@@ -490,6 +559,7 @@ async function applyController(controller: MonacoController) {
   const generation = ++controller.applyGeneration;
 
   syncHostRef(controller);
+  forgetReportsForOtherProps(controller);
 
   if (controller.currentProps.monaco) {
     if (
@@ -518,8 +588,10 @@ async function applyController(controller: MonacoController) {
     return;
   }
 
+  const progress: { step?: Step } = {};
+
   try {
-    await ensureEditor(controller, monaco, generation);
+    await ensureEditor(controller, monaco, generation, progress);
 
     if (!isApplyCurrent(controller, monaco, generation)) {
       return;
@@ -527,7 +599,13 @@ async function applyController(controller: MonacoController) {
 
     applyEditorUpdates(controller, monaco);
   } catch (error) {
-    if (isApplyCurrent(controller, monaco, generation)) {
+    if (!isApplyCurrent(controller, monaco, generation)) {
+      return;
+    }
+
+    if (progress.step) {
+      reportFailure(controller, progress.step, error);
+    } else {
       notifyError(controller.currentProps.onError, error);
     }
   }
