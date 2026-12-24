@@ -91,7 +91,10 @@ percentage, and `--ak-scroll-area-position`, the scroll position from `0` to
 Virtualized lists and tables, sliders, progress indicators and scroll areas
 also work inside a shadow root. Under a Content Security Policy, provide the
 nonce with `CspNonceScope` as usual. One that is
-moved into a shadow root after mounting is styled at its next render.
+moved into a shadow root after mounting is styled when that component itself
+next renders, as after a change of its value. A parent's render does not count,
+so a progress indicator whose value never changes stays unstyled: render it
+inside the shadow root instead of moving it there.
 
 ## Overlay positioning and sizing
 
