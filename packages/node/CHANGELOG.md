@@ -11,7 +11,10 @@
 ### Fixed
 
 - Serve no dotfiles from the static asset root. Files and directories whose name starts with a
-  dot now answer 404, apart from `.well-known`. Rename a file that a page needs.
+  dot now answer 404, apart from `.well-known`. Rename a file that a page needs. Links inside the
+  root are still followed.
+- Answer 404 on a file system that ignores case when the requested path differs from the file only
+  by case. Such a path passed an `assets.exclude` that named the directory.
 - Give `assets.exclude` the resolved path of the requested file, so that one predicate covers every
   way of writing the path. A file path ending in `/` is no longer served.
 - Answer a request that offers another protocol, such as `Upgrade: h2c`, as an ordinary HTTP

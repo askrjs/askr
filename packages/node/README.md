@@ -161,7 +161,10 @@ served, and resolved files must remain inside the configured root. Use `assets.e
 bypass static interception for dotted application routes; the predicate receives the decoded URL
 pathname with `.`, `..` and repeated slashes resolved, such as `/files/report.json`. Dotfiles and
 files in dot directories, at any depth, are treated as missing, apart from those under
-`/.well-known/`. A link inside the root cannot publish one either. Fingerprinted files under
+`/.well-known/`. The rule reads the requested path: a link you put in the root may lead into a dot
+directory, as pnpm's `node_modules` links do, but not out of the root. A path that differs from the
+file on disk only by case is missing too, so `/FILES/report.json` does not pass an `exclude` for
+`/files/`; a path through a link is not checked for case. Fingerprinted files under
 `/assets/` receive immutable caching; other files receive `no-cache`.
 Files carry a weak `ETag` and `Last-Modified`, so a request with a matching `If-None-Match` or
 `If-Modified-Since` is answered 304. A file changed within the current second has no

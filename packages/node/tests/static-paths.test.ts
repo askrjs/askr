@@ -115,12 +115,32 @@ describe("static file paths", () => {
   });
 
   it.runIf(process.platform !== "win32")(
-    "should serve no dotfile that a link points to",
+    "should serve a linked package whose files live in a dot directory",
     async () => {
-      await symlink(join(root, ".env.local"), join(root, "linked.txt"));
-      await symlink(join(root, ".git"), join(root, "repository"));
-      expect(await get("/linked.txt")).toEqual(missing);
-      expect(await get("/repository/config.json")).toEqual(missing);
+      // pnpm links node_modules/<name> into node_modules/.pnpm.
+      await file("node_modules/.pnpm/p@1.0.0/node_modules/p/i.js");
+      await symlink(".pnpm/p@1.0.0/node_modules/p", join(root, "node_modules/p"));
+      expect(await get("/node_modules/p/i.js")).toEqual({
+        status: 200,
+        body: "node_modules/.pnpm/p@1.0.0/node_modules/p/i.js",
+      });
+      expect(await get("/node_modules/.pnpm/p@1.0.0/node_modules/p/i.js")).toEqual(missing);
+    },
+  );
+
+  it("should not find a file under another case", async () => {
+    for (const path of ["/FILES/x.txt", "/Files/x.txt", "/files%2F..%2FPAGE.txt"])
+      expect(await get(path), path).toEqual(missing);
+  });
+
+  it.runIf(process.platform === "linux")(
+    "should serve a link whose name differs only by case from its target",
+    async () => {
+      await file("case/logo.txt");
+      await symlink("logo.txt", join(root, "case/Logo.txt"));
+      await symlink("case", join(root, "Case"));
+      for (const path of ["/case/Logo.txt", "/Case/logo.txt"])
+        expect(await get(path), path).toEqual({ status: 200, body: "case/logo.txt" });
     },
   );
 

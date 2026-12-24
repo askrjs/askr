@@ -1,6 +1,6 @@
 import { addAbortListener } from "node:events";
 import { createReadStream } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { extname, relative, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
@@ -56,6 +56,23 @@ function isWithinRoot(root: string, candidate: string): boolean {
 /** Dotfiles and dot directories are private; `.well-known` is published by convention. */
 function isHidden(segment: string): boolean {
   return segment.startsWith(".") && segment !== ".well-known";
+}
+
+/**
+ * Whether a file system that ignores case found a file under another spelling, which `exclude`
+ * would not recognize. A link may differ from its target by case alone, so a linked path is kept.
+ */
+async function foundByIgnoringCase(
+  root: string,
+  segments: readonly string[],
+  resolved: string,
+): Promise<boolean> {
+  const requested = segments.join(sep);
+  const actual = relative(root, resolved);
+  if (actual === requested || actual.toLowerCase() !== requested.toLowerCase()) return false;
+  for (let length = 1; length <= segments.length; length++)
+    if ((await lstat(resolve(root, ...segments.slice(0, length)))).isSymbolicLink()) return false;
+  return true;
 }
 
 /**
@@ -188,13 +205,9 @@ export async function serve(
             realpath(unresolvedCandidate),
             stat(unresolvedCandidate),
           ]);
-          // A link may not lead to a dotfile either. Names starting with `..` stay readable:
-          // Kubernetes publishes mounted files as links into such directories.
           if (
             isWithinRoot(root, resolvedCandidate) &&
-            !relative(root, resolvedCandidate)
-              .split(sep)
-              .some((segment) => isHidden(segment) && !segment.startsWith(".."))
+            !(await foundByIgnoringCase(root, segments, resolvedCandidate))
           ) {
             candidate = resolvedCandidate;
             file = candidateFile;
