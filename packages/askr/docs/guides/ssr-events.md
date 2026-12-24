@@ -67,7 +67,9 @@ focus at once; the click itself is held and replayed. This also means that a
 `pointerdown` handler cannot keep focus where it is, by calling
 `preventDefault()`, for a press made during hydration. Presses on the text of a
 `<label>` are the exception: they are canceled, so that the replayed click still
-reaches its control, and a text or date control is focused at once. A native drag
+reaches its control, and a text control, textarea or date control is focused at
+once. A press on a link, button or other interactive content inside a label is
+its own. A native drag
 replays `pointercancel` after `pointerdown`.
 
 Enter and Space that would activate or submit are canceled while queued. After

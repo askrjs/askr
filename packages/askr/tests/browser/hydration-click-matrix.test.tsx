@@ -21,7 +21,10 @@ function handlers(log: Log, name: string) {
   };
 }
 
-/** Each control, and the element the user clicks. */
+/**
+ * Each control, and the element the user clicks. The expectation is the same
+ * click in a hydrated askr page, not in plain DOM.
+ */
 const CASES: Array<[string, string, (log: Log) => JSXElement]> = [
   [
     'a label with for',
@@ -73,6 +76,58 @@ const CASES: Array<[string, string, (log: Log) => JSXElement]> = [
         <input id="control" type="radio" {...handlers(log, 'control')} />
         <label htmlFor="control">Pick</label>
       </div>
+    ),
+  ],
+  [
+    'a label around a textarea',
+    'span',
+    (log) => (
+      <label>
+        <span>Note</span>
+        <textarea id="control" {...handlers(log, 'control')} />
+      </label>
+    ),
+  ],
+  [
+    'a label for a textarea',
+    'label',
+    (log) => (
+      <div>
+        <textarea id="control" {...handlers(log, 'control')} />
+        <label htmlFor="control">Note</label>
+      </div>
+    ),
+  ],
+  [
+    'a label around a contenteditable element',
+    'span',
+    (log) => (
+      <label>
+        <span>Note</span>
+        <div id="control" contentEditable="true" {...handlers(log, 'control')}>
+          text
+        </div>
+      </label>
+    ),
+  ],
+  [
+    "a link inside a text field's label",
+    'a',
+    (log) => (
+      <label>
+        <input id="control" {...handlers(log, 'control')} />
+        <a href="#here">help</a>
+      </label>
+    ),
+  ],
+  [
+    "a button inside a text field's label",
+    'button',
+    (log) => (
+      <label>
+        <input id="control" {...handlers(log, 'control')} />
+        <button type="button">help</button>
+      </label>
     ),
   ],
   [
@@ -213,36 +268,66 @@ test('should replay a press the browser took over for a drag as canceled', async
   expect(log).toEqual(['down', 'cancel']);
 });
 
-test('should keep typing that follows a click on a label while hydrating', async () => {
-  const Page = () => (
-    <label>
-      <span>Name</span>
-      <input id="control" />
-    </label>
-  );
-  const { container: root, cleanup } = createTestContainer();
-  cleanups.push(cleanup);
-  window.history.replaceState({}, '', '/');
-  root.innerHTML = renderToStringSync(Page);
-  let release: (() => void) | undefined;
-  vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => {
-    release = () => callback({ didTimeout: false, timeRemaining: () => 50 });
-    return 1;
-  });
-  vi.stubGlobal('cancelIdleCallback', () => {});
-  const hydration = hydrateSPA({
-    root,
-    registry: routeRegistryFromTable([{ path: '/', handler: Page }]),
-    hydrate: { deferUntilIdle: true },
-  });
-  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
-  await click(root, 'span');
-  await userEvent.keyboard('hi');
-  release!();
-  await hydration;
+test.each([
+  [
+    'around a text field',
+    'span',
+    () => (
+      <label>
+        <span>Name</span>
+        <input />
+      </label>
+    ),
+  ],
+  [
+    'around a textarea',
+    'span',
+    () => (
+      <label>
+        <span>Note</span>
+        <textarea />
+      </label>
+    ),
+  ],
+  [
+    'for a textarea',
+    'label',
+    () => (
+      <div>
+        <label htmlFor="note">Note</label>
+        <textarea id="note" />
+      </div>
+    ),
+  ],
+])(
+  'should keep typing that follows a click on a label %s',
+  async (_, clicked, Page) => {
+    const { container: root, cleanup } = createTestContainer();
+    cleanups.push(cleanup);
+    window.history.replaceState({}, '', '/');
+    root.innerHTML = renderToStringSync(Page);
+    let release: (() => void) | undefined;
+    vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => {
+      release = () => callback({ didTimeout: false, timeRemaining: () => 50 });
+      return 1;
+    });
+    vi.stubGlobal('cancelIdleCallback', () => {});
+    const hydration = hydrateSPA({
+      root,
+      registry: routeRegistryFromTable([{ path: '/', handler: Page }]),
+      hydrate: { deferUntilIdle: true },
+    });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await click(root, clicked);
+    await userEvent.keyboard('hi');
+    release!();
+    await hydration;
 
-  expect(root.querySelector('input')!.value).toBe('hi');
-});
+    expect(root.querySelector<HTMLInputElement>('input, textarea')!.value).toBe(
+      'hi'
+    );
+  }
+);
 
 // Date and time fields do not block implicit submission; `number` does.
 test.each([

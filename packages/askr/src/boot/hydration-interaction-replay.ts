@@ -285,13 +285,20 @@ function createKeyDefaults(root: Element) {
   };
 }
 
+const INTERACTIVE_CONTENT =
+  'a[href], button, input, select, textarea, summary, [tabindex]';
+
 /**
  * The control a press on a label stands for. Firefox does not forward a
  * replayed click to it once the browser has seen the press itself.
  */
 function labeledControl(target: EventTarget): HTMLElement | null {
-  const control = (target as Element).closest?.('label')?.control;
-  return control && !control.contains(target as Node) ? control : null;
+  const label = (target as Element).closest?.('label');
+  const control = label?.control;
+  if (!control || control.contains(target as Node)) return null;
+  // A press on something interactive inside the label is that thing's own.
+  const own = (target as Element).closest(INTERACTIVE_CONTENT);
+  return own && label.contains(own) ? null : control;
 }
 
 /** Submit for real: a copy of the event would not send the form. */
@@ -465,7 +472,12 @@ export function beginHydrationInteractionReplay(
     const isPress = event.type === 'pointerdown' || event.type === 'pointerup';
     const labeled = isPress ? labeledControl(target) : null;
     // Typing may follow at once; the click itself is not heard until replay.
-    if (labeled && isTypedInput(labeled)) labeled.focus();
+    if (
+      labeled &&
+      (isTypedInput(labeled) || labeled instanceof HTMLTextAreaElement)
+    ) {
+      labeled.focus();
+    }
     // An activated boundary submits the original event itself.
     const keeps =
       keepsNativeDefault(event, target) ||
