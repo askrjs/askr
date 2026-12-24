@@ -104,6 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keyboard navigation reaches items outside the mounted window of a
   `VirtualList` with `getRowHeight`.
 - A controlled `Dropdown` that refuses to open on `ArrowUp` no longer focuses its last item when it is later opened another way. An `onOpenChange` that opens it later, after an `await` or a timer, now focuses the first item.
+- Show one `Tooltip` at a time. One opened by focus stayed open beside one opened by the pointer. Opening a tooltip now closes the others and calls `onOpenChange(false)` on controlled ones; `Tooltip` content may still hold another tooltip.
 
 ## [0.8.0] - 2026-12-23
 

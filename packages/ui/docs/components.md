@@ -165,6 +165,10 @@ defaults run only when neither an ancestor nor the caller canceled the event;
 activation remains exactly once in either path.
 Menu-item links preserve native Enter navigation, while Space maps to one click.
 
+One `Tooltip` shows at a time. When focus or the pointer asks for one, any
+other open tooltip closes, and a controlled one gets `onOpenChange(false)`. A
+closed tooltip does not come back until it is focused or hovered again.
+
 HoverCard is a non-modal interactive preview. Pointer opening does not move
 focus. Tab can enter its content from the trigger, Escape restores the trigger,
 and leaving its final control continues after the trigger.

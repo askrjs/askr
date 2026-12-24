@@ -1,6 +1,6 @@
 import { controllableState } from '@askrjs/askr/foundations/state';
 import { cspNonce, getSignal, state } from '@askrjs/askr';
-import { task } from '@askrjs/askr/resources';
+import { task, watch } from '@askrjs/askr/resources';
 import { resolveCompoundId, resolvePartId } from '../_internal/id';
 import {
   captureOverlayNonce,
@@ -26,6 +26,16 @@ import {
   ssrAttributeRootProps,
   type SsrIdRegistration,
 } from '../_internal/ssr-id-association';
+
+type OpenTooltip = {
+  open: boolean;
+  dismiss: () => void;
+  /** Whether its content holds the node. */
+  holds: (node: Node) => boolean;
+};
+
+// Focus and the pointer can each ask for one, and only one is shown.
+const openTooltips = new Set<OpenTooltip>();
 
 function scheduleTooltipPortalSync(callback: () => void) {
   queueMicrotask(callback);
@@ -148,11 +158,42 @@ export function Tooltip(props: TooltipProps) {
     releaseFocusAdoption();
   });
 
+  // One object for the life of the tooltip, holding the latest render's values.
+  const self = state<OpenTooltip>({
+    open: false,
+    dismiss: () => {},
+    holds: () => false,
+  })();
+  self.open = openState();
+  self.holds = (node) => overlayNodes.content?.contains(node) === true;
+  watch(
+    () => self.open,
+    (isOpen) => {
+      if (isOpen) openTooltips.add(self);
+      else openTooltips.delete(self);
+    }
+  );
+  task(() => () => {
+    openTooltips.delete(self);
+  });
+
+  const dismissOthers = () => {
+    // A controlled owner may have refused to open this one.
+    if (!self.open) return;
+    for (const other of openTooltips) {
+      const trigger = overlayNodes.trigger;
+      if (other !== self && !(trigger && other.holds(trigger))) {
+        other.dismiss();
+      }
+    }
+  };
+
   const updateOpen = (nextOpen: boolean) => {
     cancelClose();
     if (!nextOpen && focusEntry.adoptTrigger) {
       return;
     }
+    if (nextOpen) queueMicrotask(dismissOthers);
     if (openState() === nextOpen) {
       return;
     }
@@ -166,6 +207,12 @@ export function Tooltip(props: TooltipProps) {
         syncOverlayPosition(overlayIdentity, tooltipId, contentPosition);
       }
     });
+  };
+
+  self.dismiss = () => {
+    // Another tooltip takes over, even while focus is still arriving here.
+    focusEntry.adoptTrigger = false;
+    updateOpen(false);
   };
 
   // Long enough for the pointer to cross the gap onto the content.

@@ -1,0 +1,144 @@
+import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { state } from '@askrjs/askr';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '../../../../src/components/tooltip';
+import { flushUpdates, mount, unmount } from '../../test-utils';
+
+let container: HTMLElement | undefined;
+
+afterEach(() => {
+  unmount(container);
+  container = undefined;
+});
+
+async function settle() {
+  for (let index = 0; index < 10; index += 1) await flushUpdates();
+}
+
+const trigger = (name: string) =>
+  document.querySelector<HTMLElement>(`#${name}`)!;
+const openNames = () =>
+  [...document.querySelectorAll('[data-slot="tooltip-trigger"]')]
+    .filter((node) => node.getAttribute('data-state') === 'open')
+    .map((node) => node.id);
+
+async function focus(name: string) {
+  trigger(name).focus();
+  await settle();
+}
+
+async function hover(name: string) {
+  trigger(name).dispatchEvent(new Event('pointerenter'));
+  await settle();
+}
+
+function Tip(props: { name: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger id={props.name}>{props.name}</TooltipTrigger>
+      <TooltipContent>About {props.name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+describe('one open Tooltip', () => {
+  it('should close the focused tooltip when the pointer opens another', async () => {
+    container = mount(
+      <>
+        <Tip name="one" />
+        <Tip name="two" />
+      </>
+    );
+    await settle();
+    await focus('one');
+    expect(openNames()).toEqual(['one']);
+
+    await hover('two');
+
+    expect(openNames()).toEqual(['two']);
+  });
+
+  it('should close the hovered tooltip when focus opens another', async () => {
+    container = mount(
+      <>
+        <Tip name="one" />
+        <Tip name="two" />
+      </>
+    );
+    await settle();
+    await hover('one');
+
+    await focus('two');
+
+    expect(openNames()).toEqual(['two']);
+  });
+
+  it('should ask the owner of a controlled tooltip to close it', async () => {
+    const asked: boolean[] = [];
+    const Controlled = () => {
+      const open = state(true);
+      return (
+        <Tooltip
+          open={open()}
+          onOpenChange={(next) => {
+            asked.push(next);
+            open.set(next);
+          }}
+        >
+          <TooltipTrigger id="held">held</TooltipTrigger>
+          <TooltipContent>About held</TooltipContent>
+        </Tooltip>
+      );
+    };
+    container = mount(
+      <>
+        <Controlled />
+        <Tip name="two" />
+      </>
+    );
+    await settle();
+
+    await hover('two');
+
+    expect(asked).toEqual([false]);
+    expect(openNames()).toEqual(['two']);
+  });
+
+  it('should keep the open tooltip when a controlled one refuses to open', async () => {
+    container = mount(
+      <>
+        <Tip name="one" />
+        <Tooltip open={false}>
+          <TooltipTrigger id="never">never</TooltipTrigger>
+          <TooltipContent>About never</TooltipContent>
+        </Tooltip>
+      </>
+    );
+    await settle();
+    await hover('one');
+
+    await hover('never');
+
+    expect(openNames()).toEqual(['one']);
+  });
+
+  it('should keep a tooltip open for a tooltip inside its content', async () => {
+    container = mount(
+      <Tooltip>
+        <TooltipTrigger id="outer">outer</TooltipTrigger>
+        <TooltipContent>
+          <Tip name="inner" />
+        </TooltipContent>
+      </Tooltip>
+    );
+    await settle();
+    await hover('outer');
+
+    await hover('inner');
+
+    expect(openNames().sort()).toEqual(['inner', 'outer']);
+  });
+});
