@@ -112,6 +112,22 @@ const documents: [string, number, (size: number) => Json][] = [
     },
   ],
   [
+    "a oneOf of members that differ only deep inside",
+    200,
+    (size) => {
+      const members = [];
+      for (let i = 0; i < size; i++) {
+        let member: Json = object({ kind: { type: "string", enum: [`k${i}`] } });
+        for (let depth = 0; depth < 5; depth++) member = object({ data: member });
+        members.push({
+          ...member,
+          properties: { ...member.properties, at: { type: "string", format: "custom" } },
+        });
+      }
+      return spec({ X: { oneOf: members } });
+    },
+  ],
+  [
     "objects nested inline that mix properties and maps",
     9,
     (size) => {

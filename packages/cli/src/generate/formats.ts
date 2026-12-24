@@ -308,7 +308,25 @@ function schemaComparison(schemas: Json) {
     for (const key of assumed) known.set(key, true);
     return true;
   }
-  return { equal, outline };
+  // A number for each distinct schema as a whole, built from those inside it, for schemas
+  // that reach no cycle. `null` for one that does, or is being read.
+  const wholes = new Map<Json, number | null>();
+  const whole = (schema: Json): number | null => {
+    const { target } = follow(schema);
+    if (wholes.has(target)) return wholes.get(target)!;
+    wholes.set(target, null);
+    const parts = inner(target).map((child) => (isObject(child) ? whole(child) : child));
+    if (parts.includes(null)) return null;
+    const text = JSON.stringify([shape(target), "whole", parts]);
+    if (!numbers.has(text)) numbers.set(text, numbers.size);
+    wholes.set(target, numbers.get(text)!);
+    return numbers.get(text)!;
+  };
+  // Equal schemas reach a cycle or neither does, so both get the same kind of key. A recursive
+  // one is compared with those that look alike down to some depth.
+  const groupKey = (schema: unknown): unknown =>
+    isObject(schema) ? (whole(schema) ?? `outline ${outline(schema, 3)}`) : schema;
+  return { equal, groupKey };
 }
 
 /**
@@ -318,7 +336,7 @@ function schemaComparison(schemas: Json) {
 export function relaxUncheckedOneOf(document: Json): Json {
   const schemas: Json = document.components?.schemas ?? {};
   const reaches = uncheckedReach(schemas);
-  const { equal, outline } = schemaComparison(schemas);
+  const { equal, groupKey } = schemaComparison(schemas);
   const relax: Visit = (schema, at) => {
     if (!isObject(schema)) return schema;
     const result = mapChildren(schema, at, relax);
@@ -326,8 +344,7 @@ export function relaxUncheckedOneOf(document: Json): Json {
     const alike: number[][] = [];
     const outlined = new Map<unknown, number[][]>();
     schema.oneOf.forEach((branch, index) => {
-      // Deep enough to see the values that tell members of a union apart.
-      const key = outline(branch, 3);
+      const key = groupKey(branch);
       if (!outlined.has(key)) outlined.set(key, []);
       const candidates = outlined.get(key)!;
       const group = candidates.find(([first]) => equal(schema.oneOf[first!], branch, false));

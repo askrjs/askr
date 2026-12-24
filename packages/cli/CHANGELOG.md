@@ -55,7 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory, or pass `--incremental`.
 - `askr generate` no longer slows down quadratically with the number of members
   of a `oneOf` that uses a format it does not check. 4,000 members took over half
-  a minute. The output is unchanged.
+  a minute. Recursive members that differ only deep inside are still compared one
+  by one. The output is unchanged.
 
 ## [0.8.0] - 2026-12-23
 
