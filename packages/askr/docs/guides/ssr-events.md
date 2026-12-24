@@ -300,8 +300,7 @@ skipped for a page hydrated at a different query or hash than it was rendered
 for. Portal content is included in the client-output check. A streamed response
 puts portal content where its `Resolve` is, so for such a page the server HTML
 is compared with a server render streamed alike, and the client output with a
-whole one. Selective hydration
-skips that check while deferred regions remain.
+whole one. Selective hydration skips that check while deferred regions remain.
 
 The error names the first differing node by its DOM path below the root and
 what differed:

@@ -30,6 +30,10 @@ describe('nested portals after server rendering', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  /** The markup without the comment the server left at the end of the root. */
+  const shown = (container: Element) =>
+    container.innerHTML.replace('<!--askr-nested-portals-->', '');
+
   async function hydrate(depth: number, boundary: boolean) {
     const portals = Array.from({ length: depth }, () =>
       definePortal<JSXElement>()
@@ -65,10 +69,13 @@ describe('nested portals after server rendering', () => {
     );
     const { container, cleanup } = createTestContainer();
     container.innerHTML = renderToStringSync(App);
-    // Each host's content stands in a range of its own.
+    // Each host's content stands in a range of its own, and a comment tells
+    // hydration that content wrote some of it.
     expect(
       container.innerHTML.replace(/<!--askr-range-(start|end)-->/g, '')
-    ).toBe('<main><b>0</b></main>');
+    ).toBe(
+      `<main><b>0</b></main>${depth > 1 ? '<!--askr-nested-portals-->' : ''}`
+    );
     const content = container.querySelector('b');
     await hydrateSPA({
       root: container,
@@ -85,10 +92,10 @@ describe('nested portals after server rendering', () => {
       const app = await hydrate(depth, false);
       app.set(1);
       expect(() => flushScheduler()).toThrow('boom');
-      expect(app.container.innerHTML).toBe('<main><b>0</b></main>');
+      expect(shown(app.container)).toBe('<main><b>0</b></main>');
       app.set(2);
       flushScheduler();
-      expect(app.container.innerHTML).toBe('<main><b>2</b></main>');
+      expect(shown(app.container)).toBe('<main><b>2</b></main>');
       app.cleanup();
     }
   );
@@ -99,7 +106,7 @@ describe('nested portals after server rendering', () => {
       const app = await hydrate(depth, true);
       app.set(1);
       flushScheduler();
-      expect(app.container.innerHTML).toBe('<main><em>failed</em></main>');
+      expect(shown(app.container)).toBe('<main><em>failed</em></main>');
       app.cleanup();
     }
   );

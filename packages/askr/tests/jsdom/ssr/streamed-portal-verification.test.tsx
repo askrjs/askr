@@ -185,6 +185,48 @@ const SAME: Record<string, Page> = {
       ))}
     </main>
   ),
+  'two hosts of a portal': (late) => (
+    <main>
+      <DefaultPortal />
+      <DefaultPortal />
+      {late(0, toPortal)}
+    </main>
+  ),
+  'two definePortal() hosts': (late) => (
+    <main>
+      <Modal />
+      {late(0, () => (
+        <Modal.render>{b}</Modal.render>
+      ))}
+      <Modal />
+    </main>
+  ),
+  'content that writes to a portal': (late) => (
+    <main>
+      {late(0, () => (
+        <i>t</i>
+      ))}
+      <Portal>
+        <div>
+          menu
+          <Portal>{b}</Portal>
+        </div>
+      </Portal>
+    </main>
+  ),
+  'streamed content that writes to a portal': (late) => (
+    <main>
+      <DefaultPortal />
+      {late(0, () => (
+        <Portal>
+          <div>
+            menu
+            <Portal>{b}</Portal>
+          </div>
+        </Portal>
+      ))}
+    </main>
+  ),
   'a Resolve inside portal content': (late) => (
     <main>
       <Modal />

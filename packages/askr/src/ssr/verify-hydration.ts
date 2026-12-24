@@ -16,6 +16,7 @@ import {
   withHydrationVerificationRender,
   withStreamedPlaces,
 } from '../common/render-context';
+import { rendersNestedPortals } from '../common/portal';
 import { getRouteRenderContext } from '../router/resolution';
 import { currentAuth } from '../router/auth';
 import { readHydratedLayoutData } from '../router/route-hydration';
@@ -350,10 +351,14 @@ interface HydrationCheck {
   };
 }
 
-/** The page as a fresh server render writes it, streamed at `places`. */
+/**
+ * The page as a fresh server render writes it, streamed at `places`. With
+ * `fillsOnce`, it leaves out what portal content writes to a filled host.
+ */
 function renderExpected(
   opts: HydrationCheck,
-  places = new Set<string>()
+  places = new Set<string>(),
+  fillsOnce = false
 ): string {
   const { url, registry, resolved, options } = opts;
   const verificationUrl =
@@ -361,25 +366,27 @@ function renderExpected(
     new URL(url, 'http://localhost').pathname;
   const authContext =
     getRouteRenderContext(resolved as RouteRenderResult)?.auth ?? currentAuth();
-  return withHydrationVerificationRender(() =>
-    withStreamedPlaces(places, () =>
-      renderResolvedForHydrationSync(
-        {
-          url: verificationUrl,
-          registry,
-          handler: resolved.handler,
-          params: resolved.params,
-          options: {
-            ...options,
-            layoutData: readHydratedLayoutData(
-              (resolved as RouteRenderResult).record,
-              options?.envelope?.framework
-            ),
+  return withHydrationVerificationRender(
+    () =>
+      withStreamedPlaces(places, () =>
+        renderResolvedForHydrationSync(
+          {
+            url: verificationUrl,
+            registry,
+            handler: resolved.handler,
+            params: resolved.params,
+            options: {
+              ...options,
+              layoutData: readHydratedLayoutData(
+                (resolved as RouteRenderResult).record,
+                options?.envelope?.framework
+              ),
+            },
           },
-        },
-        authContext
-      )
-    )
+          authContext
+        )
+      ),
+    fillsOnce
   );
 }
 
@@ -387,9 +394,13 @@ export function checkHydrationSyncForUrl(
   opts: HydrationCheck
 ): HydrationMismatchInfo | null {
   const places = streamedPlaces(opts.options?.envelope);
-  let expected = renderExpected(opts, places ?? undefined);
+  // Without its comment, the server left nested portal content out.
+  const fillsOnce = !rendersNestedPortals(opts.root);
+  let expected = renderExpected(opts, places ?? undefined, fillsOnce);
   if (places) {
-    const page = document.createElement('div');
+    // In a document of its own, where it loads nothing.
+    const inert = document.implementation.createHTMLDocument('');
+    const page = inert.createElement('div');
     page.innerHTML = expected;
     opts.applyPatches?.(page);
     expected = serializeHydrationMarkup(page);

@@ -31,6 +31,12 @@ export const OWN_ORDER = Symbol('askr.portal-order');
  */
 export const heldContent = new WeakMap<Node, Comment | null>();
 
+/** Elements left to hydrate later because they stand below the fold. */
+export const belowFold = new WeakSet<Element>();
+
+/** The comment a server render leaves when it rendered nested portal content. */
+export const SSR_NESTED_PORTALS = 'askr-nested-portals';
+
 /** A writer as hydration matches it against the server's range. */
 export interface PortalPart {
   readonly id: number;
@@ -149,4 +155,17 @@ export function isSSRPortalWriterAnchor(node: unknown): node is Comment {
     isSSRPortalHydrationAnchor(node) &&
     node.data.startsWith(SSR_PORTAL_ANCHOR_PREFIX)
   );
+}
+
+/**
+ * Whether the server rendered what portal content wrote. Its render leaves a
+ * comment then; without it hydration has no such content to look for.
+ */
+export function rendersNestedPortals(root: Node): boolean {
+  for (let node = root.lastChild; node; node = node.previousSibling) {
+    if (node.nodeType === 8 && (node as Comment).data === SSR_NESTED_PORTALS) {
+      return true;
+    }
+  }
+  return false;
 }
