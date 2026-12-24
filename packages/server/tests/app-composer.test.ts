@@ -86,6 +86,49 @@ describe("Askr application composer", () => {
     expect(mappedDenials).toBe(1);
   });
 
+  it.each(["/api", "/caf\u00e9"])(
+    "should answer unknown paths under %s with 404 and only real methods",
+    async (prefix) => {
+      const app = createAskrApp({
+        name: "Test",
+        version: "1",
+        dependencies: {},
+        pages: createRouteRegistry(() => {
+          route("/", () => "home");
+          route("/{*path}", () => "catch-all page");
+        }),
+        api: {
+          prefix,
+          define(api) {
+            api.post("/items", (context) => context.ok()).ok();
+          },
+        },
+      });
+      const send = (path: string, method = "GET") =>
+        app.fetch(new Request(new URL(path, "http://example.test"), { method }));
+
+      for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) {
+        const response = await send(`${prefix}/nope/deeper`, method);
+        expect([method, response.status, response.headers.get("allow")]).toEqual([
+          method,
+          404,
+          null,
+        ]);
+      }
+      expect(await (await send(`${prefix}/nope`)).json()).toMatchObject({
+        detail: "API route not found",
+      });
+      for (const method of ["GET", "PUT"]) {
+        const response = await send(`${prefix}/items`, method);
+        expect(response.status).toBe(405);
+        expect(response.headers.get("allow")).toBe("POST");
+      }
+      for (const path of [`${prefix}-docs`, "/elsewhere", prefix]) {
+        expect(await (await send(path)).text()).toBe("catch-all page");
+      }
+    },
+  );
+
   it("should memoize a synchronous close failure", async () => {
     const error = new Error("close failed");
     const close = vi.fn(() => {

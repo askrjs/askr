@@ -173,15 +173,26 @@ describe("formats the generator does not check", () => {
     expect(await accepts("getValue", { host: "a", count: 1.5 })).toBe(false);
   }, 120_000);
 
-  it("should accept a pattern that the schema runtime accepts", async () => {
-    const value = { type: "string", pattern: "^\\d{3}\\-\\d{4}$" };
+  it("should compile a pattern with the u flag, as the schema runtime does", async () => {
+    const value = { type: "string", pattern: "^\\p{L}+$" };
     const files = await generateFrom(
       spec({ Value: value }, { "/v": returns("getValue", ref("Value")) }),
     );
 
     const accepts = await responseChecker(files);
-    expect(await accepts("getValue", "555-0100")).toBe(true);
-    expect(await accepts("getValue", "5550100")).toBe(false);
+    expect(await accepts("getValue", "abc")).toBe(true);
+    expect(await accepts("getValue", "p{L}")).toBe(false);
+  }, 120_000);
+
+  it("should refuse a pattern that the u flag rejects and name where it is", async () => {
+    const value = { type: "string", pattern: "^\\d{3}\\-\\d{4}$" };
+    const { code, stderr } = await run(
+      spec({ Value: value }, { "/v": returns("getValue", ref("Value")) }),
+    );
+
+    expect(code).not.toBe(0);
+    expect(stderr.join("\n")).toContain("Invalid regular expression with the u flag");
+    expect(stderr.join("\n")).toContain("/pattern");
   });
 
   it.each(["$ref", "anyOf", "oneOf", "allOf"])(

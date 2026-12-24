@@ -104,6 +104,69 @@ describe("MCP server", () => {
     expect(messages).toEqual([]);
   });
 
+  it("should notify a client once however often it says it is initialized", async () => {
+    const server = createMcpServer({ name: "test", version: "1" });
+    const first: unknown[] = [];
+    const second: unknown[] = [];
+    const send = (message: unknown) => void second.push(message);
+    const initialized = { jsonrpc: "2.0", method: "notifications/initialized" };
+    await server.handle(
+      request(1, "initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "client", version: "1" },
+      }),
+      { ...environment, sessionId: "a" },
+    );
+    for (let index = 0; index < 3; index += 1) {
+      // A transport may pass a new environment, and a new send, for every message.
+      await server.handle(initialized, {
+        ...environment,
+        sessionId: "a",
+        send: (message) => void first.push(message),
+      });
+      await server.handle(initialized, { ...environment, send });
+    }
+    await server.notifyToolsChanged();
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+
+    server.terminateSession("a");
+    await server.notifyToolsChanged();
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(2);
+  });
+
+  it.each([
+    "resources/subscribe",
+    "resources/unsubscribe",
+    "resources/templates/read",
+    "prompts/run",
+    "prompts/",
+  ])("should answer %s with method not found and run no handler", async (method) => {
+    const calls: string[] = [];
+    const server = createMcpServer({ name: "test", version: "1" })
+      .resource("item://one", {}, () => {
+        calls.push("resource");
+        return { type: "text", text: "one" };
+      })
+      .prompt("greet", { arguments: schema.object({}) }, () => {
+        calls.push("prompt");
+        return { messages: [] };
+      });
+    const params = { uri: "item://one", name: "greet" };
+
+    await expect(server.handle(request(1, method, params), environment)).resolves.toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32601, message: "Method not found" },
+    });
+    await expect(
+      server.handle({ jsonrpc: "2.0", method, params }, environment),
+    ).resolves.toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
     "should reject invalid page size %s during construction",
     (pageSize) => {

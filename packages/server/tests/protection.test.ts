@@ -59,6 +59,54 @@ describe("request protection", () => {
     expect((await store.consume("recent", 1, 100)).allowed).toBe(true);
   });
 
+  it("should prune an expired key behind live keys with longer windows", async () => {
+    let now = 0;
+    const store = createMemoryRateLimitStore({ maxEntries: 3, now: () => now });
+    await store.consume("long", 1, 100);
+    await store.consume("other", 1, 100);
+    await store.consume("short", 1, 10);
+
+    now = 20;
+    await store.consume("new", 1, 100);
+
+    expect((await store.consume("long", 1, 100)).allowed).toBe(false);
+    expect((await store.consume("other", 1, 100)).allowed).toBe(false);
+  });
+
+  it("should not evict a blocked key while expired keys remain after the clock steps back", async () => {
+    let now = 100_000;
+    const store = createMemoryRateLimitStore({ maxEntries: 3, now: () => now });
+    await store.consume("later", 1, 1_000);
+    now = 50_000;
+    await store.consume("earlier", 1, 1_000);
+    await store.consume("blocked", 1, 60_000);
+    await store.consume("later", 1, 1_000);
+    await store.consume("earlier", 1, 1_000);
+
+    now = 52_000;
+    await store.consume("new", 1, 1_000);
+
+    expect((await store.consume("blocked", 1, 60_000)).allowed).toBe(false);
+  });
+
+  it("should prune every expired key before a live one, whatever the windows", async () => {
+    let now = 0;
+    const size = 64;
+    const store = createMemoryRateLimitStore({ maxEntries: size, now: () => now });
+    // Lengths 1 to 64 in a scrambled order, so creation order is not expiry order.
+    const windowOf = (index: number) => ((index * 37) % size) + 1;
+    for (let index = 0; index < size; index += 1)
+      await store.consume(`key-${index}`, 1, windowOf(index));
+
+    now = size / 2;
+    for (let index = 0; index < size / 2; index += 1) await store.consume(`new-${index}`, 1, 1_000);
+
+    for (let index = 0; index < size; index += 1) {
+      if (windowOf(index) <= now) continue;
+      expect((await store.consume(`key-${index}`, 1, windowOf(index))).allowed).toBe(false);
+    }
+  });
+
   it("should prune expired keys before evicting an active key", async () => {
     let now = 0;
     const store = createMemoryRateLimitStore({ maxEntries: 2, now: () => now });

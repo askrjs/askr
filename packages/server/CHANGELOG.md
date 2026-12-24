@@ -7,11 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Breaking
+
+- `cors` lets the application's own same-origin requests through when their
+  origin is not configured, instead of answering 403. A request is same-origin
+  when the browser sends `Sec-Fetch-Site: same-origin`, or, without that header,
+  when `Origin` matches the request URL. Do not use `cors` to block your own
+  pages from a route; use `csrf` or authorization.
+- Because of this, `cors` with an allowlist no longer happens to stop writes
+  from a DNS-rebound host, which the browser treats as same-origin. To stop
+  them, accept only your own `Host` values: set `allowedHosts` in
+  `@askrjs/node`, or check the `Host` header in a middleware.
+- `cors` adds `Vary: Origin` to responses for requests without `Origin`, so a
+  shared cache does not serve them to cross-origin callers.
+- `createAskrApp` answers 404 to every method on an unknown path under the API
+  prefix. Methods other than `GET` and `HEAD` got 405 or, for `OPTIONS`, 204. A
+  known path now answers 405 to `GET` when it has no `GET` route, and its `Allow`
+  header no longer lists a `GET` that does not exist.
+- Answer MCP `-32601 Method not found` for a `resources/*` or `prompts/*` method
+  that the server does not have, such as `resources/subscribe`. It ran the
+  resource or prompt handler. Call `resources/read` or `prompts/get` instead.
+
 ### Added
 
 - `WebSocketLike` has `bufferedAmount` and `drain()`, so a handler can stop sending to a slow
   reader instead of queuing without limit. Your own implementations of `WebSocketLike`, such as
   test doubles, must add both.
+
+### Fixed
+
+- Match route paths that contain spaces, non-ASCII or other characters that a
+  URL percent-encodes, such as `/café` and `/a b`. They answered 404 before.
+- Keep the memory rate-limit store fast when it is full. Every new key searched
+  all entries.
+- Keep one MCP change listener for each session. A repeated
+  `notifications/initialized` added another one, which used memory and sent every
+  list-changed notification again.
+- Apply `registerMcpRoutes({ maxRequestBytes })` above the application limit.
+  Larger requests answered 413.
+- Without `maxRequestBytes` on `registerMcpRoutes`, a request body sent without
+  `Content-Length` now keeps a lower application limit.
 
 ## 0.8.0 - 2026-12-23
 

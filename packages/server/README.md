@@ -550,6 +550,13 @@ session. Do not use a fixed global value, and do not disable CSRF merely because
 a form is pre-authentication. Protocol callbacks such as a SAML ACS remain
 protocol routes rather than page actions.
 
+`cors()` adds CORS headers for the origins you configure and answers preflight
+requests. The application's own same-origin requests pass without those headers,
+and other unlisted origins get `403`. It is not a defense against DNS rebinding:
+a host name that an attacker points at your server is same-origin to the
+browser. Accept only your own `Host` values, with `allowedHosts` in
+`@askrjs/node` or a middleware that checks the `Host` header.
+
 Generic API routes can opt into `csrf({ secret })` and
 `rateLimit({ limit, windowMs })` middleware, which creates a private in-memory
 fixed-window store capped at 10,000 active keys. The store prunes expired keys
@@ -594,6 +601,10 @@ registerMcpRoutes(router, "/mcp", mcp, {
 
 The HTTP adapter validates `Origin` and `Host`, requires JSON POST bodies, and
 requires clients to advertise both JSON and server-sent events in `Accept`.
+Request bodies are limited to 1 MiB, or to a lower application
+`maxRequestBytes`. The `maxRequestBytes` option of `registerMcpRoutes` replaces
+both limits for the MCP endpoint.
+
 Stateful mode issues bounded, expiring session IDs and exposes an optional GET
 event stream. Initialization negotiates the newest supported revision when a
 client proposes a different revision; subsequent unsupported protocol headers

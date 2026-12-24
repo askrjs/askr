@@ -179,7 +179,7 @@ const Every = api.schema(
   s.object(
     {
       ...Object.fromEntries(formats.map((format) => [format, s.string({ format })])),
-      text: s.string({ ...notes, minLength: 1, maxLength: 9, pattern: "^a\\\\-?" }),
+      text: s.string({ ...notes, minLength: 1, maxLength: 9, pattern: "^a\\\\/?" }),
       written: s.string({ writeOnly: true }),
       read: s.string({ readOnly: true }),
       number: s.number({ ...bounds, multipleOf: 0.5 }),

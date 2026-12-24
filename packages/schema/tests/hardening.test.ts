@@ -206,6 +206,25 @@ describe("construction and resource boundaries", () => {
     },
   );
 
+  it("should read a pattern as a standard JSON Schema validator does", () => {
+    const letters = schema.string({ pattern: "^\\p{L}+$" });
+    expect(letters.safeParse("abc\u00e9").success).toBe(true);
+    expect(letters.safeParse("p{L}").success).toBe(false);
+    const one = schema.string({ pattern: "^.$" });
+    expect(one.safeParse("\u{1f989}").success).toBe(true);
+    expect(one.safeParse("ab").success).toBe(false);
+  });
+
+  it.each(["^\\d{3}\\-\\d{4}$", "\\_", "a{", "]", "[\\w-.]"])(
+    "should name pattern %s when the u flag rejects it",
+    (pattern) => {
+      expect(() => schema.string({ pattern })).toThrow(SyntaxError);
+      expect(() => schema.string({ pattern })).toThrow(
+        `schema.string pattern ${JSON.stringify(pattern)} is not a valid regular expression with the u flag`,
+      );
+    },
+  );
+
   it("should preserve undefined optional values through both nullable wrapper orders", () => {
     const definitions = [
       schema.optional(schema.nullable(schema.string())),

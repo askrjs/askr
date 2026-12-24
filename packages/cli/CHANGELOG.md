@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `askr generate` compiles a `pattern` with the regular expression `u` flag, as
+  `@askrjs/schema` now does, so update them together. It stops with the location
+  of a pattern that the flag rejects, such as one with `\-` outside a class;
+  remove the needless escape in the document.
+
 ### Fixed
 
 - `askr skills review` no longer stops on a large lockfile. It does not read the

@@ -126,10 +126,11 @@ export function createMcpServer<Dependencies = undefined>(
     pageSize,
   };
   const sessions = new Map<string, Session>();
-  const listeners = new Set<McpRequestEnvironment<Dependencies>>();
+  // One listener for each session, or for each `send` outside a session.
+  const listeners = new Map<unknown, McpRequestEnvironment<Dependencies>>();
   const notify = async (method: string) => {
     await Promise.all(
-      [...listeners].map((environment) => environment.send?.({ jsonrpc: "2.0", method })),
+      [...listeners.values()].map((environment) => environment.send?.({ jsonrpc: "2.0", method })),
     );
   };
   const api: McpServer<Dependencies> = {
@@ -171,8 +172,7 @@ export function createMcpServer<Dependencies = undefined>(
     notifyPromptsChanged: () => notify("notifications/prompts/list_changed"),
     terminateSession(sessionId) {
       sessions.delete(sessionId);
-      for (const listener of listeners)
-        if (listener.sessionId === sessionId) listeners.delete(listener);
+      listeners.delete(sessionId);
     },
     async handle(message, environment) {
       if (
@@ -194,7 +194,8 @@ export function createMcpServer<Dependencies = undefined>(
         }
         if (message.method === "notifications/initialized") {
           if (environment.sessionId && !session) return undefined;
-          if (environment.send) listeners.add(environment);
+          if (environment.send)
+            listeners.set(environment.sessionId ?? environment.send, environment);
           return undefined;
         }
         if (

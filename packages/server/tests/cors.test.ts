@@ -14,10 +14,58 @@ function appWith(middleware = cors()) {
 }
 
 describe("CORS middleware", () => {
-  it("should skip CORS entirely without Origin", async () => {
+  it("should add no CORS headers without Origin", async () => {
     const response = await appWith().fetch(new Request("http://example.test/"));
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
-    expect(response.headers.get("vary")).toBe("Accept-Encoding");
+    // A cache must not give this answer to a cross-origin caller.
+    expect(response.headers.get("vary")).toBe("Accept-Encoding, Origin");
+  });
+
+  it.each([
+    ["the request URL", "http://example.test", {}],
+    ["Sec-Fetch-Site behind a proxy", "https://example.test", { "sec-fetch-site": "same-origin" }],
+  ])("should pass a same-origin write recognised by %s", async (_name, origin, headers) => {
+    for (const configured of ["https://partner.test", () => null]) {
+      const app = createServerApp({
+        middleware: [cors({ origin: configured, credentials: true })],
+        routes: [{ path: "/", method: "POST", handler: () => text("saved") }],
+      });
+      const response = await app.fetch(
+        new Request("http://example.test/", {
+          method: "POST",
+          headers: { origin, ...headers },
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("saved");
+      expect(response.headers.get("access-control-allow-origin")).toBeNull();
+      expect(response.headers.get("access-control-allow-credentials")).toBeNull();
+      expect(response.headers.get("vary")).toBe("Origin, Sec-Fetch-Site");
+    }
+  });
+
+  it.each([
+    ["https://example.test", {}],
+    ["http://example.test:8080", {}],
+    ["null", {}],
+    ["https://evil.test", { "sec-fetch-site": "same-site" }],
+    ["https://evil.test", { "sec-fetch-site": "cross-site" }],
+    // The browser's own statement wins over the request URL.
+    ["http://example.test", { "sec-fetch-site": "cross-site" }],
+    ["http://example.test", { "sec-fetch-site": "same-site" }],
+    ["http://example.test", { "sec-fetch-site": "none" }],
+  ])("should still reject a write from %s", async (origin, headers) => {
+    let ran = false;
+    const app = createServerApp({
+      middleware: [cors({ origin: "https://partner.test" })],
+      routes: [{ path: "/", method: "POST", handler: () => ((ran = true), text("saved")) }],
+    });
+    const response = await app.fetch(
+      new Request("http://example.test/", { method: "POST", headers: { origin, ...headers } }),
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("vary")).toBe("Origin, Sec-Fetch-Site");
+    expect(ran).toBe(false);
   });
 
   it("should decorate actual responses without preflight-only headers", async () => {

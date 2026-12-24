@@ -215,9 +215,13 @@ export async function dispatchMethod<Dependencies>(
   }
   if (method === "tools/call")
     return dispatchTool(id, params, context, environment, registries.tools);
-  if (method.startsWith("resources/"))
+  if (
+    method === "resources/list" ||
+    method === "resources/templates/list" ||
+    method === "resources/read"
+  )
     return dispatchResources(id, method, params, context, environment, registries);
-  if (method.startsWith("prompts/"))
+  if (method === "prompts/list" || method === "prompts/get")
     return dispatchPrompts(
       id,
       method,

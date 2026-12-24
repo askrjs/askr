@@ -38,17 +38,38 @@ function corsHeaders(origin: string, credentials: boolean): Headers {
   return headers;
 }
 
-function rejected(ctx: ServerContext, message: string, ...vary: string[]): Response {
-  const response = ctx.forbidden(message);
+/** Adds to `Vary`. An upgrade response cannot be copied, and no cache keeps one. */
+function varyOn(response: Response, ...values: string[]): Response {
+  if (response.status === 101) return response;
   const headers = new Headers({ vary: response.headers.get("vary") ?? "" });
-  mergeVary(headers, "Origin", ...vary);
+  mergeVary(headers, ...values);
   return addHeaders(response, headers);
+}
+
+/**
+ * The browser's `Sec-Fetch-Site` decides when it is sent: page scripts cannot set
+ * it, and it holds behind a proxy that ends TLS or rewrites the host. Only a
+ * request without it is judged by the request URL.
+ *
+ * A host name rebound to this server is same-origin to the browser too, so it
+ * passes here. Only a check of the `Host` header tells it apart.
+ */
+function sameOrigin(ctx: ServerContext, origin: string): boolean {
+  const site = ctx.headers.get("sec-fetch-site");
+  return site === null ? origin === ctx.url.origin : site === "same-origin";
+}
+
+function rejected(ctx: ServerContext, message: string, ...vary: string[]): Response {
+  return varyOn(ctx.forbidden(message), "Origin", ...vary);
 }
 
 /**
  * Creates CORS middleware that validates the request origin, answers preflight `OPTIONS`
  * requests with `204` and the appropriate `Access-Control-*` headers, and adds
  * `Access-Control-Allow-Origin`/`Vary: Origin` (plus exposed headers) to actual responses.
+ * A same-origin request whose origin is not configured passes without CORS headers; any other
+ * unlisted origin gets `403`. This middleware does not defend against DNS rebinding: check the
+ * `Host` header for that.
  * Genuine preflight is quota-neutral in {@link rateLimit} regardless of middleware order.
  *
  * @param options - Allowed origin(s)/methods/headers, credential support, and preflight max-age.
@@ -78,7 +99,7 @@ export function cors(options: CorsOptions = {}): Middleware {
 
   return async (ctx, next) => {
     const requestOrigin = ctx.request.headers.get("origin");
-    if (!requestOrigin) return next();
+    if (!requestOrigin) return varyOn(await next(), "Origin");
 
     const resolved =
       typeof configured === "function"
@@ -86,7 +107,12 @@ export function cors(options: CorsOptions = {}): Middleware {
         : configured === "*" || configured === requestOrigin
           ? configured
           : null;
-    if (!resolved) return rejected(ctx, "Origin is not allowed");
+    if (!resolved) {
+      // Browsers send `Origin` with same-origin writes, which need no CORS headers.
+      return sameOrigin(ctx, requestOrigin)
+        ? varyOn(await next(), "Origin", "Sec-Fetch-Site")
+        : rejected(ctx, "Origin is not allowed", "Sec-Fetch-Site");
+    }
     if (options.credentials && resolved === "*") {
       throw new TypeError("A dynamic CORS origin cannot return '*' when credentials are enabled.");
     }

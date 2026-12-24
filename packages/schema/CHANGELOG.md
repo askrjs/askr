@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- Compile `schema.string({ pattern })` with the regular expression `u` flag, as
+  validators of the published JSON Schema do. `\p{L}` now matches letters and
+  `.` matches one code point. A pattern that the flag rejects throws a
+  `SyntaxError` when the schema is defined. Remove needless escapes such as `\-`
+  outside a class or `\_`, and escape a literal `{`, `}` or `]`. A hyphen beside
+  `\w`, `\d` or `\s` in a class is no longer literal: write `[\w.-]` or
+  `[\w\-.]` instead of `[\w-.]`.
+
 ## 0.8.0 - 2026-12-23
 
 ### Breaking changes
