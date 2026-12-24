@@ -2483,9 +2483,22 @@ function cancellationSignalProperty(name: ts.PropertyName | ts.BindingName): boo
   );
 }
 
+const INPUT_CHANGE_VERDICTS = new WeakMap<ts.Symbol, boolean>();
+
 // A const binding does not freeze its object. Only follow an input initializer
 // while all observed uses are canonical request inputs or bounded const aliases.
-function cancellationInputMayChange(
+function cancellationInputMayChange(identifier: ts.Identifier, checker: ts.TypeChecker): boolean {
+  const symbol = checker.getSymbolAtLocation(identifier);
+  if (!symbol) return true;
+  let verdict = INPUT_CHANGE_VERDICTS.get(symbol);
+  if (verdict === undefined) {
+    verdict = scanCancellationInput(identifier, checker);
+    INPUT_CHANGE_VERDICTS.set(symbol, verdict);
+  }
+  return verdict;
+}
+
+function scanCancellationInput(
   identifier: ts.Identifier,
   checker: ts.TypeChecker,
   seen = new Set<ts.Symbol>(),
@@ -2497,8 +2510,9 @@ function cancellationInputMayChange(
     return true;
   if ((ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) !== 0) return true;
   seen.add(symbol);
-  for (const node of sourceFacts(identifier.getSourceFile(), checker).nodes) {
-    if (!ts.isIdentifier(node) || node === declaration.name) continue;
+  // Every reference to a local binding, and any export of it, spells its name.
+  for (const node of identifiersNamed(identifier.getSourceFile(), identifier.text, checker)) {
+    if (node === declaration.name) continue;
     if (
       ts.isExportSpecifier(node.parent) &&
       checker.getExportSpecifierLocalTargetSymbol(node.parent) === symbol
@@ -2518,7 +2532,7 @@ function cancellationInputMayChange(
       ts.isVariableDeclarationList(parent.parent) &&
       (parent.parent.flags & ts.NodeFlags.Const) !== 0 &&
       depth < 8 &&
-      !cancellationInputMayChange(parent.name, checker, new Set(seen), depth + 1)
+      !scanCancellationInput(parent.name, checker, new Set(seen), depth + 1)
     )
       continue;
     return true;
@@ -4018,6 +4032,48 @@ function hasDependency(manifest: Record<string, unknown>, packageName: string): 
   );
 }
 
+interface ReferencedConfig {
+  readonly path: string;
+  readonly files: ReadonlySet<string>;
+  readonly jsxImportSource: string | undefined;
+}
+
+function parseProjectConfig(configPath: string): ts.ParsedCommandLine | null {
+  const loaded = ts.readConfigFile(configPath, ts.sys.readFile);
+  if (loaded.error) return null;
+  return ts.parseJsonConfigFileContent(
+    loaded.config,
+    ts.sys,
+    path.dirname(configPath),
+    undefined,
+    configPath,
+  );
+}
+
+// A solution tsconfig compiles nothing itself; the configs it references do.
+// Returns null for any other config.
+function solutionReferences(configPath: string): ReferencedConfig[] | null {
+  const root = parseProjectConfig(configPath);
+  if (!root || root.fileNames.length > 0 || !root.projectReferences?.length) return null;
+  const found: ReferencedConfig[] = [];
+  const seen = new Set([path.resolve(configPath)]);
+  const pending = [...root.projectReferences];
+  for (let reference = pending.pop(); reference; reference = pending.pop()) {
+    const file = path.resolve(ts.resolveProjectReferencePath(reference));
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const parsed = parseProjectConfig(file);
+    if (!parsed) continue;
+    pending.push(...(parsed.projectReferences ?? []));
+    found.push({
+      path: file,
+      files: new Set(parsed.fileNames.map((name) => path.resolve(name))),
+      jsxImportSource: parsed.options.jsxImportSource,
+    });
+  }
+  return found;
+}
+
 const frameworkConfigRule: AnalyzeRule = {
   id: "askr/framework-config",
   category: "configuration",
@@ -4026,18 +4082,41 @@ const frameworkConfigRule: AnalyzeRule = {
   analyze(context) {
     const diagnostics: AnalyzeDiagnostic[] = [];
     const directory = context.workspace.directory;
-    const tsx = context.sourceFiles.find((sourceFile) => {
+    const sources = context.sourceFiles.filter((sourceFile) => {
       if (!sourceFile.fileName.endsWith(".tsx") || isTestSourcePath(sourceFile.fileName))
         return false;
       const config = ts.findConfigFile(path.dirname(sourceFile.fileName), ts.sys.fileExists);
       return !config || path.relative(directory, path.dirname(config)) === "";
     });
+    const tsx = sources[0];
     if (!tsx || !hasDependency(context.workspace.manifest, "@askrjs/askr")) return diagnostics;
 
     const tsconfigPath = path.join(context.workspace.directory, "tsconfig.json");
     const tsconfigSource = ts.sys.readFile(tsconfigPath);
     const jsxImportSource = context.program.getCompilerOptions().jsxImportSource;
-    if (jsxImportSource !== "@askrjs/askr") {
+    const references = jsxImportSource === "@askrjs/askr" ? null : solutionReferences(tsconfigPath);
+    if (references) {
+      // A file that no readable reference includes gets no JSX settings.
+      for (const sourceFile of sources) {
+        const owners = references.filter((config) =>
+          config.files.has(path.resolve(sourceFile.fileName)),
+        );
+        if (owners.some((config) => config.jsxImportSource === "@askrjs/askr")) continue;
+        const name = owners[0]
+          ? workspaceRelativeFile(context, owners[0].path)
+          : "a referenced config that includes this file";
+        diagnostics.push(
+          diagnostic(
+            context,
+            sourceFile,
+            this,
+            `TSX is present but compilerOptions.jsxImportSource in ${name} is not '@askrjs/askr'.`,
+            `Set jsx to react-jsx and jsxImportSource to @askrjs/askr in ${name}.`,
+          ),
+        );
+        break;
+      }
+    } else if (jsxImportSource !== "@askrjs/askr") {
       let fix: AnalyzeDiagnostic["fix"];
       if (tsconfigSource) {
         try {
@@ -4423,6 +4502,82 @@ const NON_RENDER_SCHEDULERS = new Set([
 ]);
 const PROMISE_CONTINUATIONS = new Set(["then", "catch", "finally"]);
 
+const PROMISE_FACTORIES = new Set(["all", "allSettled", "any", "race", "reject", "resolve", "try"]);
+
+// The analysis program loads no lib files, so promises have no type to inspect.
+// Recognize only what the source itself shows to be one.
+function isPromiseTypeNode(type: ts.TypeNode | undefined, checker: ts.TypeChecker): boolean {
+  if (!type || !ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
+  // An undeclared name resolves to no declarations; any declaration means a local type.
+  return (
+    (type.typeName.text === "Promise" || type.typeName.text === "PromiseLike") &&
+    !checker.getSymbolAtLocation(type.typeName)?.declarations?.length
+  );
+}
+
+function returnsPromise(callee: ts.Identifier, checker: ts.TypeChecker): boolean {
+  let symbol = checker.getSymbolAtLocation(callee);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const declaration = symbol?.valueDeclaration;
+  if (!declaration) return false;
+  let callable: ts.FunctionLikeDeclaration;
+  if (ts.isFunctionDeclaration(declaration)) {
+    callable = declaration;
+  } else {
+    if (
+      !ts.isVariableDeclaration(declaration) ||
+      !declaration.initializer ||
+      !(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const)
+    )
+      return false;
+    const initializer = unwrapStaticExpression(declaration.initializer);
+    if (!ts.isArrowFunction(initializer) && !ts.isFunctionExpression(initializer)) return false;
+    callable = initializer;
+  }
+  if (callable.asteriskToken) return false;
+  return (
+    Boolean(ts.getCombinedModifierFlags(callable) & ts.ModifierFlags.Async) ||
+    isPromiseTypeNode(callable.type, checker)
+  );
+}
+
+function isPromiseValue(expression: ts.Expression, checker: ts.TypeChecker, depth = 0): boolean {
+  if (depth > 8) return false;
+  const value = unwrapStaticExpression(expression);
+  if (ts.isNewExpression(value)) return isGlobalIdentifier(value.expression, "Promise", checker);
+  if (ts.isCallExpression(value)) {
+    if (value.expression.kind === ts.SyntaxKind.ImportKeyword) return true;
+    const callee = unwrapStaticExpression(value.expression);
+    if (ts.isPropertyAccessExpression(callee)) {
+      if (PROMISE_CONTINUATIONS.has(callee.name.text))
+        return isPromiseValue(callee.expression, checker, depth + 1);
+      return (
+        PROMISE_FACTORIES.has(callee.name.text) &&
+        isGlobalIdentifier(callee.expression, "Promise", checker)
+      );
+    }
+    return (
+      isGlobalIdentifier(callee, "fetch", checker) ||
+      (ts.isIdentifier(callee) && returnsPromise(callee, checker))
+    );
+  }
+  if (!ts.isIdentifier(value)) return false;
+  const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+  if (
+    !declaration ||
+    !(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration)) ||
+    !ts.isIdentifier(declaration.name)
+  )
+    return false;
+  if (declaration.type) return isPromiseTypeNode(declaration.type, checker);
+  return (
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer !== undefined &&
+    Boolean(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) &&
+    isPromiseValue(declaration.initializer, checker, depth + 1)
+  );
+}
+
 function nonRenderCallbackOwner(
   callback: ts.SignatureDeclaration,
   bindings: SourceBindings,
@@ -4452,15 +4607,7 @@ function nonRenderCallbackOwner(
     if (ts.isPropertyAccessExpression(parent.expression)) {
       if (!PROMISE_CONTINUATIONS.has(parent.expression.name.text) || !bindings.checker)
         return false;
-      const receiver = parent.expression.expression;
-      const name = bindings.checker.getTypeAtLocation(receiver).getSymbol()?.name;
-      return (
-        name === "Promise" ||
-        name === "PromiseLike" ||
-        (ts.isCallExpression(receiver) &&
-          ts.isPropertyAccessExpression(receiver.expression) &&
-          isGlobalIdentifier(receiver.expression.expression, "Promise", bindings.checker))
-      );
+      return isPromiseValue(parent.expression.expression, bindings.checker);
     }
   }
   if (ts.isPropertyAssignment(parent) && parent.name.getText() === "body") {
@@ -4474,6 +4621,98 @@ function nonRenderCallbackOwner(
     );
   }
   return false;
+}
+
+// The askr functions that register or render the callbacks passed to them.
+const COMPONENT_CONSUMERS = new Set([
+  "createIsland",
+  "createIslands",
+  "createSPA",
+  "createStaticGen",
+  "fallback",
+  "hydrateSPA",
+  "index",
+  "layout",
+  "page",
+  "render",
+  "renderRoute",
+  "renderToStream",
+  "renderToString",
+  "renderToStringSync",
+  "route",
+]);
+
+function returnsJsx(callback: ts.SignatureDeclaration): boolean {
+  const isJsx = (expression: ts.Expression): boolean => {
+    const value = unwrapStaticExpression(expression);
+    if (ts.isConditionalExpression(value)) return isJsx(value.whenTrue) || isJsx(value.whenFalse);
+    if (ts.isBinaryExpression(value)) return isJsx(value.right) || isJsx(value.left);
+    return ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value);
+  };
+  const body = (callback as ts.FunctionLikeDeclaration).body;
+  if (!body) return false;
+  if (!ts.isBlock(body)) return isJsx(body);
+  const search = (node: ts.Node): boolean => {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isReturnStatement(node)) return node.expression !== undefined && isJsx(node.expression);
+    return ts.forEachChild(node, search) ?? false;
+  };
+  return search(body);
+}
+
+// Whether a function, or a reference to one, is used as something to render.
+function isRenderPosition(node: ts.Node, bindings: SourceBindings): boolean {
+  let value = node;
+  let parent = node.parent;
+  if (ts.isShorthandPropertyAssignment(parent)) return parent.name.text === "component";
+  while (
+    ts.isParenthesizedExpression(parent) ||
+    ts.isAsExpression(parent) ||
+    ts.isSatisfiesExpression(parent) ||
+    ts.isArrayLiteralExpression(parent) ||
+    ts.isConditionalExpression(parent) ||
+    ts.isBinaryExpression(parent)
+  ) {
+    value = parent;
+    parent = parent.parent;
+  }
+  if (ts.isPropertyAssignment(parent)) return parent.name.getText() === "component";
+  if (ts.isCallExpression(parent) && parent.expression !== value) {
+    const name = canonicalCallName(parent.expression, bindings);
+    return name !== null && COMPONENT_CONSUMERS.has(name);
+  }
+  if (!ts.isJsxExpression(parent)) return false;
+  const attribute = parent.parent;
+  // An element's event listener is a handler, not something it renders.
+  return !(
+    ts.isJsxAttribute(attribute) &&
+    /^on[A-Z]/.test(attribute.name.getText()) &&
+    /^[a-z]/.test(attribute.parent.parent.tagName.getText())
+  );
+}
+
+// A component gets its own render scope, so the handler or continuation it is
+// written in says nothing about its body.
+function startsRenderScope(callback: ts.SignatureDeclaration, bindings: SourceBindings): boolean {
+  if (/^[A-Z]/.test(functionName(callback) ?? "") || returnsJsx(callback)) return true;
+  if (ts.isMethodDeclaration(callback)) return callback.name.getText() === "component";
+  if (isRenderPosition(callback, bindings)) return true;
+  // A named function counts by how it is used, such as `component: view`.
+  const name = functionName(callback);
+  const checker = bindings.checker;
+  if (!name || !checker) return false;
+  const declared = ts.isFunctionDeclaration(callback) ? callback : callback.parent;
+  const identifier = (declared as ts.NamedDeclaration).name;
+  if (!identifier || !ts.isIdentifier(identifier)) return false;
+  const symbol = checker.getSymbolAtLocation(identifier);
+  return identifiersNamed(callback.getSourceFile(), name, checker).some(
+    (use) =>
+      use !== identifier &&
+      isRenderPosition(use, bindings) &&
+      (ts.isShorthandPropertyAssignment(use.parent)
+        ? checker.getShorthandAssignmentValueSymbol(use.parent)
+        : checker.getSymbolAtLocation(use)) === symbol,
+  );
 }
 
 function isResourceLoader(callback: ts.SignatureDeclaration, bindings: SourceBindings): boolean {
@@ -4539,6 +4778,7 @@ const renderScopeRequiredRule: AnalyzeRule = {
             return;
           }
           if (name === "readScope" && isResourceLoader(current, bindings)) return;
+          if (startsRenderScope(current, bindings)) return;
         }
       });
     }
@@ -5234,6 +5474,151 @@ function isStyleOverrideName(node: ts.Node): boolean {
   );
 }
 
+const FRAGMENT_ATTRIBUTES = new Set([
+  "action",
+  "formAction",
+  "href",
+  "src",
+  "xlink:href",
+  "xlinkHref",
+]);
+const FRAGMENT_PROPERTIES = new Set(["hash", "href", "url", "xlink:href", "xlinkHref"]);
+const NAVIGATION_PROPERTIES = new Set(["hash", "href", "params", "replace", "search"]);
+const FRAGMENT_NAME_ENDINGS = new Set(
+  "anchor fragment href id link selector target url".split(" "),
+);
+const COLOR_WORDS = new Set(
+  "accent background bg border brand color colour fg fill foreground gradient hex paint palette shade shadow stroke swatch theme tint".split(
+    " ",
+  ),
+);
+const SELECTOR_METHODS = new Set(["closest", "matches", "querySelector", "querySelectorAll"]);
+
+function memberName(node: ts.Node): string | null {
+  if (ts.isIdentifier(node)) return node.text;
+  return ts.isPropertyAccessExpression(node) ? node.name.text : null;
+}
+
+// Whether a variable or property that holds `text` is named for a URL fragment.
+function namesFragment(node: ts.Node, text: string): boolean {
+  // `location.hash` and `link.href` are platform properties, not just names.
+  if (ts.isPropertyAccessExpression(node) && /^(?:hash|href)$/.test(node.name.text)) return true;
+  const name = memberName(node);
+  if (name === null) return false;
+  const words = name.split(/_|(?<=[a-z0-9])(?=[A-Z])/).map((word) => word.toLowerCase());
+  if (name.toLowerCase() === "hash") return true;
+  if (words.some((word) => COLOR_WORDS.has(word))) return false;
+  if (FRAGMENT_NAME_ENDINGS.has(words.at(-1)!)) return true;
+  // Six or eight digits are a colour in anything else named for a hash.
+  return text.length <= 5 && words.includes("hash");
+}
+
+function isLinkAttribute(attribute: ts.JsxAttributeLike): boolean {
+  return /(?:^a|Link)$/.test(attribute.parent.parent.tagName.getText());
+}
+
+// Whether an object literal describes where to navigate.
+function isNavigationTarget(object: ts.ObjectLiteralExpression): boolean {
+  if (
+    object.properties.some(
+      (property) => property.name && NAVIGATION_PROPERTIES.has(property.name.getText()),
+    )
+  )
+    return true;
+  const parent = object.parent;
+  if (ts.isCallExpression(parent)) return memberName(parent.expression) === "navigate";
+  if (ts.isJsxSpreadAttribute(parent)) return isLinkAttribute(parent);
+  return (
+    ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent) && isLinkAttribute(parent.parent)
+  );
+}
+
+function isFragmentArgument(
+  call: ts.CallExpression | ts.NewExpression,
+  value: ts.Node,
+  text: string,
+): boolean {
+  const args: readonly ts.Expression[] = call.arguments ?? [];
+  const index = args.indexOf(value as ts.Expression);
+  const name = memberName(call.expression);
+  if (ts.isNewExpression(call)) return index === 0 && name === "URL";
+  const owner = ts.isPropertyAccessExpression(call.expression)
+    ? call.expression.expression
+    : undefined;
+  if (name === "navigate" || name === "redirect") return index === 0;
+  if (name === "pushState" || name === "replaceState") return index === 2;
+  if (name === "setAttribute") {
+    return index === 1 && FRAGMENT_ATTRIBUTES.has(literalString(args[0]!) ?? "");
+  }
+  if (index !== 0 || !owner) return false;
+  if (SELECTOR_METHODS.has(name ?? "")) return true;
+  if (name === "assign" || name === "replace") return memberName(owner) === "location";
+  return (name === "startsWith" || name === "endsWith") && namesFragment(owner, text);
+}
+
+// "#add" and "#feed" are also hex colors. Where a string is used tells them apart.
+function isUrlFragmentUse(node: ts.Node, text: string): boolean {
+  let value = node;
+  let parent = node.parent;
+  while (
+    ts.isParenthesizedExpression(parent) ||
+    ts.isAsExpression(parent) ||
+    ts.isSatisfiesExpression(parent) ||
+    ts.isNonNullExpression(parent) ||
+    (ts.isConditionalExpression(parent) && parent.condition !== value) ||
+    (ts.isBinaryExpression(parent) &&
+      (parent.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+        parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+        parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken))
+  ) {
+    value = parent;
+    parent = parent.parent;
+  }
+  if (ts.isJsxExpression(parent)) {
+    value = parent;
+    parent = parent.parent;
+  }
+  if (ts.isJsxAttribute(parent)) {
+    const name = parent.name.getText();
+    if (FRAGMENT_ATTRIBUTES.has(name)) return true;
+    // `to` is also a gradient or animation end; only links make it a destination.
+    return name === "to" && isLinkAttribute(parent);
+  }
+  if (ts.isPropertyAssignment(parent) && parent.initializer === value) {
+    if (!ts.isIdentifier(parent.name) && !ts.isStringLiteral(parent.name)) return false;
+    const property = parent.name.text;
+    if (FRAGMENT_PROPERTIES.has(property)) return true;
+    return (property === "to" || property === "via") && isNavigationTarget(parent.parent);
+  }
+  if (
+    (ts.isVariableDeclaration(parent) ||
+      ts.isParameter(parent) ||
+      ts.isBindingElement(parent) ||
+      ts.isPropertyDeclaration(parent)) &&
+    parent.initializer === value
+  )
+    return namesFragment(parent.name, text);
+  if (ts.isBinaryExpression(parent)) {
+    const operator = parent.operatorToken.kind;
+    if (operator === ts.SyntaxKind.EqualsToken) {
+      return parent.right === value && namesFragment(parent.left, text);
+    }
+    if (
+      operator === ts.SyntaxKind.EqualsEqualsToken ||
+      operator === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+      operator === ts.SyntaxKind.ExclamationEqualsToken ||
+      operator === ts.SyntaxKind.ExclamationEqualsEqualsToken
+    )
+      return namesFragment(parent.left === value ? parent.right : parent.left, text);
+    return false;
+  }
+  if (ts.isCaseClause(parent)) return namesFragment(parent.parent.parent.expression, text);
+  return (
+    (ts.isCallExpression(parent) || ts.isNewExpression(parent)) &&
+    isFragmentArgument(parent, value, text)
+  );
+}
+
 const hardcodedThemeTokenRule: AnalyzeRule = {
   id: "askr/no-hardcoded-theme-token",
   category: "correctness",
@@ -5265,7 +5650,11 @@ const hardcodedThemeTokenRule: AnalyzeRule = {
               "Move the token mapping to theme CSS and select it through a semantic class or data-* attribute.",
             ),
           );
-        } else if (checkColors && color.test(text.trim())) {
+        } else if (
+          checkColors &&
+          color.test(text.trim()) &&
+          !(text.startsWith("#") && isUrlFragmentUse(node, text))
+        ) {
           diagnostics.push(
             diagnostic(
               context,
