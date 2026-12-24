@@ -80,7 +80,13 @@ function namesMember(node: ts.Identifier): boolean {
   );
 }
 
-const MODULE_MOCKS = new Set(["vi.mock", "vi.doMock", "vi.importActual", "vi.importOriginal"]);
+const MODULE_MOCKS = new Set([
+  "vi.mock",
+  "vi.doMock",
+  "vi.importActual",
+  "vi.importMock",
+  "vi.importOriginal",
+]);
 
 /** The name in `vi.spyOn(node, "name")`. */
 function spiedName(node: ts.Node): string | undefined {
@@ -101,7 +107,9 @@ function constantBinding(call: ts.CallExpression): { name: string; scope: ts.Nod
   if (
     !ts.isVariableDeclaration(declaration) ||
     !ts.isIdentifier(declaration.name) ||
-    !(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const)
+    !(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) ||
+    // Other files can use what an exported constant holds.
+    ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export
   )
     return undefined;
   // The block that holds the statement, or the whole file.

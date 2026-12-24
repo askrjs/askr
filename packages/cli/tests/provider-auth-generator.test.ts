@@ -603,6 +603,16 @@ test.each([
   ],
   ["src/lazy.ts", 'export const data = import("./lib/mock-data");\n', "could not determine"],
   [
+    "src/exported.ts",
+    'export const data = await import("./lib/mock-data");\n',
+    "could not determine",
+  ],
+  [
+    "tests/import-mock.test.ts",
+    'import { vi } from "vite-plus/test";\nconst data = await vi.importMock("../src/lib/mock-data");\ndata.signIn();\n',
+    "could not determine",
+  ],
+  [
     "tests/spy.test.ts",
     'import { vi } from "vite-plus/test";\nconst data = await import("../src/lib/mock-data");\nvi.spyOn(data, "signIn");\n',
     "signIn",
