@@ -240,12 +240,31 @@ function schemaComparison(schemas: Json) {
     return { target, unchecked: JSON.stringify(unchecked) };
   });
   const shape = remembered(ownShape);
+  const inner = remembered(children);
   let count = 0;
   const identify = remembered(() => ++count);
   const known = new Map<string, boolean>();
   type Pair = { left: unknown; right: unknown; key?: string; parent?: Pair };
 
-  return function equal(first: unknown, second: unknown, strict: boolean): boolean {
+  // A number for each distinct outline of a schema, down to some depth. Equal
+  // schemas have the same one, so only those need to be compared.
+  const numbers = new Map<string, number>();
+  const outlines: ((schema: Json) => number)[] = [];
+  const outline = (schema: unknown, depth: number): unknown => {
+    if (!isObject(schema)) return schema;
+    outlines[depth] ??= remembered((value) => {
+      const { target } = follow(value);
+      const text = JSON.stringify([
+        shape(target),
+        depth ? inner(target).map((child) => outline(child, depth - 1)) : null,
+      ]);
+      if (!numbers.has(text)) numbers.set(text, numbers.size);
+      return numbers.get(text)!;
+    });
+    return outlines[depth]!(schema);
+  };
+
+  function equal(first: unknown, second: unknown, strict: boolean): boolean {
     // Union-find over the schemas assumed equal while their contents are compared.
     const classes = new Map<Json, Json>();
     const find = (schema: Json): Json => {
@@ -281,14 +300,15 @@ function schemaComparison(schemas: Json) {
       if (shape(a.target) !== shape(b.target)) return differ(pair);
       classes.set(one, other);
       assumed.push(pair.key);
-      const others = children(b.target);
-      children(a.target).forEach((child, index) =>
+      const others = inner(b.target);
+      inner(a.target).forEach((child, index) =>
         pending.push({ left: child, right: others[index], parent: pair }),
       );
     }
     for (const key of assumed) known.set(key, true);
     return true;
-  };
+  }
+  return { equal, outline };
 }
 
 /**
@@ -298,16 +318,24 @@ function schemaComparison(schemas: Json) {
 export function relaxUncheckedOneOf(document: Json): Json {
   const schemas: Json = document.components?.schemas ?? {};
   const reaches = uncheckedReach(schemas);
-  const equal = schemaComparison(schemas);
+  const { equal, outline } = schemaComparison(schemas);
   const relax: Visit = (schema, at) => {
     if (!isObject(schema)) return schema;
     const result = mapChildren(schema, at, relax);
     if (!Array.isArray(schema.oneOf) || schema.anyOf || !schema.oneOf.some(reaches)) return result;
     const alike: number[][] = [];
+    const outlined = new Map<unknown, number[][]>();
     schema.oneOf.forEach((branch, index) => {
-      const group = alike.find(([first]) => equal(schema.oneOf[first!], branch, false));
+      // Deep enough to see the values that tell members of a union apart.
+      const key = outline(branch, 3);
+      if (!outlined.has(key)) outlined.set(key, []);
+      const candidates = outlined.get(key)!;
+      const group = candidates.find(([first]) => equal(schema.oneOf[first!], branch, false));
       if (group) group.push(index);
-      else alike.push([index]);
+      else {
+        candidates.push([index]);
+        alike.push(candidates.at(-1)!);
+      }
     });
     let relaxed = false;
     const branches = alike.flatMap((group) => {

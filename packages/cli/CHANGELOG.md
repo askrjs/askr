@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr ssg` refuses a full build into a generated site that holds a `.git`. It
   replaced the directory and deleted the repository. Build into a separate
   directory, or pass `--incremental`.
+- `askr generate` no longer slows down quadratically with the number of members
+  of a `oneOf` that uses a format it does not check. 4,000 members took over half
+  a minute. The output is unchanged.
 
 ## [0.8.0] - 2026-12-23
 
