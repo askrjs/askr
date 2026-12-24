@@ -11,6 +11,7 @@ import {
   it,
   vi,
 } from 'vite-plus/test';
+import { configureRenderDiagnostics } from '../../../src';
 import { ErrorBoundary } from '../../../src/components';
 import {
   DefaultPortal,
@@ -33,16 +34,22 @@ describe('hydrating a portal writer inside an ErrorBoundary', () => {
   let container: HTMLDivElement;
   let cleanup: () => void;
   let warn: ReturnType<typeof vi.spyOn>;
+  let restoreDiagnostics: () => void;
 
   beforeEach(() => {
     ({ container, cleanup } = createTestContainer());
     _resetDefaultPortal();
     vi.spyOn(logger, 'error').mockImplementation(() => {});
     warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+    // A busy machine renders slowly, which is not what these tests look for.
+    restoreDiagnostics = configureRenderDiagnostics({
+      slowRenderWarnings: false,
+    });
   });
 
   afterEach(() => {
     cleanup();
+    restoreDiagnostics();
     vi.restoreAllMocks();
   });
 
