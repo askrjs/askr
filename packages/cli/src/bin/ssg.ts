@@ -296,7 +296,10 @@ export async function runSsgCli(
   }
 
   try {
-    await assertReplaceableOutputDirectory(resolvedOutputDir);
+    await assertReplaceableOutputDirectory(
+      resolvedOutputDir,
+      parsed.incremental && !parsed.forceFull,
+    );
   } catch (error) {
     io.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
@@ -405,12 +408,14 @@ export async function runSsgCli(
       await removeSsgOutputReport(generationOutputDir);
     }
     if (result.failed === 0 && cliStagingDir) {
+      const stageHasRepository = existsSync(path.join(cliStagingDir, ".git"));
       // Rendering takes time: something else may have filled the directory.
       await publishStagedDirectory(
         cliStagingDir,
         resolvedOutputDir,
         incrementalSnapshot,
-        assertReplaceableOutputDirectory,
+        // The stage of an incremental build has a copy, unless it came later.
+        (target) => assertReplaceableOutputDirectory(target, stageHasRepository),
       );
       cliStagingDir = undefined;
     }
@@ -442,11 +447,12 @@ export async function runSsgCli(
 
     return 0;
   } catch (error) {
+    // The stage is about to be deleted: name the directory it stands in for.
+    const report = (text: string) =>
+      io.error(cliStagingDir ? text.replaceAll(cliStagingDir, resolvedOutputDir) : text);
     io.error("Generation failed:");
-    io.error(error instanceof Error ? error.message : String(error));
-    if (error instanceof Error && error.stack) {
-      io.error(error.stack);
-    }
+    report(error instanceof Error ? error.message : String(error));
+    if (error instanceof Error && error.stack) report(error.stack);
     return 1;
   } finally {
     if (cliStagingDir) {

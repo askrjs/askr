@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `askr generate` names the file and the pointer when a reference outside
   `components/schemas` leads back to itself, such as an external schema file
   that uses `$ref: "#"`, and says where a recursive schema has to be.
+- `askr ssg` refuses a full build into a generated site that holds a `.git`. It
+  replaced the directory and deleted the repository. Build into a separate
+  directory, or pass `--incremental`.
 
 ## [0.8.0] - 2026-12-23
 
