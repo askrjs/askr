@@ -91,6 +91,24 @@ Enable the built-in `ws` transport with `websocket: true`. It defaults to a
 `websocket: { closeTimeout, maxPayload, maxRejectionBodyBytes, perMessageDeflate }` to override
 those settings. Rejected upgrade bodies are capped at 64 KiB by default. Shutdown gives clients five
 seconds to complete the close handshake by default, then terminates any remaining connections.
+A request offering another protocol, such as `Upgrade: h2c`, is answered over HTTP/1.1 unless you
+add your own `upgrade` listener to the server.
+
+`send` queues without blocking. A handler that can produce data faster than a client reads it
+should wait, or memory grows with the backlog:
+
+```ts
+router.ws("/feed", async (socket, context) => {
+  for await (const update of updates(context.signal)) {
+    socket.send(update);
+    if (socket.bufferedAmount > 1_048_576) await socket.drain();
+  }
+});
+```
+
+`drain()` resolves once everything sent so far has been written, and also when the connection
+closes, so stop on `context.signal`.
+
 Upgrades require an `Origin`. The request origin is allowed by default; set
 `websocket.allowedOrigins` to a canonical allowlist when trusted browser origins differ from the
 application origin.
@@ -143,6 +161,10 @@ served, and resolved files must remain inside the configured root. Use `assets.e
 bypass static interception for dotted application routes; the predicate receives the decoded URL
 pathname. Fingerprinted files under
 `/assets/` receive immutable caching; other files receive `no-cache`.
+Files carry a weak `ETag` and `Last-Modified`, so a request with a matching `If-None-Match` or
+`If-Modified-Since` is answered 304. A file changed within the current second has no
+`Last-Modified` yet. Servers that hold separate copies of a file send different tags, which costs
+a full response, never a stale one. Range requests receive the whole file.
 Both `listen` and `serve` bind to `127.0.0.1` by default. A non-loopback
 `host` also requires `allowPublicBind: true` so public exposure is explicit. Public listeners should
 declare every external host name through `allowedHosts`; the bind host and `localhost` remain allowed

@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that the server does not have, such as `resources/subscribe`. It ran the
   resource or prompt handler. Call `resources/read` or `prompts/get` instead.
 
+### Added
+
+- `WebSocketLike` has `bufferedAmount` and `drain()`, so a handler can stop sending to a slow
+  reader instead of queuing without limit. Your own implementations of `WebSocketLike`, such as
+  test doubles, must add both.
+
 ### Fixed
 
 - Match route paths that contain spaces, non-ASCII or other characters that a
