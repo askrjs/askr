@@ -10,6 +10,10 @@ const PAIRS: readonly [string, string, number][] = [
   ["--ak-color-text", "--ak-color-surface", 4.5],
   ["--ak-color-text-muted", "--ak-color-bg", 4.5],
   ["--ak-color-text-muted", "--ak-color-surface", 4.5],
+  // Pill tracks, input group addons, footers, menus and popovers put muted text on a tint.
+  ["--ak-color-text-muted", "--ak-color-surface-muted", 4.5],
+  ["--ak-color-text-muted", "--ak-color-surface-raised", 4.5],
+  ["--ak-color-text-muted", "--ak-color-surface-overlay", 4.5],
   ["--ak-color-text-inverse", "--ak-color-primary", 4.5],
   ["--ak-color-success-ink", "--ak-color-success-soft", 4.5],
   ["--ak-color-warning-ink", "--ak-color-warning-soft", 4.5],
@@ -48,6 +52,15 @@ function parseComputedColor(value: string): RGBA {
   const rgb = value.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[/,]\s*([\d.]+))?/i);
   if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), Number(rgb[4] ?? 1)];
 
+  // Mixes in oklch can resolve as oklab, which is already rectangular.
+  const oklab = value.match(
+    /oklab\(\s*([\d.]+)\s+(-?[\d.e-]+)\s+(-?[\d.e-]+)(?:\s*\/\s*([\d.]+))?/i,
+  );
+  if (oklab) {
+    const [, lightness, a, b, alpha] = oklab;
+    return oklabToRgba(Number(lightness), Number(a), Number(b), Number(alpha ?? 1));
+  }
+
   const oklch = value.match(
     /oklch\(\s*([+-]?(?:\d*\.?\d+))(%)?\s+([+-]?(?:\d*\.?\d+))(%)?\s+([+-]?(?:\d*\.?\d+))(?:deg)?(?:\s*[/]\s*([+-]?(?:\d*\.?\d+))(%)?)?/i,
   );
@@ -55,8 +68,11 @@ function parseComputedColor(value: string): RGBA {
   const lightness = Number(oklch[1]) / (oklch[2] ? 100 : 1);
   const chroma = Number(oklch[3]) / (oklch[4] ? 100 : 1);
   const hue = (Number(oklch[5]) * Math.PI) / 180;
-  const a = chroma * Math.cos(hue);
-  const b = chroma * Math.sin(hue);
+  const alpha = oklch[6] === undefined ? 1 : Number(oklch[6]) / (oklch[7] ? 100 : 1);
+  return oklabToRgba(lightness, chroma * Math.cos(hue), chroma * Math.sin(hue), alpha);
+}
+
+function oklabToRgba(lightness: number, a: number, b: number, alpha: number): RGBA {
   const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
@@ -69,7 +85,6 @@ function parseComputedColor(value: string): RGBA {
     (channel) =>
       255 * (channel <= 0.0031308 ? 12.92 * channel : 1.055 * channel ** (1 / 2.4) - 0.055),
   );
-  const alpha = oklch[6] === undefined ? 1 : Number(oklch[6]) / (oklch[7] ? 100 : 1);
   return [srgb[0]!, srgb[1]!, srgb[2]!, alpha];
 }
 
@@ -132,6 +147,56 @@ test.describe("computed WCAG contrast", () => {
           surface.preset!,
         )
         .toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("destructive dropdown items stay readable when hovered and focused", async ({
+    markup,
+    page,
+    root,
+  }) => {
+    await markup(
+      `<div data-slot="dropdown-content"><div data-slot="dropdown-item" data-variant="destructive" tabindex="0">Delete</div></div>`,
+    );
+    // Measure the settled colors, not a frame of the item's transition.
+    await page.addStyleTag({ content: "[data-slot] { transition: none !important; }" });
+    const item = root.locator('[data-slot="dropdown-item"]');
+    const measure = () =>
+      item.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          color: style.color,
+          background: style.backgroundColor,
+          surface: getComputedStyle(node.parentElement!).backgroundColor,
+        };
+      });
+    const readable = async (state: string) => {
+      const { color, background, surface } = await measure();
+      const [r, g, b] = parseComputedColor(surface);
+      expect
+        .soft(contrast(parseComputedColor(color), parseComputedColor(background), [r, g, b]), state)
+        .toBeGreaterThanOrEqual(4.5);
+    };
+
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((name) => (document.documentElement.dataset.theme = name), theme);
+      await page.mouse.move(0, 0);
+      await item.evaluate((node: HTMLElement) => node.blur());
+      await readable(`${theme} rest`);
+      await item.focus();
+      await readable(`${theme} focus`);
+      await item.evaluate((node: HTMLElement) => node.blur());
+      await item.hover();
+      await readable(`${theme} hover`);
+      // Focus moved by a script after a pointer click matches :focus, not :focus-visible.
+      await item.click();
+      await page.mouse.move(0, 0);
+      await item.evaluate((node: HTMLElement) => {
+        node.blur();
+        node.focus();
+      });
+      await expect(item).toBeFocused();
+      await readable(`${theme} focus by script after a click`);
     }
   });
 

@@ -162,9 +162,9 @@
 }
 
 :where(.dropdown-item, [data-slot="dropdown-item"])[data-variant="destructive"]:hover,
-:where(.dropdown-item, [data-slot="dropdown-item"])[data-variant="destructive"]:focus-visible {
+:where(.dropdown-item, [data-slot="dropdown-item"])[data-variant="destructive"]:focus {
   background: color-mix(in oklch, var(--ak-color-danger) 9%, transparent);
-  color: var(--ak-color-danger);
+  color: color-mix(in oklch, var(--ak-color-danger) 75%, var(--ak-color-danger-ink));
 }
 
 :where(.dropdown-label, [data-slot="dropdown-label"]) {
