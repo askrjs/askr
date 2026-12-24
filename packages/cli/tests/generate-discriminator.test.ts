@@ -121,6 +121,33 @@ describe("discriminator over members of several forms", () => {
   });
 });
 
+describe("discriminator refusals", () => {
+  it("say what to change", () => {
+    const schemas = {
+      Poly: object({ kind: string }, []),
+      Circle: object({ kind: string }),
+      Shape: union(["Poly", "Circle"]),
+    };
+
+    expect(() => generateFiles(shapes(schemas))).toThrow(
+      /make "kind" required.*string.*const or enum/,
+    );
+  });
+
+  it("locate a bad mapping in a nested union", () => {
+    const schemas = {
+      Tri: object({ kind: { const: "tri" } }),
+      Poly: union(["Tri"], { x: "Missing" }),
+      Circle: object({ kind: string }),
+      Shape: union(["Poly", "Circle"]),
+    };
+
+    expect(() => generateFiles(shapes(schemas))).toThrow(
+      "#/components/schemas/Poly/discriminator/mapping/x",
+    );
+  });
+});
+
 /** A small generator with a fixed sequence (mulberry32). */
 function random(seed: number) {
   return (below: number) => {

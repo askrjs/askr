@@ -556,20 +556,35 @@ const apart = (left: Accepted, right: Accepted) =>
     (!!left.values && !!right.values && [...left.values].every((v) => !right.values!.has(v))));
 
 /** What a member of a union accepts, taking a union apart into its members. */
-function accepted(schemas: Json, schema: Json, property: string, seen: Set<Json>): Accepted {
+function accepted(
+  schemas: Json,
+  schema: Json,
+  property: string,
+  at: string,
+  seen: Set<Json>,
+): Accepted {
   const orNull = acceptsNull(schemas, schema);
   if (seen.has(schema)) return { null: orNull };
   const inside = new Set(seen).add(schema);
   if (schema.$ref) {
-    const found = accepted(schemas, target(schemas, schema)!, property, inside);
+    const to = pointer("components", "schemas", schemaName(schema.$ref));
+    const found = accepted(schemas, target(schemas, schema)!, property, to, inside);
     return { ...found, null: found.null || orNull };
   }
   const members: Json[] | undefined = schema.oneOf ?? schema.anyOf;
   if (members) {
     const own = schema.oneOf && schema.discriminator?.propertyName === property;
     const parts = own
-      ? discriminate(schemas, schema, "#", inside).members
-      : members.map((item) => accepted(schemas, item, property, inside));
+      ? discriminate(schemas, schema, at, inside).members
+      : members.map((item, i) =>
+          accepted(
+            schemas,
+            item,
+            property,
+            `${at}/${schema.oneOf ? "oneOf" : "anyOf"}/${i}`,
+            inside,
+          ),
+        );
     const values = parts.every((part) => part.values)
       ? new Set(parts.flatMap((part) => [...part.values!]))
       : undefined;
@@ -641,7 +656,7 @@ function discriminate(schemas: Json, schema: Json, at: string, seen = new Set<Js
   const members: Accepted[] = schema.oneOf.map((member: Json, i: number) =>
     tags[i]
       ? { values: new Set(tags[i]), null: acceptsNull(schemas, member) }
-      : accepted(schemas, member, property as string, seen),
+      : accepted(schemas, member, property as string, `${at}/oneOf/${i}`, seen),
   );
   return { tags, members };
 }
@@ -653,7 +668,10 @@ function discriminatorTags(schemas: Json, schema: Json, at: string) {
   for (let i = 0; i < members.length; i++)
     for (let j = i + 1; j < members.length; j++)
       if (!apart(members[i]!, members[j]!))
-        fail(`discriminator cannot tell oneOf/${i} and oneOf/${j} apart`, `${at}/discriminator`);
+        fail(
+          `discriminator cannot tell oneOf/${i} and oneOf/${j} apart (make ${JSON.stringify(schema.discriminator.propertyName)} required in each member, as a plain string or a distinct const or enum, and let at most one member be null)`,
+          `${at}/discriminator`,
+        );
   return tags;
 }
 
