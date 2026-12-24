@@ -31,6 +31,10 @@ import type {
 } from "./provider-session-types";
 
 const sessionCookie = "__Host-askr-session";
+/** How long a refresh may still answer after its session has ended, and a revocation may take. */
+const abandonedRefreshMs = 10_000;
+/** The value of a session record retired by a logout that asked for revocation. */
+const retiredForRevocation = "revoke";
 const callbackParameters: ReadonlySet<string> = new Set([
   "state",
   "code",
@@ -203,6 +207,7 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
   const lifetime = new AbortController();
   const discovery = discoveryCache(now);
   const identityExpired = Symbol("identity-expired");
+  const signedOutForRevocation = Symbol("signed-out-for-revocation");
   const identities = new Map<string, { controller: AbortController; expiresAt: number }>();
   const transactions = new Map<string, AbortController>();
   const requests = new WeakMap<Request, RequestState>();
@@ -235,9 +240,9 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
     } else owner.expiresAt = authority.expiresAt;
     return owner.controller.signal;
   };
-  const retireLocal = (authority: Authority) => {
+  const retireLocal = (authority: Authority, reason?: symbol) => {
     const key = `${authority.id}:${authority.epoch}`;
-    identities.get(key)?.controller.abort();
+    identities.get(key)?.controller.abort(reason);
     identities.delete(key);
   };
   const currentProvider = (id: string) => {
@@ -409,13 +414,18 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
       throw new ProviderSessionError("invalid-transaction");
     return { authority: { record: next, value }, issuance };
   }
-  async function consume(id: string, item: ProviderSessionRecord, signal: AbortSignal) {
+  async function consume(
+    id: string,
+    item: ProviderSessionRecord,
+    signal: AbortSignal,
+    value: string | null = null,
+  ) {
     return stored(
       () =>
         store.compareAndSwap(
           id,
           item.revision,
-          { revision: item.revision + 1, expiresAt: item.expiresAt, retired: true, value: null },
+          { revision: item.revision + 1, expiresAt: item.expiresAt, retired: true, value },
           { signal },
         ),
       signal,
@@ -618,6 +628,95 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
     );
   }
 
+  async function revokeToken(
+    provider: ProviderDefinition,
+    transport: typeof fetch,
+    endpoint: string,
+    token: string,
+    hint: "refresh_token" | "access_token",
+    signal: AbortSignal,
+  ) {
+    const authentication = await confidentialAuthentication(provider, now(), signal);
+    const response = await requestOidcToken(
+      transport,
+      endpoint,
+      provider.clientId,
+      new URLSearchParams({ token, token_type_hint: hint, client_id: provider.clientId }),
+      authentication,
+      signal,
+    );
+    if (!response.ok) throw new ProviderSessionError("provider-unavailable");
+  }
+  /**
+   * Sends a refresh grant. A logout with `revoke: true` does not cancel the request at once: the
+   * provider may already have issued a replacement refresh token, and only the answer names it.
+   * Every other end of the session, and `close()`, cancels it.
+   */
+  async function exchangeRefreshToken(
+    provider: ProviderDefinition,
+    endpoint: string,
+    body: URLSearchParams,
+    scopes: readonly string[],
+    authentication: Awaited<ReturnType<typeof confidentialAuthentication>>,
+    signal: AbortSignal,
+    current: () => Promise<void>,
+    resource?: string,
+  ) {
+    const exchange = (transport: typeof fetch, until: AbortSignal) =>
+      exchangeProviderTokens(
+        provider,
+        transport,
+        endpoint,
+        body,
+        scopes,
+        authentication,
+        until,
+        resource,
+      );
+    if (!provider.capabilities.revocation)
+      return exchange(providerTransport(fetcher, signal, current), signal);
+    await current();
+    checkCancellation(signal);
+    const late = new AbortController();
+    const until = composed(late.signal);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = () => {
+      if (signal.reason !== signedOutForRevocation) late.abort();
+      else timer = setTimeout(() => late.abort(), abandonedRefreshMs);
+    };
+    signal.addEventListener("abort", ended, { once: true });
+    try {
+      return await exchange(
+        providerTransport(fetcher, until, async () => {}),
+        until,
+      );
+    } finally {
+      signal.removeEventListener("abort", ended);
+      clearTimeout(timer);
+    }
+  }
+  /**
+   * Revokes a replacement refresh token that could not be stored because its session was signed
+   * out with `revoke: true`. Otherwise the token is dropped: revoking it ends, at some providers,
+   * every grant of the user. Runs on its own: the caller's answer neither waits for it nor
+   * depends on it.
+   */
+  function revokeAbandoned(
+    provider: ProviderDefinition,
+    authorityId: string,
+    spent: string,
+    issued: string | undefined,
+    endpoint: string | undefined,
+  ): void {
+    if (!provider.capabilities.revocation || issued === undefined || issued === spent) return;
+    void (async () => {
+      const signal = composed(AbortSignal.timeout(abandonedRefreshMs));
+      if ((await record(authorityId, signal))?.value !== retiredForRevocation) return;
+      const transport = providerTransport(fetcher, signal, async () => {});
+      await revokeToken(provider, transport, endpoint!, issued, "refresh_token", signal);
+    })().catch(() => undefined);
+  }
+
   const accountFresh = (authority: Authority) => {
     const checkedAt = authority.accountCheckedAt;
     if (!Number.isSafeInteger(checkedAt)) return false;
@@ -692,9 +791,8 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
               const exchangeStart = now();
               let tokens: Awaited<ReturnType<typeof exchangeProviderTokens>>;
               try {
-                tokens = await exchangeProviderTokens(
+                tokens = await exchangeRefreshToken(
                   provider,
-                  transport,
                   metadata.token_endpoint,
                   new URLSearchParams({
                     grant_type: "refresh_token",
@@ -703,6 +801,9 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                   provider.identityScopes,
                   authentication,
                   signal,
+                  async () => {
+                    await current();
+                  },
                 );
               } catch (error) {
                 if (!(error instanceof InteractionRequiredError) || error.reason !== "login")
@@ -741,53 +842,64 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                   signal,
                 );
               }
-              await current();
               try {
-                await waitFor(
-                  validateProviderIdentity(
-                    provider,
-                    tokens.idToken,
-                    latest.value.nonce!,
-                    metadata.jwks_uri,
-                    transport,
-                    now,
-                    latest.value.principal!.subject!,
+                await current();
+                try {
+                  await waitFor(
+                    validateProviderIdentity(
+                      provider,
+                      tokens.idToken,
+                      latest.value.nonce!,
+                      metadata.jwks_uri,
+                      transport,
+                      now,
+                      latest.value.principal!.subject!,
+                      signal,
+                      clockSkew,
+                    ),
                     signal,
-                    clockSkew,
-                  ),
+                  );
+                } catch (error) {
+                  checkCancellation(signal);
+                  if (error instanceof ProviderSessionError && error.code === "invalid-callback")
+                    throw new ProviderSessionError("provider-unavailable");
+                  throw error;
+                }
+                await current();
+                return await stored<AccountCheckResult>(
+                  () =>
+                    store.withLock(
+                      `authority:${latest.value.id}`,
+                      async () => {
+                        const before = await current();
+                        if (before.value.refreshing !== attempt)
+                          throw interaction(provider, undefined, provider.identityScopes);
+                        const committed = await commitAuthority(
+                          before,
+                          {
+                            ...before.value,
+                            refreshing: undefined,
+                            accountCheckedAt: exchangeStart,
+                            refreshToken: tokens.refreshToken ?? before.value.refreshToken,
+                          },
+                          signal,
+                        );
+                        return { kind: "active" as const, authority: committed.authority };
+                      },
+                      { signal },
+                    ),
                   signal,
                 );
               } catch (error) {
-                checkCancellation(signal);
-                if (error instanceof ProviderSessionError && error.code === "invalid-callback")
-                  throw new ProviderSessionError("provider-unavailable");
+                revokeAbandoned(
+                  provider,
+                  latest.value.id,
+                  latest.value.refreshToken,
+                  tokens.refreshToken,
+                  metadata.revocation_endpoint,
+                );
                 throw error;
               }
-              await current();
-              return stored<AccountCheckResult>(
-                () =>
-                  store.withLock(
-                    `authority:${latest.value.id}`,
-                    async () => {
-                      const before = await current();
-                      if (before.value.refreshing !== attempt)
-                        throw interaction(provider, undefined, provider.identityScopes);
-                      const committed = await commitAuthority(
-                        before,
-                        {
-                          ...before.value,
-                          refreshing: undefined,
-                          accountCheckedAt: exchangeStart,
-                          refreshToken: tokens.refreshToken ?? before.value.refreshToken,
-                        },
-                        signal,
-                      );
-                      return { kind: "active" as const, authority: committed.authority };
-                    },
-                    { signal },
-                  ),
-                signal,
-              );
             },
             { signal },
           ),
@@ -1364,79 +1476,90 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                 });
                 const resourceParameter = providerPolicy(provider).authorizationResourceParameter;
                 if (resourceParameter !== null) body.set(resourceParameter, resource);
-                const tokens = await exchangeProviderTokens(
+                const tokens = await exchangeRefreshToken(
                   provider,
-                  transport,
                   metadata.token_endpoint,
                   body,
                   scopes,
                   authentication,
                   signal,
+                  current,
                   resource,
                 );
-                await current();
-                if (tokens.idToken !== undefined) {
-                  await waitFor(
-                    validateProviderIdentity(
-                      provider,
-                      tokens.idToken,
-                      latest.value.nonce!,
-                      metadata.jwks_uri,
-                      transport,
-                      now,
-                      latest.value.principal!.subject!,
+                try {
+                  await current();
+                  if (tokens.idToken !== undefined) {
+                    await waitFor(
+                      validateProviderIdentity(
+                        provider,
+                        tokens.idToken,
+                        latest.value.nonce!,
+                        metadata.jwks_uri,
+                        transport,
+                        now,
+                        latest.value.principal!.subject!,
+                        signal,
+                        clockSkew,
+                      ),
                       signal,
-                      clockSkew,
-                    ),
+                    );
+                    await current();
+                  }
+                  const expiresAt = exchangeStart + tokens.expiresIn * 1000;
+                  return await stored(
+                    () =>
+                      store.withLock(
+                        `authority:${active.value.id}`,
+                        async () => {
+                          const beforeCommit = await requireIdentity(
+                            active.value,
+                            signal,
+                            provider,
+                            resource,
+                            scopes,
+                          );
+                          if (beforeCommit.value.refreshing !== attempt)
+                            throw interaction(provider, resource, scopes);
+                          const currentGrant = grantFor(beforeCommit.value, resource, scopes);
+                          const refreshed: Authority = {
+                            ...beforeCommit.value,
+                            refreshing: undefined,
+                            refreshToken: tokens.refreshToken ?? beforeCommit.value.refreshToken,
+                            grants: beforeCommit.value.grants
+                              .filter((grant) => grant !== currentGrant)
+                              .concat({
+                                resource,
+                                scopes,
+                                accessToken: tokens.accessToken,
+                                expiresAt,
+                              }),
+                          };
+                          const committed = await commitAuthority(
+                            beforeCommit,
+                            refreshed,
+                            signal,
+                            expiresAt,
+                          );
+                          return {
+                            authority: committed.authority,
+                            token: tokens.accessToken,
+                            expiresAt,
+                          };
+                        },
+                        { signal },
+                      ),
                     signal,
                   );
-                  await current();
+                } catch (error) {
+                  revokeAbandoned(
+                    provider,
+                    active.value.id,
+                    latest.value.refreshToken,
+                    tokens.refreshToken,
+                    metadata.revocation_endpoint,
+                  );
+                  throw error;
                 }
-                const expiresAt = exchangeStart + tokens.expiresIn * 1000;
-                return stored(
-                  () =>
-                    store.withLock(
-                      `authority:${active.value.id}`,
-                      async () => {
-                        const beforeCommit = await requireIdentity(
-                          active.value,
-                          signal,
-                          provider,
-                          resource,
-                          scopes,
-                        );
-                        if (beforeCommit.value.refreshing !== attempt)
-                          throw interaction(provider, resource, scopes);
-                        const currentGrant = grantFor(beforeCommit.value, resource, scopes);
-                        const refreshed: Authority = {
-                          ...beforeCommit.value,
-                          refreshing: undefined,
-                          refreshToken: tokens.refreshToken ?? beforeCommit.value.refreshToken,
-                          grants: beforeCommit.value.grants
-                            .filter((grant) => grant !== currentGrant)
-                            .concat({
-                              resource,
-                              scopes,
-                              accessToken: tokens.accessToken,
-                              expiresAt,
-                            }),
-                        };
-                        const committed = await commitAuthority(
-                          beforeCommit,
-                          refreshed,
-                          signal,
-                          expiresAt,
-                        );
-                        return {
-                          authority: committed.authority,
-                          token: tokens.accessToken,
-                          expiresAt,
-                        };
-                      },
-                      { signal },
-                    ),
-                  signal,
-                );
               },
               { signal },
             ),
@@ -1520,7 +1643,8 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                 async () => {
                   const current = await loadAuthority(original.value.id, signal);
                   if (!current || current.value.epoch !== original.value.epoch) return null;
-                  if (!(await consume(current.value.id, current.record, signal)))
+                  const reason = logoutOptions.revoke ? retiredForRevocation : null;
+                  if (!(await consume(current.value.id, current.record, signal, reason)))
                     throw new ProviderSessionError("invalid-transaction");
                   const owner = {
                     id: current.value.id,
@@ -1534,7 +1658,10 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
                   });
                   for (const configured of providers.values())
                     clearTransaction(request, configured, owner);
-                  retireLocal(current.value);
+                  retireLocal(
+                    current.value,
+                    logoutOptions.revoke ? signedOutForRevocation : undefined,
+                  );
                   for (const id of current.value.pending) {
                     const item = await record(id, signal);
                     if (item && !item.retired) await consume(id, item, signal);
@@ -1565,23 +1692,15 @@ export function createProviderSession(options: ProviderSessionOptions): Provider
           const selected = retired.refreshToken
             ? [retired.refreshToken]
             : [...new Set(retired.grants.map((grant) => grant.accessToken))];
-          for (const token of selected) {
-            const authentication = await confidentialAuthentication(provider, now(), signal);
-            const body = new URLSearchParams({
-              token,
-              token_type_hint: retired.refreshToken ? "refresh_token" : "access_token",
-              client_id: provider.clientId,
-            });
-            const response = await requestOidcToken(
+          for (const token of selected)
+            await revokeToken(
+              provider,
               transport,
               metadata.revocation_endpoint!,
-              provider.clientId,
-              body,
-              authentication,
+              token,
+              retired.refreshToken ? "refresh_token" : "access_token",
               signal,
             );
-            if (!response.ok) throw new ProviderSessionError("provider-unavailable");
-          }
         }
         if (logoutOptions.providerLogout) {
           const destination = new URL(metadata.end_session_endpoint!);

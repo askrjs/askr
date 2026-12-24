@@ -7,13 +7,24 @@
  * Both renderers must agree for hydration to match, so the answers live here.
  */
 
+const HANDLER_NAME = /^on/i;
+
+/**
+ * A name that starts with `on` in any case, but is not an event prop (`on`
+ * followed by an event name). Such an attribute would be an inline handler.
+ */
+function isInertHandlerName(key: string): boolean {
+  return HANDLER_NAME.test(key) && !(key.length > 2 && key.startsWith('on'));
+}
+
 /** Props that are never rendered as attributes by either renderer. */
 export function isSkippedProp(key: string): boolean {
   return (
     key === 'children' ||
     key === 'imperativeChildren' ||
     key === 'key' ||
-    key === 'ref'
+    key === 'ref' ||
+    isInertHandlerName(key)
   );
 }
 
