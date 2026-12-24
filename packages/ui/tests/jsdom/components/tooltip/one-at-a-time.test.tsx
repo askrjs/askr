@@ -141,4 +141,85 @@ describe('one open Tooltip', () => {
 
     expect(openNames().sort()).toEqual(['inner', 'outer']);
   });
+
+  it('should close the others when a controlled owner opens later', async () => {
+    let answer!: () => void;
+    const Later = () => {
+      const open = state(false);
+      return (
+        <Tooltip
+          open={open()}
+          onOpenChange={(next) => {
+            answer = () => open.set(next);
+          }}
+        >
+          <TooltipTrigger id="later">later</TooltipTrigger>
+          <TooltipContent>About later</TooltipContent>
+        </Tooltip>
+      );
+    };
+    container = mount(
+      <>
+        <Tip name="one" />
+        <Later />
+      </>
+    );
+    await settle();
+    await hover('later');
+    await focus('one');
+    expect(openNames()).toEqual(['one']);
+
+    answer();
+    await settle();
+
+    expect(openNames()).toEqual(['later']);
+  });
+
+  it('should close the others when opened from code', async () => {
+    let open!: () => void;
+    const FromCode = () => {
+      const shown = state(false);
+      open = () => shown.set(true);
+      return (
+        <Tooltip open={shown()}>
+          <TooltipTrigger id="code">code</TooltipTrigger>
+          <TooltipContent>About code</TooltipContent>
+        </Tooltip>
+      );
+    };
+    container = mount(
+      <>
+        <Tip name="one" />
+        <FromCode />
+      </>
+    );
+    await settle();
+    await hover('one');
+
+    open();
+    await settle();
+
+    expect(openNames()).toEqual(['code']);
+  });
+
+  it('should settle when two controlled tooltips insist on being open', async () => {
+    const asked: string[] = [];
+    const Insisting = (props: { name: string }) => (
+      <Tooltip open onOpenChange={() => asked.push(props.name)}>
+        <TooltipTrigger id={props.name}>{props.name}</TooltipTrigger>
+        <TooltipContent>About {props.name}</TooltipContent>
+      </Tooltip>
+    );
+    container = mount(
+      <>
+        <Insisting name="one" />
+        <Insisting name="two" />
+      </>
+    );
+    await settle();
+    await settle();
+
+    expect(openNames()).toEqual(['one', 'two']);
+    expect(asked.length).toBeLessThanOrEqual(2);
+  });
 });

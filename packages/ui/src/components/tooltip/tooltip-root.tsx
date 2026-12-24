@@ -166,11 +166,17 @@ export function Tooltip(props: TooltipProps) {
   })();
   self.open = openState();
   self.holds = (node) => overlayNodes.content?.contains(node) === true;
+  // On `open` turning true, however late an owner answers and also from code.
+  // An owner that refuses to close changes nothing, so this cannot loop.
   watch(
     () => self.open,
     (isOpen) => {
-      if (isOpen) openTooltips.add(self);
-      else openTooltips.delete(self);
+      if (!isOpen) {
+        openTooltips.delete(self);
+        return;
+      }
+      openTooltips.add(self);
+      queueMicrotask(dismissOthers);
     }
   );
   task(() => () => {
@@ -178,8 +184,7 @@ export function Tooltip(props: TooltipProps) {
   });
 
   const dismissOthers = () => {
-    // A controlled owner may have refused to open this one.
-    if (!self.open) return;
+    if (!self.open || !openTooltips.has(self)) return;
     for (const other of openTooltips) {
       const trigger = overlayNodes.trigger;
       if (other !== self && !(trigger && other.holds(trigger))) {
@@ -193,7 +198,6 @@ export function Tooltip(props: TooltipProps) {
     if (!nextOpen && focusEntry.adoptTrigger) {
       return;
     }
-    if (nextOpen) queueMicrotask(dismissOthers);
     if (openState() === nextOpen) {
       return;
     }
