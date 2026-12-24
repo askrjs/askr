@@ -1,9 +1,10 @@
 import { cleanupApp, hydrateSPA } from '@askrjs/askr/boot';
+import { state } from '@askrjs/askr';
 import { createRouteRegistry, route } from '@askrjs/askr/router';
 import { renderToString } from '@askrjs/askr/ssr';
 import { FocusScope } from '../../../../../src/components/focus-scope';
 import { Switch } from '../../../../../src/components/switch';
-import { mount, settle, spy } from '../../_mount';
+import { flushUpdates, mount, settle, spy } from '../../_mount';
 
 type Options = {
   host?: 'native' | 'span';
@@ -74,6 +75,49 @@ export function requiredSwitch(root: HTMLElement, options: Options) {
     submits: () => submit.count(),
     requestSubmit: () => form().requestSubmit(),
     reportValidity: () => form().reportValidity(),
+  };
+}
+
+type Props = {
+  required: boolean;
+  disabled: boolean;
+  name: string | undefined;
+  title: string;
+};
+
+/** A switch whose props change while its submission input holds the focus. */
+export function changingSwitch(root: HTMLElement) {
+  let change: (props: Partial<Props>) => void = () => {};
+  const Form = () => {
+    const [props, set] = state<Props>({
+      required: true,
+      disabled: false,
+      name: 'terms',
+      title: 'first',
+    });
+    change = (next) => set({ ...props(), ...next });
+    return (
+      <form onSubmit={(event: Event) => event.preventDefault()}>
+        <fieldset>
+          <Switch
+            name={props().name}
+            required={props().required}
+            disabled={props().disabled}
+            title={props().title}
+          >
+            Accept
+          </Switch>
+        </fieldset>
+        <button type="submit">Send</button>
+      </form>
+    );
+  };
+  mount(<Form />, root);
+  return {
+    change: async (next: Partial<Props>) => {
+      change(next);
+      await flushUpdates();
+    },
   };
 }
 

@@ -248,6 +248,25 @@ export function prepareDynamicStyleRule(
   return prepareRule(key, selector, declarations, nonce, ownerDocument).publish;
 }
 
+/**
+ * Publish a default that every rule of the page outranks, layered or not: the
+ * first layer a document declares is its weakest, so the sheet goes in front.
+ */
+export function setFallbackStyleRule(
+  root: Document | ShadowRoot,
+  selector: string,
+  declarations: Record<string, StyleValue>,
+  nonce?: string
+) {
+  const parent = 'head' in root ? root.head : root;
+  if (parent.querySelector(':scope > style[data-askr-fallback-styles]')) return;
+  const element = parent.ownerDocument!.createElement('style');
+  element.setAttribute('data-askr-fallback-styles', 'true');
+  if (nonce !== undefined) element.nonce = nonce;
+  element.textContent = `@layer askr-fallback { ${buildDynamicStyleRule(selector, declarations)} }`;
+  parent.prepend(element);
+}
+
 /** Publish render-derived browser CSS only after its render commits. */
 export function setCommittedDynamicStyleRule(
   key: string,

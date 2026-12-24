@@ -13,9 +13,12 @@ import {
 import { checkablePress } from '../_internal/checkable-press';
 import type { SwitchAsChildProps, SwitchButtonProps } from './switch.types';
 import { formResetRef } from '../_internal/form-reset';
-import { setCommittedDynamicStyleRule } from '../_internal/dynamic-style';
+import {
+  setCommittedDynamicStyleRule,
+  setFallbackStyleRule,
+} from '../_internal/dynamic-style';
 import { cspNonce, state } from '@askrjs/askr';
-import { task } from '@askrjs/askr/resources';
+import { task, watch } from '@askrjs/askr/resources';
 
 function readSwitchChildRef(children: unknown): Ref<Element> | undefined {
   if (typeof children !== 'object' || children === null) return undefined;
@@ -76,7 +79,9 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
   task(() => {
     mounted.set(true);
   });
-  const host = state<{ node: HTMLElement | null }>({ node: null })();
+  const host = state<{ node: HTMLElement | null; reported?: boolean }>({
+    node: null,
+  })();
   // Set while the browser holds the focus on the submission input.
   const standIn = state<ReturnType<typeof readStandIn> | null>(null);
   setCommittedDynamicStyleRule(
@@ -91,13 +96,7 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
     },
     cspNonce()
   );
-  // A ring for pages without a theme; any rule of their own outranks it.
-  setCommittedDynamicStyleRule(
-    'switch:stand-in-ring',
-    ':where([data-slot="switch"][data-focus-visible])',
-    { outline: '2px solid Highlight' },
-    cspNonce()
-  );
+  const nonce = cspNonce();
 
   const checkedState = controllableState({
     value: checked,
@@ -126,7 +125,19 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
     },
   });
   // Read on every render, required or not.
-  const stand = standIn();
+  const isMounted = mounted();
+  const exposed = required && isMounted;
+  // Losing the focus this way does not always fire `blur`, so what the stand-in
+  // changes also depends on the input still being able to hold it.
+  const able = exposed && !disabled && Boolean(name);
+  const standing = standIn();
+  const stand = able ? standing : null;
+  watch(
+    () => able,
+    (stillAble) => {
+      if (!stillAble) standIn.set(null);
+    }
+  );
   const childRef = asChild ? readSwitchChildRef(children) : undefined;
   const formAssociation =
     readSwitchForm(rest) ??
@@ -142,6 +153,12 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
     'data-state': currentChecked ? 'checked' : 'unchecked',
   };
 
+  const ownHidden = (rest as { 'aria-hidden'?: 'true' })['aria-hidden'];
+  const release = () => {
+    // Now, not on the next render: the switch may be next to take focus.
+    if (ownHidden === undefined) host.node?.removeAttribute('aria-hidden');
+    standIn.set(null);
+  };
   const finalProps = mergeProps(rest, {
     ...interactionProps,
     ref: composeRefs(
@@ -153,14 +170,14 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
       }
     ),
     ...switchStateProps,
+    // Moving the form can drop the input's focus without a `blur`.
+    onFocus: release,
     'data-focus-visible': stand ? 'true' : undefined,
+    // The input is the one switch while it stands in.
+    'aria-hidden': stand ? 'true' : ownHidden,
     ...(!asChild && disabled ? { disabled: true } : {}),
   });
   Object.assign(finalProps, switchStateProps);
-
-  // Read on every render, required or not.
-  const isMounted = mounted();
-  const exposed = required && isMounted;
 
   // A wrapping label activates its first labelable descendant. Keep the
   // submission checkbox after the interactive host.
@@ -189,11 +206,27 @@ export function Switch(props: SwitchButtonProps | SwitchAsChildProps) {
       // The browser focuses the input to report it missing, and shows its
       // message only while the focus stays. So the input answers as the switch
       // until a key is pressed, which the switch then receives.
+      // `invalid` comes right before that focus.
+      onInvalid={() => {
+        host.reported = true;
+        setTimeout(() => {
+          host.reported = false;
+        });
+      }}
       onFocus={(event: FocusEvent) => {
         const input = event.currentTarget as HTMLInputElement;
-        if (host.node) standIn.set(readStandIn(host.node, input));
+        if (!host.node) return;
+        // Focused for anything else, such as a press on its label.
+        if (!host.reported) return host.node.focus();
+        setFallbackStyleRule(
+          input.getRootNode() as Document | ShadowRoot,
+          ':where([data-slot="switch"][data-focus-visible])',
+          { outline: '2px solid Highlight' },
+          nonce
+        );
+        standIn.set(readStandIn(host.node, input));
       }}
-      onBlur={() => standIn.set(null)}
+      onBlur={release}
       onKeyDown={(event: KeyboardEvent) => {
         if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
         // Neither the input's own toggle nor an implicit submission.

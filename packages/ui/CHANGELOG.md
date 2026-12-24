@@ -28,7 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rather than `hidden` once mounted, holds the focus and answers as the switch
   until a key is pressed, which the switch then receives. The switch gets
   `data-focus-visible` for that time, so style that beside `:focus-visible`.
-  A required `Switch` also has `aria-required`.
+  A required `Switch` also has `aria-required`. For that time the switch is
+  `aria-hidden`, leaving assistive technology the one switch, and the fallback
+  ring sits in a cascade layer, so any ring of the page's replaces it. Clicking
+  the label of a `span` switch leaves the focus on the switch.
 - A form that cancels its reset no longer resets `Checkbox`, `Switch`,
   `RadioGroup`, `Select` or `Slider`.
 - A `Tooltip` stays open while the pointer is on its content, and while its
