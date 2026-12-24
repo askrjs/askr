@@ -84,7 +84,8 @@ describe("askr add keeps CRLF line endings", () => {
     const root = await scaffold("spa");
     const routes = path.join(root, "src/pages/app/_routes.tsx");
     const lf = (await fs.readFile(routes, "utf8")).replace(/\r\n/g, "\n");
-    await fs.writeFile(routes, lf.replace("\n", "\r\n"));
+    const [first, ...others] = lf.split("\n");
+    await fs.writeFile(routes, `${first}\r\n${others.join("\n")}`);
     expect(await runAddCli(["page", "reports", "--cwd", root], quiet)).toBe(0);
     const written = await fs.readFile(routes, "utf8");
     expect(written.match(/\r\n/g)).toHaveLength(1);
