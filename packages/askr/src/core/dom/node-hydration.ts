@@ -115,6 +115,9 @@ export function activateDormantHost(
     },
   };
   const props = node.props;
+  // A portal host in here may have writers that wait elsewhere.
+  const { root } = dormant.options;
+  pass.hasDormantHost ||= !!root && anyMayStillWrite(root as Element, el);
   applyInitialProps(pass, node, true);
   if (!isDangerousInnerHTMLPayload(props.dangerouslySetInnerHTML)) {
     const children = reconcileChildren(
@@ -239,7 +242,7 @@ export function deferComponentHydration(
   if (replaying === instance) return false;
   const { ctx, node } = active;
   const { container, cursor: outer } = ctx.hydrate!;
-  const take = outer.reserveHost(container, () => writers().length > 0);
+  const take = outer.reserveHost(container, writers);
   let range: HydrationCursor | null = null;
   let taken = new Set<object>();
   const render = () => {
@@ -331,6 +334,13 @@ function mayStillWrite(element: Element): boolean {
   return !!host && mayRenderComponents(host.props.children);
 }
 
+/** Whether a writer may still come from an element under `root`. */
+function anyMayStillWrite(root: Element, except?: Element): boolean {
+  return Array.from(root.querySelectorAll(`[${SKIP_HYDRATE}]`)).some(
+    (element) => element !== except && mayStillWrite(element)
+  );
+}
+
 /**
  * Whether to activate `boundary` at once: a host under `root` shows content
  * that no comment names or places, and no writer of it has come. Such content
@@ -390,6 +400,9 @@ export function hydrateDeferredComponent(
 ): void {
   const deferred = node.deferredHydration!;
   const { container } = deferred;
+  const root = deferred.cursor.options.root as Element;
+  // A host in the content claimed here may have writers that wait as well.
+  ctx.pass.hasDormantHost ||= anyMayStillWrite(root);
   const previous = node.children;
   const writers = deferred.writers();
   const cursor = deferred.cursor.claimingNothing(container);
@@ -428,11 +441,7 @@ export function hydrateDeferredComponent(
         ? // Once its boundary is active, no writer takes it under this name.
           part.anchor.isConnected &&
           part.anchor.parentElement!.closest(`[${SKIP_HYDRATE}]`)
-        : Array.from(
-            (cursor.options.root as Element).querySelectorAll(
-              `[${SKIP_HYDRATE}]`
-            )
-          ).some(mayStillWrite)
+        : anyMayStillWrite(root)
     ) {
       waiting.push(part);
     } else if (!part.anchor) {
