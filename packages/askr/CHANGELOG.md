@@ -51,6 +51,7 @@
 - Show portal writers in source order in the browser when they are in different elements. A writer in an ancestor element was shown first, so the order differed from the server's: hydration moved typed text and event handlers to another writer's content, or rejected the page with `verifyMarkup`.
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
 - Keep rows written directly in a `<table>` when a page hydrates. The browser puts them in a `tbody`, and hydration built them again, dropping typed text, focus and selection. It now moves the server rows to the `<table>`, where a client render has them.
+- Send the streamed content of a `Resolve` inside a `<template>`. It kept its `pending` content.
 
 ## 0.8.0 - 2026-12-23
 

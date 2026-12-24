@@ -571,9 +571,10 @@ written: use a row in a `tbody`, a cell in a `tr` and an option in a `select`.
 The browser moves a bare string such as `pending="Loading"` out of a table,
 where no patch can remove it. Do not put a `Resolve` inside `textarea`, `title`
 or another element that holds only text: no patch can reach it there, so the
-server writes only its `pending` content. The same holds for a `Resolve` inside a
-`<template>`, whose content is not part of the document: it keeps its `pending`
-content.
+server writes only its `pending` content. A `Resolve` inside a `<template>`
+receives its content like any other, except in a `<template shadowrootmode>`:
+the browser makes it a shadow root, which no patch reaches, so it keeps its
+`pending` content.
 
 If `children` throws for a settled value after the shell was sent, the server
 logs the error and renders that boundary's `rejected` state, then finishes the
