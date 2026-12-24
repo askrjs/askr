@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- Show the `value` or `checked` prop again when a control's own `onInput` or `onChange` handler refuses or masks a change. The field previously kept what the user had entered until an unrelated rerender. Update the state in the handler, not after an `await` or a timer of your own; use `debounceEvent` and friends to delay it, or leave `value` out.
+  - The field is written back once the event has been heard everywhere. A text field with an `onChange` handler, on itself or on an element around it, is written back only after `change`. Nothing is written during text composition, and a control without handlers of its own is left alone.
+
 ### Fixed
 
 - Publish a full static build into the directory a symlinked `outputDir` points to. The link was replaced by a real directory, leaving its target empty.

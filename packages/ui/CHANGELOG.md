@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A `DebouncedInput` with a `value` keeps what is typed until that `value`
+  changes. It could previously lose the text when something else rerendered
+  before the value had settled. Resetting its form drops the typed text and shows
+  the `value`.
+
 ## [0.8.0] - 2026-12-23
 
 ### Fixed

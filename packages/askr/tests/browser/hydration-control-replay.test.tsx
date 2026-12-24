@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser';
+import { state } from '@askrjs/askr';
 import { hydrateSPA } from '@askrjs/askr/boot';
 import { renderToStringSync } from '@askrjs/askr/ssr';
 import type { JSXElement } from '@askrjs/askr/jsx-runtime';
@@ -72,6 +73,21 @@ function edit(
   else control.value = 'edited';
   control.dispatchEvent(
     new Event(kind === 'checkbox' ? 'change' : 'input', { bubbles: true })
+  );
+}
+
+function Toggle({ observed }: { observed: boolean[] }) {
+  const [checked, setChecked] = state(false);
+  return (
+    <input
+      type="checkbox"
+      checked={checked()}
+      onChange={(event: Event) => {
+        const next = (event.target as HTMLInputElement).checked;
+        setChecked(next);
+        observed.push(next);
+      }}
+    />
   );
 }
 
@@ -219,25 +235,30 @@ test.each([
   'should retain real $key edits before idle hydration and submit the latest queued value',
   async ({ keys, initial, caret, value, edits }) => {
     const observed: string[] = [];
-    const Page = () => (
-      <form
-        onSubmit={(event: Event) => {
-          event.preventDefault();
-          observed.push(
-            `submit:${new FormData(event.target as HTMLFormElement).get('name')}`
-          );
-        }}
-      >
-        <input
-          name="name"
-          value={initial}
-          onInput={(event: Event) =>
-            observed.push(`input:${(event.target as HTMLInputElement).value}`)
-          }
-        />
-        <button>Save</button>
-      </form>
-    );
+    const Page = () => {
+      const [name, setName] = state(initial);
+      return (
+        <form
+          onSubmit={(event: Event) => {
+            event.preventDefault();
+            observed.push(
+              `submit:${new FormData(event.target as HTMLFormElement).get('name')}`
+            );
+          }}
+        >
+          <input
+            name="name"
+            value={name()}
+            onInput={(event: Event) => {
+              const typed = (event.target as HTMLInputElement).value;
+              setName(typed);
+              observed.push(`input:${typed}`);
+            }}
+          />
+          <button>Save</button>
+        </form>
+      );
+    };
     let beforeCommit = '';
     const root = await duringIdle(Page, async (root) => {
       const input = root.querySelector('input')!;
@@ -270,22 +291,29 @@ test.each(['checkbox', 'canceled checkbox', 'radio'] as const)(
   'should preserve native click activation and cancellation for a queued %s',
   async (kind) => {
     const observed: string[] = [];
-    const Page = () => (
-      <input
-        type={kind === 'radio' ? 'radio' : 'checkbox'}
-        checked={false}
-        onClick={(event: Event) => {
-          observed.push(`click:${(event.target as HTMLInputElement).checked}`);
-          if (kind === 'canceled checkbox') event.preventDefault();
-        }}
-        onInput={(event: Event) =>
-          observed.push(`input:${(event.target as HTMLInputElement).checked}`)
-        }
-        onChange={(event: Event) =>
-          observed.push(`change:${(event.target as HTMLInputElement).checked}`)
-        }
-      />
-    );
+    const Page = () => {
+      const [checked, setChecked] = state(false);
+      return (
+        <input
+          type={kind === 'radio' ? 'radio' : 'checkbox'}
+          checked={checked()}
+          onClick={(event: Event) => {
+            observed.push(
+              `click:${(event.target as HTMLInputElement).checked}`
+            );
+            if (kind === 'canceled checkbox') event.preventDefault();
+          }}
+          onInput={(event: Event) =>
+            observed.push(`input:${(event.target as HTMLInputElement).checked}`)
+          }
+          onChange={(event: Event) => {
+            const next = (event.target as HTMLInputElement).checked;
+            setChecked(next);
+            observed.push(`change:${next}`);
+          }}
+        />
+      );
+    };
     const root = await duringIdle(Page, (root) => {
       const input = root.querySelector('input')!;
       input.click();
@@ -383,15 +411,7 @@ test('should let an immediately activated text key handler cancel the native edi
 
 test('should retain native keyboard toggle behavior after public hydration completes', async () => {
   const observed: boolean[] = [];
-  const Page = () => (
-    <input
-      type="checkbox"
-      checked={false}
-      onChange={(event: Event) =>
-        observed.push((event.target as HTMLInputElement).checked)
-      }
-    />
-  );
+  const Page = () => <Toggle observed={observed} />;
   const root = serverRoot(Page);
   await hydrateSPA({
     root,
@@ -406,15 +426,7 @@ test('should retain native keyboard toggle behavior after public hydration compl
 
 test('should replay a trusted pointer checkbox activation once after public root hydration', async () => {
   const observed: boolean[] = [];
-  const Page = () => (
-    <input
-      type="checkbox"
-      checked={false}
-      onChange={(event: Event) =>
-        observed.push((event.target as HTMLInputElement).checked)
-      }
-    />
-  );
+  const Page = () => <Toggle observed={observed} />;
   const root = await duringIdle(Page, async (root) => {
     const input = root.querySelector('input')!;
     await userEvent.click(input);
