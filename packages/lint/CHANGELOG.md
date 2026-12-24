@@ -24,6 +24,8 @@
   `askr/framework-config` rewrites `tsconfig.json`.
 - `askr/route-path-syntax` says which paths to write instead of `:name?` and
   `:name.json`, which it cannot fix.
+- `askr/stable-render-call` and `askr/stable-control-boundary` now report a call
+  on the right side of `??=`, `||=` or `&&=`, which does not run on every render.
 
 ## 0.8.0 - 2026-12-23
 
