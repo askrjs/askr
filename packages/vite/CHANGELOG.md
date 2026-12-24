@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `askrServer()` dev server renders pages over HTTPS. HTTP/2 requests were
+  answered 500. Request URLs now start with `https`. This needs the `@askrjs/node`
+  release that serves HTTP/2.
 - A cached image variant that was cut short, or that another build was still
   writing, is no longer emitted. Cache entries are checked when read and appear
   only once complete. Entries written by earlier versions are not reused, so the

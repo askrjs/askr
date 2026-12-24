@@ -50,6 +50,11 @@ compared case-insensitively; entries without a port allow that host on any port,
 a port require that exact authority. Absolute-form request targets must retain the trusted origin,
 and ambiguous network-path targets are rejected.
 
+The handler also serves `node:http2` and TLS servers. An HTTP/2 request is named by `:authority`,
+which follows the same host rules and reaches the application as the `host` header; a `Host` header
+that disagrees with it is rejected. Without `baseUrl`, a request received over TLS has an `https`
+URL.
+
 ## Listen directly
 
 ```ts

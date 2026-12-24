@@ -24,6 +24,11 @@
   first event.
 - Pause the input of a closed `connectMcpStdio()` connection when nothing else reads it, so a
   process whose stdin pipe is still open can exit. Adding a `data` listener reads it again.
+- Serve HTTP/2 requests, which name their host in `:authority`. They were answered 400 or 500.
+- Give a request received over TLS an `https` URL when `baseUrl` is not set. A handler behind
+  `node:https` saw `http` URLs; set `baseUrl` if you want another origin.
+- Answer 404 for a path spelled differently from the files on disk also when it goes through a
+  symbolic link inside the asset root. Links are still followed.
 
 ## 0.8.0 - 2026-12-23
 

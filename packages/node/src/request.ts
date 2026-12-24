@@ -15,6 +15,7 @@ export interface PreparedNodeHandlerOptions {
   readonly baseUrl?: string;
   readonly hostCache: {
     base?: string;
+    secure?: boolean;
     value?: string;
   };
 }
@@ -109,6 +110,8 @@ export function prepareNodeHandlerOptions(options: NodeHandlerOptions): Prepared
 function requestHeaders(request: IncomingMessage): Headers {
   const headers = new Headers();
   for (const key in request.headers) {
+    // HTTP/2 pseudo-headers are not header names.
+    if (key.startsWith(":")) continue;
     const value = request.headers[key];
     if (value === undefined) continue;
     if (Array.isArray(value)) {
@@ -117,17 +120,36 @@ function requestHeaders(request: IncomingMessage): Headers {
       headers.set(key, value);
     }
   }
+  // Applications read `host`, whichever way the request named its authority.
+  const authority = requestAuthority(request);
+  if (authority !== undefined) headers.set("host", authority);
   headers.set(CLIENT_ADDRESS_HEADER, normalizeClientAddress(request.socket.remoteAddress));
   return headers;
+}
+
+/**
+ * HTTP/2 names the authority in `:authority`, and may leave `Host` out. A `Host`
+ * that names another authority makes the request ambiguous, so it is refused.
+ */
+function requestAuthority(request: IncomingMessage): string | undefined {
+  const host = request.headers.host;
+  if (request.httpVersionMajor !== 2) return host;
+  const authority = request.headers[":authority"];
+  if (typeof authority !== "string") return host;
+  if (host !== undefined && host.toLowerCase() !== authority.toLowerCase())
+    throw new NodeRequestError("Request Host header does not match :authority.");
+  return authority;
 }
 
 function resolveNodeRequestHref(
   request: IncomingMessage,
   options: PreparedNodeHandlerOptions,
 ): string {
-  const host = request.headers.host;
+  const host = requestAuthority(request);
   if (!host) throw new NodeRequestError("Request Host header is required.");
-  let base = options.hostCache.value === host ? options.hostCache.base : undefined;
+  const secure = (request.socket as { encrypted?: boolean } | undefined)?.encrypted === true;
+  const cache = options.hostCache;
+  let base = cache.value === host && cache.secure === secure ? cache.base : undefined;
   if (!base) {
     const authority = parseAuthority(host);
     if (
@@ -139,9 +161,10 @@ function resolveNodeRequestHref(
       )
     )
       throw new NodeRequestError("Request Host header is not allowed.");
-    base = options.baseUrl ?? `http://${authority.host}`;
-    options.hostCache.value = host;
-    options.hostCache.base = base;
+    base = options.baseUrl ?? `${secure ? "https" : "http"}://${authority.host}`;
+    cache.value = host;
+    cache.secure = secure;
+    cache.base = base;
   }
   const requestTarget = request.url || "/";
   if (requestTarget === "*") {
@@ -185,11 +208,14 @@ export function resolveNodeRequestUrl(
 
 /**
  * HTTP/1.x frames a request body with `Transfer-Encoding` or a positive `Content-Length`;
- * a request with neither has no body, whatever its method.
+ * a request with neither has no body, whatever its method. An HTTP/2 request without a
+ * `Content-Length` has a body unless its stream ended with the headers.
  */
 function hasRequestBody(request: IncomingMessage): boolean {
   if (request.method === "GET" || request.method === "HEAD") return false;
   if (request.headers["transfer-encoding"] !== undefined) return true;
+  if (request.httpVersionMajor === 2 && request.headers["content-length"] === undefined)
+    return !(request as { stream?: { endAfterHeaders?: boolean } }).stream?.endAfterHeaders;
   return Number(request.headers["content-length"] ?? 0) > 0;
 }
 

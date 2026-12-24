@@ -14,6 +14,7 @@ import type {
   RequestContext,
   SuccessResult,
 } from "./types";
+import { withOriginalBody } from "./original-body";
 
 const media = (response: Response) =>
   response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ?? null;
@@ -505,18 +506,16 @@ export function createFetch(options: ClientOptions = {}) {
             return middleware[index]!(context, (next = context) => dispatch(index + 1, next));
           });
     try {
-      const pending = dispatch(
-        0,
-        Object.freeze({
-          request,
-          endpoint: call.endpoint,
-          operationId: call.operationId,
-          security: call.endpoint?.security,
-          attempt: 1,
-          ...(body === undefined ? {} : { replayableBody: !(body instanceof ReadableStream) }),
-          ...(timeout === undefined ? {} : { deadline: Date.now() + timeout }),
-        }),
-      );
+      const context: RequestContext = {
+        request,
+        endpoint: call.endpoint,
+        operationId: call.operationId,
+        security: call.endpoint?.security,
+        attempt: 1,
+        ...(body === undefined ? {} : { replayableBody: !(body instanceof ReadableStream) }),
+        ...(timeout === undefined ? {} : { deadline: Date.now() + timeout }),
+      };
+      const pending = dispatch(0, Object.freeze(withOriginalBody(context, body)));
       // The call owns cancellation even when a provider or custom transport
       // ignores its signal. Both handlers also consume any late rejection.
       const result = await new Promise<FetchResult>((resolve, reject) => {
