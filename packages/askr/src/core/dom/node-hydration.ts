@@ -276,7 +276,7 @@ export function deferComponentHydration(
   let taken = new Set<object>();
   const render = () => {
     const cursor = range ?? outer.claimingNothing(container);
-    taken = cursor.assignParts(container, writers());
+    taken = cursor.assignParts(container, writers);
     const previous = replaying;
     const mark = ctx.pass.mark();
     replaying = instance;
@@ -366,7 +366,7 @@ export function deferComponentHydration(
       return true;
     }
     const cursor = range ?? outer.claimingNothing(container);
-    taken = cursor.assignParts(container, writers());
+    taken = cursor.assignParts(container, writers);
     const inner = { ...ctx, hydrate: { cursor, container } };
     const previous = replaying;
     replaying = instance;

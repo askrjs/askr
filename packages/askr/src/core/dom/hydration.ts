@@ -378,9 +378,13 @@ export class HydrationCursor {
   /**
    * Give writers their server nodes. In a range the server split, a writer
    * claims the part with its name, and a writer in a streamed patch the content
-   * of that name there. Returns the names taken from this range.
+   * of that name there, at one host of a portal only. Returns the names taken
+   * from this range.
    */
-  assignParts(container: Node, writers: readonly PortalPart[]): Set<object> {
+  assignParts(container: Node, host: () => readonly PortalPart[]): Set<object> {
+    const writers = host();
+    // By host that reaches a part claimed here: its writers.
+    const ids: HostWriters = new Map();
     this.portal = true;
     const split = this.split;
     const assigned = new Map<number, HydrationCursor>();
@@ -411,7 +415,11 @@ export class HydrationCursor {
       ));
       const own = agree || !key ? named.get(key)?.shift() : undefined;
       if (own) taken.add(own);
-      const from = streamed && agree ? content.get(key) : undefined;
+      let from = streamed && agree ? content.get(key) : undefined;
+      // Two hosts of a portal would take the same nodes, and one lose them.
+      if (from && !own && !takesStreamed(this.options, from, id, host, ids)) {
+        from = undefined;
+      }
       const part = own ?? (from && patchPart(from, this.options.reported));
       assigned.set(
         id,
@@ -525,6 +533,11 @@ export class HydrationCursor {
       (this.runs ??= new Map()).set(container, run);
     }
     const { ranges, full, hosts } = run;
+    for (const range of ranges) {
+      for (const { from } of range.split ?? []) {
+        reachedBy(this.options, from).hosts.add(writers);
+      }
+    }
     const index = hosts.push(writers) - 1;
     return () => {
       const own = ranges.length === hosts.length ? ranges[index] : null;
@@ -974,7 +987,52 @@ function alignChildren(
   return result;
 }
 
+type HostWriters = Map<() => readonly PortalPart[], Set<number>>;
+
 const claimedAnchors = new WeakMap<Node, Node[]>();
+/**
+ * Per hydration, by the comment before a writer's content: the hosts that reach
+ * it in a range of their own, and by writer the host that took it streamed.
+ */
+const reached = new WeakMap<
+  HydrationOptions,
+  WeakMap<
+    Node,
+    {
+      hosts: Set<() => readonly PortalPart[]>;
+      taken: Map<number, () => readonly PortalPart[]>;
+    }
+  >
+>();
+
+function reachedBy(options: HydrationOptions, from: Node) {
+  let nodes = reached.get(options);
+  if (!nodes) reached.set(options, (nodes = new WeakMap()));
+  let at = nodes.get(from);
+  if (!at) nodes.set(from, (at = { hosts: new Set(), taken: new Map() }));
+  return at;
+}
+
+/** False when another host of the writer's portal has the content at `from`. */
+function takesStreamed(
+  options: HydrationOptions,
+  from: Node,
+  id: number,
+  host: () => readonly PortalPart[],
+  ids: HostWriters
+): boolean {
+  const { hosts, taken } = reachedBy(options, from);
+  for (const other of hosts) {
+    if (other === host) continue;
+    let theirs = ids.get(other);
+    if (!theirs) {
+      ids.set(other, (theirs = new Set(other().map((part) => part.id))));
+    }
+    if (theirs.has(id)) return false;
+  }
+  if (!taken.has(id)) taken.set(id, host);
+  return taken.get(id) === host;
+}
 /** Roots where a `<Portal>` found no anchor, and where another writer did. */
 const extraWriters = new WeakSet<Node>();
 const unmarkedWriters = new WeakSet<Node>();
