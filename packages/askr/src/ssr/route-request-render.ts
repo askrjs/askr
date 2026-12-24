@@ -34,6 +34,9 @@ import {
 import {
   pageRenderEnvelope,
   withPageFramework,
+  createPageRenderEnvelope,
+  FAILED_BOUNDARY,
+  type PageRenderEnvelope,
 } from '../common/page-render-envelope';
 import type { RouteHandler, RouteRecord } from '../common/router';
 import {
@@ -58,7 +61,6 @@ import {
   exposedDeferredError,
   withHydratedAuth,
 } from './hydration-data';
-import type { PageRenderEnvelope } from '../common/page-render-envelope';
 import { validateCspNonce } from '../csp-nonce';
 import { createBoundaryToken, deferredPatchChunk } from './deferred-patch';
 import type { SSRStyleRegistration } from '../common/ssr';
@@ -147,6 +149,8 @@ function stripHydrationPayload(html: string): string {
 interface BoundaryRenderPass {
   seed: number | undefined;
   data: PageRenderEnvelope | null;
+  /** A boundary failed to render after the shell was sent. */
+  failed?: boolean;
   cspNonce: string | undefined;
   authContext: AuthContext | undefined;
   route: RenderRouteState;
@@ -192,6 +196,14 @@ function renderBoundary(
   return { html: stripHydrationPayload(html), styles, boundaries };
 }
 
+/** Tell the client its markup will not match where a boundary failed. */
+function markFailed(data: PageRenderEnvelope | null): PageRenderEnvelope {
+  return createPageRenderEnvelope({
+    ...data,
+    framework: { ...data?.framework, [FAILED_BOUNDARY]: true },
+  });
+}
+
 /**
  * A boundary that settled, rendered after the shell was sent. A failure here
  * cannot fail the response any more: content that throws gives way to the
@@ -207,6 +219,7 @@ function renderSettledBoundary(
     return renderBoundary(boundary, state, payload, pass);
   } catch (error) {
     logger.error('[Askr] A deferred boundary failed to render:', error);
+    pass.failed = true;
     if (state === 'rejected') return null;
     // Redacted like the reason of a rejected value in the hydration data.
     const reason = new Error(exposedDeferredError(error));
@@ -338,7 +351,7 @@ function createDeferredRenderStream(
             unsettled -= 1;
             if (unsettled > 0) return;
             const hydration = serializeHydrationRenderData(
-              pass.data ?? undefined,
+              pass.failed ? markFailed(pass.data) : (pass.data ?? undefined),
               runtime
             );
             if (hydration) controller.enqueue(encoder.encode(hydration));

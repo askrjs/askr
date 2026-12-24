@@ -65,6 +65,7 @@ import type { HydrationOptions } from '../core/dom/hydration';
 import { hydrateDataRuntime } from '../data/query-registry';
 import { getDefaultDataRuntime } from '../data/data-runtime';
 import { resolveRootElement } from './root-element';
+import { FAILED_BOUNDARY } from '../common/page-render-envelope';
 import { validateCspNonce } from '../csp-nonce';
 import { beginHydrationInteractionReplay } from './hydration-interaction-replay';
 import {
@@ -268,7 +269,10 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
       }
     };
 
-    const verifying = shouldVerifyHydrationMarkup(config);
+    // Where a boundary failed on the server, the client renders its content.
+    const verifying =
+      shouldVerifyHydrationMarkup(config) &&
+      !hydrationRenderData?.framework[FAILED_BOUNDARY];
     // Verify mode compares markup and reports there; otherwise the cursor
     // reports the nodes it could not adopt.
     const hydrationOptions: HydrationOptions = {

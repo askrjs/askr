@@ -213,6 +213,166 @@ describe('a deferred boundary whose content fails to render', () => {
   });
 });
 
+describe('a failure only the server sees', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const later = <T,>(value: T, ms = 1) =>
+    new Promise<T>((resolve) => setTimeout(resolve, ms, value));
+
+  function page(children: (value: string) => unknown) {
+    return createRouteRegistry(() => {
+      route(
+        '/',
+        () => {
+          const data = routeData<DeferredPageData>();
+          return (
+            <main>
+              <Resolve
+                value={data.message}
+                pending={<p>pending</p>}
+                rejected={<p id="failed">failed</p>}
+              >
+                {children as never}
+              </Resolve>
+            </main>
+          );
+        },
+        { loader: () => ({ message: defer(later('ready')) }) }
+      );
+    });
+  }
+
+  it.each([
+    ['its rejected state', false],
+    ['its pending state', true],
+  ])(
+    'should pass markup verification when the server showed %s',
+    async (_, rejectedFails) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let server = true;
+      const registry = createRouteRegistry(() => {
+        route(
+          '/',
+          () => {
+            const data = routeData<DeferredPageData>();
+            return (
+              <main>
+                <Resolve
+                  value={data.message}
+                  pending={<p>pending</p>}
+                  rejected={() => {
+                    if (rejectedFails) throw new Error('again');
+                    return <p id="failed">failed</p>;
+                  }}
+                >
+                  {(message) => {
+                    if (server) throw new Error('server only');
+                    return <p id="ready">{message}</p>;
+                  }}
+                </Resolve>
+              </main>
+            );
+          },
+          { loader: () => ({ message: defer(later('ready')) }) }
+        );
+      });
+      const result = await renderRouteRequest({ url: '/', registry });
+      if (result.kind !== 'render' || !result.stream) {
+        throw new Error('expected stream');
+      }
+      const html = await new Response(result.stream).text();
+      server = false;
+      const { container, cleanup } = createTestContainer();
+      try {
+        window.history.replaceState({}, '', '/');
+        container.innerHTML = html;
+        await hydrateSPA({
+          root: container,
+          registry,
+          hydrate: { verifyMarkup: true },
+        });
+        flushScheduler();
+        expect(container.querySelector('#ready')!.textContent).toBe('ready');
+      } finally {
+        cleanup();
+      }
+    }
+  );
+
+  it('should replace only the inner of two nested boundaries', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const registry = createRouteRegistry(() => {
+      route(
+        '/',
+        () => {
+          const data = routeData<NestedPageData>();
+          return (
+            <Resolve value={data.outer} pending={<i>outer</i>}>
+              {(outer) => (
+                <section>
+                  <h1>{outer.label}</h1>
+                  <Resolve
+                    value={outer.inner}
+                    pending={<i>inner</i>}
+                    rejected={<p id="inner-failed">failed</p>}
+                  >
+                    {() => {
+                      throw new Error('inner');
+                    }}
+                  </Resolve>
+                </section>
+              )}
+            </Resolve>
+          );
+        },
+        {
+          loader: () => ({
+            outer: defer(
+              later({ label: 'outer done', inner: defer(later('x', 5)) })
+            ),
+          }),
+        }
+      );
+    });
+    const result = await renderRouteRequest({ url: '/', registry });
+    if (result.kind !== 'render' || !result.stream) {
+      throw new Error('expected stream');
+    }
+    const document = parseWithInlinePatches(
+      await new Response(result.stream).text()
+    );
+
+    expect(document.querySelector('h1')!.textContent).toBe('outer done');
+    expect(document.querySelector('#inner-failed')).not.toBeNull();
+  });
+
+  it('should render and log nothing for a request that was aborted', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const children = vi.fn(() => {
+      throw new Error('late');
+    });
+    const controller = new AbortController();
+    const result = await renderRouteRequest({
+      url: '/',
+      registry: page(children),
+      signal: controller.signal,
+    });
+    if (result.kind !== 'render' || !result.stream) {
+      throw new Error('expected stream');
+    }
+    const reader = result.stream.getReader();
+    await reader.read();
+    controller.abort();
+    await later(null, 20);
+
+    expect((await reader.read()).done).toBe(true);
+    expect(children).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalled();
+  });
+});
+
 describe('deferred route streaming', () => {
   // Boundary markers carry random bytes; leave them all zero.
   const TOKEN = 'AAAAAAAAAAAAAAAA';
