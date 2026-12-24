@@ -1,3 +1,4 @@
+import { originalBody, withRequest } from "./original-body";
 import type { FetchResult, Middleware, RequestContext } from "./types";
 
 const SENSITIVE = Symbol("askr-fetch-sensitive-fields");
@@ -22,18 +23,22 @@ const markSensitive = (
 };
 /**
  * Browsers cannot copy a request's body by passing the request as `RequestInit`, so
- * a buffered body is read and passed on as bytes.
+ * the body is passed on again: the blob or form it came from, or else its bytes.
  */
 const replaceUrl = async (context: RequestContext, url: URL): Promise<Request> => {
   const request = context.request;
   if (context.replayableBody !== true) return new Request(url, request);
+  const original = originalBody(context);
+  const headers = new Headers(request.headers);
+  // A form is written with a new boundary, which its content type must name.
+  if (original instanceof FormData) headers.delete("content-type");
   return new Request(url, {
     method: request.method,
-    headers: request.headers,
+    headers,
     body:
       request.method === "GET" || request.method === "HEAD"
         ? undefined
-        : await request.arrayBuffer(),
+        : (original ?? (await request.arrayBuffer())),
     cache: request.cache,
     credentials: request.credentials,
     integrity: request.integrity,
@@ -51,7 +56,7 @@ const replaceHeaders = (
 ): RequestContext => {
   const headers = new Headers(context.request.headers);
   mutate(headers);
-  return Object.freeze({ ...context, request: new Request(context.request, { headers }) });
+  return withRequest(context, new Request(context.request, { headers }));
 };
 /**
  * Middleware that attaches an `Authorization: Bearer <token>` header to every request.
@@ -93,7 +98,7 @@ export function apiKeyAuth({
     const url = new URL(context.request.url);
     url.searchParams.set(key, resolved);
     const request = await replaceUrl(context, url);
-    return next(markSensitive(Object.freeze({ ...context, request }), "query", key));
+    return next(markSensitive(withRequest(context, request), "query", key));
   };
 }
 /** Options controlling the {@link retry} middleware's behavior. */
@@ -191,7 +196,8 @@ export function retry(options: RetryOptions = {}): Middleware {
       } catch {
         break;
       }
-      result = await next(Object.freeze({ ...context, attempt, request }));
+      // `source` may be the copy taken before the first attempt, which has the same body.
+      result = await next(withRequest(context, request, { attempt }));
     }
     return result;
   };
