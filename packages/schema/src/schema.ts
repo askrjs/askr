@@ -228,13 +228,44 @@ type Parser<T> = (
   options?: ParseOptions,
 ) => SafeParseResult<T>;
 
+// A suggestion costs a comparison with every declared key, and input can carry any
+// number of unknown ones, at any depth. One parse shares this many.
+const maxSuggestions = 100;
+
+/** What is left of them, or undefined outside a parse. Parsing is synchronous. */
+let suggestionsLeft: number | undefined;
+
+function takeSuggestion(): boolean {
+  return suggestionsLeft === undefined || suggestionsLeft-- > 0;
+}
+
+/** Parses to see whether a value matches: the issues are dropped, so none needs a suggestion. */
+function unreported<T>(parse: () => T): T {
+  const left = suggestionsLeft;
+  suggestionsLeft = 0;
+  try {
+    return parse();
+  } finally {
+    suggestionsLeft = left;
+  }
+}
+
 function make<T>(jsonSchema: Record<string, unknown>, parse: Parser<T>): Schema<T> {
   const result = {
     jsonSchema: immutableProjection({
       $schema: "https://json-schema.org/draft/2020-12/schema",
       ...jsonSchema,
     }) as JsonSchema,
-    safeParse: (value: unknown, options?: ParseOptions) => parse(value, [], options),
+    safeParse: (value: unknown, options?: ParseOptions) => {
+      // A nested schema shares what the outermost one started with.
+      if (suggestionsLeft !== undefined) return parse(value, [], options);
+      suggestionsLeft = maxSuggestions;
+      try {
+        return parse(value, [], options);
+      } finally {
+        suggestionsLeft = undefined;
+      }
+    },
   } satisfies Schema<T>;
   return Object.freeze(result);
 }
@@ -494,6 +525,8 @@ const maxCanonicalizationDepth = 100;
 class CanonicalizationBoundaryError extends Error {}
 
 function stableValue(value: unknown, activePath: Set<object> = new Set(), depth = 0): string {
+  // Quoted, a string cannot pass for the delimiters and tags around it.
+  if (typeof value === "string") return JSON.stringify(value);
   if (!value || typeof value !== "object") return `${typeof value}:${String(value)}`;
   if (depth > maxCanonicalizationDepth)
     throw new CanonicalizationBoundaryError("Canonicalization depth exceeded.");
@@ -674,7 +707,8 @@ interface StrictObject {
   /** Whether `parse` gets as far as the unknown keys of `value`. */
   checksKeys(value: unknown): boolean;
   knows(key: string): boolean;
-  unknownKey(key: string): Issue;
+  // Optional: another copy of this package calls it with the key alone.
+  unknownKey(key: string, suggest?: boolean): Issue;
 }
 
 function strictObjectOf(value: Schema): StrictObject | undefined {
@@ -704,8 +738,8 @@ function object<T extends Record<string, Schema>>(
     additionalProperties === undefined || typeof additionalProperties === "boolean"
       ? additionalProperties
       : childSchema(additionalProperties, "schema.object(options.additionalProperties)");
-  const unknownKey = (path: readonly (string | number)[], key: string): Issue => {
-    const suggestion = suggestedObjectKey(key, declaredKeys);
+  const unknownKey = (path: readonly (string | number)[], key: string, suggest = true): Issue => {
+    const suggestion = suggest ? suggestedObjectKey(key, declaredKeys) : undefined;
     return issue(
       [...path, key],
       "unrecognized_key",
@@ -770,7 +804,7 @@ function object<T extends Record<string, Schema>>(
         if (result.success) defineOutput(key, result.data);
         else appendIssues(issues, result.issues, [...path, key], limit);
       } else if (reportUnknown) {
-        issues.push(unknownKey(path, key));
+        issues.push(unknownKey(path, key, takeSuggestion()));
       } else {
         skipped = true;
         break;
@@ -804,7 +838,7 @@ function object<T extends Record<string, Schema>>(
           (options.maxProperties === undefined ||
             Object.keys(value).length <= options.maxProperties),
         knows: (key) => Object.prototype.hasOwnProperty.call(properties, key),
-        unknownKey: (key) => unknownKey([], key),
+        unknownKey: (key, suggest) => unknownKey([], key, suggest),
       } satisfies StrictObject,
     });
   }
@@ -990,9 +1024,9 @@ export const schema = Object.freeze({
     return make<InferSchema<T[number]>>(
       { oneOf: canonicalProjectionArray(children.map((value) => value.jsonSchema)) },
       (input, path) => {
-        const matches = children
-          .map((value) => value.safeParse(input, firstIssueOnly))
-          .filter((result) => result.success);
+        const matches = unreported(() =>
+          children.map((value) => value.safeParse(input, firstIssueOnly)),
+        ).filter((result) => result.success);
         return matches.length === 1
           ? ok(matches[0]!.data as InferSchema<T[number]>)
           : bad([
@@ -1014,7 +1048,7 @@ export const schema = Object.freeze({
       { anyOf: canonicalProjectionArray(children.map((value) => value.jsonSchema)) },
       (input, path) => {
         for (const value of children) {
-          const result = value.safeParse(input, firstIssueOnly);
+          const result = unreported(() => value.safeParse(input, firstIssueOnly));
           if (result.success) return ok(result.data as InferSchema<T[number]>);
         }
         return bad([issue(path, "invalid_union", "No union member matched.")]);
@@ -1044,6 +1078,8 @@ export const schema = Object.freeze({
       const strict: StrictObject[] = [];
       let output: unknown = input;
       const issues: Issue[] = [];
+      // Members list keys that another member may know, which are not reported.
+      const suggestionsBefore = suggestionsLeft!;
       const unknownCounts = new Map<string | number, { issue: Issue; count: number }>();
       const parsedValues = new Map<string, unknown>();
       const conflictingKeys = new Set<string>();
@@ -1052,6 +1088,7 @@ export const schema = Object.freeze({
         if (index === 1) listedFirst = [...unknownCounts.keys()];
         const shape = strictObjectOf(value);
         if (shape?.checksKeys(input)) strict.push(shape);
+        suggestionsLeft = suggestionsBefore;
         const result = shape
           ? shape.parse(input, memberLimit)
           : value.safeParse(input, within(memberLimit));
@@ -1094,6 +1131,9 @@ export const schema = Object.freeze({
             ? { ...output, ...result.data }
             : result.data;
       }
+      // Only the unknown keys that are reported count.
+      suggestionsLeft =
+        suggestionsBefore - issues.filter((entry) => entry.code === "unrecognized_key").length;
       if (children.length === 1) listedFirst = [...unknownCounts.keys()];
       // A key is unknown only if every member rejects it. Strict objects did not
       // list theirs, so count them here, building no more issues than are wanted.
@@ -1111,16 +1151,20 @@ export const schema = Object.freeze({
         let count = listed?.count ?? 0;
         if (present.has(key)) for (const shape of strict) if (!shape.knows(key as string)) count++;
         if (count !== children.length) continue;
+        const suggest = takeSuggestion();
         issues.push(
           last && typeof key === "string" && !last.knows(key)
-            ? last.unknownKey(key)
+            ? last.unknownKey(key, suggest)
             : listed!.issue,
         );
       }
       if (issues.length) return failed(issues, limit);
       // A member that stopped early may not have reached a key every member
       // rejects, so only a complete parse can succeed.
-      if (truncated) return parse(input, path);
+      if (truncated) {
+        suggestionsLeft = suggestionsBefore;
+        return parse(input, path);
+      }
       return ok(output as UnionToIntersection<InferSchema<T[number]>>);
     };
     return allOfSchema(children, parse);

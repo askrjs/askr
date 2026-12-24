@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Redact bracketed names such as `token[]` and `user[password]`, and signatures and other secrets:
   `signature`, `sig`, `X-Amz-Credential`, `Ocp-Apim-Subscription-Key` and `code_verifier`.
 
+- Treat `timeout: Infinity` as no timeout, and limit a longer timeout than timers
+  allow to about 24.8 days. Both timed out after 1 ms. `NaN` now fails with a
+  `request` result without sending.
+- Send a `multipart()` body with its boundary when the client or the call also
+  sets `content-type`, which is now replaced.
+
 ## 0.8.0 - 2026-12-23
 
 ### Fixed

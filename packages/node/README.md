@@ -33,6 +33,10 @@ callback. It preserves streaming bodies, repeated `Set-Cookie` headers, aborts, 
 status text, and HEAD responses. `next` receives adapter failures; application responses, including
 `404`, remain owned by the `ServerApp` and do not fall through.
 
+`router.trace` and `router.connect` routes, and OpenAPI `trace` operations, are never reached on
+Node. A Web `Request` cannot carry `TRACE` or `CONNECT`, so the adapter answers `TRACE` with `400`,
+and Node does not pass `CONNECT` to request handlers.
+
 Every dispatched request includes `CLIENT_ADDRESS_HEADER` (`x-askr-client-address`) set from the
 TCP socket peer. The adapter overwrites a client-supplied value and does not interpret
 `X-Forwarded-For`, so applications can use this header for direct-listener IP controls without

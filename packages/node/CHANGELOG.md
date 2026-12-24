@@ -20,6 +20,10 @@
   way of writing the path. A file path ending in `/` is no longer served.
 - Answer a request that offers another protocol, such as `Upgrade: h2c`, as an ordinary HTTP
   request when `websocket` is enabled. It was rejected with 403 and lost its body.
+- Send the headers of a `text/event-stream` response at once, so `EventSource` opens before the
+  first event.
+- Pause the input of a closed `connectMcpStdio()` connection when nothing else reads it, so a
+  process whose stdin pipe is still open can exit. Adding a `data` listener reads it again.
 
 ## 0.8.0 - 2026-12-23
 

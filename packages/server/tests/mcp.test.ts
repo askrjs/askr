@@ -232,6 +232,27 @@ describe("MCP server", () => {
     expect(invalid.error).toMatchObject({ code: -32602, message: "Invalid cursor" });
   });
 
+  it("should list each tool schema once, as the protocol names it", async () => {
+    const server = createMcpServer({ name: "test", version: "1" }).tool(
+      "greet",
+      {
+        description: "Greets",
+        input: schema.object({ name: schema.string() }),
+        output: schema.object({ text: schema.string() }),
+      },
+      () => ({ structuredContent: { text: "hi" } }),
+    );
+    const result = (await server.handle(request(1, "tools/list"), environment)) as any;
+    const [tool] = JSON.parse(JSON.stringify(result.result.tools));
+
+    expect(Object.keys(tool).sort()).toEqual([
+      "description",
+      "inputSchema",
+      "name",
+      "outputSchema",
+    ]);
+  });
+
   it("should report malformed resource URIs as invalid parameters", async () => {
     const server = createMcpServer({ name: "test", version: "1" }).resourceTemplate(
       "file:///{path}",

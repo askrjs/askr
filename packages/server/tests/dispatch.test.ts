@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { ApiRoute, Middleware } from "../src/contracts";
+import { createServerApp } from "../src/application";
 import { anonymousAuthContext, createServerContext } from "../src/context";
+import { createRouter } from "../src/router";
 import { dispatchRequest, MiddlewareNextError, MiddlewareResponseError } from "../src/dispatch";
 
 const context = (method = "GET") =>
@@ -166,5 +168,29 @@ describe("request dispatch", () => {
     expect(method.headers.get("allow")).toBe("GET, HEAD");
     expect(fallback.status).toBe(418);
     expect(await fallback.text()).toBe("fallback");
+  });
+});
+
+describe("HEAD requests that fail", () => {
+  const fail = () => {
+    throw new Error("unavailable");
+  };
+  const request = () => new Request("http://example.test/", { method: "HEAD" });
+
+  it.each([
+    ["auth resolver", { auth: { resolve: fail } }],
+    ["middleware", { middleware: [fail] }],
+    ["handler", {}],
+  ])("should answer a failing %s without a body", async (_name, options) => {
+    const app = createServerApp({
+      ...options,
+      router: createRouter().get("/", fail),
+    });
+
+    const response = await app.fetch(request());
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get("content-type")).toContain("application/problem+json");
+    expect(response.body).toBeNull();
   });
 });

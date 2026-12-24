@@ -46,6 +46,22 @@ const anonymous: AuthContext = Object.freeze({
 });
 
 /**
+ * Stops reading an input that nothing else reads: a stream left flowing, such as an open stdin
+ * pipe, keeps the process alive. A new `data` listener does not restart a paused stream by itself,
+ * so this restarts it for the next one.
+ */
+function pauseUntilRead(input: Readable): void {
+  if (input.listenerCount("data") > 0) return;
+  input.pause();
+  const resume = (event: string | symbol) => {
+    if (event !== "data") return;
+    input.off("newListener", resume);
+    input.resume();
+  };
+  input.on("newListener", resume);
+}
+
+/**
  * Connects an MCP server to newline-delimited JSON-RPC over stdio (or any
  * pair of readable/writable streams).
  *
@@ -260,6 +276,7 @@ export function connectMcpStdio<Dependencies>(
     input.off("close", finishInput);
     input.off("error", inputError);
     output.off("error", outputError);
+    pauseUntilRead(input);
   };
   if (input.readableEnded || input.destroyed || output.destroyed) void close();
   return { closed, close };

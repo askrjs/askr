@@ -152,6 +152,8 @@ function encode(
       headers.set("content-type", "application/x-www-form-urlencoded;charset=UTF-8");
       return value as URLSearchParams;
     case "multipart":
+      // Only the platform knows the boundary it will write, so it must set the type.
+      if (value instanceof FormData) headers.delete("content-type");
       return value as FormData;
     case "blob":
     case "arrayBuffer":
@@ -363,7 +365,12 @@ export function createFetch(options: ClientOptions = {}) {
     } catch (error) {
       return failure("request", error, url);
     }
-    const timeout = call.timeout ?? options.timeout;
+    let timeout = call.timeout ?? options.timeout;
+    if (Number.isNaN(timeout))
+      return failure("request", new TypeError("timeout must be a number of milliseconds"), url);
+    // Timers fire at once for longer delays; Infinity asks for no timeout.
+    if (timeout === Infinity) timeout = undefined;
+    else if (timeout !== undefined) timeout = Math.min(timeout, 2_147_483_647);
     const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;

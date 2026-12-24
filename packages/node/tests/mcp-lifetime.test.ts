@@ -104,3 +104,45 @@ describe("MCP dispatch lifetime", () => {
     },
   );
 });
+
+describe("MCP stdio input after close", () => {
+  const mcp = { handle: vi.fn(), terminateSession: vi.fn() } as unknown as McpServer<undefined>;
+  const connect = (input: PassThrough) =>
+    connectMcpStdio(mcp, {
+      dependencies: undefined,
+      input,
+      output: new PassThrough(),
+      diagnostics: new PassThrough(),
+    });
+
+  it("should stop reading it", async () => {
+    const input = new PassThrough();
+    await connect(input).close();
+    expect(input.readableFlowing).toBe(false);
+  });
+
+  it("should read it again for the next connection", async () => {
+    const input = new PassThrough();
+    await connect(input).close();
+    const next = connect(input);
+    expect(input.readableFlowing).toBe(true);
+    await next.close();
+  });
+
+  it("should flow again for a reader that subscribes later", async () => {
+    const input = new PassThrough();
+    await connect(input).close();
+    const read = vi.fn();
+    input.on("data", read);
+    input.write("next");
+    await setImmediate();
+    expect(read).toHaveBeenCalledWith(Buffer.from("next"));
+  });
+
+  it("should leave it flowing for another reader", async () => {
+    const input = new PassThrough();
+    input.on("data", () => undefined);
+    await connect(input).close();
+    expect(input.readableFlowing).toBe(true);
+  });
+});

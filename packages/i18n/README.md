@@ -86,7 +86,8 @@ back as `<i18n.Scope hydration={snapshot}>` during hydration.
 
 The first argument names the source locale. Its exact keys and message argument
 tuples are required from every other locale; missing, extra, or incompatible
-messages fail during type checking and are also rejected at runtime.
+messages fail during type checking. At runtime, missing and extra keys and
+messages that are not functions are rejected; parameters are not checked.
 
 See [the runtime contract](docs/runtime.md) for isolation and hydration details.
 

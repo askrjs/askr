@@ -190,3 +190,29 @@ describe("OpenAPI strict validation", () => {
     expect(() => api.toOpenApiDocument()).toThrow(/duplicate schema component Thing/);
   });
 });
+
+describe("OpenAPI path templates", () => {
+  function itemApi(...routes: readonly (readonly ["get" | "delete", string, string])[]) {
+    const api = createApi({ info: { title: "t", version: "1" } });
+    for (const [method, path, name] of routes) {
+      api[method](path, (ctx) => ctx.ok()).pathParam(name, schema.string());
+    }
+    return api;
+  }
+
+  it.each(["get", "delete"] as const)(
+    "should reject a %s path that differs from another only in parameter names",
+    (method) => {
+      const api = itemApi(["get", "/a/{id}", "id"], [method, "/a/{name}", "name"]);
+      expect(() => api.toOpenApiDocument()).toThrow(
+        /\/a\/\{name\} and \/a\/\{id\} differ only in parameter names/,
+      );
+    },
+  );
+
+  it("should accept one template with several methods beside a static sibling", () => {
+    const api = itemApi(["get", "/a/{id}", "id"], ["delete", "/a/{id}", "id"]);
+    api.get("/a/new", (ctx) => ctx.ok());
+    expect(Object.keys(api.toOpenApiDocument().paths).sort()).toEqual(["/a/new", "/a/{id}"]);
+  });
+});
