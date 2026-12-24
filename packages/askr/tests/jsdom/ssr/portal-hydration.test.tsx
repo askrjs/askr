@@ -2296,3 +2296,131 @@ describe('content that a streamed boundary writes into a portal', () => {
     }
   );
 });
+
+describe('writers that differ between the server and the browser', () => {
+  const Named = definePortal();
+
+  async function served(
+    page: (server: boolean, data: unknown) => unknown,
+    streamed: boolean
+  ) {
+    let release!: () => void;
+    const data = defer(
+      new Promise<string>((resolve) => {
+        release = () => resolve('late');
+      })
+    );
+    const registry = createRouteRegistry(() => {
+      route('/', () => page(true, data) as never);
+    });
+    const result = await renderRouteRequest({ url: '/', registry });
+    if (result.kind !== 'render') throw new Error('render');
+    release();
+    const html = streamed
+      ? await new Response(result.stream).text()
+      : (result as { html: string }).html;
+    const { document: parsed } = new JSDOM(`<div id="root">${html}</div>`, {
+      runScripts: 'dangerously',
+    }).window;
+    container.innerHTML = parsed.getElementById('root')!.innerHTML;
+    const value = reviveDeferredValue('fulfilled', 'late', undefined);
+    return () => page(false, value);
+  }
+
+  const form = (kind: string, id: string) =>
+    kind === 'named' ? (
+      <Named.render>
+        <input id={id} />
+      </Named.render>
+    ) : (
+      <Portal>
+        <input id={id} />
+      </Portal>
+    );
+  const host = (kind: string) => (kind === 'named' ? <Named /> : null);
+  const type = (ids: string[]) =>
+    ids.map((id) => {
+      field(id).value = `typed ${id}`;
+      return field(id);
+    });
+  const expectKept = (ids: string[], inputs: HTMLInputElement[]) => {
+    ids.forEach((id, index) => {
+      expect(field(id)).toBe(inputs[index]);
+      expect(field(id).value).toBe(`typed ${id}`);
+    });
+  };
+
+  describe.each(['default', 'named'])('in a %s portal', (kind) => {
+    it.each([
+      ['only the server has', true],
+      ['only the browser has', false],
+    ])(
+      'should keep the other writers when %s one elsewhere',
+      async (_name, onServer) => {
+        const client = await served(
+          (server) => (
+            <main>
+              <header>{form(kind, 'a')}</header>
+              <nav>{server === onServer ? form(kind, 'other') : null}</nav>
+              <footer>{form(kind, 'b')}</footer>
+              {host(kind)}
+            </main>
+          ),
+          false
+        );
+        const inputs = type(['a', 'b']);
+
+        await hydrate(client);
+
+        expectKept(['a', 'b'], inputs);
+        expect(container.querySelectorAll('#other')).toHaveLength(
+          onServer ? 0 : 1
+        );
+      }
+    );
+
+    it('should move no text between elements of one tag', async () => {
+      const client = await served(
+        (server) => (
+          <main>
+            {(server ? ['gone', 'kept'] : ['kept']).map((id) => (
+              <section key={id}>{form(kind, id)}</section>
+            ))}
+            <footer>{form(kind, 'foot')}</footer>
+            {host(kind)}
+          </main>
+        ),
+        false
+      );
+      for (const id of ['gone', 'kept', 'foot'])
+        field(id).value = `typed ${id}`;
+
+      await hydrate(client);
+
+      expect(['', 'typed kept']).toContain(field('kept').value);
+    });
+  });
+
+  it('should keep streamed content of the writers that match', async () => {
+    const client = await served(
+      (server, data) => (
+        <main>
+          <header>
+            <Resolve value={data as never} pending={<p>wait</p>}>
+              {() => form('default', 'late')}
+            </Resolve>
+          </header>
+          <nav>{server ? form('default', 'gone') : null}</nav>
+          <footer>{form('default', 'shell')}</footer>
+        </main>
+      ),
+      true
+    );
+    const inputs = type(['late', 'shell']);
+
+    await hydrate(client);
+
+    expectKept(['late', 'shell'], inputs);
+    expect(container.querySelector('#gone')).toBeNull();
+  });
+});
