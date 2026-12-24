@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- `WebSocketLike` has `bufferedAmount` and `drain()`, so a handler can stop sending to a slow
+  reader instead of queuing without limit. Your own implementations of `WebSocketLike`, such as
+  test doubles, must add both.
+
 ## 0.8.0 - 2026-12-23
 
 ### Breaking

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- `bufferedAmount` and `drain()` on WebSocket connections, for backpressure towards slow readers.
+- `ETag` and `Last-Modified` on static files served by `serve()`. A matching `If-None-Match` or
+  `If-Modified-Since` is answered 304, so unchanged `no-cache` files are no longer sent again.
+
+### Fixed
+
+- Answer a request that offers another protocol, such as `Upgrade: h2c`, as an ordinary HTTP
+  request when `websocket` is enabled. It was rejected with 403 and lost its body.
+
 ## 0.8.0 - 2026-12-23
 
 ### Added

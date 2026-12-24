@@ -53,6 +53,32 @@ export function socketLike(
   let closeHold: NodeJS.Timeout | undefined;
   let failure: Error | undefined;
   let closed: CloseEvent | undefined;
+  /** Sends made and sends `ws` has finished with, written or failed. */
+  let sends = 0;
+  let completed = 0;
+  /** Callers of `drain()`, each waiting for the sends made before it; oldest first. */
+  const drains = new Set<{ readonly target: number; readonly resolve: () => void }>();
+
+  // Never resolves in a microtask: a loop of send and drain must leave room for socket events.
+  const settle = (through: number) => {
+    for (const waiter of drains) {
+      if (waiter.target > through) return;
+      drains.delete(waiter);
+      setImmediate(waiter.resolve);
+    }
+  };
+  // While closing, a failed send reports back at once, so only the close ends the wait.
+  const sent = () => {
+    completed += 1;
+    if (socket.readyState === WebSocket.OPEN) settle(completed);
+  };
+  socket.once("close", () => settle(sends));
+  const drain = () =>
+    new Promise<void>((resolve) => {
+      const idle = socket.readyState === WebSocket.OPEN && completed === sends;
+      if (idle || socket.readyState === WebSocket.CLOSED) setImmediate(resolve);
+      else drains.add({ target: sends, resolve });
+    });
 
   const deliver = <Value>(listeners: Set<{ listener: Listener<Value> }>, value: Value) => {
     for (const { listener } of [...listeners]) void notify(socket, listener, value);
@@ -131,7 +157,14 @@ export function socketLike(
 
   return {
     socket: {
-      send: (data) => socket.send(data),
+      send: (data) => {
+        socket.send(data, sent);
+        sends += 1;
+      },
+      get bufferedAmount() {
+        return socket.bufferedAmount;
+      },
+      drain,
       close: (code, reason) => socket.close(code, reason),
       onMessage: (listener) => register(messages, { listener }, backlog),
       onClose: (listener) => register(closes, { listener }, closed),
