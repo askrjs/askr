@@ -700,7 +700,7 @@ export function diffSnapshots(
     const renamed = table.renamedFrom || table.columns.some((column) => column.renamedFrom);
     if (!renamed && JSON.stringify(existing.constraints) !== JSON.stringify(table.constraints)) {
       throw new Error(
-        `Changing constraints or indexes on ${table.name} requires a manual migration. Differences: ${constraintDifferences(table.name, existing.constraints, table.constraints).join("; ")}.`,
+        `Changing constraints or indexes on ${table.name} requires a manual migration. Differences: ${constraintDifferences(table.name, existing.constraints, table.constraints).join("; ")}. ${HAND_ORDER}`,
       );
     }
   }
@@ -1087,6 +1087,16 @@ async function sqlitePhysicalSnapshot(
   return withIntent(physical, declared);
 }
 
+/** How to change something by hand: `migration create` checks the definition against the history. */
+const HAND_ORDER =
+  "To change it by hand, run `migration create` while the definition still matches the migrations, write the SQL, then change the definition and run `generate`.";
+
+/** A declared type as PostgreSQL names it in a history, where `public` is on the search path. */
+function historyTypeName(dataType: string): string {
+  const name = dataType.replace(/^(?:public|"public"|pg_catalog)\./i, "");
+  return name.includes('"') ? name : name.toLowerCase();
+}
+
 const TEXT_TYPE =
   /^(?:text|citext|name|(?:character(?: varying)?|varchar|char|bpchar)(?: ?\([^)]*\))?)(?:\[\])*$/i;
 
@@ -1116,8 +1126,9 @@ function withHistoryCollations(declared: SchemaSnapshot, history: SchemaSnapshot
             (feature) => feature.column === name && feature.collation !== undefined,
           )?.collation;
           const type = old?.columns.find((entry) => entry.name === name)?.dataType;
+          const wanted = historyTypeName(column.dataType);
           // A column that changes to a type without collations must still be created.
-          return collation && (column.dataType === type || TEXT_TYPE.test(column.dataType))
+          return collation && (wanted === type || TEXT_TYPE.test(wanted))
             ? { ...column, collation }
             : column;
         }),
@@ -1583,13 +1594,15 @@ async function refreshGenerated(database: LoadedDatabase, warn: Warn): Promise<v
     const physical = await desiredPhysicalSnapshot(database, replayed, declared);
     warnUndeclared(database, replayed.current, physical, declared, warn);
     if (physicalIdentity(replayed.current, declared) !== physicalIdentity(physical, declared)) {
-      throw mismatch(
+      const error = mismatch(
         database,
         "Manual migration history does not produce the TypeScript schema definition.",
         replayed.current,
         physical,
         declared,
       );
+      error.message += ` ${HAND_ORDER}`;
+      throw error;
     }
     const descriptions = await describeRegisteredQueries(database.definition, replayed.scratch);
     await writeArtifacts(

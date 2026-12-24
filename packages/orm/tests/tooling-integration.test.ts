@@ -535,10 +535,10 @@ export default defineDatabase({ driver: postgres({ url: ${JSON.stringify(targetU
         `export { default } from "./${file}";\n`,
       );
     },
-    async run(command: "validate" | "generate") {
+    async run(command: "validate" | "generate" | "migration create") {
       messages.length = 0;
       warnings.length = 0;
-      return runDatabaseCli([command], {
+      return runDatabaseCli(command.split(" "), {
         cwd: root,
         io: {
           log: (value: unknown = "") => messages.push(String(value)),
@@ -546,6 +546,11 @@ export default defineDatabase({ driver: postgres({ url: ${JSON.stringify(targetU
         },
         onWarning: (warning) => warnings.push(warning),
       });
+    },
+    /** Writes SQL into the newest migration, as a person does after `migration create`. */
+    async writeSql(sql: string) {
+      const file = path.join(migrations, (await fs.readdir(migrations)).sort().at(-1)!);
+      await fs.appendFile(file, `\n${sql}\n`);
     },
     async migrations() {
       const files = (await fs.readdir(migrations)).sort();
@@ -831,6 +836,68 @@ const t = table("t", { id: integer().primaryKey(), b: text().renamedFrom("a") },
       await project.remove();
     }
   });
+
+  it("changes an index by hand in the order its errors give", async () => {
+    // What earlier releases generated for `index(["a DESC"])`.
+    const project = await historyProject(
+      'CREATE TABLE t (id integer PRIMARY KEY, a text); CREATE INDEX "i" ON t (a)',
+    );
+    const declare = (key: string) =>
+      project.declare(
+        `import { index } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [index([${JSON.stringify(key)}], { name: "i" })] });`,
+        "t",
+      );
+    const order = /migration create.*still matches.*generate/;
+    try {
+      await declare("a DESC");
+      expect(await project.run("generate")).toBe(1);
+      expect(project.output()).toMatch(order);
+      expect(await project.run("migration create")).toBe(1);
+      expect(project.output()).toMatch(order);
+      expect(await project.migrations()).toHaveLength(1);
+
+      await declare("a");
+      expect(await project.run("migration create"), project.output()).toBe(0);
+      await project.writeSql('DROP INDEX "i"; CREATE INDEX "i" ON "t" (a DESC);');
+      await declare("a DESC");
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect(await project.run("validate"), project.output()).toBe(0);
+      expect(await project.migrations()).toHaveLength(2);
+    } finally {
+      await project.remove();
+    }
+  });
+
+  it.each([
+    [
+      "an extension's type",
+      "CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public",
+      "public.citext",
+    ],
+    ["a domain", "CREATE DOMAIN public.label AS text", "public.label"],
+    ["a domain in capitals", "CREATE DOMAIN label AS text", "PUBLIC.Label"],
+  ])(
+    "matches the default collation of an index key on %s declared with its schema",
+    async (_name, create, type) => {
+      const column = type.toLowerCase();
+      const project = await historyProject(
+        `${create}; CREATE TABLE t (id integer PRIMARY KEY, a ${column} COLLATE "C"); CREATE INDEX i ON t (a COLLATE "default" DESC)`,
+      );
+      try {
+        await project.declare(
+          `import { index } from "../../src/index.ts";
+import { postgresType } from "../../src/postgres.ts";
+const t = table("t", { id: integer().primaryKey(), a: postgresType(${JSON.stringify(type)}) }, { constraints: [index(['a COLLATE "default" DESC'], { name: "i" })] });`,
+          "t",
+        );
+        expect(await project.run("generate"), project.output()).toBe(0);
+        expect(await project.migrations()).toHaveLength(1);
+      } finally {
+        await project.remove();
+      }
+    },
+  );
 
   it("writes the direction and collation of a new table's index", async () => {
     const project = await historyProject("CREATE TABLE unrelated (id integer PRIMARY KEY)");
