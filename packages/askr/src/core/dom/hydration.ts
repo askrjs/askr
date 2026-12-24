@@ -97,7 +97,9 @@ export class HydrationCursor {
     private readonly successors = new WeakMap<Node, Node | null>(),
     readonly options: HydrationOptions = DEFAULT_HYDRATION_OPTIONS,
     /** Portal hosts that render once the writers are known. */
-    readonly deferred: Array<() => void> = []
+    readonly deferred: Array<() => void> = [],
+    /** `tbody` and `colgroup` elements of the parser whose content is claimed. */
+    readonly wrappers = new Set<Node>()
   ) {}
 
   /** Run the deferred renders, including those that they add. */
@@ -132,11 +134,19 @@ export class HydrationCursor {
     });
   }
 
-  /** Detached text suffixes retain the server sibling that follows them. */
+  /**
+   * Detached text suffixes retain the server sibling that follows them. The
+   * last node of an entered wrapper is followed by what follows the wrapper.
+   */
   private followingSibling(node: Node): Node | null {
-    return this.successors.has(node)
-      ? this.successors.get(node)!
-      : node.nextSibling;
+    if (this.successors.has(node)) return this.successors.get(node)!;
+    const parent = node.parentNode;
+    return (
+      node.nextSibling ??
+      (parent && this.wrappers.has(parent)
+        ? this.followingSibling(parent)
+        : null)
+    );
   }
 
   /** Consume private SSR metadata emitted immediately before a component output. */
@@ -451,7 +461,8 @@ export class HydrationCursor {
       stopAt,
       this.successors,
       this.options,
-      this.deferred
+      this.deferred,
+      this.wrappers
     );
   }
 
@@ -517,6 +528,14 @@ export class HydrationCursor {
     container: Node,
     expected: ReadonlyArray<{ tag: string; ns: string | null } | null>
   ): void {
+    // A plan sees the parser's `tbody` and not the rows in it.
+    const wrapped = Array.from((container as Element).children ?? []).some(
+      (child) =>
+        expected.some(
+          (token) => token && isParserWrapper(container, child, token.tag)
+        )
+    );
+    if (wrapped) return;
     const server: Node[] = [];
     let node = this.peek(container);
     while (node && node !== this.stopAt) {
@@ -558,7 +577,14 @@ export class HydrationCursor {
     namespace: string | null
   ): Element | null {
     const planned = this.takePlanned(container);
-    const node = this.peek(container);
+    let node = this.peek(container);
+    if (node && isParserWrapper(container, node, tag)) {
+      // Rows and columns written directly in a table are claimed where the
+      // parser put them, and `syncChildren` moves them to the table.
+      this.wrappers.add(node);
+      this.next.set(container, node.firstChild);
+      node = this.peek(container);
+    }
     if (!planned || !node || node.nodeType !== 1) {
       this.mismatch(container, node, `<${tag}>`);
       return null;
@@ -615,6 +641,61 @@ function isElementMatch(
       ? el.localName === tag.toLowerCase()
       : el.localName === tag;
   return matchesTag && (el.namespaceURI ?? expectedNs) === expectedNs;
+}
+
+/**
+ * Whether `node` is what the HTML parser puts around a `tag` written directly
+ * in a `table`.
+ */
+function isParserWrapper(container: Node, node: Node, tag: string): boolean {
+  const wrapper = tag === 'tr' ? 'tbody' : tag === 'col' ? 'colgroup' : null;
+  if (!wrapper || (container as Element).localName !== 'table') return false;
+  const el = node as Element;
+  return (
+    el.localName === wrapper &&
+    !el.attributes.length &&
+    Array.from(el.children).some((child) => child.localName === tag)
+  );
+}
+
+/**
+ * Move the content of the parser's wrappers into `container`, where the client
+ * renders it. Returns how to put it back.
+ */
+function unwrap(container: Node, wrappers: readonly Node[]): () => void {
+  const contents = wrappers.map((wrapper) => Array.from(wrapper.childNodes));
+  const focused = focusedElement(container);
+  // An editor's selection is the document's, which a removed node loses.
+  const selection = (focused as HTMLElement | null)?.isContentEditable
+    ? container.ownerDocument!.getSelection()
+    : null;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection ?? {};
+  const target = container as Node & {
+    moveBefore?: (node: Node, child: Node | null) => void;
+  };
+  for (const wrapper of wrappers) {
+    while (wrapper.firstChild) {
+      // Where the engine has it, a move that keeps focus and selection.
+      if (target.moveBefore && wrapper.isConnected) {
+        target.moveBefore(wrapper.firstChild, wrapper);
+      } else target.insertBefore(wrapper.firstChild, wrapper);
+    }
+    target.removeChild(wrapper);
+  }
+  restoreFocus(focused);
+  if (anchorNode && focusNode) {
+    selection!.setBaseAndExtent(
+      anchorNode,
+      anchorOffset!,
+      focusNode,
+      focusOffset!
+    );
+  }
+  return () => {
+    wrappers.forEach((wrapper, index) => {
+      restoreChildren(wrapper, contents[index]);
+    });
+  };
 }
 
 function tokenMatches(
@@ -830,12 +911,20 @@ export function syncChildren(
     }
     at = skipAnchors(node.nextSibling);
   }
+  const wrappers = Array.from(cursor?.wrappers ?? []).filter(
+    (wrapper) => wrapper.parentNode === container
+  );
   if (alreadySynchronized && (!at || at === stopAt) && !marked) return;
 
   const previous = Array.from(container.childNodes);
-  pass.onReversibleCommit(() => restoreChildren(container, previous));
+  let rewrap: (() => void) | undefined;
+  pass.onReversibleCommit(() => {
+    restoreChildren(container, previous);
+    rewrap?.();
+  });
 
   try {
+    if (wrappers.length) rewrap = unwrap(container, wrappers);
     for (let node = container.firstChild; node && node !== stopAt;) {
       const next = node.nextSibling;
       if (isRangeMarker(node)) container.removeChild(node);

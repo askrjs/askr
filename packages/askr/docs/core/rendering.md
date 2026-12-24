@@ -527,9 +527,12 @@ such as `tbody tr` apply to them late. Write the `tbody` yourself to have them
 apply from the start.
 
 Moving such rows blurs a focused field in them, so the response puts its focus
-and selection back; `blur` and `focus` listeners run. Hydration replaces rows
-written directly in a `<table>`, on a settled page too, and the replaced field
-loses focus and typed text. A `tbody` you write avoids both.
+and selection back; `blur` and `focus` listeners run. Hydration moves rows
+written directly in a `<table>` too, on a settled page as well: it keeps each
+server row and puts it where a client render does, so selectors such as
+`tbody tr` stop applying. Typed text, focus and selection stay, though a browser
+without `moveBefore` may run `blur` and `focus` listeners. A `tbody` you write
+avoids all of this.
 
 In a `<table>`, give one kind of child from each value: rows, sections
 (`thead`, `tbody`, `tfoot`) or columns (`col`, `colgroup`). The content is
