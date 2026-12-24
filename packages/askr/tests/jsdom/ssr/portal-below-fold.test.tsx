@@ -51,6 +51,16 @@ async function start(page: () => JSXElement): Promise<void> {
   flushScheduler();
 }
 
+/** Reach the lower part of the page. */
+function scrollDown(): void {
+  top = 0;
+  window.dispatchEvent(new Event('scroll'));
+  flushScheduler();
+}
+
+const fields = () =>
+  Array.from(container.querySelectorAll('input'), (i) => [i.id, i.value]);
+
 describe('a boundary inside portal content below the fold', () => {
   /** A page whose second writer, below the fold, wrote `content`. */
   const written = (content: () => JSXElement) => {
@@ -148,5 +158,34 @@ describe('a boundary inside portal content below the fold', () => {
     flushScheduler();
 
     expect(clicks).toBe(1);
+  });
+});
+
+describe('writers of a portal above and below the fold', () => {
+  it('stay in source order beside a writer that renders nothing', async () => {
+    const Other = definePortal();
+    const Toasts = definePortal();
+    await start(() => (
+      <main>
+        <Other.render>{null}</Other.render>
+        <Toasts.render>
+          <input id="a" />
+        </Toasts.render>
+        <footer class="below">
+          <Toasts.render>
+            <input id="b" />
+          </Toasts.render>
+        </footer>
+        <Other />
+        <Toasts />
+      </main>
+    ));
+
+    scrollDown();
+
+    expect(fields()).toEqual([
+      ['a', 'typed a'],
+      ['b', 'typed b'],
+    ]);
   });
 });

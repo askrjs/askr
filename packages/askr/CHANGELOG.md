@@ -70,6 +70,7 @@
 - Write a refused change back to a controlled field that a portal or `ref` shows in a closed shadow root, or in an iframe without an app root, when its `onChange` or capture handler runs. It kept what the visitor had entered. Plain `onInput` handlers still do not run there.
 - Carry out a navigation that a `ref` or mount effect starts while the first page of an app mounts. It reloaded the document or was lost, leaving the first page. Without a `history` option it replaces that page's entry. This includes a second app mounting on the same page.
 - With `deferBelowFold`, answer a click, key, input or submission in portal content below the fold that has its own element below the fold. It was lost until something else activated the writer of that content.
+- With `deferBelowFold`, keep the writers of a portal in source order when one is below the fold and another portal has a writer that renders nothing. The content below the fold was removed when its writer was activated.
 
 ## 0.8.0 - 2026-12-23
 

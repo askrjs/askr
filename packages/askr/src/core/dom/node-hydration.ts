@@ -239,7 +239,7 @@ export function deferComponentHydration(
   if (replaying === instance) return false;
   const { ctx, node } = active;
   const { container, cursor: outer } = ctx.hydrate!;
-  const take = outer.reserveHost(container, () => writers().length > 0);
+  const take = outer.reserveHost(container, writers);
   let range: HydrationCursor | null = null;
   let taken = new Set<object>();
   const render = () => {

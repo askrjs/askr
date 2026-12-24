@@ -69,7 +69,7 @@ interface RangeRun {
   readonly at: Node | null | undefined;
   readonly ranges: HydrationCursor[];
   readonly full: HydrationCursor[];
-  readonly hosts: Array<() => boolean>;
+  readonly hosts: Array<() => readonly PortalPart[]>;
 }
 
 export class HydrationCursor {
@@ -442,11 +442,12 @@ export class HydrationCursor {
    * null. Adjacent ranges are shared by the hosts that reach them, so that an
    * empty host on one side only does not move the others: they pair up in
    * order, or else each host with writers takes the first range with content
-   * that no host before it took a node from.
+   * that no host before it took a node from. A split range says whose it is, so
+   * a host none of whose writers it names leaves it.
    */
   reserveHost(
     container: Node,
-    writes: () => boolean
+    writers: () => readonly PortalPart[]
   ): () => HydrationCursor | null {
     let run = this.runs?.get(container);
     if (!run || run.at !== this.next.get(container)) {
@@ -465,14 +466,26 @@ export class HydrationCursor {
       (this.runs ??= new Map()).set(container, run);
     }
     const { ranges, full, hosts } = run;
-    const index = hosts.push(writes) - 1;
+    const index = hosts.push(writers) - 1;
     return () => {
       const own = ranges.length === hosts.length ? ranges[index] : null;
       // As many on both sides can still be other hosts: a writer's host passes
       // over an empty range, unless a boundary may still fill it.
-      if (own && (own.split || full.includes(own) || !writes())) return own;
-      if (!writes()) return null;
-      return full.find((range) => !range.used.claimed) ?? own;
+      const written = writers();
+      if (own && (own.split || full.includes(own) || !written.length)) {
+        return own;
+      }
+      if (!written.length) return null;
+      const names = new Set(
+        written.map(({ anchor }) => anchor && portalKey(anchor))
+      );
+      return (
+        full.find(
+          (range) =>
+            !range.used.claimed &&
+            (range.split?.some((part) => names.has(part.key)) ?? true)
+        ) ?? own
+      );
     };
   }
 
