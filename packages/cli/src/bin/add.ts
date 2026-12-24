@@ -898,7 +898,7 @@ async function addDatabase(
       },
       {
         filePath: manifestFile,
-        content: `${bom}${JSON.stringify(manifest, null, 2)}\n`,
+        content: `${bom}${JSON.stringify(manifest, null, /^([ \t]+)"/m.exec(manifestContent)?.[1] ?? 2)}\n`,
         expectedContent: manifestContent,
       },
     ]);

@@ -3,7 +3,8 @@ import path from "node:path";
 import ts from "typescript";
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
-const SKIPPED_DIRECTORIES = new Set(["node_modules", "dist", "build", "coverage"]);
+/** Build output, which is skipped at the project root only. */
+const OUTPUT_DIRECTORIES = new Set(["dist", "build", "coverage"]);
 
 function parse(fileName: string, content: string): ts.SourceFile {
   return ts.createSourceFile(fileName, content, ts.ScriptTarget.Latest, true);
@@ -32,51 +33,135 @@ export function removedExports(fileName: string, before: string, after: string):
   return [...exportedNames(parse(fileName, before))].filter((name) => !kept.has(name));
 }
 
-/** The first of `names` that this source takes from the module, if any. */
+/** The name that `node` reads from the module object, if that can be told. */
+function memberName(node: ts.Node): string | undefined {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text;
+  if (ts.isQualifiedName(parent) && parent.left === node) return parent.right.text;
+  if (
+    ts.isElementAccessExpression(parent) &&
+    parent.expression === node &&
+    ts.isStringLiteralLike(parent.argumentExpression)
+  )
+    return parent.argumentExpression.text;
+  return undefined;
+}
+
+/** The names that `await import()` takes, if its result is used in no other way. */
+function importedNames(call: ts.CallExpression): readonly string[] | undefined {
+  let value: ts.Node = call;
+  if (!ts.isAwaitExpression(value.parent)) return undefined;
+  value = value.parent;
+  while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+  const member = memberName(value);
+  if (member !== undefined) return [member];
+  const declaration = value.parent;
+  if (!ts.isVariableDeclaration(declaration) || !ts.isObjectBindingPattern(declaration.name))
+    return undefined;
+  const names = declaration.name.elements.map((element) => {
+    const name = element.propertyName ?? element.name;
+    return element.dotDotDotToken || !(ts.isIdentifier(name) || ts.isStringLiteralLike(name))
+      ? undefined
+      : name.text;
+  });
+  return names.every((name) => name !== undefined) ? (names as string[]) : undefined;
+}
+
+/** Whether this identifier is a member or property name, not a reference. */
+function namesMember(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  return (
+    (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+    (ts.isQualifiedName(parent) && parent.right === node) ||
+    ((ts.isPropertyAssignment(parent) || ts.isPropertySignature(parent)) && parent.name === node)
+  );
+}
+
+/**
+ * What this source takes from the module among `names`. A use that cannot be
+ * told apart, such as passing the whole module on, counts as all of them.
+ */
 function usedName(
   source: ts.SourceFile,
   isModule: (specifier: string) => boolean,
   names: readonly string[],
 ): string | undefined {
-  const mentioned = new Set<string>();
-  let wholeModule = false;
+  const all = names.join(", ");
+  const namespaces = new Set<string>();
   let used: string | undefined;
-  const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node) && names.includes(node.text)) mentioned.add(node.text);
-    if (
-      ts.isStringLiteralLike(node) &&
-      isModule(node.text) &&
-      (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent))
-    ) {
-      const declaration = node.parent;
-      const bindings = ts.isImportDeclaration(declaration)
-        ? declaration.importClause?.namedBindings
-        : declaration.exportClause;
-      if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) {
-        for (const element of bindings.elements) {
-          const name = (element.propertyName ?? element.name).text;
-          if (names.includes(name)) used ??= name;
-        }
-      } else if (ts.isExportDeclaration(declaration)) {
-        // `export * from` hands every export on to files that name another module.
-        used ??= names.join(", ");
-      } else if (bindings) {
-        wholeModule = true;
-      }
-    } else if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        node.expression.getText(source) === "require") &&
-      node.arguments[0] &&
-      ts.isStringLiteralLike(node.arguments[0]) &&
-      isModule(node.arguments[0].text)
-    ) {
-      wholeModule = true;
-    }
-    ts.forEachChild(node, visit);
+  const take = (taken: readonly string[] | undefined): void => {
+    if (!taken) used ??= all;
+    else used ??= taken.find((name) => names.includes(name));
   };
-  visit(source);
-  return used ?? (wholeModule ? [...mentioned][0] : undefined);
+
+  const specifier = (node: ts.StringLiteralLike): void => {
+    const parent = node.parent;
+    if (ts.isImportDeclaration(parent)) {
+      const bindings = parent.importClause?.namedBindings;
+      if (!bindings) return;
+      if (ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+      else take(bindings.elements.map((element) => (element.propertyName ?? element.name).text));
+    } else if (ts.isExportDeclaration(parent)) {
+      // `export * from` hands every export on to files that name another module.
+      const clause = parent.exportClause;
+      take(
+        clause && ts.isNamedExports(clause)
+          ? clause.elements.map((element) => (element.propertyName ?? element.name).text)
+          : undefined,
+      );
+    } else if (
+      ts.isCallExpression(parent) &&
+      parent.expression.kind === ts.SyntaxKind.ImportKeyword
+    ) {
+      take(importedNames(parent));
+    } else if (ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent)) {
+      let qualifier = parent.parent.qualifier;
+      while (qualifier && ts.isQualifiedName(qualifier)) qualifier = qualifier.left;
+      take(qualifier && [qualifier.text]);
+    } else {
+      // `require`, `vi.mock` and anything else that names the module.
+      take(undefined);
+    }
+  };
+  const literals = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node) && isModule(node.text)) specifier(node);
+    ts.forEachChild(node, literals);
+  };
+  literals(source);
+
+  const references = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node)) return;
+    if (ts.isIdentifier(node) && namespaces.has(node.text) && !namesMember(node)) {
+      const member = memberName(node);
+      take(member === undefined ? undefined : [member]);
+    }
+    ts.forEachChild(node, references);
+  };
+  if (namespaces.size > 0) references(source);
+  return used;
+}
+
+/** The targets of the `imports` map of package.json, by the name that selects them. */
+async function subpathImports(root: string): Promise<(specifier: string) => readonly string[]> {
+  let imports: Record<string, unknown> = {};
+  try {
+    const manifest = await fs.readFile(path.join(root, "package.json"), "utf8");
+    imports = JSON.parse(manifest.replace(/^\uFEFF/, "")).imports ?? {};
+  } catch {
+    // Without a readable manifest there is no map to follow.
+  }
+  const targets = (value: unknown): string[] => {
+    if (typeof value === "string") return [value];
+    return value && typeof value === "object" ? Object.values(value).flatMap(targets) : [];
+  };
+  return (specifier) =>
+    Object.entries(imports).flatMap(([key, value]) => {
+      const [prefix, suffix] = key.split("*");
+      if (suffix === undefined) return key === specifier ? targets(value) : [];
+      if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) return [];
+      const match = specifier.slice(prefix.length, specifier.length - suffix.length);
+      return targets(value).map((target) => target.replaceAll("*", match));
+    });
 }
 
 /**
@@ -91,14 +176,18 @@ export async function findExportUse(
   ignored: ReadonlySet<string>,
 ): Promise<{ readonly file: string; readonly name: string } | undefined> {
   const target = path.join(root, modulePath);
-  // A path alias such as `@/lib/mock-data` ends like the module does.
-  const aliased = `/${modulePath.replace(/^src\//, "")}`;
+  // A path alias such as `@/lib/mock-data` or `#lib/mock-data` ends like this.
+  const aliased = modulePath.replace(/^src\//, "");
+  const mapped = await subpathImports(root);
+  const withoutExtension = (file: string) => file.replace(/\.[cm]?[jt]sx?$/, "");
   const visit = async (directory: string): Promise<{ file: string; name: string } | undefined> => {
     const entries = await fs.readdir(directory, { withFileTypes: true });
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
       const filePath = path.join(directory, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name.startsWith(".") || SKIPPED_DIRECTORIES.has(entry.name)) continue;
+        const atRoot = directory === path.resolve(root);
+        if (entry.name === "node_modules") continue;
+        if (atRoot && (entry.name.startsWith(".") || OUTPUT_DIRECTORIES.has(entry.name))) continue;
         const found = await visit(filePath);
         if (found) return found;
         continue;
@@ -106,10 +195,14 @@ export async function findExportUse(
       const file = path.relative(root, filePath).split(path.sep).join("/");
       if (!entry.isFile() || !SOURCE_FILE.test(entry.name) || ignored.has(file)) continue;
       const isModule = (specifier: string) => {
-        const module = specifier.replace(/\.[cm]?[jt]sx?$/, "");
-        return module.startsWith(".")
-          ? path.resolve(directory, module) === target
-          : module.endsWith(aliased);
+        const module = withoutExtension(specifier);
+        if (module.startsWith(".")) return path.resolve(directory, module) === target;
+        if (
+          module === aliased ||
+          ["/", "#", "@", "~"].some((mark) => module.endsWith(mark + aliased))
+        )
+          return true;
+        return mapped(specifier).some((to) => path.resolve(root, withoutExtension(to)) === target);
       };
       const name = usedName(parse(file, await fs.readFile(filePath, "utf8")), isModule, names);
       if (name) return { file, name };

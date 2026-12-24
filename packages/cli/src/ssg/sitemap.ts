@@ -427,7 +427,12 @@ export async function removeGeneratedSitemap(outputDir: string, siteUrl?: string
     rm(outputPath(outputDir, file), { force: true }),
   );
   // No sitemap is wanted, so a `siteUrl` that is no URL is not an error here.
-  const baseUrl = siteUrl && URL.canParse(siteUrl) ? resolveSiteUrl(siteUrl) : undefined;
+  let baseUrl: URL | undefined;
+  try {
+    baseUrl = siteUrl ? resolveSiteUrl(siteUrl) : undefined;
+  } catch {
+    baseUrl = undefined;
+  }
   await updateRobots(outputDir, previous, false, undefined, baseUrl);
   await rm(outputPath(outputDir, MANIFEST_PATH), { force: true });
 }

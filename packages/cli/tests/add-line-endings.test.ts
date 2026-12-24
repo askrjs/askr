@@ -69,6 +69,28 @@ describe("askr add keeps CRLF line endings", () => {
     expect(await add(root, [...args, "--force"])).toEqual([]);
   });
 
+  test("leaves the endings of existing lines in a file that mixes them", async () => {
+    const root = await scaffold("ssr");
+    const environment = path.join(root, ".env.example");
+    const existing = 'PORT=3000\nKEY="first\nsecond"\nNAME=a\r\nOTHER=b\n';
+    await fs.writeFile(environment, existing);
+    expect(await runAddCli(["database", "sqlite", "--cwd", root], quiet)).toBe(0);
+    expect(await fs.readFile(environment, "utf8")).toBe(
+      `${existing}DATABASE_PATH=./data/app.sqlite\n`,
+    );
+  });
+
+  test("gives new lines the ending of their neighbours", async () => {
+    const root = await scaffold("spa");
+    const routes = path.join(root, "src/pages/app/_routes.tsx");
+    const lf = (await fs.readFile(routes, "utf8")).replace(/\r\n/g, "\n");
+    await fs.writeFile(routes, lf.replace("\n", "\r\n"));
+    expect(await runAddCli(["page", "reports", "--cwd", root], quiet)).toBe(0);
+    const written = await fs.readFile(routes, "utf8");
+    expect(written.match(/\r\n/g)).toHaveLength(1);
+    expect(written).toContain("reports");
+  });
+
   test("add database", async () => {
     const root = await scaffold("ssr");
     await fs.writeFile(path.join(root, ".env.example"), "PORT=3000\r\n");

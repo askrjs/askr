@@ -32,7 +32,7 @@ The source files that the command rewrites must still be the ones this CLI's
 starter contains. `package.json` is edited in place instead, so the project may
 use other versions and add its own dependencies and scripts. The command keeps
 the range of an auth, Node or server package that is already listed, adds a
-missing one with the range of `@askrjs/askr`, and refuses if the `build` or
+missing one with the range of `@askrjs/askr` without its patch versions, and refuses if the `build` or
 `preview` script that it replaces was changed.
 
 In StartKit the command also removes the demo session exports of

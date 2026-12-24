@@ -142,6 +142,21 @@ function readState(value: string, template: Template): AuthState {
   return { schemaVersion: 1, template, providers, origins };
 }
 
+/** The indentation of a JSON file, to write it back as it was. */
+function indentation(json: string): string {
+  return /^([ \t]+)"/m.exec(json)?.[1] ?? "  ";
+}
+
+/**
+ * The range for a package released with `@askrjs/askr`. Patch releases are not
+ * shared between them, so it names no patch version.
+ */
+function siblingRange(range: string): string {
+  // A path, tag or address is not a version range.
+  if (/[:/]/.test(range)) return range;
+  return range.replace(/(\d+\.\d+)\.\d+(?![\w.-])/g, "$1");
+}
+
 function providerFile(provider: Provider): string {
   const name = providerNames[provider];
   const fields: Record<Provider, readonly [string, string][]> = {
@@ -368,9 +383,9 @@ export async function planProviderAuth(
           "Cannot wire auth into package.json: expected @askrjs/askr in dependencies. Nothing was written.",
         );
       const dependencies = manifest.dependencies;
-      const range = dependencies["@askrjs/askr"];
+      const range = dependencies["@askrjs/askr"] as string;
       for (const name of ["@askrjs/auth", "@askrjs/node", "@askrjs/server"])
-        dependencies[name] ??= range;
+        dependencies[name] ??= siblingRange(range);
       const scripts = object(manifest.scripts) ? manifest.scripts : {};
       const starterScripts = JSON.parse(starter).scripts;
       for (const [name, command] of [
@@ -384,7 +399,8 @@ export async function planProviderAuth(
         scripts[name] = command;
       }
       manifest.scripts = scripts;
-      await append("package.json", `${mark}${JSON.stringify(manifest, null, 2)}\n`);
+      const indent = indentation(current!.slice(mark.length));
+      await append("package.json", `${mark}${JSON.stringify(manifest, null, indent)}\n`);
     };
     const routeFile =
       template === "spa"

@@ -560,6 +560,48 @@ test.each([
     'const { isAuthenticated } = await import("../src/lib/mock-data");\nisAuthenticated();\n',
     "isAuthenticated",
   ],
+  [
+    "src/features/coverage/who.ts",
+    'import { getSessionEmail } from "../../lib/mock-data";\nexport const who = getSessionEmail();\n',
+    "getSessionEmail",
+  ],
+  ["src/dist/who.ts", 'export { getSessionEmail } from "../lib/mock-data";\n', "getSessionEmail"],
+  [
+    "src/index-access.ts",
+    'import * as data from "./lib/mock-data";\nexport const who = data["getSessionEmail"]();\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/computed.ts",
+    'import * as data from "./lib/mock-data";\nexport const call = (key: keyof typeof data) => data[key];\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/re-export.ts",
+    'import * as data from "./lib/mock-data";\nexport { data };\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/passed.ts",
+    'import * as data from "./lib/mock-data";\nexport const all = Object.values(data);\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/subpath.ts",
+    'import { getSessionEmail } from "#lib/mock-data";\nexport const who = getSessionEmail();\n',
+    "getSessionEmail",
+  ],
+  [
+    "src/type-query.ts",
+    'export type SignIn = typeof import("./lib/mock-data").signIn;\n',
+    "signIn",
+  ],
+  [
+    "tests/mocked.test.ts",
+    'import { vi } from "vite-plus/test";\nvi.mock("../src/lib/mock-data");\n',
+    "getSessionEmail",
+  ],
+  ["src/lazy.ts", 'export const data = import("./lib/mock-data");\n', "getSessionEmail"],
   ["src/data.ts", 'export * from "./lib/mock-data";\n', "signIn"],
   ["src/alias.ts", 'export { signIn } from "@/lib/mock-data";\n', "signIn"],
 ])("writes nothing when %s still uses a removed mock-data export", async (file, source, name) => {
@@ -580,6 +622,17 @@ test("removes the demo session when other files only use mock-data exports that 
     path.join(root, "src/own.ts"),
     'import * as data from "./lib/mock-data";\nimport { appearanceMode } from "./lib/mock-data";\n// signIn is gone\nexport const mode = [data.appearanceMode(), appearanceMode()];\n',
   );
+  await fs.writeFile(
+    path.join(root, "src/kept.ts"),
+    'import * as data from "./lib/mock-data";\nexport const mode: data.AppearanceMode = data["appearanceMode"]();\nexport type Next = typeof import("./lib/mock-data").nextAppearance;\nexport const lazy = async () => {\n  const { appearanceMode } = await import("./lib/mock-data");\n  return appearanceMode();\n};\n',
+  );
+  for (const directory of ["build", "coverage", "dist"]) {
+    await fs.mkdir(path.join(root, directory));
+    await fs.writeFile(
+      path.join(root, directory, "out.js"),
+      'import { signIn } from "../src/lib/mock-data";\n',
+    );
+  }
   await fs.mkdir(path.join(root, "node_modules/x"), { recursive: true });
   await fs.writeFile(
     path.join(root, "node_modules/x/index.ts"),
@@ -588,4 +641,45 @@ test("removes the demo session when other files only use mock-data exports that 
   const output = capture();
   expect(await runAddCli([...addGoogle, root], output.io)).toBe(0);
   expect(output.errors).toEqual([]);
+});
+
+test("adds auth when package.json maps a name of its own to mock-data", async () => {
+  const root = await scaffold("startkit");
+  await editManifest(root, (manifest) => {
+    manifest.imports = { "#session": "./src/lib/mock-data.ts" };
+  });
+  await fs.writeFile(path.join(root, "src/own.ts"), 'export { signIn } from "#session";\n');
+  const output = capture();
+  expect(await runAddCli([...addGoogle, root], output.io)).toBe(1);
+  expect(output.errors.join("\n")).toContain("src/own.ts");
+});
+
+test("keeps the indentation of package.json", async () => {
+  const root = await scaffold("spa");
+  const file = path.join(root, "package.json");
+  const manifest = JSON.parse(await fs.readFile(file, "utf8"));
+  await fs.writeFile(file, `${JSON.stringify(manifest, null, "\t")}\n`);
+  expect(await runAddCli([...addGoogle, root], capture().io)).toBe(0);
+  const written = await fs.readFile(file, "utf8");
+  expect(written).toBe(`${JSON.stringify(JSON.parse(written), null, "\t")}\n`);
+});
+
+test.each([
+  ["0.5.2", "0.5"],
+  ["~0.5.2", "~0.5"],
+  ["^0.5.2 || ^0.8.0", "^0.5 || ^0.8"],
+  [">=0.5.2 <0.6.0", ">=0.5 <0.6"],
+])("gives the added packages every patch release of the askr range %s", async (askr, added) => {
+  const root = await scaffold("spa");
+  await editManifest(root, (manifest) => {
+    manifest.dependencies["@askrjs/askr"] = askr;
+  });
+  expect(await runAddCli([...addGoogle, root], capture().io)).toBe(0);
+  const { dependencies } = JSON.parse((await contents(root))["package.json"]);
+  expect(dependencies).toMatchObject({
+    "@askrjs/askr": askr,
+    "@askrjs/auth": added,
+    "@askrjs/node": added,
+    "@askrjs/server": added,
+  });
 });

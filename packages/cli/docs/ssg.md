@@ -116,8 +116,8 @@ The managed line is the one whose whole address was recorded by the previous
 build, so lines that you write for another host or path stay. Output of an
 earlier CLI records no address: its line is recognized only as
 `siteUrl` followed by the sitemap file name. With another `siteUrl`, or with
-`sitemap: false` and no `siteUrl`, an incremental build leaves that old line, and
-you remove it yourself.
+`sitemap: false` and no `siteUrl`, an incremental build leaves that old line: a
+full build removes it.
 Generated sitemap files are tracked in `.askr/sitemap-manifest.json`, allowing
 obsolete chunks and changed output paths to be cleaned safely.
 

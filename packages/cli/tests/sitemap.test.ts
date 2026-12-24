@@ -308,6 +308,16 @@ describe("robots.txt and route paths", () => {
     },
   );
 
+  it.each(["example.com:443", "https://a.com/?x=1", "https://user@a.com", "not a url"])(
+    "removes the sitemap even when the unused siteUrl is %s",
+    async (siteUrl) => {
+      const outputDir = await outputDirectory();
+      await generateSitemap(outputDir, "https://example.com", route("/"));
+      await removeGeneratedSitemap(outputDir, siteUrl);
+      await expect(fs.stat(path.join(outputDir, "sitemap.xml"))).rejects.toThrow();
+    },
+  );
+
   it.each([
     ["robots is turned off", { robots: false }, ""],
     ["the output is renamed", { output: "map.xml" }, "Sitemap: https://example.com/map.xml\n"],
