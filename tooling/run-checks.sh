@@ -4,6 +4,11 @@
 # usage: run-checks.sh <name>...   runs `npm run check:<name>` for each
 set -uo pipefail
 
+if (($# == 0)); then
+  echo "::error::run-checks.sh needs the name of at least one check"
+  exit 1
+fi
+
 failed=()
 for name in "$@"; do
   echo "::group::check:$name"
