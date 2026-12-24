@@ -49,6 +49,28 @@ const CASES: Array<[string, string, (log: Log) => JSXElement]> = [
     ),
   ],
   [
+    'a label that can take the focus',
+    'label',
+    (log) => (
+      <div>
+        <input id="control" type="checkbox" {...handlers(log, 'control')} />
+        <label htmlFor="control" tabIndex={0}>
+          Accept
+        </label>
+      </div>
+    ),
+  ],
+  [
+    'text that can take the focus inside a label',
+    'span',
+    (log) => (
+      <label>
+        <input id="control" type="checkbox" {...handlers(log, 'control')} />
+        <span tabIndex={-1}>Accept</span>
+      </label>
+    ),
+  ],
+  [
     'a label around a text field',
     'span',
     (log) => (

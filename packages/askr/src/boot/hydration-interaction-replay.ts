@@ -285,8 +285,7 @@ function createKeyDefaults(root: Element) {
   };
 }
 
-const INTERACTIVE_CONTENT =
-  'a[href], button, input, select, textarea, summary, [tabindex]';
+const INTERACTIVE_CONTENT = 'a[href], button, input, select, textarea, summary';
 
 /**
  * The control a press on a label stands for. Firefox does not forward a
