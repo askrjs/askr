@@ -23,6 +23,10 @@ export interface SelectSelection {
 
 export interface DeferredBoundaryRegistration {
   id: string;
+  /** See {@link claimResolvePlace}. */
+  place?: string;
+  /** The `Deferred` rendered, for the markup check to render its outcome. */
+  value?: { state: string; value?: unknown; error?: unknown };
   /** Set when the placeholder is written, so the patch renders in place. */
   site?: DeferredBoundarySite;
   promise: Promise<unknown>;
@@ -124,9 +128,46 @@ const deferredBoundaryParents = new WeakMap<ActiveRenderContext, string>();
  */
 export function setDeferredBoundaryParent(
   context: ActiveRenderContext,
-  parentId: string
+  parentId: string,
+  place?: string
 ): void {
   deferredBoundaryParents.set(context, parentId);
+  if (place !== undefined) boundaryPlaces.set(context, place);
+}
+
+/**
+ * Where a `Resolve` stands among those of its pass, which a streamed response
+ * and the markup check of the browser count alike.
+ */
+export function claimResolvePlace(context: ActiveRenderContext): string {
+  // Each pass over a page has portal writes of its own.
+  const pass = context.ssrPortals;
+  const index = resolveCounts.get(pass) ?? 0;
+  resolveCounts.set(pass, index + 1);
+  const parent = boundaryPlaces.get(context);
+  return parent === undefined ? `${index}` : `${parent}/${index}`;
+}
+
+const resolveCounts = new WeakMap<object, number>();
+const boundaryPlaces = new WeakMap<ActiveRenderContext, string>();
+let streamedPlaces: ReadonlySet<string> | null = null;
+
+/** Run `fn` with the `Resolve`s at `places` streamed, as a response had them. */
+export function withStreamedPlaces<T>(
+  places: ReadonlySet<string>,
+  fn: () => T
+): T {
+  const previous = streamedPlaces;
+  streamedPlaces = places;
+  try {
+    return fn();
+  } finally {
+    streamedPlaces = previous;
+  }
+}
+
+export function isStreamedPlace(place: string): boolean {
+  return streamedPlaces?.has(place) ?? false;
 }
 
 /** Register a pending `Resolve` boundary for streaming and return it. */

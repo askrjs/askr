@@ -8,8 +8,14 @@ import type { DataRuntime } from '../data/types';
 import { SSR_RENDER_DATA_ATTR } from '../common/ssr';
 import { renderResolvedForHydrationSync } from './render-resolved';
 import type { PageRenderEnvelope } from '../common/page-render-envelope';
-import { getHydrationRenderUrl } from '../common/page-render-envelope';
-import { withHydrationVerificationRender } from '../common/render-context';
+import {
+  getHydrationRenderUrl,
+  STREAMED_BOUNDARIES,
+} from '../common/page-render-envelope';
+import {
+  withHydrationVerificationRender,
+  withStreamedPlaces,
+} from '../common/render-context';
 import { getRouteRenderContext } from '../router/resolution';
 import { currentAuth } from '../router/auth';
 import { readHydratedLayoutData } from '../router/route-hydration';
@@ -106,17 +112,30 @@ function clientRendersServerUrl(
  * Capture the server markup under `root` before the client renderer touches
  * it, normalized for {@link verifyClientHydrationMarkup}. Returns `null` when
  * the client output is not expected to reproduce it because the page is
- * hydrated at a different URL than it was rendered for.
+ * hydrated at a different URL than it was rendered for. A streamed response
+ * puts portal content elsewhere than the client does, so for one of those,
+ * whose markup `page` was checked against, it is a render of the whole page.
  */
 export function captureServerHydrationMarkup(
   root: Element,
   url: string,
-  envelope?: PageRenderEnvelope
+  envelope?: PageRenderEnvelope,
+  page?: HydrationCheck
 ): string | null {
   if (!clientRendersServerUrl(url, envelope)) {
     return null;
   }
-  return normalizeHydrationHtml(serializeHydrationMarkup(root));
+  return normalizeHydrationHtml(
+    page && streamedPlaces(envelope)
+      ? renderExpected(page)
+      : serializeHydrationMarkup(root)
+  );
+}
+
+/** Where the `Resolve`s stand that the response streamed, if it matters. */
+function streamedPlaces(envelope?: PageRenderEnvelope): Set<string> | null {
+  const places = envelope?.framework[STREAMED_BOUNDARIES];
+  return Array.isArray(places) ? new Set(places as string[]) : null;
 }
 
 let serializerRestoresLeadingNewline: boolean | null = null;
@@ -315,7 +334,9 @@ export function diffClientHydrationMarkup(
   );
 }
 
-export function checkHydrationSyncForUrl(opts: {
+interface HydrationCheck {
+  /** Puts the patches of a streamed response where they go. */
+  applyPatches?: (root: Element) => void;
   root: Element;
   url: string;
   registry: RouteRegistry;
@@ -327,40 +348,59 @@ export function checkHydrationSyncForUrl(opts: {
     envelope?: PageRenderEnvelope;
     cspNonce?: string;
   };
-}): HydrationMismatchInfo | null {
-  const { root, url, registry, resolved, options } = opts;
+}
+
+/** The page as a fresh server render writes it, streamed at `places`. */
+function renderExpected(
+  opts: HydrationCheck,
+  places = new Set<string>()
+): string {
+  const { url, registry, resolved, options } = opts;
   const verificationUrl =
     getHydrationRenderUrl(options?.envelope) ??
     new URL(url, 'http://localhost').pathname;
   const authContext =
     getRouteRenderContext(resolved as RouteRenderResult)?.auth ?? currentAuth();
-  const expected = withHydrationVerificationRender(() =>
-    renderResolvedForHydrationSync(
-      {
-        url: verificationUrl,
-        registry,
-        handler: resolved.handler,
-        params: resolved.params,
-        options: {
-          ...options,
-          layoutData: readHydratedLayoutData(
-            (resolved as RouteRenderResult).record,
-            options?.envelope?.framework
-          ),
+  return withHydrationVerificationRender(() =>
+    withStreamedPlaces(places, () =>
+      renderResolvedForHydrationSync(
+        {
+          url: verificationUrl,
+          registry,
+          handler: resolved.handler,
+          params: resolved.params,
+          options: {
+            ...options,
+            layoutData: readHydratedLayoutData(
+              (resolved as RouteRenderResult).record,
+              options?.envelope?.framework
+            ),
+          },
         },
-      },
-      authContext
+        authContext
+      )
     )
-  );
-
-  return findHydrationMismatch(
-    normalizeHydrationHtml(expected),
-    normalizeHydrationHtml(serializeHydrationMarkup(root))
   );
 }
 
-export function verifyHydrationSyncForUrl(
-  opts: Parameters<typeof checkHydrationSyncForUrl>[0]
-): boolean {
+export function checkHydrationSyncForUrl(
+  opts: HydrationCheck
+): HydrationMismatchInfo | null {
+  const places = streamedPlaces(opts.options?.envelope);
+  let expected = renderExpected(opts, places ?? undefined);
+  if (places) {
+    const page = document.createElement('div');
+    page.innerHTML = expected;
+    opts.applyPatches?.(page);
+    expected = serializeHydrationMarkup(page);
+  }
+
+  return findHydrationMismatch(
+    normalizeHydrationHtml(expected),
+    normalizeHydrationHtml(serializeHydrationMarkup(opts.root))
+  );
+}
+
+export function verifyHydrationSyncForUrl(opts: HydrationCheck): boolean {
   return checkHydrationSyncForUrl(opts) === null;
 }

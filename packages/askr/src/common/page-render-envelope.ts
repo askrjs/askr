@@ -2,6 +2,8 @@ const PAGE_RENDER_ENVELOPE_VERSION = 1 as const;
 const HYDRATION_RENDER_URL = 'hu';
 /** Set when the server could not render a streamed boundary as the client will. */
 export const FAILED_BOUNDARY = 'bf';
+/** Places of the `Resolve`s a response streamed, when its page has portals. */
+export const STREAMED_BOUNDARIES = 'sb';
 
 export interface PageRenderEnvelope {
   readonly version: typeof PAGE_RENDER_ENVELOPE_VERSION;

@@ -36,6 +36,7 @@ import {
   withPageFramework,
   createPageRenderEnvelope,
   FAILED_BOUNDARY,
+  STREAMED_BOUNDARIES,
   type PageRenderEnvelope,
 } from '../common/page-render-envelope';
 import type { RouteHandler, RouteRecord } from '../common/router';
@@ -156,6 +157,30 @@ interface BoundaryRenderPass {
   route: RenderRouteState;
   /** Marks this response's boundaries; see `deferred-patch.ts`. */
   boundaryToken: string;
+  /** Portal content was written, in the shell or in a patch. */
+  portals: boolean;
+  /** Where the streamed `Resolve`s stand; see `claimResolvePlace`. */
+  places: string[];
+}
+
+function hasPortalContent(context: RenderContext): boolean {
+  return [...context.ssrPortals.slots.values()].some(
+    (slot) => slot.writers.size > 0
+  );
+}
+
+/**
+ * Tell the browser's markup check what was streamed: a streamed response puts
+ * portal content elsewhere than a whole render does.
+ */
+function markStreamed(
+  data: PageRenderEnvelope | null,
+  places: readonly string[]
+): PageRenderEnvelope {
+  return createPageRenderEnvelope({
+    ...data,
+    framework: { ...data?.framework, [STREAMED_BOUNDARIES]: places },
+  });
 }
 
 function renderBoundary(
@@ -173,7 +198,9 @@ function renderBoundary(
   const html = renderToStringSync(
     () => {
       const context = getActiveRenderContext();
-      if (context) setDeferredBoundaryParent(context, boundary.id);
+      if (context) {
+        setDeferredBoundaryParent(context, boundary.id, boundary.place);
+      }
       return (state === 'fulfilled'
         ? boundary.fulfilled(payload)
         : boundary.rejected(payload)) as unknown as import('./types').VNode;
@@ -191,6 +218,7 @@ function renderBoundary(
       onContext: (context) => {
         styles.push(...context.ssrStyles.values());
         boundaries.push(...context.deferredBoundaries);
+        pass.portals ||= hasPortalContent(context);
       },
     }
   );
@@ -311,6 +339,7 @@ function createDeferredRenderStream(
     boundary: DeferredBoundaryRegistration
   ) => {
     unsettled += 1;
+    pass.places.push(boundary.place!);
     void settleWithSignal(boundary.promise, local.signal)
       .then(
         (value) => ({ state: 'fulfilled' as const, payload: value }),
@@ -351,8 +380,11 @@ function createDeferredRenderStream(
             }
             unsettled -= 1;
             if (unsettled > 0) return;
+            const data = pass.portals
+              ? markStreamed(pass.data, pass.places)
+              : pass.data;
             const hydration = serializeHydrationRenderData(
-              pass.failed ? markFailed(pass.data) : (pass.data ?? undefined),
+              pass.failed ? markFailed(data) : (data ?? undefined),
               runtime
             );
             if (hydration) controller.enqueue(encoder.encode(hydration));
@@ -629,6 +661,8 @@ async function renderRouteRequestInternal(
                 data: context.hydrationData,
                 cspNonce,
                 boundaryToken: context.boundaryToken!,
+                portals: hasPortalContent(context),
+                places: [],
                 authContext: context.authContext,
                 route: {
                   url: context.url,

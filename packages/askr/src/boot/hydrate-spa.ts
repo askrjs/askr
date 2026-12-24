@@ -336,7 +336,8 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
       } = await boot.wait(import('../ssr/verify-hydration'));
       serializeClientMarkup = serializeHydrationMarkup;
       boot.assertCurrent();
-      const serverMismatch = checkHydrationSyncForUrl({
+      const page = {
+        applyPatches: applyDeferredStreamPatches,
         root: rootElement,
         url: currentUrl,
         registry: config.registry,
@@ -347,7 +348,8 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
           envelope: hydrationRenderDataForApp ?? undefined,
           cspNonce: config.cspNonce,
         },
-      });
+      };
+      const serverMismatch = checkHydrationSyncForUrl(page);
       if (serverMismatch) {
         failOnMismatch(
           serverMismatch,
@@ -360,7 +362,8 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
       const serverMarkup = captureServerHydrationMarkup(
         rootElement,
         currentUrl,
-        hydrationRenderDataForApp ?? undefined
+        hydrationRenderDataForApp ?? undefined,
+        page
       );
       if (serverMarkup !== null) {
         verifyClientMarkup = async () => {

@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defer, reviveDeferredValue } from '../../../../src/router/deferred';
 import { renderRouteRequest, renderToString } from '../../../../src/ssr';
 import { createRegistry, VALUES, type Data, type Name } from './app';
+import { portalsRegistry } from './portals';
 import { ShapesPage, SLOTS } from './shapes';
 
 type Settle = () => void;
@@ -66,6 +67,24 @@ export async function handle(
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const [, , action, session = ''] = url.pathname.split('/');
+  // A whole response, for a test that runs it in a frame of its own.
+  if (action === 'portals') {
+    let release!: (value: string) => void;
+    const value = defer(new Promise<string>((resolve) => (release = resolve)));
+    const result = await renderRouteRequest({
+      url: url.pathname,
+      registry: portalsRegistry(value),
+    });
+    if (result.kind !== 'render' || !result.stream) {
+      response.statusCode = 500;
+      response.end('expected a stream');
+      return;
+    }
+    const text = new Response(result.stream).text();
+    release('cell');
+    response.end(await text);
+    return;
+  }
   if (action === 'settled') {
     const slots = Array.from({ length: SLOTS }, () =>
       reviveDeferredValue('fulfilled', 'done', undefined)
