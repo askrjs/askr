@@ -72,13 +72,15 @@ interface RangeRun {
 
 export class HydrationCursor {
   private readonly next = new Map<Node, Node | null>();
+  // What follows is made when first needed: a portal writer has a cursor of
+  // its own, and most use none of it.
   /** Per container: the server node each upcoming claim should take. */
-  private readonly plans = new Map<Node, Array<Node | null | undefined>>();
+  private plans?: Map<Node, Array<Node | null | undefined>>;
   /**
    * For the paths of this cursor's reports. A boundary activated later has a
    * cursor of its own, so it does not see where siblings used to be.
    */
-  private readonly positions: SiblingPositions = new WeakMap();
+  private positions?: SiblingPositions;
   /** Whether this cursor claims inside a server range. */
   ranged = false;
   /** Where each writer's content stands, in a range the server split. */
@@ -88,16 +90,18 @@ export class HydrationCursor {
   /** Whether this range or a part of it gave away a node. */
   used = { claimed: false };
   /** From a server node: where a search for resource slots ends without one. */
-  private readonly bare = new Map<Node, Node>();
+  private bare?: Map<Node, Node>;
   /** Per container: the adjacent ranges that hosts at one position share. */
-  private readonly runs = new Map<Node, RangeRun>();
+  private runs?: Map<Node, RangeRun>;
 
   constructor(
     private readonly stopAt: Node | null = null,
     private readonly successors = new WeakMap<Node, Node | null>(),
     readonly options: HydrationOptions = DEFAULT_HYDRATION_OPTIONS,
     /** Portal hosts that render once the writers are known. */
-    readonly deferred: Array<() => void> = []
+    readonly deferred: Array<() => void> = [],
+    /** `tbody` and `colgroup` elements of the parser whose content is claimed. */
+    readonly wrappers = new Set<Node>()
   ) {}
 
   /** Run the deferred renders, including those that they add. */
@@ -126,17 +130,29 @@ export class HydrationCursor {
     if (!onMismatch || !node || reported?.has(node)) return;
     reported?.add(node);
     onMismatch({
-      path: domPath(node, this.options.root ?? null, this.positions),
+      path: domPath(
+        node,
+        this.options.root ?? null,
+        (this.positions ??= new WeakMap())
+      ),
       expected,
       actual: describeNode(node),
     });
   }
 
-  /** Detached text suffixes retain the server sibling that follows them. */
+  /**
+   * Detached text suffixes retain the server sibling that follows them. The
+   * last node of an entered wrapper is followed by what follows the wrapper.
+   */
   private followingSibling(node: Node): Node | null {
-    return this.successors.has(node)
-      ? this.successors.get(node)!
-      : node.nextSibling;
+    if (this.successors.has(node)) return this.successors.get(node)!;
+    const parent = node.parentNode;
+    return (
+      node.nextSibling ??
+      (parent && this.wrappers.has(parent)
+        ? this.followingSibling(parent)
+        : null)
+    );
   }
 
   /** Consume private SSR metadata emitted immediately before a component output. */
@@ -146,14 +162,14 @@ export class HydrationCursor {
       : container.firstChild;
     const start = node;
     // Writers beside each other look past the same anchors.
-    const stop = start && this.bare.get(start);
+    const stop = start && this.bare?.get(start);
     if (stop) node = stop;
     for (; node && node !== this.stopAt; node = this.followingSibling(node)) {
       if (node.nodeType === 3 && isInsignificantWhitespace(node as Text)) {
         continue;
       }
       if (node.nodeType !== 8) {
-        this.bare.set(start!, node);
+        (this.bare ??= new Map()).set(start!, node);
         return null;
       }
       const match = /^askr-resource:(r:\d+(?:,r:\d+)*)$/.exec(
@@ -166,7 +182,7 @@ export class HydrationCursor {
       // Range comments delimit reserved portal output, so they belong to the
       // cursor protocol and must not be skipped by resource metadata lookup.
       if (isRangeMarker(node)) {
-        this.bare.set(start!, node);
+        (this.bare ??= new Map()).set(start!, node);
         return null;
       }
     }
@@ -312,15 +328,26 @@ export class HydrationCursor {
     const taken = new Set<object>();
     const root = this.options.root ?? container;
     let index: ReturnType<typeof indexWriters> | undefined;
+    // By name, so that many writers do not each search all the parts.
+    const named = new Map<string, NonNullable<typeof split>>();
+    for (const part of split ?? []) {
+      const same = named.get(part.key);
+      if (same) same.push(part);
+      else named.set(part.key, [part]);
+    }
+    // A range that names no writer holds what the only one wrote. With more
+    // here, or one the server did not have, nothing says whose it is.
+    const unknown = !split && (writers.length > 1 || extraWriters.has(root));
     for (const { id, anchor } of writers) {
       const key = anchor ? portalKey(anchor) : '';
       const streamed = key.includes('/');
-      if (!split && !streamed) continue;
+      if (!split && !streamed) {
+        if (unknown) assigned.set(id, this.claimingNothing(container));
+        continue;
+      }
       // An anchor may have gone to another's writer: claim nothing by name.
       const { agree, content } = (index ??= indexWriters(root));
-      const own = split?.find(
-        (part) => part.key === key && !taken.has(part) && (agree || !key)
-      );
+      const own = agree || !key ? named.get(key)?.shift() : undefined;
       if (own) taken.add(own);
       const from = streamed && agree ? content.get(key) : undefined;
       const part = own ?? (from && patchPart(from, this.options.reported));
@@ -337,6 +364,11 @@ export class HydrationCursor {
     }
     this.assigned = split || assigned.size ? assigned : null;
     return taken;
+  }
+
+  /** Whether the writers under the root are still those the server had. */
+  writersAgree(): boolean {
+    return indexWriters(this.options.root!).agree;
   }
 
   /** A cursor over the server nodes from `from` up to `to`. */
@@ -406,7 +438,7 @@ export class HydrationCursor {
     container: Node,
     writes: () => boolean
   ): () => HydrationCursor | null {
-    let run = this.runs.get(container);
+    let run = this.runs?.get(container);
     if (!run || run.at !== this.next.get(container)) {
       const ranges: HydrationCursor[] = [];
       for (;;) {
@@ -420,7 +452,7 @@ export class HydrationCursor {
         full: ranges.filter((range) => range.peek(container)),
         hosts: [],
       };
-      this.runs.set(container, run);
+      (this.runs ??= new Map()).set(container, run);
     }
     const { ranges, full, hosts } = run;
     const index = hosts.push(writes) - 1;
@@ -451,7 +483,8 @@ export class HydrationCursor {
       stopAt,
       this.successors,
       this.options,
-      this.deferred
+      this.deferred,
+      this.wrappers
     );
   }
 
@@ -498,10 +531,10 @@ export class HydrationCursor {
    * server counterpart, otherwise move the cursor to the planned server node.
    */
   private takePlanned(container: Node): boolean {
-    const plan = this.plans.get(container);
+    const plan = this.plans?.get(container);
     if (!plan) return true;
     const step = plan.pop();
-    if (plan.length === 0) this.plans.delete(container);
+    if (plan.length === 0) this.plans!.delete(container);
     if (step === null) return false;
     if (step !== undefined) this.next.set(container, step);
     return true;
@@ -517,6 +550,16 @@ export class HydrationCursor {
     container: Node,
     expected: ReadonlyArray<{ tag: string; ns: string | null } | null>
   ): void {
+    // A plan sees the parser's `tbody` and not the rows in it.
+    if ((container as Element).localName === 'table') {
+      const tags = ['tr', 'col'].filter((tag) =>
+        expected.some((token) => token?.tag === tag)
+      );
+      const wrapped = Array.from((container as Element).children).some(
+        (child) => tags.some((tag) => isParserWrapper(container, child, tag))
+      );
+      if (wrapped) return;
+    }
     const server: Node[] = [];
     let node = this.peek(container);
     while (node && node !== this.stopAt) {
@@ -544,7 +587,7 @@ export class HydrationCursor {
       plan.push(continuation ? (target === null ? null : undefined) : target);
     }
     // Taken from the end: removing from the front copies the whole plan.
-    this.plans.set(container, plan.reverse());
+    (this.plans ??= new Map()).set(container, plan.reverse());
   }
 
   private advance(container: Node, node: Node): void {
@@ -558,7 +601,14 @@ export class HydrationCursor {
     namespace: string | null
   ): Element | null {
     const planned = this.takePlanned(container);
-    const node = this.peek(container);
+    let node = this.peek(container);
+    if (node && isParserWrapper(container, node, tag)) {
+      // Rows and columns written directly in a table are claimed where the
+      // parser put them, and `syncChildren` moves them to the table.
+      this.wrappers.add(node);
+      this.next.set(container, node.firstChild);
+      node = this.peek(container);
+    }
     if (!planned || !node || node.nodeType !== 1) {
       this.mismatch(container, node, `<${tag}>`);
       return null;
@@ -615,6 +665,61 @@ function isElementMatch(
       ? el.localName === tag.toLowerCase()
       : el.localName === tag;
   return matchesTag && (el.namespaceURI ?? expectedNs) === expectedNs;
+}
+
+/**
+ * Whether `node` is what the HTML parser puts around a `tag` written directly
+ * in a `table`.
+ */
+function isParserWrapper(container: Node, node: Node, tag: string): boolean {
+  const wrapper = tag === 'tr' ? 'tbody' : tag === 'col' ? 'colgroup' : null;
+  if (!wrapper || (container as Element).localName !== 'table') return false;
+  const el = node as Element;
+  return (
+    el.localName === wrapper &&
+    !el.attributes.length &&
+    Array.from(el.children).some((child) => child.localName === tag)
+  );
+}
+
+/**
+ * Move the content of the parser's wrappers into `container`, where the client
+ * renders it. Returns how to put it back.
+ */
+function unwrap(container: Node, wrappers: readonly Node[]): () => void {
+  const contents = wrappers.map((wrapper) => Array.from(wrapper.childNodes));
+  const focused = focusedElement(container);
+  // An editor's selection is the document's, which a removed node loses.
+  const selection = (focused as HTMLElement | null)?.isContentEditable
+    ? container.ownerDocument!.getSelection()
+    : null;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection ?? {};
+  const target = container as Node & {
+    moveBefore?: (node: Node, child: Node | null) => void;
+  };
+  for (const wrapper of wrappers) {
+    while (wrapper.firstChild) {
+      // Where the engine has it, a move that keeps focus and selection.
+      if (target.moveBefore && wrapper.isConnected) {
+        target.moveBefore(wrapper.firstChild, wrapper);
+      } else target.insertBefore(wrapper.firstChild, wrapper);
+    }
+    target.removeChild(wrapper);
+  }
+  restoreFocus(focused);
+  if (anchorNode && focusNode) {
+    selection!.setBaseAndExtent(
+      anchorNode,
+      anchorOffset!,
+      focusNode,
+      focusOffset!
+    );
+  }
+  return () => {
+    wrappers.forEach((wrapper, index) => {
+      restoreChildren(wrapper, contents[index]);
+    });
+  };
 }
 
 function tokenMatches(
@@ -699,6 +804,19 @@ const claimedAnchors = new WeakMap<Node, Node[]>();
 /** Roots where a `<Portal>` found no anchor, and where another writer did. */
 const extraWriters = new WeakSet<Node>();
 const unmarkedWriters = new WeakSet<Node>();
+const attempted = new WeakSet<Node>();
+
+/** A root is hydrating: forget what an attempt that failed had claimed. */
+export function beginHydration(root: Node): void {
+  if (!attempted.has(root)) {
+    attempted.add(root);
+    return;
+  }
+  extraWriters.delete(root);
+  unmarkedWriters.delete(root);
+  const comments = root.ownerDocument!.createTreeWalker(root, 128);
+  while (comments.nextNode()) claimedAnchors.delete(comments.currentNode);
+}
 
 /** What one walk over `root` says about its portal writers. */
 function indexWriters(root: Node) {
@@ -812,10 +930,10 @@ export function syncChildren(
   // SSR portal anchors stay where the server put them. Hydration normally
   // claims nodes in their existing order, so avoid copying every container's
   // children into an undo snapshot when no DOM write is needed.
-  let marked = false;
+  const markers = new Set<Node>();
   const skipAnchors = (node: Node | null): Node | null => {
     while (node && node !== stopAt) {
-      if (isRangeMarker(node)) marked = true;
+      if (isRangeMarker(node)) markers.add(node);
       else if (!isSSRPortalHydrationAnchor(node)) break;
       node = node.nextSibling;
     }
@@ -830,12 +948,27 @@ export function syncChildren(
     }
     at = skipAnchors(node.nextSibling);
   }
-  if (alreadySynchronized && (!at || at === stopAt) && !marked) return;
+  // Only a table has them, and the set holds those of every table.
+  const wrappers =
+    (container as Element).localName === 'table' && cursor?.wrappers.size
+      ? Array.from((container as Element).children).filter((child) =>
+          cursor.wrappers.has(child)
+        )
+      : [];
+  if (alreadySynchronized && (!at || at === stopAt)) {
+    if (markers.size) removeMarkers(pass, container, markers);
+    return;
+  }
 
   const previous = Array.from(container.childNodes);
-  pass.onReversibleCommit(() => restoreChildren(container, previous));
+  let rewrap: (() => void) | undefined;
+  pass.onReversibleCommit(() => {
+    restoreChildren(container, previous);
+    rewrap?.();
+  });
 
   try {
+    if (wrappers.length) rewrap = unwrap(container, wrappers);
     for (let node = container.firstChild; node && node !== stopAt;) {
       const next = node.nextSibling;
       if (isRangeMarker(node)) container.removeChild(node);
@@ -875,6 +1008,29 @@ export function syncChildren(
   }
 }
 
+/** Remove the range markers of a container that needs no other change. */
+function removeMarkers(
+  pass: Pass,
+  container: Node,
+  markers: ReadonlySet<Node>
+): void {
+  const removed: Array<[Node, Node | null]> = [];
+  pass.onReversibleCommit(() => {
+    for (let index = removed.length - 1; index >= 0; index--) {
+      container.insertBefore(...removed[index]);
+    }
+  });
+  try {
+    for (const marker of markers) {
+      const next = marker.nextSibling;
+      container.removeChild(marker);
+      removed.push([marker, next]);
+    }
+  } catch (error) {
+    throw new CommitMutationError(error);
+  }
+}
+
 /**
  * Move what stands between the cursor and the focused `node` behind it, since
  * moving `node` would take the focus. Does nothing unless `node` follows.
@@ -907,6 +1063,8 @@ export function focusedElement(node: Node): Element | null {
 export function restoreFocus(element: Element | null | undefined): void {
   if (!element?.isConnected) return;
   const { activeElement, body } = element.ownerDocument;
+  // The body is where a lost focus lands.
+  if (element === body) return;
   if (!activeElement || activeElement === body) {
     (element as HTMLElement).focus?.({ preventScroll: true });
   }
