@@ -92,8 +92,6 @@ describe("logging redaction", () => {
       for (const name of names) {
         const result = await logged([name]);
         expect(result.query, name).toEqual({ [name]: "[REDACTED]" });
-        // A header name arrives in lower case, so a camel case part after the word is lost.
-        if (/(Header|Value|Confirmation|Id)$/u.test(name)) continue;
         expect(result.headers[name.toLowerCase()], name).toBe("[REDACTED]");
       }
     });
@@ -126,10 +124,32 @@ describe("logging redaction", () => {
     }
   });
 
+  it("should redact a header whose name runs on after a credential word", async () => {
+    for (const name of [
+      "tokenValue",
+      "TokenExpiry",
+      "authorizationheader",
+      "XAUTHTOKENV2",
+      "cookiejar",
+      "clientsecretvalue",
+      "passwordhash",
+      "xApiKeyId",
+      "subscriptionKeyValue",
+      "signatureversion",
+      "credentialid",
+      "codeVerifierValue",
+    ]) {
+      const { headers } = await logged([name]);
+      expect(headers[name.toLowerCase()], name).toBe("[REDACTED]");
+    }
+  });
+
   it("should leave names that only contain a credential word", async () => {
     for (const name of [
       "tokenize",
       "tokenizer",
+      "tokenization",
+      "secrets",
       "max_tokens",
       "maxTokens",
       "author",

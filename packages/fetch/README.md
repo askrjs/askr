@@ -166,8 +166,10 @@ sequence is intentional. Logging redacts the values of headers and query paramet
 `signature`, `sig`, `credential` or `code verifier`, in camel, snake, kebab, upper or bracketed case
 and with a prefix (`accessToken`, `X-Api-Key`, `user[password]`), as well as arbitrary header or query names
 added by `apiKeyAuth()`. Names that only contain such a word, such as `tokenize`, `maxTokens` or
-`passwordless`, are logged. Header names arrive in lower case, so write a header with words after the
-credential word with `-` or `_`.
+`passwordless`, are logged. Header names arrive in lower case, where no later word can be told
+apart, so a header is also redacted when the name runs on after one of these words other than `sig`
+(`tokenvalue`, `apikeyid`), unless it continues with `s`, `iz`, `is`, `less` or `ar`. Write `sig` in
+a header as its own part, as in `url-sig`.
 
 Retries default to `GET`, `HEAD`, `PUT`, `DELETE`, and `OPTIONS`, and to statuses `408`, `425`,
 `429`, `500`, `502`, `503`, and `504`. Valid `Retry-After` values are honored up to

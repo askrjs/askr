@@ -210,6 +210,14 @@ export function retry(options: RetryOptions = {}): Middleware {
 // `sig` must start a part; brackets separate parts, as in `user[password]`.
 const SENSITIVE_NAME =
   /(authorization|cookie|token|secret(key)?|password|api[-_]?key|subscription[-_]?key|signature|(?<![a-z\d])sig|credential|code[-_]?verifier)($|[-_[\]])/i;
+/**
+ * For a header, lower case hides where the next part starts, so a credential word that runs
+ * on is one too, unless it runs on as another English word does. `sig` is too short for that.
+ */
+const HEADER_NAME_RUNS_ON =
+  /(authorization|cookie|token|secret|password|api[-_]?key|subscription[-_]?key|signature|credential|code[-_]?verifier)(?!$|s|iz|is|less|ar)/i;
+const isSensitiveHeader = (name: string, marked: readonly string[]): boolean =>
+  isSensitive(name, marked) || HEADER_NAME_RUNS_ON.test(name);
 const isSensitive = (name: string, marked: readonly string[]): boolean =>
   SENSITIVE_NAME.test(name) ||
   // Camel case parts: `tokenValue`, `APIKeyId`.
@@ -217,7 +225,7 @@ const isSensitive = (name: string, marked: readonly string[]): boolean =>
   marked.includes(name.toLowerCase());
 const redacted = (headers: Headers, names: readonly string[] = []) =>
   Object.fromEntries(
-    [...headers].map(([key, value]) => [key, isSensitive(key, names) ? "[REDACTED]" : value]),
+    [...headers].map(([key, value]) => [key, isSensitiveHeader(key, names) ? "[REDACTED]" : value]),
   );
 const redactedUrl = (value: string, names: readonly string[] = []): string => {
   const url = new URL(value);
