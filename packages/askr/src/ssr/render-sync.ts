@@ -87,7 +87,8 @@ import type { RouteAppRenderInput } from './route-render';
 import { StringSink } from './sink';
 import { BufferedSink, PortalSink, type SinkTarget } from './output-buffer';
 import { ReferenceAttributes } from './output-reference';
-import { capturePortalWrites, resolvePortals } from './output-portals';
+import { captureSlotWrites, resolvePortals } from './output-portals';
+import { hasHostBefore, setHostStandsBefore } from '../common/ssr-portals';
 import {
   dropCollectedData,
   renderPasses,
@@ -287,7 +288,7 @@ function renderProtected(
   renderFallback: (output: unknown) => void
 ): boolean {
   const { ctx, boundaries } = state();
-  const restorePortals = capturePortalWrites(ctx);
+  const restorePortals = captureSlotWrites(ctx);
   // Numbers and a reference: a boundary that succeeds allocates nothing here.
   const styles = ctx.ssrStyles.size;
   const deferred = ctx.deferredBoundaries.length;
@@ -391,6 +392,9 @@ export function renderValue(value: unknown, sink: SinkTarget): void {
   for (const child of normalizeChildren(value)) renderChild(child, sink);
 }
 
+/** Sites of pending boundaries that an explicit default host stands before. */
+const sitesAfterHost = new WeakSet<DeferredBoundarySite>();
+
 /**
  * Write a pending boundary's placeholder between two comments. Comments stay
  * where they are written in every parent, where an element would be moved out
@@ -404,6 +408,7 @@ function renderDeferredBoundary(
   const { namespace, selectSelections } = state();
   const selection = selectSelections[selectSelections.length - 1];
   boundary.site = { namespace, selection };
+  if (hasHostBefore(state().ctx)) sitesAfterHost.add(boundary.site);
   // The placeholder gives way to the content, so an option in it must not use
   // up the select's value.
   const matched = selection?.matched;
@@ -1023,7 +1028,8 @@ function finalizeOutput(html: string, ctx: RenderContext): string {
       )
   );
   // Output that is to be rendered again is never written.
-  return render.boundaries.retry
+  if (resolved === null) render.boundaries.retry = true;
+  return resolved === null || render.boundaries.retry
     ? ''
     : render.referenceAttributes.resolve(resolved);
 }
@@ -1155,6 +1161,7 @@ export function renderToStringSync(
 
   const site = options?.site;
   ctx.patch = options?.patch;
+  if (site && sitesAfterHost.has(site)) setHostStandsBefore(ctx);
   const matched = site?.selection?.matched;
 
   return withRenderContext(ctx, () => {

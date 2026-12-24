@@ -225,3 +225,92 @@ test('should work in a hydrated writer while another waits below the fold', asyn
   expect(seen.value).toBe('early late');
   expect(log).toContain('input seen');
 });
+
+const INNER: Array<[string, () => JSXElement]> = [
+  [
+    'DefaultPortal after the writers',
+    () => (
+      <main>
+        <Portal>
+          <input id="outer" />
+          <Portal>
+            <input id="inner" />
+          </Portal>
+        </Portal>
+        <DefaultPortal />
+      </main>
+    ),
+  ],
+  [
+    'DefaultPortal before the writers',
+    () => (
+      <main>
+        <DefaultPortal />
+        <Portal>
+          <input id="outer" />
+          <Portal>
+            <input id="inner" />
+          </Portal>
+        </Portal>
+      </main>
+    ),
+  ],
+  [
+    'the automatic host',
+    () => (
+      <main>
+        <Portal>
+          <input id="outer" />
+          <Portal>
+            <input id="inner" />
+          </Portal>
+        </Portal>
+      </main>
+    ),
+  ],
+  [
+    'a named portal',
+    () => (
+      <main>
+        <Named />
+        <Named.render>
+          <input id="outer" />
+          <Named.render>
+            <input id="inner" />
+          </Named.render>
+        </Named.render>
+      </main>
+    ),
+  ],
+];
+
+test.each(INNER)(
+  'should show and adopt inner portal content with %s',
+  async (_name, Page) => {
+    const root = serve(Page);
+    const inputs = [...root.querySelectorAll('input')];
+    expect(inputs.map((input) => input.id).sort()).toEqual(['inner', 'outer']);
+    for (const input of inputs) await userEvent.type(input, input.id);
+    const focused = inputs[inputs.length - 1]!;
+    focused.setSelectionRange(1, 3);
+    const mismatches: unknown[] = [];
+
+    await hydrateSPA({
+      root,
+      registry: registry(Page),
+      hydrate: {
+        verifyMarkup: false,
+        onMismatch: (info) => {
+          mismatches.push(info);
+          return 'continue';
+        },
+      },
+    });
+
+    expect(mismatches).toEqual([]);
+    expect([...root.querySelectorAll('input')]).toEqual(inputs);
+    for (const input of inputs) expect(input.value).toBe(input.id);
+    expect(document.activeElement).toBe(focused);
+    expect([focused.selectionStart, focused.selectionEnd]).toEqual([1, 3]);
+  }
+);

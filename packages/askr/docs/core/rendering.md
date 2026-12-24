@@ -964,7 +964,31 @@ render as ordered layers on both the server and client.
 
 Portal values are scoped to one server render root. A portal created with
 `definePortal()` can be reused by application code without carrying content
-between routes or requests. Hydration adopts the server-rendered portal
+between routes or requests.
+
+Portal content may itself write to a portal, the same one or another. The server
+renders it where the browser does: writers are ordered by where they stand, and
+one inside portal content stands at the host that shows that content. Its
+failures reach the boundaries around it in that content, then its writer's.
+
+A response that streams is the exception, since its hosts are filled in parts.
+When it has portal content that writes to a portal, each host is filled once:
+what content writes to a host already filled is not in the server's HTML, and
+hydration adds it. The server's HTML still passes `verifyMarkup`. Content added
+while the page hydrates is a difference between the server's and the client's
+markup, though: hydration reports it, and `hydrateSPA` may reject after the
+application has mounted.
+
+Where the server did render such content in a page that does not stream, it
+ends the markup with `<!--askr-nested-portals-->`, which tells hydration to look
+for it. Keep the comment in the hydration root.
+
+A server render throws when content writes content without end: past 1000 levels
+or 100000 such writes in all. No `ErrorBoundary` takes this failure. The browser
+has its own limit, on a portal host that has to update more than 50 times in one
+update.
+
+Hydration adopts the server-rendered portal
 content and attaches its normal bindings. Named portal hosts retain matching
 server nodes with or without a key, whether the writer renders before or after
 the host.
@@ -1041,10 +1065,11 @@ while its writer is in a deferred hydration boundary and is claimed on reveal.
 Where a portal has several writers, or a `Resolve` is still pending, the server
 names each writer's content in comments so that each writer finds its own. With
 `deferBelowFold`, a hydrated writer then never waits for one below the fold: its
-fields and buttons respond at once. The waiting writer's content stays where the
-server put it. A click, key press, typing or submit in it activates the writer's
-boundary and is handled then. A `<Portal>` that is the only writer waits the same
-way.
+fields and buttons respond at once. A writer below the fold whose content writes
+to a portal is hydrated at once, with the element it is in. The waiting writer's
+content stays where the server put it. A click, key press, typing or submit in it
+activates the writer's boundary and is handled then. A `<Portal>` that is the only
+writer waits the same way.
 
 No comment names the only writer of a `definePortal()` portal, so it does not
 wait. Once the root has hydrated, the boundaries that `deferBelowFold` marked are

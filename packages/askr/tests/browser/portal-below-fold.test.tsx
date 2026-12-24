@@ -1,6 +1,11 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 import { cleanupApp, hydrateSPA } from '@askrjs/askr/boot';
-import { definePortal } from '@askrjs/askr/foundations/structures';
+import { state } from '@askrjs/askr';
+import {
+  DefaultPortal,
+  Portal,
+  definePortal,
+} from '@askrjs/askr/foundations/structures';
 import type { JSXElement } from '@askrjs/askr/jsx-runtime';
 import { renderToStringSync } from '@askrjs/askr/ssr';
 import { routeRegistryFromTable } from '../router-test-utils';
@@ -38,6 +43,48 @@ async function start(page: () => JSXElement): Promise<HTMLDivElement> {
 // Each page starts with text: the margin of a first child would move the whole
 // page below the fold, and then nothing in it waits on its own.
 const BELOW = { marginTop: '300vh' };
+
+// Runs first: an earlier page leaves the window scrolled for the next.
+test('content of a writer below the fold updates once scrolled to', async () => {
+  let set!: (value: number) => void;
+  const root = await start(() => {
+    const [tick, setTick] = state(0);
+    set = setTick;
+    return (
+      <main>
+        <p>top</p>
+        <DefaultPortal />
+        <footer style={BELOW}>
+          end
+          <Portal>
+            <footer style={BELOW}>
+              <b>{() => tick()}</b>
+              <input id="a" />
+            </footer>
+          </Portal>
+        </footer>
+      </main>
+    );
+  });
+  const input = root.querySelector('input')!;
+  input.focus({ preventScroll: true });
+  expect(root.querySelectorAll('[data-skip-hydrate]')).toHaveLength(2);
+
+  // One scroll, and so one look at what is revealed: the writer comes into
+  // view, past its content.
+  root.querySelectorAll('footer')[1].scrollIntoView();
+  await frame();
+  await frame();
+  const scrolled = window.scrollY;
+  set(1);
+  await frame();
+
+  expect(root.querySelector('b')!.textContent).toBe('1');
+  expect(root.querySelector('input')).toBe(input);
+  expect(input.value).toBe('typed a');
+  expect(document.activeElement).toBe(input);
+  expect(window.scrollY).toBe(scrolled);
+});
 
 test('a click, a key and a submission reach content two boundaries deep', async () => {
   const heard: string[] = [];

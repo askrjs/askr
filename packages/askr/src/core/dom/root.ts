@@ -8,6 +8,7 @@
  * commits in one step.
  */
 
+import { rendersNestedPortals } from '../../common/portal';
 import { clarifyRenderOverflow } from '../../common/render-depth';
 import { reportUncaughtErrorLater } from '../../common/report-error';
 import { Owner, getOwner, runWithOwner } from '../reactive/owner';
@@ -97,6 +98,7 @@ export function createRoot(
             strict: false,
             ...options.hydrateOptions,
             root: container,
+            nestedPortals: rendersNestedPortals(container),
           })
         : null;
     const ctx = createRenderContext(

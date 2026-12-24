@@ -1,11 +1,16 @@
 /** Dormant and deferred node adoption participate in the existing Pass journal. */
-import { heldContent, portalKey, type PortalPart } from '../../common/portal';
+import {
+  belowFold,
+  heldContent,
+  portalKey,
+  type PortalPart,
+} from '../../common/portal';
 import { isFragmentType } from '../../common/jsx';
 import type { Props } from '../../common/props';
 import { reportUncaughtErrorLater } from '../../common/report-error';
 import type { ComponentInstance } from '../component/instance';
 import { clarifyRenderError } from '../component/errors';
-import { NATIVE } from '../view/children';
+import { NATIVE, normalizeChildren } from '../view/children';
 import { CommitMutationError, type Pass } from './pass';
 import {
   DEFAULT_HYDRATION_OPTIONS,
@@ -13,6 +18,7 @@ import {
   removeUnrenderedAttributes,
   focusedElement,
   restoreFocus,
+  writesThroughContent,
   type WaitingPart,
 } from './hydration';
 import { isDangerousInnerHTMLPayload } from './prop-values';
@@ -47,6 +53,7 @@ export function deferDormantHost(
 ): boolean {
   const adopted = node.el;
   if (!adopted.hasAttribute(SKIP_HYDRATE)) return false;
+  if (hydrateAtOnce(ctx, adopted)) return false;
   ctx.pass.hasDormantHost ||= mayRenderComponents(node.props.children);
   node.dormant = {
     owner: ctx.owner,
@@ -62,6 +69,28 @@ export function deferDormantHost(
     });
     dormantHosts.set(adopted, node);
   });
+  return true;
+}
+
+/**
+ * Take an element below the fold into this pass after all, when a writer in it
+ * has content that writes to a portal.
+ */
+function hydrateAtOnce(ctx: RenderContext, element: Element): boolean {
+  const options = ctx.hydrate?.cursor.options;
+  if (
+    !options?.nestedPortals ||
+    !options.root ||
+    !belowFold.has(element) ||
+    !writesThroughContent(options.root, element, options)
+  ) {
+    return false;
+  }
+  // Removed now: the hosts that render in this pass take it as hydrated.
+  const restore = () => element.setAttribute(SKIP_HYDRATE, 'true');
+  element.removeAttribute(SKIP_HYDRATE);
+  ctx.pass.onDiscard(restore);
+  ctx.pass.op(() => ctx.pass.onReversibleCommit(restore));
   return true;
 }
 
@@ -247,7 +276,7 @@ export function deferComponentHydration(
   let taken = new Set<object>();
   const render = () => {
     const cursor = range ?? outer.claimingNothing(container);
-    taken = cursor.assignParts(container, writers());
+    taken = cursor.assignParts(container, writers);
     const previous = replaying;
     const mark = ctx.pass.mark();
     replaying = instance;
@@ -265,11 +294,42 @@ export function deferComponentHydration(
       replaying = previous;
     }
   };
+  const hydrate = (): void => {
+    if (instance.disposed) return;
+    render();
+    // A host with nothing yet takes its turn again, before the queue's later
+    // renders add more writers: with one, the server content is that writer's.
+    if (!node.children.length) outer.deferred.push(() => void adoptAdded());
+    // Portal content that hydrates from here on may still write here.
+    outer.settling.push(() => adoptAdded());
+    outer.finishing.push(keepWaiting);
+  };
+  // Portal content that renders later may still write here.
+  const renderStale = (): void => {
+    if (instance.disposed || !instance.computation.stale) return;
+    range ??= take();
+    render();
+  };
   outer.deferred.push(() => {
     if (instance.disposed) return;
     range = take();
-    render();
-    // What a writer below the fold wrote stays until that writer writes.
+    if (!outer.options.nestedPortals) {
+      render();
+      if (!keepWaiting() && !node.children.length) {
+        outer.deferred.push(renderStale);
+      }
+      return;
+    }
+    // Without a server range, the automatic host may have to yield to an
+    // explicit one that portal content has yet to render.
+    if (!range && defaultHost) outer.finishing.push(hydrate);
+    else hydrate();
+  });
+
+  // What a writer below the fold wrote stays until that writer writes. Content
+  // that another host shows may be what stands below the fold.
+  const keepWaiting = (): boolean => {
+    if (instance.disposed) return false;
     const waiting = ctx.pass.hasDormantHost
       ? (range ?? outer).waitingParts(
           container,
@@ -290,15 +350,54 @@ export function deferComponentHydration(
         waiting,
         writers,
       };
-    } else if (!node.children.length) {
-      // Portal content that renders later may still write here.
-      outer.deferred.push(() => {
-        if (instance.disposed || !instance.computation.stale) return;
-        range ??= take();
-        render();
-      });
     }
-  });
+    return waiting.length > 0;
+  };
+
+  /**
+   * Mount the writers that portal content added since this host rendered, each
+   * over its server content, and keep those it has.
+   */
+  const adoptAdded = (): boolean => {
+    if (instance.disposed || !instance.computation.stale) return false;
+    if (!node.children.length) {
+      range ??= take();
+      render();
+      return true;
+    }
+    const cursor = range ?? outer.claimingNothing(container);
+    taken = cursor.assignParts(container, writers);
+    const inner = { ...ctx, hydrate: { cursor, container } };
+    const previous = replaying;
+    replaying = instance;
+    try {
+      const output = normalizeChildren(renderComponent(inner, node));
+      // Server nodes kept for waiting writers are not the render's.
+      const had = new Map<unknown, RNode>();
+      for (const child of node.children) {
+        if (child.kind !== NATIVE) had.set(child.key, child);
+      }
+      // A host that now shows less updates as any other does.
+      if (output.filter((child) => had.has(child.key)).length < had.size) {
+        instance.computation.invalidate();
+        return false;
+      }
+      const owned = withOwner(inner, instance);
+      const children = output.map((child, index) => {
+        const added =
+          had.get(child.key) ?? ctx.nodes.create(owned, node, child);
+        added.index = index;
+        return added;
+      });
+      const waiting = node.deferredHydration?.waiting;
+      node.children = waiting
+        ? withWaiting(node, children, waiting, writers())
+        : children;
+    } finally {
+      replaying = previous;
+    }
+    return true;
+  };
   return true;
 }
 
@@ -492,7 +591,17 @@ export function hydrateDeferredComponent(
         const doms = collectDom(next[index]);
         for (let item = doms.length - 1; item >= 0; item--) {
           const dom = doms[item];
-          if (dom.parentNode !== container || dom.nextSibling !== before) {
+          // The server's comments stay beside their content, where writers
+          // that are yet to come look for their anchors.
+          let following = dom.nextSibling;
+          while (
+            deferred.cursor.options.nestedPortals &&
+            following !== before &&
+            following?.nodeType === 8
+          ) {
+            following = following.nextSibling;
+          }
+          if (dom.parentNode !== container || following !== before) {
             container.insertBefore(dom, before);
           }
           before = dom;
