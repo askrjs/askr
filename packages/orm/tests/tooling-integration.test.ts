@@ -728,6 +728,52 @@ const t = table("t", { id: integer().primaryKey(), a: integer(), ${columns} }, {
     },
   );
 
+  it.each([
+    ["direction", "a DESC", "a DESC"],
+    ["null order", "a NULLS FIRST", "a NULLS FIRST"],
+    ["operator class", "a text_pattern_ops", "a text_pattern_ops"],
+    ["collation", 'a COLLATE "C"', 'a COLLATE "C"'],
+    ["all of an expression", 'lower(a) COLLATE "C" text_pattern_ops DESC', null],
+    ["direction after a comma in an expression", "coalesce(a, ', DESC') DESC", null],
+  ])("compares the %s of an index", async (_name, inHistory, declared) => {
+    const expression = declared ?? inHistory;
+    const project = await historyProject(
+      `CREATE TABLE t (id integer PRIMARY KEY, a text); CREATE INDEX i ON t (${inHistory}, id)`,
+    );
+    const declare = (first: string) =>
+      project.declare(
+        `import { index } from "../../src/index.ts";
+const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [index([${JSON.stringify(first)}, "id"], { name: "i" })] });`,
+        "t",
+      );
+    try {
+      await declare(expression);
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect(await project.migrations()).toHaveLength(1);
+      await declare(expression.startsWith("a ") ? "a" : "lower(a)");
+      expect(await project.run("generate")).toBe(1);
+      expect(project.output()).toContain("Changing constraints or indexes on t");
+    } finally {
+      await project.remove();
+    }
+  });
+
+  it("writes the direction and collation of a new table's index", async () => {
+    const project = await historyProject("CREATE TABLE unrelated (id integer PRIMARY KEY)");
+    try {
+      await project.declare(
+        `import { index } from "../../src/index.ts";
+const unrelated = table("unrelated", { id: integer().primaryKey() });
+const t = table("t", { id: integer().primaryKey(), a: text() }, { constraints: [index(['a COLLATE "C" DESC'], { name: "i" })] });`,
+        "unrelated, t",
+      );
+      expect(await project.run("generate"), project.output()).toBe(0);
+      expect((await project.migrations()).at(-1)).toMatch(/a COLLATE "C" DESC/);
+    } finally {
+      await project.remove();
+    }
+  });
+
   it("keeps a foreign key to a partitioned table that the definition leaves out", async () => {
     const project = await historyProject(`
       CREATE TABLE e (id integer PRIMARY KEY) PARTITION BY RANGE (id);

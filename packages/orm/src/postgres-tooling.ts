@@ -10,6 +10,26 @@ import type { SchemaSnapshot, SnapshotColumn, SnapshotTable } from "./tooling-im
 const TOOLING_LOCK = "4707438161740730";
 const userSchema = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'";
 
+/** What follows a key: names, quoted text and parenthesized options, up to the next key. */
+const KEY_CLAUSES = /^(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|\((?:'(?:[^']|'')*'|[^'()])*\)|[^"'(),])*/;
+
+/**
+ * Each key of an index with its collation, operator class, direction and null order. PostgreSQL
+ * writes them only in the whole definition, after the key as it writes it alone.
+ */
+function indexKeys(definition: string, method: string, expressions: readonly string[]): string[] {
+  const start = ` USING ${method} (`;
+  let rest = definition.slice(definition.indexOf(start) + start.length);
+  return expressions.map((expression) => {
+    if (!rest.startsWith(expression))
+      throw new Error(`Cannot read the keys of the index: ${definition}`);
+    const clauses = KEY_CLAUSES.exec(rest.slice(expression.length))![0];
+    // Past the comma and space before the next key.
+    rest = rest.slice(expression.length + clauses.length + 2);
+    return expression + clauses;
+  });
+}
+
 async function rows<T>(
   client: CheckedOutClient,
   text: string,
@@ -319,7 +339,7 @@ async function introspect(client: CheckedOutClient): Promise<SchemaSnapshot> {
       const declares: TableConstraint = {
         kind: "index",
         name: index.name,
-        expressions: index.expressions,
+        expressions: indexKeys(index.definition, index.method, index.expressions),
         unique: index.unique,
         method: index.method,
         ...(index.where === null ? {} : { where: index.where }),

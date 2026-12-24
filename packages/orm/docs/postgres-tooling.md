@@ -99,8 +99,9 @@ should stay. For example, `ALTER COLUMN ... TYPE` needs its `COLLATE` clause
 again. A partitioned table or materialized view that the definition leaves out
 is ignored, as are foreign keys to such a partitioned table or partition.
 
-Index ordering, operator classes and index collations are neither compared nor
-reported.
+The direction, null order, operator class and collation of an index key are part
+of its expression, as in `index(['name COLLATE "C" DESC'])`. They are compared,
+and written into generated migrations.
 
 ## Query metadata without execution
 

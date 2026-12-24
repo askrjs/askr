@@ -35,6 +35,9 @@
 - Say what is wrong with a `_askr_migrations` table that lacks a ledger column or a unique `id`,
   and what to do. It is left as it is. `apply()` and `plan()` failed with a database error
   about a column, or `apply()` only after running a migration.
+- Compare the direction, null order, operator class and collation of PostgreSQL index keys, and
+  write them into generated migrations, which dropped them. If `generate` now reports an index
+  that it accepted before, repeat those words in the key, as in `index(['name DESC'])`.
 
 ## 0.8.0 - 2026-12-23
 
