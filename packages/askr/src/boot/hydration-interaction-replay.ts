@@ -127,6 +127,62 @@ function restoreControlState(interaction: QueuedHydrationInteraction): void {
   }
 }
 
+interface Caret {
+  value: string;
+  start: number;
+  end: number;
+  direction: 'forward' | 'backward' | 'none';
+}
+
+/**
+ * Where the user has the caret in the text fields interacted with. Hydration
+ * and replay write their values, which moves it to the end.
+ */
+function createCaretKeeper() {
+  const carets = new Map<HTMLInputElement | HTMLTextAreaElement, Caret>();
+
+  function put(): void {
+    for (const [field, caret] of carets) {
+      // Selecting in a field without focus focuses it in some browsers.
+      if ((field.getRootNode() as Document).activeElement !== field) continue;
+      const { value } = field;
+      // Where a handler changed the value, keep what stood after the caret.
+      const at = (position: number) => {
+        const rest = caret.value.slice(position);
+        return value.endsWith(rest)
+          ? value.length - rest.length
+          : Math.min(position, value.length);
+      };
+      field.setSelectionRange(at(caret.start), at(caret.end), caret.direction);
+    }
+    carets.clear();
+  }
+
+  return {
+    note(target: EventTarget): void {
+      if (
+        !(target instanceof HTMLTextAreaElement) &&
+        !(target instanceof HTMLInputElement)
+      ) {
+        return;
+      }
+      const { value, selectionStart, selectionEnd } = target;
+      // `email`, `number` and the like have no selection to read.
+      if (selectionStart === null) return;
+      carets.set(target, {
+        value,
+        start: selectionStart,
+        end: selectionEnd!,
+        direction: target.selectionDirection ?? 'none',
+      });
+    },
+    /** Once the updates that the replayed handlers asked for are written. */
+    restore(): void {
+      if (carets.size) queueMicrotask(put);
+    },
+  };
+}
+
 /** Keys whose default moves the caret or the view, or dismisses. */
 const NAVIGATION_KEYS = new Set([
   'ArrowUp',
@@ -340,6 +396,7 @@ export function beginHydrationInteractionReplay(
   let hadDeferredBoundaries = false;
   let onDeferredBoundariesDrained: (() => void) | undefined;
   const keyDefaults = createKeyDefaults(root);
+  const carets = createCaretKeeper();
 
   function isPermanentlySkipped(target: EventTarget): boolean {
     const element =
@@ -497,6 +554,7 @@ export function beginHydrationInteractionReplay(
     if (!hydratingRoot && !boundary) {
       return;
     }
+    carets.note(target);
     // Focus moves at once; a replayed Tab would move it a second time.
     if ((event as KeyboardEvent).key === 'Tab') return;
 
@@ -531,6 +589,7 @@ export function beginHydrationInteractionReplay(
       return;
     }
     replayInteraction(interaction, true);
+    carets.restore();
     // An immediately activated boundary can still cancel the native edit.
     if (interaction.event.defaultPrevented) event.preventDefault();
   }
@@ -573,6 +632,7 @@ export function beginHydrationInteractionReplay(
       for (const interaction of pending) {
         replayInteraction(interaction);
       }
+      carets.restore();
       releaseIfFinished();
     },
     abort() {

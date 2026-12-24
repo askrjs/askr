@@ -52,6 +52,7 @@
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
 - Keep rows written directly in a `<table>` when a page hydrates. The browser puts them in a `tbody`, and hydration built them again, dropping typed text, focus and selection. It now moves the server rows to the `<table>`, where a client render has them.
 - Send the streamed content of a `Resolve` inside a `<template>`. It kept its `pending` content.
+- Keep the caret where the user left it in a text field or textarea typed into before hydration. Replaying the typing moved it to the end. `email` and `number` inputs have no selection to restore.
 
 ## 0.8.0 - 2026-12-23
 
