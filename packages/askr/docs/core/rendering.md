@@ -1005,12 +1005,15 @@ content starts, so each writer adopts its own part. Default-portal content that
 a boundary wrote after the host rendered is streamed where the writer stands,
 and each `<Portal>` adopts its own, wherever that is in the root.
 
-Writers have no names that the server and the browser share, so content is kept
-only while both render the same writers. If they differ in number or order, it
-is built anew and typed text is lost: streamed content without a mismatch
-report, and at a host outside `Resolve` with one that names the server's. As many
-other writers in the same places cannot be told from the server's, and take their
-content. Named portals and `DefaultPortal.render()` under `Resolve` have no
+Writers have no names that the server and the browser share, so render the same
+writers on both. Where hydration sees that they differ in number or order, it
+builds the content anew and typed text is lost: streamed content without a
+mismatch report, and at a host outside `Resolve` with one that names the
+server's. It does not see every difference. As many other writers in the same
+places take the server's content, and so can a writer when another one is in an
+element or a deferred boundary that only one side renders, or when it is a
+portal's only writer: a field may then show text typed into another's.
+Named portals and `DefaultPortal.render()` under `Resolve` have no
 streamed content of their own: if the server rendered some at the host between
 two other writers, and the client has another number of them there, all of those
 are built anew, without a report. `verifyMarkup` still compares the page with a

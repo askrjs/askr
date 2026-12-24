@@ -143,6 +143,32 @@ describe("static file paths", () => {
     expect((await get("/caf%C3%A9/menu.txt")).status).toBe(200);
   });
 
+  it.runIf(process.platform !== "win32")(
+    "should not find a file under another spelling behind a link",
+    async () => {
+      await file("linked/inner/caf\u00e9.txt");
+      await symlink("linked", join(root, "shortcut"));
+      await symlink("inner", join(root, "linked/alias"));
+      await symlink("caf\u00e9.txt", join(root, "linked/inner/latest.txt"));
+      for (const path of [
+        "/shortcut/inner/caf%C3%A9.txt",
+        "/shortcut/alias/latest.txt",
+        "/linked/alias/caf%C3%A9.txt",
+      ])
+        expect((await get(path)).status, path).toBe(200);
+      for (const path of [
+        "/SHORTCUT/inner/caf%C3%A9.txt", // the link itself
+        "/shortcut/INNER/caf%C3%A9.txt", // below a link
+        "/shortcut/inner/CAF%C3%89.txt",
+        "/shortcut/inner/cafe%CC%81.txt",
+        "/shortcut/Alias/latest.txt",
+        "/shortcut/alias/Latest.txt",
+        "/LINKED/alias/caf%C3%A9.txt", // above a link
+      ])
+        expect(await get(path), path).toEqual(missing);
+    },
+  );
+
   it.runIf(process.platform === "linux")(
     "should serve a link whose name differs only by case from its target",
     async () => {

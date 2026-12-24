@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `request` result without sending.
 - Send a `multipart()` body with its boundary when the client or the call also
   sets `content-type`, which is now replaced.
+- Do not read a `Blob` or `FormData` body into memory when `apiKeyAuth()` adds the
+  key to the query. The blob or form is sent on as before.
+- `logging()` also redacts a header whose name runs on after a credential word, however
+  it was cased, such as `tokenValue`, `apiKeyId` or `authorizationHeader`.
 
 ## 0.8.0 - 2026-12-23
 

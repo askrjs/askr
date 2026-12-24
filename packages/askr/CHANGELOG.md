@@ -23,6 +23,14 @@
 - Refuse a full static generation into an earlier one that holds a `.git`. It replaced the directory and deleted the repository. Incremental generation still updates such a directory.
 - Finish a streamed response when the content of one `Resolve` throws after the shell was sent. The stream previously errored, so later boundaries and the hydration data never arrived. The boundary now shows its `rejected` state, with the reason redacted unless the error has `expose: true`, and the error is logged. `hydrateSPA` does not verify the markup of such a page.
 - Hydrate long lists of elements in time proportional to their length. Each item copied the list of remaining server nodes, which took seconds for tens of thousands of rows.
+- Keep rows written directly in a `<table>` when a page hydrates. The browser puts them in a `tbody`, and hydration built them again, dropping typed text, focus and selection. It now moves the server rows to the `<table>`, where a client render has them.
+- Send the streamed content of a `Resolve` inside a `<template>`. It kept its `pending` content.
+- Render the children of an HTML `<template>` into its `content`, as the parser does. A client render appended them to the element itself, where `content` stayed empty and hydration did not take over the server's nodes. Code that read them from `childNodes` or `querySelector` on the template must read `content`; they are now inert, so delegated handlers do not fire and images do not load there. This includes a `<template shadowrootmode>` created on the client.
+- Keep the caret where the user left it in a text field or textarea typed into before hydration. Replaying the typing moved it to the end. `email` and `number` inputs have no selection to restore.
+- Write global attributes such as `draggable`, `spellcheck`, `translate` and `popover` on a custom element as attributes for boolean and number values too, as the server does. The browser assigned them to the built-in property, which wrote something else: `translate={false}` became `translate="no"`, and `contentEditable={1}` threw. A property the element's class defines is still assigned. `hidden={true}` on a custom element is `hidden="true"` in both; the browser wrote it without a value.
+- Try again to activate the only writer of a `definePortal()` portal after its `deferBelowFold` boundary fails to activate. Its content stayed without handlers, so a form there was only ever submitted by the browser. A boundary that fails no longer keeps the ones after it from being activated for their writer.
+- Leave the focus and the scroll position alone when `deferBelowFold` activates a boundary at once to find the only writer of a `definePortal()` portal. A `focus()` in such a boundary, from a ref or a task, scrolled the page to it.
+- Build portal content anew during hydration when the browser is seen to have other writers than the server. One writer could get the text typed into another's field. When the difference is in an element or deferred boundary that only one side renders, that can still happen.
 - Leave keys pressed in an element inside a `pressable` host, such as an `asChild` trigger, to that element. Typing a space in an input there was cancelled and pressed the host, and Enter on a nested button never clicked it.
 - Keep an input's value when its `type` and `value` change in the same render and `value` is written first. Changing a `number` or `date` field to `text` left it empty.
 - Insert components that start rendering after being empty without scanning every empty sibling that follows. Filling a long list of such components, as when a filter is cleared, took time growing with the square of its length.
@@ -37,7 +45,6 @@
 - Keep half-typed text in a controlled number or date field, such as `5e`, when the component rerenders with the same value.
 - Write a refused change back to a controlled field in an iframe that has been navigated in place.
 - Write one `class` attribute in server output for an element given both `class` and `className`, with the value the client keeps. The browser kept the first of the two.
-- Render `hidden={true}` on a custom element bare in server output, as the client does, instead of `hidden="true"`.
 - Resolve derived ARIA ids in server output in one pass. A page with thousands of them took seconds.
 - Render many `resource()` calls that return `null` on the server in time proportional to their number. Thousands took seconds.
 - Stop reporting hydration mismatches that are not there for a newline-only text child, such as in a `<pre>`, and for an empty string child.
@@ -50,18 +57,7 @@
 - Throw from a server render when portal content renders its own host, directly or through another portal. The render previously never finished and used memory until the process crashed. An `ErrorBoundary` around a writer takes this error on the server, as in the browser, and the browser reports the same message instead of a `RenderDepthError`.
 - Show portal writers in source order in the browser when they are in different elements. A writer in an ancestor element was shown first, so the order differed from the server's: hydration moved typed text and event handlers to another writer's content, or rejected the page with `verifyMarkup`.
 - Reorder portal content when the writers change order, as when `<For>` rows that write into a portal are sorted. The portal kept the old order until another writer mounted.
-- Keep rows written directly in a `<table>` when a page hydrates. The browser puts them in a `tbody`, and hydration built them again, dropping typed text, focus and selection. It now moves the server rows to the `<table>`, where a client render has them.
-- Send the streamed content of a `Resolve` inside a `<template>`. It kept its `pending` content.
-- Keep the caret where the user left it in a text field or textarea typed into before hydration. Replaying the typing moved it to the end. `email` and `number` inputs have no selection to restore.
-- Write global attributes such as `draggable`, `spellcheck`, `translate` and `popover` on a custom element as attributes for boolean and number values too, as the server does. The browser assigned them to the built-in property, which wrote something else: `translate={false}` became `translate="no"`, and `contentEditable={1}` threw. A property the element's class defines is still assigned. The server now writes `hidden={true}` on a custom element as `hidden="true"`, as on other elements.
-- Try again to activate the only writer of a `definePortal()` portal after its `deferBelowFold` boundary fails to activate. Its content stayed without handlers, so a form there was only ever submitted by the browser. A boundary that fails no longer keeps the ones after it from being activated for their writer.
-- Leave the focus and the scroll position alone when `deferBelowFold` activates a boundary at once to find the only writer of a `definePortal()` portal. A `focus()` in such a boundary, from a ref or a task, scrolled the page to it.
-- Hydrate many portal writers faster. Each one searched the server's parts for its own, which grew with the square of their number.
-- Build portal content anew during hydration when the browser has other writers than the server, instead of giving one writer the text typed into another's field.
-- Hydrate many small tables with rows written in them in time proportional to their number.
-- Keep the selection that a handler sets when its interaction is replayed after hydration.
-- Leave links and forms to the browser when no deferred boundary can be activated for them, and try the next boundary when one fails.
-- Render the children of an HTML `<template>` into its `content`, as the parser does. A client render appended them to the element itself, where `content` stayed empty and hydration did not take over the server's nodes. Code that read them from `childNodes` or `querySelector` on the template must read `content`; they are now inert, so delegated handlers do not fire and images do not load there. This includes a `<template shadowrootmode>` created on the client.
+- Keep the user's choice in a `<select value={undefined}>` when a component that renders one of its options changes that option's `selected`. The choice was dropped, leaving the first option or nothing selected. A select with a `value` now also keeps showing it when only an option's `selected` changes.
 
 ## 0.8.0 - 2026-12-23
 

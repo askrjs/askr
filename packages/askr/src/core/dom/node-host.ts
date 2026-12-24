@@ -177,7 +177,12 @@ export function patchHost(
     reconcileChildren(ctx, node, null, false);
   }
   patchProps(ctx.pass, node, previous, props);
-  if (node.tag === 'option' && !Object.is(previous.value, props.value)) {
+  // Either one moves the selection, which the select's `value` owns.
+  if (
+    node.tag === 'option' &&
+    (!Object.is(previous.value, props.value) ||
+      !Object.is(previous.selected, props.selected))
+  ) {
     syncEnclosingSelect(ctx.pass, node.parent);
   }
   if (!wasManaged && isManaged && node.children.length === 0) {

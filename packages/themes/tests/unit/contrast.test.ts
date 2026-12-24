@@ -228,6 +228,16 @@ const FOCUS_RING_PAIRS: [string, string, number, string][] = [
   ["--ak-color-focus-ring", "--ak-color-selected", 3, "focus ring on selected row"],
 ];
 
+/**
+ * Menu, select, and command items show hover and keyboard focus only through
+ * the hover fill, so it must stay perceptible on the popover surface. Pills and
+ * toggle groups hover on a muted track.
+ */
+const HOVER_PAIRS: [string, string, number, string][] = [
+  ["--ak-color-hover", "--ak-color-surface-overlay", 1.1, "hover fill on overlay surface"],
+  ["--ak-color-hover", "--ak-color-surface-muted", 1.05, "hover fill on muted track"],
+];
+
 const PRESET_THEMES = ["calico", "ginger", "tabby", "torty", "tuxedo"] as const;
 
 /**
@@ -275,11 +285,7 @@ const CONTRAST_PAIRS: [string, string, number, string][] = [
 
   ...FOCUS_RING_PAIRS,
 
-  // Menu, select, and command items show hover and keyboard focus only through
-  // the hover fill, so it must stay perceptible on the popover surface.
-  ["--ak-color-hover", "--ak-color-surface-overlay", 1.1, "hover fill on overlay surface"],
-  // Pills and toggle groups hover on a muted track.
-  ["--ak-color-hover", "--ak-color-surface-muted", 1.05, "hover fill on muted track"],
+  ...HOVER_PAIRS,
 ];
 
 const ELEVATION_LAYERS = [
@@ -402,7 +408,7 @@ describe("WCAG AA contrast", () => {
   }
 });
 
-describe("preset text and focus-ring contrast", () => {
+describe("preset text, focus-ring and hover contrast", () => {
   for (const preset of PRESET_THEMES) {
     describe(`${preset} preset`, () => {
       const css = readFileSync(join(THEMES_DIR, "presets", `${preset}.css`), "utf-8");
@@ -422,6 +428,7 @@ describe("preset text and focus-ring contrast", () => {
       for (const [fgToken, bgToken, minRatio, label] of [
         ...PRESET_TEXT_PAIRS,
         ...FOCUS_RING_PAIRS,
+        ...HOVER_PAIRS,
       ]) {
         it(`should ${label} (${minRatio}:1)`, () => {
           const page = resolve("--ak-color-bg");

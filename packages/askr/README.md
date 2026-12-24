@@ -185,7 +185,8 @@ function App() {
 ## Release Notes
 
 The published package is versioned with the repository `package.json`.
-Release workflows validate the version tag before publishing.
+The publish workflow stages every package on npm and tags the commit. The
+version becomes public when a maintainer approves the staged packages.
 
 ## Install
 

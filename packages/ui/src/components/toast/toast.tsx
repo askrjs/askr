@@ -58,6 +58,8 @@ import {
   readToastHostContext,
   readToastRootContext,
   type ToastRegistration,
+  type ToastSlot,
+  type ToastDeclaration,
   type ToastHostContextValue,
   type ToastRootContextValue,
 } from './toast.shared';
@@ -87,8 +89,13 @@ type ToastLifecycleEntry = {
   focusInside: boolean;
   previousFocused: HTMLElement | null;
   focusWasInside: boolean;
+  /** The declarations of its id when it was last asked to close. */
+  closing: ToastRegistration[];
   dismiss: () => void;
 };
+
+// Which of two `Toast`s sharing an id was mounted later.
+let declaredToasts = 0;
 
 function clearToastTimer(entry: ToastLifecycleEntry) {
   if (entry.timer) {
@@ -130,7 +137,7 @@ function ToastRegistrationView(props: {
     ref,
     ...rest
   } = toastProps;
-  const toastId = props.registration.toastId;
+  const { toastId, declaration, slot } = props.registration;
   const openState = controllableState({
     value: open,
     defaultValue: defaultOpen,
@@ -142,6 +149,8 @@ function ToastRegistrationView(props: {
   const hasDescription =
     collectJsxElements(children, (element) => element.type === ToastDescription)
       .length > 0;
+  // A later declaration of this id shows a new row once this one has closed.
+  slot.closed = !openState();
   const entryState = state<ToastLifecycleEntry>({
     node: null,
     timer: null,
@@ -151,6 +160,7 @@ function ToastRegistrationView(props: {
     focusInside: false,
     previousFocused: null,
     focusWasInside: false,
+    closing: [],
     dismiss: () => {},
   });
   const entry = entryState();
@@ -195,7 +205,16 @@ function ToastRegistrationView(props: {
     ) {
       entry.focusWasInside = true;
     }
+    // A controlled owner may refuse; nothing is dismissed until it has closed.
+    if (!nextOpen) entry.closing = [...slot.declarations];
     openState.set(nextOpen);
+    if (nextOpen) return;
+    // An owner may answer by unmounting the toast. The update it scheduled
+    // runs before this microtask.
+    declaration.closing = entry.closing;
+    queueMicrotask(() => {
+      declaration.closing = undefined;
+    });
   };
   const setNode = (node: HTMLElement | null) => {
     if (
@@ -260,7 +279,7 @@ function ToastRegistrationView(props: {
 
       return null;
     },
-    [toastId, rootContext.open, resolvedDuration]
+    [toastId, declaration.order, rootContext.open, resolvedDuration]
   );
 
   resource(() => {
@@ -268,6 +287,10 @@ function ToastRegistrationView(props: {
       return null;
     }
 
+    // What the visitor or the timer closed does not come back from behind a
+    // later `Toast` of the same id.
+    for (const { declaration } of entry.closing) declaration.dismissed = true;
+    entry.closing = [];
     clearToastTimer(entry);
     // A removed node may never receive pointerleave or focusout.
     entry.pointerInside = false;
@@ -385,6 +408,8 @@ export function ToastHost(props: ToastHostProps) {
   // Each row rendered between two registrations is one more pass over the
   // viewport, and the scheduler stops at 50. Collect one update's toasts first.
   const pendingToasts = state(new Map<string, ToastRegistration>())();
+  // Every mounted `Toast` of each id, the one shown last.
+  const slots = state(new Map<string, ToastSlot>())();
   const listPendingToasts = () => {
     const current = toastRegistrationsState();
     const next = new Map(current.map((entry) => [entry.toastId, entry]));
@@ -400,31 +425,91 @@ export function ToastHost(props: ToastHostProps) {
       toastRegistrationsState.set(registrations);
     }
   };
-  const registerToast = (registration: ToastRegistration) => {
+  const queueToast = (registration: ToastRegistration) => {
     if (pendingToasts.size === 0) queueMicrotask(listPendingToasts);
     pendingToasts.set(registration.toastId, registration);
+  };
+  // The `Toast` mounted last has the row. A dismissed one gets no new row.
+  const rowOwner = (slot: ToastSlot) => {
+    let owner: ToastRegistration | undefined;
+    for (const entry of slot.declarations) {
+      const { controlled, dismissed, order } = entry.declaration;
+      if (dismissed && !controlled && slot.shown !== entry.declaration) {
+        continue;
+      }
+      if (!owner || order > owner.declaration.order) owner = entry;
+    }
+    return owner;
+  };
+  const showToast = (registration: ToastRegistration) => {
+    const { slot, toastId } = registration;
+    slot.shown = registration.declaration;
+    registration.rowKey = `${toastId}:${slot.row}`;
+    queueToast(registration);
+  };
+  const registerToast = (registration: ToastRegistration) => {
+    const { toastId, declaration } = registration;
+    let slot = slots.get(toastId);
+    if (!slot) {
+      slot = {
+        declarations: [],
+        latest: declaration.order,
+        row: 0,
+        closed: false,
+      };
+      slots.set(toastId, slot);
+    }
+    // Showing an id again after its toast closed starts a new row, open and
+    // timed like any new toast. An open one is updated in place.
+    if (declaration.order > slot.latest) {
+      slot.latest = declaration.order;
+      if (slot.closed) {
+        slot.row += 1;
+        slot.closed = false;
+      }
+    }
+    slot.declarations = slot.declarations.filter(
+      (entry) => entry !== registration
+    );
+    slot.declarations.push(registration);
+    registration.slot = slot;
+    if (rowOwner(slot) === registration) showToast(registration);
   };
   const unregisterToast = (
     toastId: string,
     registration: ToastRegistration
   ) => {
+    const { slot } = registration;
+    for (const { declaration } of registration.declaration.closing ?? []) {
+      declaration.dismissed = true;
+    }
+    slot.declarations = slot.declarations.filter(
+      (entry) => entry !== registration
+    );
+    if (pendingToasts.get(toastId) === registration) {
+      pendingToasts.delete(toastId);
+    }
     queueMicrotask(() => {
-      // Mounted again in the same update: listing it replaces the old entry in
-      // its place.
-      const pending = pendingToasts.get(toastId);
-      if (pending && pending !== registration) return;
+      // Declared again in the same update: listing it replaces the old entry
+      // in its place.
+      if (pendingToasts.has(toastId)) return;
 
-      const currentRegistrations = toastRegistrationsState();
-
-      if (
-        currentRegistrations.find((entry) => entry.toastId === toastId) !==
-        registration
-      ) {
+      // A `Toast` behind another one leaves the row alone.
+      if (slot.shown !== registration.declaration) {
+        if (slot.declarations.length === 0) slots.delete(toastId);
         return;
       }
 
+      slot.shown = undefined;
+      const next = rowOwner(slot);
+      if (next) {
+        showToast(next);
+        return;
+      }
+
+      if (slot.declarations.length === 0) slots.delete(toastId);
       toastRegistrationsState.set(
-        currentRegistrations.filter((entry) => entry.toastId !== toastId)
+        toastRegistrationsState().filter((entry) => entry.toastId !== toastId)
       );
     });
   };
@@ -470,11 +555,11 @@ export function ToastViewport(
   const { asChild, children, ref, ...rest } = props;
   const host = readToastHostContext();
   const toasts = (
-    <For each={host.getToasts} by={(registration) => registration.toastId}>
+    <For each={host.getToasts} by={(registration) => registration.rowKey}>
       {(registration) => (
         <MotionScope motion={registration.motion}>
           <ToastRegistrationView
-            key={registration.toastId}
+            key={registration.rowKey}
             registration={registration}
             host={host}
           />
@@ -536,6 +621,13 @@ export function Toast(props: ToastProps): JSX.Element | null {
   const host = readToastHostContext();
   const toastId = resolveCompoundId('toast', props.id, props.children);
   const motion = readMotion();
+  const declaration = state<ToastDeclaration>({
+    order: 0,
+    controlled: false,
+    dismissed: false,
+  })();
+  if (declaration.order === 0) declaration.order = ++declaredToasts;
+  declaration.controlled = props.open !== undefined;
   // What the viewport renders. Changing it re-renders only this toast's row.
   const content = state<ToastProps>(props);
   const registered = state<{ current: ToastRegistration | null }>({
@@ -546,7 +638,15 @@ export function Toast(props: ToastProps): JSX.Element | null {
   // declared, never on the identity of its children or handlers.
   resource(
     ({ signal }) => {
-      const registration: ToastRegistration = { motion, toastId, content };
+      const registration: ToastRegistration = {
+        motion,
+        toastId,
+        content,
+        declaration,
+        // The host fills these in.
+        slot: null!,
+        rowKey: '',
+      };
       registered.current = registration;
       host.registerToast(registration);
 
@@ -566,7 +666,7 @@ export function Toast(props: ToastProps): JSX.Element | null {
   resource(() => {
     // Reading it here keeps Askr from reporting it unused without a viewport.
     if (content() !== props) content.set(props);
-    // Toasts sharing an id share one row, which shows the latest to change.
+    // Toasts sharing an id share one row, which the last one mounted has.
     if (registered.current) host.registerToast(registered.current);
     return null;
   }, Object.entries(props).flat());
