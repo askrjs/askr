@@ -24,7 +24,8 @@ beforeAll(() => {
     "openssl",
     [
       ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1"],
-      ...["-subj", "/CN=localhost", "-keyout", key, "-out", cert],
+      ...["-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
+      ...["-keyout", key, "-out", cert],
     ],
     { stdio: "ignore" },
   );
@@ -63,7 +64,7 @@ function h2(
   headers: Record<string, string>,
   body?: string,
 ): Promise<{ status: number; text: string }> {
-  const session = connect(origin, { rejectUnauthorized: false });
+  const session = connect(origin, { ca: tls.cert });
   cleanups.push(() => session.destroy());
   return new Promise((resolve, reject) => {
     session.on("error", reject);
@@ -122,7 +123,7 @@ describe("HTTP/2 and TLS requests", () => {
           port,
           host: "127.0.0.1",
           path: "/page",
-          rejectUnauthorized: false,
+          ca: tls.cert,
           headers: { host: "localhost" },
         },
         (response) => {

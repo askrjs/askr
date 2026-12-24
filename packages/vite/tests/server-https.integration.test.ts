@@ -22,7 +22,8 @@ it("should render a page requested over HTTP/2 from an HTTPS dev server", async 
     "openssl",
     [
       ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1"],
-      ...["-subj", "/CN=localhost", "-keyout", key, "-out", cert],
+      ...["-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
+      ...["-keyout", key, "-out", cert],
     ],
     { stdio: "ignore" },
   );
@@ -53,7 +54,7 @@ it("should render a page requested over HTTP/2 from an HTTPS dev server", async 
   await vite.listen();
   const origin = `https://127.0.0.1:${(vite.httpServer!.address() as AddressInfo).port}`;
 
-  const session = connect(origin, { rejectUnauthorized: false });
+  const session = connect(origin, { ca: await readFile(cert) });
   cleanups.push(() => session.destroy());
   const page = await new Promise<{ status: number; body: string }>((resolve, reject) => {
     session.on("error", reject);
