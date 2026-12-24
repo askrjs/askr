@@ -202,7 +202,7 @@ function holdFocusOnMenu<
   }
 ) {
   const { collection, index, loop, setCurrentIndex } = options;
-  const setSize = options.setSize!;
+  let setSize = options.setSize!;
   const ownerDocument = menu.ownerDocument;
   const ownerWindow = ownerDocument.defaultView!;
   const activeElement = () =>
@@ -266,7 +266,13 @@ function holdFocusOnMenu<
     if (step === undefined) return;
     event.preventDefault();
     if (seeking) return;
-    const next = findEnabledIndex(index, step, setSize, loop);
+    // The list may have been filtered since the row left.
+    const row = collection.items().find((item) => item.node.isConnected);
+    setSize =
+      (row && resolveVirtualCompositePlacement(row.node)?.setSize) ?? setSize;
+    // Past the end, the nearest row is the last one.
+    const from = index < setSize ? index : step === 1 ? setSize - 2 : setSize;
+    const next = findEnabledIndex(from, step, setSize, loop);
     if (next === undefined) return;
     seeking = true;
     seek(next, step, 10);

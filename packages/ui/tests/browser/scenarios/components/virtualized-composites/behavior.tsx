@@ -370,6 +370,7 @@ export async function disabledBoundary(
   const { name, from, to, header, scrollBehavior = 'auto', count } = options;
   const items = count === undefined ? many : many.slice(0, count);
   let setRowHeight: (height: number) => void = () => {};
+  let setCount: (count: number) => void = () => {};
   const list = (row: (index: number) => JSX.Element) => {
     // One component for every render, or focusing a row would replace it.
     const Row = ({ item }: { item: number }) =>
@@ -377,10 +378,12 @@ export async function disabledBoundary(
     const List = () => {
       const [rowHeight, set] = state(20);
       setRowHeight = set;
+      const [shown, show] = state(items);
+      setCount = (next) => show(items.slice(0, next));
       return (
         <VirtualList
           style={{ height: '60px', overflowY: 'auto', scrollBehavior }}
-          items={items}
+          items={shown()}
           rowHeight={rowHeight()}
           getKey={(index) => String(index)}
           rowComponent={Row}
@@ -497,5 +500,6 @@ export async function disabledBoundary(
     },
     focused: () => ({ text: activeText(), lost }),
     setRowHeight: (height: number) => setRowHeight(height),
+    filter: (length: number) => setCount(length),
   };
 }

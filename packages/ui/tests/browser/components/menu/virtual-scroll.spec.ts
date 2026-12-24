@@ -38,6 +38,30 @@ test.describe('Virtualized menus - scrolling the focused row away', () => {
       });
     }
 
+    for (const key of ['ArrowDown', 'ArrowUp']) {
+      test(`should go on with ${key} after the ${name} list is filtered`, async ({
+        page,
+        render,
+        run,
+      }) => {
+        await render(
+          'components/virtualized-composites/behavior#disabledBoundary',
+          { name, from: 1, to: 0, count: 200 }
+        );
+        await run('start', 42);
+        await page.locator('[data-slot="virtual-list"]').hover();
+        await page.mouse.wheel(0, 2000);
+        await expect.poll(() => activeRole(page)).toBe('menu');
+
+        await run('filter', 10);
+        await page.waitForTimeout(100);
+        await page.keyboard.press(key);
+
+        // The nearest row left: the last one.
+        await expect.poll(() => activeText(page)).toBe('Item 9');
+      });
+    }
+
     test(`should wrap ${name} arrows to the far end of the list`, async ({
       page,
       render,
