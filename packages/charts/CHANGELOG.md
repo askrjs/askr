@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-27
+
 - Remove the chart's `aria-controls` reference while the data table is closed. Opening the table links the button to its own panel.
 
 ## 0.9.0 - 2026-12-24

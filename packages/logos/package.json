@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/logos",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Thin Askr wrappers for the Askr logo SVG set",
   "keywords": [
     "askr",
