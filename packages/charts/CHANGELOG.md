@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove the chart's `aria-controls` reference while the data table is closed. Opening the table links the button to its own panel.
+
 ## 0.9.0 - 2026-12-24
 
 - Follow the `color-scheme` that the page declares when there is no `data-theme`, as with Askr themes on a dark system, where series, grid and axis colors stayed light. A page that declares `color-scheme: dark`, or `light dark` on a dark system, now gets dark charts, also without themes; a page that declares none stays light.
