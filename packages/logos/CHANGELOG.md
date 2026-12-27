@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-27
+
+- Align the package version with the coordinated Askr release.
+
 ## [0.9.0] - 2026-12-24
 
 ### Fixed

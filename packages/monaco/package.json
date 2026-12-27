@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/monaco",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Thin Monaco editor wrapper for Askr applications",
   "keywords": [
     "askr",

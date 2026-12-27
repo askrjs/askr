@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/i18n",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Application-owned, typed internationalization scopes for Askr.",
   "keywords": [
     "askr",
