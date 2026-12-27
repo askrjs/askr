@@ -66,6 +66,55 @@ describe("plot data table and exports", () => {
   const asText = (row: Row) =>
     Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value)]));
 
+  it("should link each toggle to its own data panel only while open", async () => {
+    createIsland({
+      root: container,
+      component: () => (
+        <div>
+          {rows.map((row) => (
+            <Plot.Root key={row.id} data={[row]} rowKey="id" label="Fields">
+              <Plot.Point x="x" y="y" />
+            </Plot.Root>
+          ))}
+        </div>
+      ),
+    });
+    await flush();
+    const [first, second] = container.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="plot-data-toggle"]',
+    );
+
+    function expectClosed(button: HTMLButtonElement) {
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      expect(button.hasAttribute("aria-controls")).toBe(false);
+      expect(button.closest("section")!.querySelector("table")).toBeNull();
+    }
+
+    function expectOpen(button: HTMLButtonElement, row: Row) {
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      const panel = document.getElementById(button.getAttribute("aria-controls")!);
+      expect(panel).toBe(button.closest("section")!.querySelector('[data-slot="plot-data-panel"]'));
+      expect(panel!.querySelector("tbody th")!.textContent).toBe(row.id);
+    }
+
+    expectClosed(first);
+    expectClosed(second);
+    first.click();
+    second.click();
+    await flush();
+    expectOpen(first, rows[0]);
+    expectOpen(second, rows[1]);
+
+    first.click();
+    await flush();
+    expectClosed(first);
+    expectOpen(second, rows[1]);
+
+    first.click();
+    await flush();
+    expectOpen(first, rows[0]);
+  });
+
   it("should show each row field once when channels repeat the fields", async () => {
     const { headers, body, api, table } = await show("point");
 

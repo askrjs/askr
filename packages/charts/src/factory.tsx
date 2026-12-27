@@ -127,6 +127,7 @@ function renderRoot<Row>(
   const instructionsId = `${slug}-instructions`;
   const tooltipId = `${slug}-tooltip`;
   const emptyId = `${slug}-empty`;
+  const dataPanelId = tableOpen() ? `${slug}-data` : undefined;
   const frameDescription = [
     props.title ? titleId : null,
     props.description ? descriptionId : null,
@@ -283,7 +284,7 @@ function renderRoot<Row>(
             data-slot="plot-data-toggle"
             className="ak-plot-control ak-plot-data-toggle"
             aria-expanded={tableOpen()}
-            aria-controls={`${slug}-data`}
+            aria-controls={dataPanelId}
             onClick={() => tableOpen.set((open) => !open)}
           >
             {tableOpen() ? "Hide data" : "View data"}
@@ -291,7 +292,7 @@ function renderRoot<Row>(
         </div>
       </div>
       {tableOpen() ? (
-        <div id={`${slug}-data`} data-slot="plot-data-panel" className="ak-plot-data-panel">
+        <div id={dataPanelId} data-slot="plot-data-panel" className="ak-plot-data-panel">
           <table data-slot="plot-data-table" className="ak-plot-data-table">
             <caption>{props.label} transformed data</caption>
             <thead>
