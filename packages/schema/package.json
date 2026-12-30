@@ -59,7 +59,7 @@
     "verify": "npm run lint && npm run typecheck && npm run test:coverage && npm run test:types && npm run test:packed && npm run test:publint && npm run pack:check"
   },
   "devDependencies": {
-    "ajv": "^8.20.0"
+    "ajv": "^8.21.0"
   },
   "engines": {
     "node": ">=26.0.0"
