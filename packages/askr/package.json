@@ -31,8 +31,7 @@
   ],
   "type": "module",
   "sideEffects": [
-    "./dist/index.js",
-    "./dist/boot/index.js"
+    "./dist/index.js"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -44,6 +43,10 @@
     "./boot": {
       "types": "./dist/boot/index.d.ts",
       "import": "./dist/boot/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "import": "./dist/client/index.js"
     },
     "./components": {
       "types": "./dist/components/index.d.ts",

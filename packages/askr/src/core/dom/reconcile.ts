@@ -23,6 +23,7 @@ import {
   FRAGMENT,
   TEXT,
   PLACE_RADIX,
+  describeChildren,
   descriptorType,
   hasPlace,
   normalizeChildren,
@@ -46,11 +47,26 @@ import {
   type RNode,
 } from './tree';
 import { reportTeardown } from './teardown';
-import {
+import type {
+  HydrationCursor,
   isFormattingWhitespace,
   syncChildren,
-  type HydrationCursor,
+  removeUnrenderedAttributes,
 } from './hydration';
+import type {
+  deferDormantHost,
+  renderComponent,
+  takePart,
+} from './node-hydration';
+
+export interface HydrationDriver {
+  isFormattingWhitespace: typeof isFormattingWhitespace;
+  syncChildren: typeof syncChildren;
+  removeUnrenderedAttributes: typeof removeUnrenderedAttributes;
+  deferDormantHost: typeof deferDormantHost;
+  renderComponent: typeof renderComponent;
+  takePart: typeof takePart;
+}
 
 export interface NodeKinds {
   create(ctx: RenderContext, parent: Parent, child: ChildDescriptor): RNode;
@@ -71,7 +87,11 @@ export interface RenderContext {
   readonly doc: Document;
   readonly nodes: NodeKinds;
   /** Set while hydrating: claims server nodes inside `container`. */
-  readonly hydrate: { cursor: HydrationCursor; container: Node } | null;
+  readonly hydrate: {
+    cursor: HydrationCursor;
+    container: Node;
+    driver: HydrationDriver;
+  } | null;
 }
 
 declare const __ASKR_DEVELOPMENT_BUILD__: boolean;
@@ -164,6 +184,27 @@ function matches(node: RNode, child: ChildDescriptor): boolean {
   return node.kind === child.kind && typeOf(node) === descriptorType(child);
 }
 
+function createChild(
+  ctx: RenderContext,
+  parent: Parent,
+  child: ChildDescriptor,
+  index: number
+): RNode {
+  const node = ctx.nodes.create(ctx, parent, child);
+  node.index = index;
+  node.place = child.place;
+  return node;
+}
+
+function appendFresh(el: Element, node: RNode): void {
+  if (node.kind === HOST) el.appendChild(node.el);
+  else if (node.kind === TEXT || node.kind === NATIVE)
+    el.appendChild(node.node);
+  else {
+    for (const dom of collectDom(node)) el.appendChild(dom);
+  }
+}
+
 /**
  * Reconcile `parent`'s children against `value`.
  *
@@ -182,11 +223,26 @@ export function reconcileChildren(
   if (checkKeys && __ASKR_DEVELOPMENT_BUILD__ && !isProductionEnvironment()) {
     warnMissingKeys(value, ctx.owner);
   }
-  const next = normalizeChildren(value);
+  // Hydration needs the complete list even when it is empty: the server
+  // may have left extra children that must be removed during commit.
+  const next =
+    fresh && !ctx.hydrate ? describeChildren(value) : normalizeChildren(value);
+  if (!Array.isArray(next)) {
+    if (!next) return [];
+    const node = createChild(ctx, parent, next, 0);
+    if (parent.kind === HOST) appendFresh(hostContent(parent), node);
+    return [node];
+  }
   if (fresh) {
-    const seen = new Set<Key>();
+    let seen: Set<Key> | undefined;
+    let firstKey: Key | undefined;
     for (const child of next) {
       if (child.key === undefined) continue;
+      if (firstKey === undefined) {
+        firstKey = child.key;
+        continue;
+      }
+      seen ??= new Set<Key>().add(firstKey);
       if (seen.has(child.key)) {
         throw new Error(
           `[Askr] Duplicate key ${String(child.key)} among siblings.`
@@ -197,17 +253,15 @@ export function reconcileChildren(
     if (ctx.hydrate && ctx.hydrate.container === containerOf(parent)) {
       planHydration(ctx, parent, next);
     }
-    const result = next.map((child, index) => {
-      const node = ctx.nodes.create(ctx, parent, child);
-      node.index = index;
-      node.place = child.place;
-      return node;
-    });
+    const result: RNode[] = [];
+    for (let i = 0; i < next.length; i++) {
+      result.push(createChild(ctx, parent, next[i], i));
+    }
     if (parent.kind === HOST) {
       const el = hostContent(parent);
       if (ctx.hydrate?.container === el) {
         ctx.pass.op(() =>
-          syncChildren(
+          ctx.hydrate!.driver.syncChildren(
             ctx.pass,
             el,
             result.flatMap((node) => collectDom(node)),
@@ -216,9 +270,7 @@ export function reconcileChildren(
           )
         );
       } else {
-        for (const node of result) {
-          for (const dom of collectDom(node)) el.appendChild(dom);
-        }
+        for (const node of result) appendFresh(el, node);
       }
     }
     return result;
@@ -380,7 +432,7 @@ function collectExpected(
       out.push({ tag: child.tag, ns: elementNamespace(child.tag, ctx.ns) });
     } else if (child.kind === TEXT && child.text !== '') {
       // A plan cannot tell this text from the whitespace between elements.
-      if (isFormattingWhitespace(child.text)) return false;
+      if (ctx.hydrate!.driver.isFormattingWhitespace(child.text)) return false;
       out.push(null);
     } else if (child.kind === FRAGMENT) {
       if (!collectExpected(ctx, normalizeChildren(child.children), out)) {
@@ -403,13 +455,15 @@ function ownsEveryChild(
   result: readonly RNode[],
   departed: readonly Node[]
 ): boolean {
-  if (parent.kind !== HOST || result.length !== 0 || departed.length < 2) {
+  if (result.length !== 0 || departed.length < 2) {
     return false;
   }
-  const el = hostContent(parent);
-  if (el.childNodes.length !== departed.length) return false;
-  for (const dom of departed) if (dom.parentNode !== el) return false;
-  return true;
+  let child = containerOf(parent).firstChild;
+  for (const dom of departed) {
+    if (child !== dom) return false;
+    child = dom.nextSibling;
+  }
+  return child === null;
 }
 
 /** The outermost of `arrays` at or above `place`, or 0 when there is none. */

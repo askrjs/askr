@@ -1,10 +1,7 @@
-import { hasRegisteredRoutes } from '../router/route';
+import { createRoot } from '../core/dom/root';
+import { resolveIsland, mountResolvedIsland } from './island-mount';
 import { assertExecutionModel } from '../common/execution-model';
-import { createAppRenderRuntime } from '../common/app-render-runtime';
-import { mountOrUpdate } from './root-lifecycle';
 import type { IslandConfig, IslandsConfig } from './types';
-import { getDefaultDataRuntime } from '../data/data-runtime';
-import { resolveRootElement } from './root-element';
 import { validateCspNonce } from '../csp-nonce';
 
 /**
@@ -17,33 +14,7 @@ export function createIsland(config: IslandConfig): void {
 }
 
 export function mountIsland(config: IslandConfig): void {
-  if (!config || typeof config !== 'object') {
-    throw new Error('createIsland requires a config object');
-  }
-  if (typeof config.component !== 'function') {
-    throw new Error('createIsland: component must be a function');
-  }
-  validateCspNonce(config.cspNonce);
-
-  const rootElement = resolveRootElement(config.root);
-  if (!rootElement) throw new Error(`Root element not found: ${config.root}`);
-
-  // Islands must not initialize router or routes
-  if ('routes' in config) {
-    throw new Error(
-      'createIsland does not accept routes; use createSPA for routed apps'
-    );
-  }
-
-  // Routes are never supported with islands.
-  // If routes were registered (even at module load time), fail fast to avoid
-  // surprising partial router behavior.
-  if (hasRegisteredRoutes()) {
-    throw new Error(
-      'Routes are not supported with islands. Use createSPA or hydrateSPA with a route registry instead.'
-    );
-  }
-
+  const rootElement = resolveIsland(config);
   const option = config.hydrate;
   if (
     option !== undefined &&
@@ -59,15 +30,20 @@ export function mountIsland(config: IslandConfig): void {
       : (option ?? rootElement.firstElementChild !== null);
   const onMismatch = typeof option === 'object' ? option.onMismatch : undefined;
 
-  mountOrUpdate(rootElement, config.component, {
-    hydrate,
-    hydrateOptions: onMismatch ? { strict: false, onMismatch } : undefined,
-    cleanupStrict: config.cleanupStrict,
-    cspNonce: config.cspNonce,
-    appRuntime: createAppRenderRuntime({
-      dataRuntime: config.dataRuntime ?? getDefaultDataRuntime(),
-    }),
-  });
+  mountResolvedIsland(
+    rootElement,
+    config,
+    hydrate
+      ? (element) =>
+          createRoot(element, {
+            owner: null,
+            hydrate: true,
+            hydrateOptions: onMismatch
+              ? { strict: false, onMismatch }
+              : undefined,
+          })
+      : undefined
+  );
 }
 
 /**

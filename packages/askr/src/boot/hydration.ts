@@ -1,6 +1,6 @@
 import { isProductionEnvironment } from '../common/env';
 import { belowFold } from '../common/portal';
-import { SSR_RENDER_DATA_ATTR } from '../common/ssr';
+import { SSR_RENDER_DATA_ATTR } from '../common/hydration-bookkeeping';
 import {
   pageRenderEnvelope,
   isPageRenderEnvelope,

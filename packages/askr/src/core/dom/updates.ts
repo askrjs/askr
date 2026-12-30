@@ -20,15 +20,11 @@ import { schedule, type Job } from '../reactive/scheduler';
 import {
   createRenderContext,
   componentOutput,
-  deferHydratingRender,
-  hydrateDeferredComponent,
-  isHydratingRender,
   namespaceAt,
   renderInstance,
   setDynamicUpdateScheduler,
   updateDynamic,
 } from './nodes';
-import { adoptPart, claimWriterAnchor } from './node-hydration';
 import { Pass } from './pass';
 import { reconcileChildren, withOwner } from './reconcile';
 import {
@@ -110,7 +106,11 @@ function renderAfterUpdate(
   const mark = ctx.pass.mark();
   try {
     if (node.deferredHydration) {
-      hydrateDeferredComponent(ctx, node, componentOutput(computation._value));
+      node.deferredHydration.resume(
+        ctx,
+        node,
+        componentOutput(computation._value)
+      );
       return;
     }
     reconcileChildren(
@@ -166,10 +166,6 @@ function rerenderDynamic(node: DynamicNode): void {
 export function installRenderUpdates(): void {
   setRenderHost({
     rerender: rerenderInstance,
-    isHydrating: isHydratingRender,
-    deferHydration: deferHydratingRender,
-    adoptPart,
-    claimWriterAnchor,
     isBefore: (instance, node) =>
       isBefore(instance.view as ComponentNode, node),
   });

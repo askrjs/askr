@@ -2,7 +2,6 @@
 import { COMPONENT, NATIVE, TEXT } from '../view/children';
 import { HOST, DYNAMIC, type RNode } from './tree';
 import { releaseProps } from './props';
-import { forgetDormantHost } from './node-hydration';
 
 export function release(node: RNode, errors: unknown[]): void {
   const pending: Array<{ node: RNode; finish: boolean }> = [
@@ -13,7 +12,7 @@ export function release(node: RNode, errors: unknown[]): void {
     const current = frame.node;
     if (frame.finish) {
       if (current.kind === HOST) {
-        forgetDormantHost(current);
+        current.dormant?.release(current);
         releaseProps(current, errors);
       }
       if (current.kind === COMPONENT || current.kind === DYNAMIC) {

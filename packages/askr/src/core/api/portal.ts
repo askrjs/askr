@@ -14,6 +14,7 @@ import { ELEMENT_TYPE, Fragment, type JSXElement } from '../../common/jsx';
 import { currentUpdate, recordUndo } from '../component/journal';
 import {
   getRenderHost,
+  getHydrationRenderHost,
   requireInstance,
   type ComponentInstance,
 } from '../component/instance';
@@ -136,7 +137,11 @@ function PortalLayer(props: {
 }): JSXElement | null {
   const instance = requireInstance('PortalLayer()');
   const slot = hookSlot(instance, 'portalLayer', () => ({ failed: false }));
-  getRenderHost()?.adoptPart(instance, props.write.id, props.write.anchor);
+  getHydrationRenderHost()?.adoptPart(
+    instance,
+    props.write.id,
+    props.write.anchor
+  );
   // Read before returning, so that a later write renders the layer again.
   const children = props.write.children.read();
   relayErrors(
@@ -228,7 +233,7 @@ function writeChannel(
     write = createWrite(instance, children);
     let anchor = anchors.get(instance);
     if (!anchor) {
-      anchor = getRenderHost()?.claimWriterAnchor(portal);
+      anchor = getHydrationRenderHost()?.claimWriterAnchor(portal);
       if (anchor) anchors.set(instance, anchor);
     }
     write.anchor = anchor;
@@ -239,7 +244,7 @@ function writeChannel(
     addWrite(channel, record);
     writeContent(channel, record, children);
   };
-  if (getRenderHost()?.isHydrating()) {
+  if (getHydrationRenderHost()) {
     apply();
     recordUndo(() => {
       if (created) {
@@ -567,7 +572,8 @@ function deferWhileHydrating(
       .sort(compareWrites)
       .map((write) => ({ id: write.id, anchor: write.anchor }));
   return (
-    getRenderHost()?.deferHydration(instance, writers, defaultHost) ?? false
+    getHydrationRenderHost()?.deferHydration(instance, writers, defaultHost) ??
+    false
   );
 }
 

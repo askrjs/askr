@@ -27,9 +27,9 @@ Before trusting optimization deltas, run each tier three consecutive times under
 the same machine conditions, using distinct output files. For example:
 
 ```bash
-npm run bench:tier1 -- --outputJson bench-results/tier1-run1.json
-npm run bench:tier1 -- --outputJson bench-results/tier1-run2.json
-npm run bench:tier1 -- --outputJson bench-results/tier1-run3.json
+npm run bench:tier1 -- --reporter=json --outputFile.json=bench-results/tier1-run1.json
+npm run bench:tier1 -- --reporter=json --outputFile.json=bench-results/tier1-run2.json
+npm run bench:tier1 -- --reporter=json --outputFile.json=bench-results/tier1-run3.json
 ```
 
 Repeat that explicit sequence for tier 2. Do not run captures of the same

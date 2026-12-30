@@ -1,3 +1,4 @@
+import { setRoutePresenceProbe } from '../common/route-presence';
 import type {
   RouteManifest,
   LayoutScopeRecord,
@@ -122,6 +123,7 @@ export function insertRecordSorted(record: InternalRouteRecord): void {
     } else hi = mid;
   }
   activeTable.records.splice(lo, 0, record);
+  setRoutePresenceProbe(hasRegisteredRoutes);
   activeTable.matchKeys.add(
     routeMatchKey(record.segments, record.fallbackPrefix)
   );
@@ -130,6 +132,7 @@ export function insertRecordSorted(record: InternalRouteRecord): void {
 
 export function addRouteToStores(routeObj: InternalRoute): void {
   activeTable.routes.push(routeObj);
+  setRoutePresenceProbe(hasRegisteredRoutes);
 
   const depth = getDepth(routeObj.path);
   let depthRoutes = activeTable.routesByDepth.get(depth);

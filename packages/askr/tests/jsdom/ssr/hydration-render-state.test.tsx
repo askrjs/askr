@@ -8,7 +8,7 @@ import {
 } from 'vite-plus/test';
 import { hydrateSPA } from '../../../src/boot';
 import { HydrationCursor } from '../../../src/core/dom/hydration';
-import { isHydratingRender } from '../../../src/core/dom/nodes';
+import { getHydrationRenderHost } from '../../../src/core/component/instance';
 import { renderToStringSync } from '../../../src/ssr';
 import { routeRegistryFromTable } from '../../router-test-utils';
 import { createTestContainer } from '../../../test-utils/render/test-renderer';
@@ -38,11 +38,11 @@ describe('hydration render context recovery', () => {
     await expect(hydrateSPA({ root: container, registry })).rejects.toThrow(
       failure
     );
-    expect(isHydratingRender()).toBe(false);
+    expect(Boolean(getHydrationRenderHost())).toBe(false);
     expect(container.querySelector('button')).toBe(serverButton);
 
     await hydrateSPA({ root: container, registry });
-    expect(isHydratingRender()).toBe(false);
+    expect(Boolean(getHydrationRenderHost())).toBe(false);
     expect(container.querySelector('button')).toBe(serverButton);
     expect(serverButton?.textContent).toBe('ready');
   });

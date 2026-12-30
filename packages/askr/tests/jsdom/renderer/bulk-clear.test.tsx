@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vite-plus/test';
+import { For } from '@askrjs/askr/control';
 import { createRoot } from '../../../src/core/dom/root';
 
 function rows(count: number) {
@@ -72,4 +73,41 @@ test('should restore the cleared children in order when the commit fails', () =>
     vi.restoreAllMocks();
     root.dispose();
   }
+});
+
+test('should clear a For range and keep foreign siblings in the container', () => {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  function Table({ count }: { count: number }) {
+    return (
+      <ul>
+        <For each={Array.from({ length: count }, (_, i) => i)} by={(i) => i}>
+          {(i) => <li>{i}</li>}
+        </For>
+      </ul>
+    );
+  }
+  root.render(<Table count={10} />);
+  const list = container.querySelector('ul')!;
+  const before = Array.from(list.childNodes);
+  const foreign = document.createComment('foreign');
+  list.prepend(foreign);
+  const prepared = root.prepare(<Table count={0} />);
+  prepared.apply();
+  expect(Array.from(list.childNodes)).toEqual([foreign]);
+  expect(prepared.rollback()).toEqual([]);
+  expect(Array.from(list.childNodes)).toEqual([foreign, ...before]);
+
+  foreign.remove();
+  const clear = vi.spyOn(list, 'replaceChildren');
+  const wholeRange = root.prepare(<Table count={0} />);
+  wholeRange.apply();
+  expect(list.childNodes).toHaveLength(0);
+  expect(wholeRange.rollback()).toEqual([]);
+  expect(Array.from(list.childNodes)).toEqual(before);
+
+  root.render(<Table count={0} />);
+  expect(clear).toHaveBeenCalledTimes(2);
+  expect(list.childNodes).toHaveLength(0);
+  root.dispose();
 });

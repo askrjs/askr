@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vite-plus/test';
 import { derive, state } from '../../../src/index';
 import { For } from '../../../src/control';
+import { HookOrderChangeError } from '../../../src/core/component/instance';
 import { createIsland } from '@askrjs/askr/boot';
 import {
   createTestContainer,
@@ -16,6 +17,32 @@ describe('hook order enforcement (STATE)', () => {
     cleanup = result.cleanup;
   });
   afterEach(() => cleanup());
+
+  it('should reject a first hook added to a retained hook-free row', () => {
+    let setExtra!: (value: boolean) => void;
+    function App() {
+      const extra = state(false);
+      setExtra = extra.set;
+      return (
+        <For each={[1, 2]} by={(id) => id}>
+          {(id) => {
+            if (id === 1) return <span>{state('stable')()}</span>;
+            if (extra()) return <span>{state('late')()}</span>;
+            return <span>plain</span>;
+          }}
+        </For>
+      );
+    }
+
+    createIsland({ root: container, component: App });
+    const plain = container.lastChild;
+    setExtra(true);
+    expect(() => flushScheduler()).toThrow(HookOrderChangeError);
+    setExtra(false);
+    flushScheduler();
+    expect(container.lastChild).toBe(plain);
+    expect(container.textContent).toBe('stableplain');
+  });
 
   it('should enforce same order for state calls every render', () => {
     let flip: ReturnType<typeof state<boolean>> | null = null;

@@ -157,3 +157,18 @@ Guides live in [guides](./guides/), and benchmark workflow in
 Every doc reinforces one thing: **there is a canonical way to build an Askr app**.
 
 Not many possible approaches - one recommended approach.
+
+## Client-only islands
+
+For a client-rendered widget, import the mount API from `@askrjs/askr/client`.
+The first mount replaces the root's existing markup.
+
+```ts
+import { createIsland } from '@askrjs/askr/client';
+import { App } from './app';
+
+createIsland({ root: '#app', component: App });
+```
+
+Use `@askrjs/askr/boot` when an island needs to adopt server-rendered markup
+or when the application uses Askr's router. Both entries share root cleanup.

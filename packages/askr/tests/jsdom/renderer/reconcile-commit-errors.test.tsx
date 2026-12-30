@@ -7,6 +7,7 @@ import {
   vi,
 } from 'vite-plus/test';
 import { state, type State } from '../../../src/index';
+import { For } from '../../../src/control';
 import { ErrorBoundary } from '@askrjs/askr/components';
 import { createRoot } from '../../../src/core/dom/root';
 import { createIsland } from '../../../test-utils/render/create-island';
@@ -398,6 +399,41 @@ describe('reconciliation commit errors', () => {
         (item) => item.textContent
       )
     ).toEqual(['b', 'a', 'c']);
+  });
+
+  it('should discard a first batch of rows when a later DOM insertion fails', () => {
+    const root = createRoot(container);
+    const positions: Array<() => number> = [];
+    const view = (items: number[]) => (
+      <div>
+        <ul>
+          <For each={items} by={(id) => id} fallback={<li>empty</li>}>
+            {(id, index) => {
+              if (id === 1) positions.push(index);
+              return <li>{id}</li>;
+            }}
+          </For>
+        </ul>
+        <aside id="later">{items.length ? <b>filled</b> : null}</aside>
+      </div>
+    );
+    try {
+      root.render(view([]));
+      flushScheduler();
+      const fallback = container.querySelector('li');
+      const failure = new Error('later insertion failed');
+      failNextInsertInto('later', failure);
+      expect(() => root.render(view([1, 2]))).toThrow(failure);
+      expect(container.querySelector('li')).toBe(fallback);
+      expect(container.textContent).toBe('empty');
+
+      root.render(view([2, 1]));
+      flushScheduler();
+      expect(container.textContent).toBe('21filled');
+      expect(positions.map((read) => read())).toEqual([0, 1]);
+    } finally {
+      root.dispose();
+    }
   });
 
   it('should restore an earlier event handler when a later insertion fails', () => {

@@ -8,7 +8,10 @@ import {
 import { isFragmentType } from '../../common/jsx';
 import type { Props } from '../../common/props';
 import { reportUncaughtErrorLater } from '../../common/report-error';
-import type { ComponentInstance } from '../component/instance';
+import {
+  withHydrationRenderHost,
+  type ComponentInstance,
+} from '../component/instance';
 import { clarifyRenderError } from '../component/errors';
 import { NATIVE, normalizeChildren } from '../view/children';
 import { CommitMutationError, type Pass } from './pass';
@@ -19,6 +22,8 @@ import {
   focusedElement,
   restoreFocus,
   writesThroughContent,
+  isFormattingWhitespace,
+  syncChildren,
   type WaitingPart,
 } from './hydration';
 import { isDangerousInnerHTMLPayload } from './prop-values';
@@ -27,6 +32,7 @@ import {
   reconcileChildren,
   withOwner,
   type NodeKinds,
+  type HydrationDriver,
   type RenderContext,
 } from './reconcile';
 import {
@@ -60,6 +66,7 @@ export function deferDormantHost(
     ns,
     options: ctx.hydrate?.cursor.options ?? DEFAULT_HYDRATION_OPTIONS,
     portal: !!ctx.hydrate?.cursor.portal,
+    release: forgetDormantHost,
   };
   ctx.pass.op(() => {
     const previous = dormantHosts.get(adopted);
@@ -141,6 +148,7 @@ export function activateDormantHost(
     hydrate: {
       cursor,
       container: hostContent(node),
+      driver: hydrationDriver,
     },
   };
   const props = node.props;
@@ -194,7 +202,12 @@ let hydratingRender: { ctx: RenderContext; node: ComponentNode } | null = null;
 
 export function renderComponent(
   ctx: RenderContext,
-  node: ComponentNode
+  node: ComponentNode,
+  renderInstance: (
+    ctx: RenderContext,
+    node: ComponentNode,
+    fresh: boolean
+  ) => RNode[]
 ): unknown {
   const previous = hydratingRender;
   hydratingRender = ctx.hydrate ? { ctx, node } : null;
@@ -202,15 +215,24 @@ export function renderComponent(
     node.instance.hydrationResourceKeys = ctx.hydrate
       ? ctx.hydrate.cursor.claimResourceSlots(ctx.hydrate.container)
       : null;
-    return node.instance.render((undo) => ctx.pass.onDiscard(undo));
+    return withHydrationRenderHost(
+      {
+        claimWriterAnchor,
+        adoptPart,
+        deferHydration: (instance, writers, defaultHost) =>
+          deferComponentHydration(
+            instance,
+            writers,
+            renderInstance,
+            defaultHost
+          ),
+      },
+      () => node.instance.render((undo) => ctx.pass.onDiscard(undo))
+    );
   } finally {
     node.instance.hydrationResourceKeys = null;
     hydratingRender = previous;
   }
-}
-
-export function isHydratingRender(): boolean {
-  return hydratingRender !== null;
 }
 
 /** The component whose deferred render is running. */
@@ -281,7 +303,11 @@ export function deferComponentHydration(
     const mark = ctx.pass.mark();
     replaying = instance;
     try {
-      renderInstance({ ...ctx, hydrate: { cursor, container } }, node, true);
+      renderInstance(
+        { ...ctx, hydrate: { cursor, container, driver: hydrationDriver } },
+        node,
+        true
+      );
     } catch (caught) {
       const error = clarifyRenderError(caught);
       for (const failure of ctx.pass.rewind(mark)) {
@@ -349,6 +375,7 @@ export function deferComponentHydration(
         container,
         waiting,
         writers,
+        resume: hydrateDeferredComponent,
       };
     }
     return waiting.length > 0;
@@ -367,11 +394,16 @@ export function deferComponentHydration(
     }
     const cursor = range ?? outer.claimingNothing(container);
     taken = cursor.assignParts(container, writers);
-    const inner = { ...ctx, hydrate: { cursor, container } };
+    const inner = {
+      ...ctx,
+      hydrate: { cursor, container, driver: hydrationDriver },
+    };
     const previous = replaying;
     replaying = instance;
     try {
-      const output = normalizeChildren(renderComponent(inner, node));
+      const output = normalizeChildren(
+        renderComponent(inner, node, renderInstance)
+      );
       // Server nodes kept for waiting writers are not the render's.
       const had = new Map<unknown, RNode>();
       for (const child of node.children) {
@@ -557,7 +589,10 @@ export function hydrateDeferredComponent(
   let reconciled: RNode[];
   try {
     reconciled = reconcileChildren(
-      withOwner({ ...ctx, hydrate: { cursor, container } }, node.instance),
+      withOwner(
+        { ...ctx, hydrate: { cursor, container, driver: hydrationDriver } },
+        node.instance
+      ),
       node,
       output,
       false
@@ -627,3 +662,12 @@ function restoreNodeChildren(container: Node, previous: readonly Node[]): void {
     container.removeChild(container.lastChild!);
   }
 }
+
+export const hydrationDriver: HydrationDriver = {
+  deferDormantHost,
+  isFormattingWhitespace,
+  removeUnrenderedAttributes,
+  syncChildren,
+  renderComponent,
+  takePart,
+};

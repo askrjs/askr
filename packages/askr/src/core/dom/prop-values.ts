@@ -1,7 +1,6 @@
 /** Scalar dispatch chooses private value writers; the renderer owns write timing. */
 import {
   booleanAttributeValue,
-  isSkippedProp,
   keepsFalseValue,
   normalizeClassValue,
 } from '../../common/prop-classification';
@@ -87,43 +86,38 @@ function renderableAttributeText(
   return rejectUnsafeUrlAttribute(name, text) ? null : text;
 }
 
-export function applyStaticScalarPropsToElement(
+/** Apply a scalar already selected by the initial prop pass. */
+export function applyInitialScalar(
   el: Element,
-  props: Record<string, unknown>,
+  key: string,
+  value: unknown,
   tagName: string
 ): void {
-  for (const key in props) {
-    if (isSkippedProp(key)) {
-      continue;
-    }
+  if (key === 'class' || key === 'className')
+    value = normalizeClassValue(value);
+  if (applyDomPropertyProp(el, key, value, tagName)) {
+    return;
+  }
+  if (
+    value === undefined ||
+    value === null ||
+    (value === false && !keepsFalseValue(key))
+  ) {
+    return;
+  }
 
-    let value = props[key];
-    if (key === 'class' || key === 'className')
-      value = normalizeClassValue(value);
-    if (applyDomPropertyProp(el, key, value, tagName)) {
-      continue;
-    }
-    if (
-      value === undefined ||
-      value === null ||
-      (value === false && !keepsFalseValue(key))
-    ) {
-      continue;
-    }
-
-    if (key === 'class' || key === 'className') {
-      writeElementClassName(el, String(value));
-    } else if (key === 'style') {
-      applyStylePropValue(el, value);
-    } else if (isFormControlProp(key)) {
-      applyFormControlProp(el, key, value, tagName);
-    } else if (key === 'dangerouslySetInnerHTML') {
-      applyDangerousInnerHTMLValue(el, value);
-    } else {
-      const text = renderableAttributeText(el, key, value);
-      if (text === null) removeRenderedAttribute(el, key);
-      else setRenderedAttribute(el, key, text);
-    }
+  if (key === 'class' || key === 'className') {
+    writeElementClassName(el, String(value));
+  } else if (key === 'style') {
+    applyStylePropValue(el, value);
+  } else if (isFormControlProp(key)) {
+    applyFormControlProp(el, key, value, tagName);
+  } else if (key === 'dangerouslySetInnerHTML') {
+    applyDangerousInnerHTMLValue(el, value);
+  } else {
+    const text = renderableAttributeText(el, key, value);
+    if (text === null) removeRenderedAttribute(el, key);
+    else setRenderedAttribute(el, key, text);
   }
 }
 

@@ -20,6 +20,98 @@ describe('For scope metadata rollback', () => {
     cleanup();
   });
 
+  it('should discard provisional rows when filling an empty list fails', () => {
+    let rows!: State<number[]>;
+    const indices: Array<() => number> = [];
+    function key(id: number) {
+      if (id === -1) throw new Error('key failed');
+      return id;
+    }
+    function App() {
+      rows = state<number[]>([]);
+      return (
+        <For each={rows} by={key} fallback={<span>empty</span>}>
+          {(id, index) => {
+            if (id === 1) indices.push(index);
+            if (id === -2) throw new Error('row failed');
+            return <span>{id}</span>;
+          }}
+        </For>
+      );
+    }
+
+    createIsland({ root: container, component: App });
+    const fallback = container.firstChild;
+    for (const invalid of [
+      [1, 1],
+      [1, -1],
+      [1, -2],
+    ]) {
+      rows.set(invalid);
+      expect(() => flushScheduler()).toThrow();
+      expect(container.firstChild).toBe(fallback);
+      expect(container.textContent).toBe('empty');
+    }
+    rows.set([2, 1]);
+    flushScheduler();
+    expect(container.textContent).toBe('21');
+    expect(indices.map((read) => read())).toEqual([0, 1]);
+
+    rows.set([]);
+    flushScheduler();
+    rows.set([1]);
+    flushScheduler();
+    expect(indices.map((read) => read())).toEqual([0, 1, 0]);
+  });
+
+  it('should restore an index first read during a discarded move and track later moves', () => {
+    let rows!: State<number[]>;
+    let phase!: State<'hidden' | 'failed' | 'visible'>;
+    let captured!: () => number;
+    const reads: number[] = [];
+    function App() {
+      rows = state([1, 2, 3]);
+      phase = state<'hidden' | 'failed' | 'visible'>('hidden');
+      const mode = phase();
+      return (
+        <For each={rows()} by={(id) => id} rowDeps={[mode]}>
+          {(id, index) => {
+            if (id === 1) {
+              captured ??= index;
+              if (mode !== 'hidden') {
+                reads.push(index());
+                return <b>{index()}</b>;
+              }
+            }
+            if (id === 3 && mode === 'failed') throw new Error('row failed');
+            return <span>{id}</span>;
+          }}
+        </For>
+      );
+    }
+
+    createIsland({ root: container, component: App });
+    rows.set([2, 1, 3]);
+    phase.set('failed');
+    expect(() => flushScheduler()).toThrow('row failed');
+    expect(reads).toEqual([1]);
+    expect(captured()).toBe(0);
+    expect(container.textContent).toBe('123');
+
+    rows.set([3, 2, 1]);
+    phase.set('visible');
+    flushScheduler();
+    const position = container.querySelector('b');
+    expect(position?.textContent).toBe('2');
+    expect(captured()).toBe(2);
+    rows.set([1, 3]);
+    flushScheduler();
+    expect(container.querySelector('b')).toBe(position);
+    expect(position?.textContent).toBe('0');
+    expect(captured()).toBe(0);
+    expect(reads).toEqual([1, 2, 0]);
+  });
+
   it('should restore a dirty retained scope when a later row commit fails', () => {
     type Phase = 'initial' | 'broken' | 'recovered';
     type Row = { id: number };

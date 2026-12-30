@@ -171,38 +171,50 @@ export function descriptorType(child: ChildDescriptor): unknown {
 
 export function normalizeChildren(
   value: unknown,
-  out: ChildDescriptor[] = [],
+  out?: ChildDescriptor[],
   place: Place = 0,
   /** Whether a JSX list here gives its children places of their own. */
   placed = true
 ): ChildDescriptor[] {
+  const child = describeChildren(value, out, place, placed);
+  if (Array.isArray(child)) return child;
+  if (!out) return child ? [child] : [];
+  if (child) out.push(child);
+  return out;
+}
+
+/**
+ * A fresh mount can consume a single child directly. Only lists need a
+ * descriptor array. Nested lists append to the same buffer before any
+ * sibling is created, so iterators and JSX getters are evaluated once.
+ */
+export function describeChildren(
+  value: unknown,
+  out?: ChildDescriptor[],
+  place: Place = 0,
+  placed = true
+): ChildDescriptor | ChildDescriptor[] | null {
   if (value === null || value === undefined || typeof value === 'boolean') {
-    return out;
+    return null;
   }
   switch (typeof value) {
     case 'string':
-      out.push({ kind: TEXT, key: undefined, place, text: value });
-      return out;
-    case 'number':
-    case 'bigint':
-      out.push({ kind: TEXT, key: undefined, place, text: String(value) });
-      return out;
+      return { kind: TEXT, key: undefined, place, text: value };
     case 'function':
-      out.push({
+      return {
         kind: FUNCTION,
         key: undefined,
         place,
         fn: value as () => unknown,
-      });
-      return out;
+      };
     case 'object':
       break;
     default:
-      out.push({ kind: TEXT, key: undefined, place, text: String(value) });
-      return out;
+      return { kind: TEXT, key: undefined, place, text: String(value) };
   }
 
   if (Array.isArray(value)) {
+    out ??= [];
     if (placed && place < PLACE_LIMIT && isStaticList(value)) {
       const base = place * PLACE_RADIX;
       for (let i = 0; i < value.length; i++) {
@@ -225,12 +237,13 @@ export function normalizeChildren(
         '[Askr] A DOM node was passed as a child and is not rendered. Attach it from a ref callback instead.'
       );
     }
-    return out;
+    return null;
   }
 
   const vnode = value as ElementLike;
   if (vnode.$$typeof !== ELEMENT_TYPE) {
     if (Symbol.iterator in (value as object)) {
+      out ??= [];
       const shared = itemPlace(place, placed);
       for (const item of value as Iterable<unknown>) {
         normalizeChildren(item, out, shared, false);
@@ -251,41 +264,40 @@ export function normalizeChildren(
         '[Askr] A Promise was passed as a child and is not rendered. Read its value with resource() and render the result.'
       );
     }
-    return out;
+    return null;
   }
   const type = vnode.type;
 
   const key = keyOf(vnode);
   if (typeof type === 'string') {
-    out.push({ kind: ELEMENT, key, place, tag: type, props: propsOf(vnode) });
+    return { kind: ELEMENT, key, place, tag: type, props: propsOf(vnode) };
   } else if (typeof type === 'function') {
-    out.push({
+    return {
       kind: COMPONENT,
       key,
       place,
       fn: type as ComponentFunction,
       props: propsOf(vnode),
-    });
+    };
   } else if (type === OWNED_TYPE) {
     const props = propsOf(vnode);
-    out.push({
+    return {
       kind: FRAGMENT,
       key,
       place,
       children: props.children,
       owner: props.owner,
-    });
+    };
   } else if (isFragmentType(type)) {
-    out.push({ kind: FRAGMENT, key, place, children: propsOf(vnode).children });
+    return { kind: FRAGMENT, key, place, children: propsOf(vnode).children };
   } else if (type === NATIVE_TYPE) {
-    out.push({
+    return {
       kind: NATIVE,
       key: undefined,
       place,
       node: propsOf(vnode).node as object,
-    });
+    };
   } else {
     throw new Error(`[Askr] Unknown element type: ${String(type)}`);
   }
-  return out;
 }

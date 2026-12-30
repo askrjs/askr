@@ -7,8 +7,8 @@ import {
   vi,
 } from 'vite-plus/test';
 import { hydrateSPA } from '../../../src/boot';
-import { activateHydrationBoundary } from '../../../src/boot/root-lifecycle';
-import { dormantHostFor } from '../../../src/core/dom/nodes';
+import { activateHydrationBoundary } from '../../../src/boot/hydration-boundary';
+import { dormantHostFor } from '../../../src/core/dom/node-hydration';
 import { renderToStringSync } from '../../../src/ssr';
 import { routeRegistryFromTable } from '../../router-test-utils';
 import { createTestContainer } from '../../../test-utils/render/test-renderer';
