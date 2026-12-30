@@ -36,10 +36,11 @@ export type HookKind = string;
 export interface RenderHost {
   /** Re-render a component instance on its own (scheduled update). */
   rerender(instance: ComponentInstance): void;
-  /** Whether the component rendering now is claiming server markup. */
-  isHydrating(): boolean;
   /** Whether what `instance` renders stands before `node` in the document. */
   isBefore(instance: ComponentInstance, node: Node): boolean;
+}
+
+interface HydrationRenderHost {
   /**
    * While hydrating, render `instance` again once the rest of its root has
    * rendered, claiming server nodes from where it rendered first. Returns
@@ -58,6 +59,25 @@ export interface RenderHost {
     id: number,
     anchor: Comment | undefined
   ): void;
+}
+
+let hydrationRenderHost: HydrationRenderHost | null = null;
+
+export function getHydrationRenderHost(): HydrationRenderHost | null {
+  return hydrationRenderHost;
+}
+
+export function withHydrationRenderHost<T>(
+  host: HydrationRenderHost | null,
+  render: () => T
+): T {
+  const previous = hydrationRenderHost;
+  hydrationRenderHost = host;
+  try {
+    return render();
+  } finally {
+    hydrationRenderHost = previous;
+  }
 }
 
 let renderHost: RenderHost | null = null;
@@ -88,14 +108,18 @@ export class ScopeCell extends Signal<unknown> {
   };
 }
 
+// Allocate private arrays on the first hook claim or server render.
+const EMPTY_SLOTS: never[] = [];
+Object.freeze(EMPTY_SLOTS);
+
 export class ComponentInstance extends Owner {
   fn: ComponentFunction;
   props: Props;
   propsSource: Signal<Props> | null = null;
   readonly setupDefinition: SetupDefinition | undefined;
   readonly depth: number;
-  hooks: unknown[] = [];
-  hookKinds: HookKind[] = [];
+  hooks: unknown[] = EMPTY_SLOTS;
+  hookKinds: HookKind[] = EMPTY_SLOTS;
   hookIndex = 0;
   /** Name for diagnostics when the component function's name is not it. */
   name: string | null = null;
@@ -108,6 +132,7 @@ export class ComponentInstance extends Owner {
   /** Renderer bookkeeping that must settle before the next render job. */
   commitSyncQueue: Array<() => void> | null = null;
   private abortController: AbortController | null = null;
+  private lifetimeEnded = false;
   private setupRender: SetupRender | null = null;
   private setupPhase: 'setup' | 'render' | null = null;
   /** Renderer-owned view of this instance's committed output. */
@@ -115,7 +140,7 @@ export class ComponentInstance extends Owner {
   /** Rendering on the server: lifecycle work that needs a commit is skipped. */
   server = false;
   /** Resource render-order keys recorded for this SSR component. */
-  serverResourceKeys: string[] = [];
+  serverResourceKeys: string[] = EMPTY_SLOTS;
   /** Resource keys claimed from this component's SSR marker during hydration. */
   hydrationResourceKeys: readonly string[] | null = null;
   hydrationResourceIndex = 0;
@@ -156,7 +181,12 @@ export class ComponentInstance extends Owner {
   }
 
   get signal(): AbortSignal {
-    return (this.abortController ??= new AbortController()).signal;
+    if (!this.abortController) {
+      this.abortController = new AbortController();
+      if (this.lifetimeEnded)
+        this.abortController.abort(COMPONENT_ABORT_REASON);
+    }
+    return this.abortController.signal;
   }
 
   /** Run the component function. Called only through `computation`. */
@@ -169,12 +199,7 @@ export class ComponentInstance extends Owner {
     this.commitQueue = null;
     this.commitSyncQueue = null;
     try {
-      const context: ComponentContext = this.server
-        ? {
-            signal: this.signal,
-            ssr: this.serverContext as ComponentContext['ssr'],
-          }
-        : { signal: this.signal };
+      const context = createComponentContext(this);
       const started = !this.server && isTimingRenders() ? Date.now() : 0;
       const output = withRendering(() =>
         runWithOwner(this, () => {
@@ -302,12 +327,32 @@ export class ComponentInstance extends Owner {
   }
 
   protected override onDispose(): void {
+    this.lifetimeEnded = true;
     this.abortController?.abort(COMPONENT_ABORT_REASON);
     // A retained instance (a stale closure, a diagnostic) must not keep the
     // detached DOM, its ancestors, or the hook values alive.
     this.view = null;
-    this.hooks = [];
+    this.hooks = EMPTY_SLOTS;
   }
+}
+
+function createComponentContext(instance: ComponentInstance): ComponentContext {
+  const context: ComponentContext = {
+    get signal() {
+      return instance.signal;
+    },
+    set signal(value) {
+      Object.defineProperty(this, 'signal', {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    },
+  };
+  if (instance.server)
+    context.ssr = instance.serverContext as ComponentContext['ssr'];
+  return context;
 }
 
 const COMPONENT_ABORT_REASON = new DOMException(
@@ -383,6 +428,10 @@ export function claimHook(instance: ComponentInstance, kind: HookKind): number {
   if (expected === undefined) {
     if (instance.renderCount > 0) {
       throw hookOrderError(instance, index, kind, undefined);
+    }
+    if (instance.hookKinds === EMPTY_SLOTS) {
+      instance.hooks = [];
+      instance.hookKinds = [];
     }
     instance.hookKinds[index] = kind;
   } else if (expected !== kind) {

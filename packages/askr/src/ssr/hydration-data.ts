@@ -1,4 +1,4 @@
-import { SSR_RENDER_DATA_ATTR } from '../common/ssr';
+import { SSR_RENDER_DATA_ATTR } from '../common/hydration-bookkeeping';
 import type { SSRData } from './context';
 import type { DataRuntime } from '../data/types';
 import { dehydrateDataRuntime } from '../data/query-registry';

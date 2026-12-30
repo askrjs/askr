@@ -58,9 +58,11 @@ describe('For component-range row hydration', () => {
     async (verifyMarkup) => {
       const { container, cleanup } = createTestContainer();
       const Prefix = () => 'before';
-      const Row = (props: { value: string }) => (
+      const Row = (props: { value: string; index: () => number }) => (
         <>
-          <b data-row={props.value}>{props.value}</b>
+          <b data-row={props.value} data-index={props.index()}>
+            {props.value}
+          </b>
           <i>{'!'}</i>
         </>
       );
@@ -72,7 +74,7 @@ describe('For component-range row hydration', () => {
           <section>
             <Prefix />
             <For each={rows} by={(row) => row}>
-              {(row) => <Row value={row} />}
+              {(row, index) => <Row value={row} index={index} />}
             </For>
             {'after'}
           </section>
@@ -84,6 +86,8 @@ describe('For component-range row hydration', () => {
         const section = container.querySelector('section')!;
         const first = section.querySelector('[data-row="a"]');
         const second = section.querySelector('[data-row="b"]');
+        expect(first?.getAttribute('data-index')).toBe('0');
+        expect(second?.getAttribute('data-index')).toBe('1');
         const text = Array.from(section.childNodes).filter(
           (node) => node.nodeType === Node.TEXT_NODE
         );
@@ -109,6 +113,8 @@ describe('For component-range row hydration', () => {
             node.getAttribute('data-row')
           )
         ).toEqual(['b', 'a']);
+        expect(first?.getAttribute('data-index')).toBe('1');
+        expect(second?.getAttribute('data-index')).toBe('0');
         expect(section.querySelector('[data-row="a"]')).toBe(first);
         expect(section.querySelector('[data-row="b"]')).toBe(second);
       } finally {

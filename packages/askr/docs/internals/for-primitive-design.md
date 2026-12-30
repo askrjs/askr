@@ -61,14 +61,17 @@ branch's lifetime instead of patching one branch's DOM into the other's.
 
 `For` renders one `ForRow` component per item, keyed by the row key. Rows are
 placed by the renderer's single keyed reconciler, with one
-longest-increasing-subsequence move pass. There are no list-specific fast
-paths; see the [renderer pipeline](./renderer-pipeline.md#reconciliation).
+longest-increasing-subsequence move pass. See the
+[renderer pipeline](./renderer-pipeline.md#reconciliation).
 
-Each live key keeps one row record, held in a hook slot on the `For` instance. It
-owns the index signal read by the row's `index()` accessor.
+Each live key keeps one row record in a hook slot on the `For` instance. The
+record stores the current position and acts as the reactive source for its
+stable `index()` accessor. A move updates the position even if nobody has
+read it yet. Only tracked reads allocate an observer set.
 
 A row is an ordinary component whose props are the item, the row record, and the
-row callback, so it re-renders only when its item or callback changes identity.
+row callback. It re-renders when those props change or a reactive source it
+reads changes. A move alone leaves a row that ignores its index untouched.
 Items are passed through unchanged. They are not proxied, because a proxy never
 equals the object it wraps and `items.filter((other) => other !== item)` would
 silently remove nothing.
@@ -78,9 +81,10 @@ duplicate keys within one list throw. Keys are compared by identity, so numeric
 `1` and string `'1'` are different keys. A validation error discards the render
 pass and reaches the nearest `ErrorBoundary` above the `For`.
 
-Row records are pruned when the render commits. Row changes made during a
-render that is then discarded are undone through the render journal. An empty
-list renders `fallback` as its own branch.
+Row records are pruned when the render commits. When the registry starts
+empty, it also tracks duplicate keys and a single journal entry clears it on
+rollback. With retained rows, the journal records insertions and moves
+individually. An empty list renders `fallback` as its own branch.
 
 ## Show
 

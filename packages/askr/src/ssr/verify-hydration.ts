@@ -5,7 +5,6 @@ import type {
   RouteRenderResult,
 } from '../common/router';
 import type { DataRuntime } from '../data/types';
-import { SSR_RENDER_DATA_ATTR } from '../common/ssr';
 import { renderResolvedForHydrationSync } from './render-resolved';
 import type { PageRenderEnvelope } from '../common/page-render-envelope';
 import {
@@ -29,7 +28,10 @@ import {
 
 const SSR_STYLE_REGISTRY_SELECTOR = 'style[data-askr-style-registry]';
 
-import { RENDERER_BOOKKEEPING_ATTRS } from '../common/hydration-bookkeeping';
+import {
+  RENDERER_BOOKKEEPING_ATTRS,
+  SSR_RENDER_DATA_ATTR,
+} from '../common/hydration-bookkeeping';
 
 /**
  * Parsed declarations in a canonical order. Each parsed longhand is unique, so

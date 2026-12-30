@@ -17,6 +17,7 @@ const layers: Record<string, string[]> = {
   api: ["reactive", "component", "view"],
 };
 const graph = new Map<string, Set<string>>();
+const moduleImports = new Map<string, Set<string>>();
 const subsystems = new Set(["boot", "common", "core", "data", "router", "ssg", "ssr"]);
 const areas = new Map<string, Set<string>>();
 const violations = new Set<string>();
@@ -32,6 +33,7 @@ function record(from: string, specifier: string) {
     join(base, "index.tsx"),
   ].find((file) => paths.has(file));
   if (!target) return;
+  add(moduleImports, relative(root, from), relative(root, target));
   const [area, layer] = relative(root, from).split(sep);
   const [dependency, targetLayer] = relative(root, target).split(sep);
   if (
@@ -110,6 +112,44 @@ function detectCycles(edges: Map<string, Set<string>>) {
   }
   for (const node of edges.keys()) visit(node);
 }
+function checkImportBoundary(entry: string, forbidden: (file: string) => boolean) {
+  const visited = new Set<string>();
+  function visit(file: string, parents: string[]) {
+    if (visited.has(file)) return;
+    visited.add(file);
+    const chain = [...parents, file];
+    if (forbidden(file)) violations.add("Bundle boundary: " + chain.join(" -> "));
+    for (const dependency of moduleImports.get(file) ?? []) visit(dependency, chain);
+  }
+  visit(entry, []);
+}
+
+const isHydration = (file: string) =>
+  [
+    "boot/hydration.ts",
+    "boot/hydrate-spa.ts",
+    "core/dom/hydration.ts",
+    "core/dom/node-hydration.ts",
+  ].some((path) => file === path.replaceAll("/", sep));
+const isRouting = (file: string) => file.startsWith("router" + sep);
+
+checkImportBoundary(
+  join("client", "index.ts"),
+  (file) => isHydration(file) || isRouting(file) || /^(data|ssg|ssr)[/\\]/.test(file),
+);
+for (const entry of ["index.ts", "jsx-runtime.ts"]) {
+  checkImportBoundary(
+    entry,
+    (file) =>
+      isRouting(file) ||
+      isHydration(file) ||
+      file.startsWith(join("core", "dom") + sep) ||
+      file.startsWith("boot" + sep),
+  );
+}
+checkImportBoundary(join("boot", "islands.ts"), isRouting);
+checkImportBoundary(join("boot", "spa.ts"), isHydration);
+
 detectCycles(graph);
 detectCycles(areas);
 if (violations.size) throw new Error([...violations].join("\n"));

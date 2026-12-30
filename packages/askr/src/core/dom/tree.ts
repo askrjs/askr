@@ -1,3 +1,4 @@
+import type { RenderContext } from './reconcile';
 import type { Owner } from '../reactive/owner';
 /**
  * The rendered tree: the renderer's record of what each child slot produced
@@ -73,6 +74,7 @@ export interface HostNode extends Base {
     options: HydrationOptions;
     /** Whether it is content of a portal's writers. */
     portal: boolean;
+    release(node: HostNode): void;
   } | null;
 }
 
@@ -98,6 +100,7 @@ export interface ComponentNode extends Base {
     container: Node;
     waiting: readonly WaitingPart[];
     writers: () => readonly PortalPart[];
+    resume(ctx: RenderContext, node: ComponentNode, output: unknown): void;
   } | null;
 }
 

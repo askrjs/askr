@@ -98,11 +98,12 @@ persists across renders. Its render is a computation: the component function
 runs with a hook cursor at zero, its reads are tracked, and a change to
 anything it read schedules the instance in the `render` lane.
 
-Hooks claim positional slots by call order. A later render must claim the same
-hook kinds in the same order, or it throws `HookOrderChangeError`. The hook kit
-in `src/core/api/hooks.ts` is how primitives outside the core (data queries,
-route activity, lifecycle helpers) own state across renders. A hook claims a
-slot, registers work that runs after commit, and ties cleanup to the instance.
+Hooks claim positional slots by call order. An instance allocates its hook
+arrays on the first claim. A later render must claim the same hook kinds in
+the same order, even when the first render claimed none. A mismatch throws
+`HookOrderChangeError`. Primitives outside the core use the hook kit in
+`src/core/api/hooks.ts` to own state across renders. A hook claims a slot,
+registers work that runs after commit, and ties cleanup to the instance.
 
 While a component render or function child is executing, state writes are
 rejected (`src/core/component/render-state.ts`), because they would re-trigger
@@ -122,9 +123,9 @@ controls work under conditionals, early returns, and loops.
 A `Show` or `Case` branch is wrapped in a keyed fragment. Switching branches
 replaces the branch's lifetime instead of patching one branch's DOM into the
 other's. Each `For` row is a `ForRow` component keyed by `by` (or by position
-with `byIndex`). A row re-renders only when its item or the row callback
-changes. Keys are validated per render, and the rows are placed by the
-renderer's single keyed reconciler. See
+with `byIndex`). Rows track their own reads, including reads of `index()`,
+and respond to changes in the item or row callback. Each render validates
+the keys and uses the renderer's single keyed reconciler to place rows. See
 [control-flow primitive design](./for-primitive-design.md).
 
 ## Scheduler lanes

@@ -46,11 +46,26 @@ import {
   type RNode,
 } from './tree';
 import { reportTeardown } from './teardown';
-import {
+import type {
+  HydrationCursor,
   isFormattingWhitespace,
   syncChildren,
-  type HydrationCursor,
+  removeUnrenderedAttributes,
 } from './hydration';
+import type {
+  deferDormantHost,
+  renderComponent,
+  takePart,
+} from './node-hydration';
+
+export interface HydrationDriver {
+  isFormattingWhitespace: typeof isFormattingWhitespace;
+  syncChildren: typeof syncChildren;
+  removeUnrenderedAttributes: typeof removeUnrenderedAttributes;
+  deferDormantHost: typeof deferDormantHost;
+  renderComponent: typeof renderComponent;
+  takePart: typeof takePart;
+}
 
 export interface NodeKinds {
   create(ctx: RenderContext, parent: Parent, child: ChildDescriptor): RNode;
@@ -71,7 +86,11 @@ export interface RenderContext {
   readonly doc: Document;
   readonly nodes: NodeKinds;
   /** Set while hydrating: claims server nodes inside `container`. */
-  readonly hydrate: { cursor: HydrationCursor; container: Node } | null;
+  readonly hydrate: {
+    cursor: HydrationCursor;
+    container: Node;
+    driver: HydrationDriver;
+  } | null;
 }
 
 declare const __ASKR_DEVELOPMENT_BUILD__: boolean;
@@ -207,7 +226,7 @@ export function reconcileChildren(
       const el = hostContent(parent);
       if (ctx.hydrate?.container === el) {
         ctx.pass.op(() =>
-          syncChildren(
+          ctx.hydrate!.driver.syncChildren(
             ctx.pass,
             el,
             result.flatMap((node) => collectDom(node)),
@@ -380,7 +399,7 @@ function collectExpected(
       out.push({ tag: child.tag, ns: elementNamespace(child.tag, ctx.ns) });
     } else if (child.kind === TEXT && child.text !== '') {
       // A plan cannot tell this text from the whitespace between elements.
-      if (isFormattingWhitespace(child.text)) return false;
+      if (ctx.hydrate!.driver.isFormattingWhitespace(child.text)) return false;
       out.push(null);
     } else if (child.kind === FRAGMENT) {
       if (!collectExpected(ctx, normalizeChildren(child.children), out)) {
@@ -403,13 +422,15 @@ function ownsEveryChild(
   result: readonly RNode[],
   departed: readonly Node[]
 ): boolean {
-  if (parent.kind !== HOST || result.length !== 0 || departed.length < 2) {
+  if (result.length !== 0 || departed.length < 2) {
     return false;
   }
-  const el = hostContent(parent);
-  if (el.childNodes.length !== departed.length) return false;
-  for (const dom of departed) if (dom.parentNode !== el) return false;
-  return true;
+  let child = containerOf(parent).firstChild;
+  for (const dom of departed) {
+    if (child !== dom) return false;
+    child = dom.nextSibling;
+  }
+  return child === null;
 }
 
 /** The outermost of `arrays` at or above `place`, or 0 when there is none. */

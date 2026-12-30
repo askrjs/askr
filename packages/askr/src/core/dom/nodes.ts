@@ -20,45 +20,21 @@ import {
   type NodeKinds,
   type RenderContext,
 } from './reconcile';
-import {
-  DYNAMIC,
-  HOST,
-  type FragmentNode,
-  type HostNode,
-  type RNode,
-} from './tree';
+import { DYNAMIC, HOST, type FragmentNode, type RNode } from './tree';
 import { createHost, patchHost } from './node-host';
 import { createText, patchText } from './node-text';
 import { createComponent, patchComponent } from './node-component';
 import { createDynamic, patchDynamic } from './node-dynamic';
-import { activateDormantHost } from './node-hydration';
 import { syncEnclosingSelect } from './node-select';
 import { release } from './node-release';
 
 export { namespaceAt } from './node-context';
-export {
-  componentOutput,
-  deferHydratingRender,
-  renderInstance,
-} from './node-component';
+export { componentOutput, renderInstance } from './node-component';
 export {
   readDynamic,
   setDynamicUpdateScheduler,
   updateDynamic,
 } from './node-dynamic';
-export {
-  dormantHostFor,
-  settleHeldContent,
-  awaitsWriter,
-  heldContainers,
-  hydrateDeferredComponent,
-  isHydratingRender,
-} from './node-hydration';
-
-export function hydrateDormantHost(pass: Pass, node: HostNode): void {
-  activateDormantHost(pass, node, domNodes);
-}
-
 export function createRenderContext(
   pass: Pass,
   owner: Owner | null,

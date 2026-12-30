@@ -1,6 +1,9 @@
 /**
  * App bootstrap and mount
  */
+
+import { ensureBrowserRuntime } from './composition';
+import { mountRoutedRoot, registerAppNavigation } from './routed-root';
 import { isProductionEnvironment } from '../common/env';
 import { beginWebMcpReadiness } from '../webmcp/readiness';
 import { jsx } from '../jsx/jsx-runtime';
@@ -25,12 +28,7 @@ import {
 } from '../router/resolution';
 import { settleNavigationChunks } from '../router/stale-deployment';
 import { createAppRenderRuntime } from '../common/app-render-runtime';
-import {
-  mountOrUpdate,
-  registerAppNavigation,
-  cleanupApp,
-  getAppRoot,
-} from './root-lifecycle';
+import { cleanupApp, getAppRoot } from './root-lifecycle';
 import {
   bindDeniedStatus,
   bindResolvedRouteHandler,
@@ -69,6 +67,7 @@ export async function createSPA(config: SPAConfig): Promise<void> {
 }
 
 export async function mountSPA(config: SPAConfig): Promise<void> {
+  ensureBrowserRuntime();
   if (!config || typeof config !== 'object') {
     throw new Error('createSPA requires a config object');
   }
@@ -152,7 +151,7 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
     if (resolved) publishResolvedAuth(resolved);
     settleNavigationChunks();
     const app = firstMount.mount(() =>
-      mountOrUpdate(
+      mountRoutedRoot(
         rootElement,
         !resolved
           ? () => jsx('div', { children: [] })
@@ -163,7 +162,6 @@ export async function mountSPA(config: SPAConfig): Promise<void> {
                 params: resolved.params,
               }),
         {
-          routed: true,
           cleanupStrict: config.cleanupStrict,
           appRuntime,
           cspNonce: config.cspNonce,

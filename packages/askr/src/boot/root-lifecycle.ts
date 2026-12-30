@@ -8,11 +8,7 @@
  * host. The root view keeps shared route shells in place across navigation.
  */
 
-import { clarifyRenderOverflow } from '../common/render-depth';
-import {
-  createAppRenderRuntime,
-  type AppRenderRuntime,
-} from '../common/app-render-runtime';
+import type { AppRenderRuntime } from '../common/app-render-runtime';
 import type { AppRootHandle } from '../common/app-root';
 import type { ComponentFunction } from '../common/component';
 import { ELEMENT_TYPE, type JSXElement } from '../common/jsx';
@@ -22,38 +18,17 @@ import {
   provideDefaultPortal,
   withoutPortalWritesUnder,
 } from '../core/api/portal';
-import {
-  dormantHostFor,
-  hydrateDormantHost,
-  settleHeldContent,
-} from '../core/dom/nodes';
-import { Pass } from '../core/dom/pass';
-import { createRoot, type Root } from '../core/dom/root';
-import type { HydrationOptions } from '../core/dom/hydration';
-import { ROOT, type Parent } from '../core/dom/tree';
-import { flushSync, getHeldBatchCount } from '../core/reactive/scheduler';
+import { createRootCore, type Root } from '../core/dom/root-core';
+import { flushSync } from '../core/reactive/scheduler';
 import { validateCspNonce } from '../csp-nonce';
-import {
-  assertDataRuntimeActive,
-  findDataRuntimeState,
-} from '../data/data-runtime';
-import type { DataRuntime } from '../data/types';
-import {
-  initializeNavigation,
-  registerAppInstance,
-  unregisterAppInstance,
-} from '../router/navigate';
-import { clearRouteState } from '../router/store';
-import { ensureBrowserRuntime } from './composition';
 import { resolveRootElement } from './root-element';
 import { wrapRootRouteHandler } from './root-handler';
-import type { BootAppRouteSource } from './types';
-import {
-  attachSessionAuthRoot,
-  detachSessionAuthRoot,
-  isSessionDataRuntime,
-} from './session-auth-runtime';
-import { getSessionAuthState } from '../router/session-auth-state';
+interface RoutedRoot {
+  attach(app: AppRoot, abort: () => void): void;
+  mark(app: AppRoot): void;
+  release(app: AppRoot): void;
+  detachFailedMount(app: AppRoot): void;
+}
 
 export class AppRoot implements AppRootHandle {
   readonly element: Element;
@@ -67,6 +42,7 @@ export class AppRoot implements AppRootHandle {
   /** Changes when the route lifetime is replaced. */
   generation = 0;
   routed = false;
+  navigation?: RoutedRoot;
   /** A commit is in progress, so teardown waits for it to finish. */
   committing = false;
   /** `cleanupApp` was called during that commit. */
@@ -76,11 +52,10 @@ export class AppRoot implements AppRootHandle {
   constructor(
     element: Element,
     component: ComponentFunction,
-    hydrate: boolean,
-    hydrateOptions?: HydrationOptions
+    createRoot: (element: Element) => Root
   ) {
     this.element = element;
-    this.root = createRoot(element, { owner: null, hydrate, hydrateOptions });
+    this.root = createRoot(element);
     provideDefaultPortal(this.root.owner, element);
     this.component = component;
     this.handler = component;
@@ -110,7 +85,6 @@ function RootView(props: RootViewProps, context?: unknown): unknown {
 }
 
 const appRoots = new WeakMap<Element, AppRoot>();
-let routedRootCount = 0;
 
 export function getAppRoot(element: Element): AppRoot | undefined {
   return appRoots.get(element);
@@ -136,7 +110,7 @@ export function registerRootCleanupCallback(
  * so that everything the commit set up is in place to be released. Its cleanup
  * failures are reported: the caller of `cleanupApp` has already returned.
  */
-function whileCommitting(
+export function whileCommitting(
   app: AppRoot,
   routed: boolean,
   work: () => void
@@ -149,10 +123,7 @@ function whileCommitting(
     app.committing = nested;
     if (!nested && app.disposeRequested && appRoots.get(app.element) === app) {
       // Route state is released with the last routed app, mounted or not yet.
-      if (routed && !app.routed) {
-        app.routed = true;
-        routedRootCount++;
-      }
+      if (routed) app.navigation?.mark(app);
       finishCommit(() => disposeAppRoot(app));
     }
   }
@@ -175,12 +146,7 @@ function disposeAppRoot(app: AppRoot): void {
     }
   }
   app.callbacks.clear();
-  unregisterAppInstance(app);
-  if (app.routed) {
-    app.routed = false;
-    routedRootCount--;
-    if (routedRootCount === 0) clearRouteState();
-  }
+  app.navigation?.release(app);
   if (errors.length === 0) return;
   if (app.cleanupStrict) {
     throw new AggregateError(errors, 'cleanup failed for app root');
@@ -234,12 +200,8 @@ export interface MountOptions {
   cleanupStrict?: boolean;
   appRuntime?: AppRenderRuntime;
   cspNonce?: string;
-  /** The container holds server-rendered markup for this app to adopt. */
-  hydrate?: boolean;
-  /** How hydration treats server markup: strict attributes, mismatch reports. */
-  hydrateOptions?: HydrationOptions;
-  /** Navigation is registered for this root once it has mounted. */
-  routed?: boolean;
+  createRoot?: (element: Element) => Root;
+  navigation?: RoutedRoot;
   /** Runs after the render commits, before the work it scheduled flushes. */
   onCommit?: () => void;
 }
@@ -271,7 +233,7 @@ function commitView(app: AppRoot, created: boolean): void {
       app.committing = false;
       try {
         disposeAppRoot(app);
-        detachSessionAuthRoot(app);
+        app.navigation?.detachFailedMount(app);
       } catch (cleanup) {
         reportUncaughtErrorLater(cleanup);
       }
@@ -281,23 +243,12 @@ function commitView(app: AppRoot, created: boolean): void {
   finishCommit(() => prepared.publish());
 }
 
-/**
- * Render what a commit scheduled. A failure is reported for a mount, and for a
- * write by a handler or `batch()` during the commit, which would have been
- * reported like any handler's. Anything else is thrown to the caller.
- */
-function flushCommit(report: boolean, heldBefore: number): void {
-  if (report || getHeldBatchCount() !== heldBefore) finishCommit(flushSync);
-  else flushSync();
-}
-
 /** Mount `component` at `rootElement`, or re-render the app already there. */
 export function mountOrUpdate(
   rootElement: Element,
   component: ComponentFunction,
   options?: MountOptions
 ): AppRoot {
-  ensureBrowserRuntime();
   const nonce = validateCspNonce(options?.cspNonce);
   let app = appRoots.get(rootElement);
   const created = app === undefined;
@@ -307,8 +258,8 @@ export function mountOrUpdate(
     app = new AppRoot(
       rootElement,
       component,
-      options?.hydrate === true,
-      options?.hydrateOptions
+      options?.createRoot ??
+        ((element) => createRootCore(element, { owner: null }))
     );
     appRoots.set(rootElement, app);
     interceptInnerHTML(app);
@@ -320,14 +271,15 @@ export function mountOrUpdate(
   app.handler = wrapRootRouteHandler(component, nonce);
   app.cspNonce = nonce;
   app.appRuntime = options?.appRuntime;
-  attachSessionAuthRoot(app, () => disposeAppRoot(app!));
+  if (options?.navigation) app.navigation = options.navigation;
+  app.navigation?.attach(app, () => disposeAppRoot(app!));
   if (typeof options?.cleanupStrict === 'boolean') {
     app.cleanupStrict = options.cleanupStrict;
   }
   const mounted = app;
   // Mounting again after a `cleanupApp` in the same commit keeps the app.
   mounted.disposeRequested = false;
-  whileCommitting(mounted, options?.routed === true || mounted.routed, () => {
+  whileCommitting(mounted, mounted.navigation !== undefined, () => {
     const commit = () => {
       commitView(mounted, created);
       options?.onCommit?.();
@@ -362,52 +314,6 @@ export function mountOrUpdate(
   return app;
 }
 
-export async function registerAppNavigation(
-  rootElement: Element,
-  path: string,
-  source: BootAppRouteSource
-): Promise<void> {
-  ensureBrowserRuntime();
-  const app = appRoots.get(rootElement);
-  if (!app) throw new Error('Internal error: app instance missing');
-  if (!app.routed) {
-    app.routed = true;
-    routedRootCount++;
-  }
-  registerAppInstance(app, path, source);
-  initializeNavigation();
-}
-
-export function activateHydrationBoundary(
-  rootElement: Element,
-  boundary: Element
-): boolean {
-  const app = appRoots.get(rootElement);
-  if (!app || !rootElement.contains(boundary)) return false;
-  const host = dormantHostFor(boundary);
-  if (!host) return false;
-  let parent: Parent | null = host.parent;
-  while (parent && parent.kind !== ROOT) parent = parent.parent;
-  if (parent !== app.root.node) return false;
-
-  const pass = new Pass();
-  try {
-    pass.run(() => hydrateDormantHost(pass, host));
-  } catch (error) {
-    for (const failure of pass.discard()) reportUncaughtErrorLater(failure);
-    throw clarifyRenderOverflow(error);
-  }
-  const heldBefore = getHeldBatchCount();
-  whileCommitting(app, true, () => {
-    pass.commit();
-    settleHeldContent(rootElement);
-    // Activation is routed boot work, but its callers take a throw as a failed
-    // activation, so only a write during the commit is reported.
-    flushCommit(false, heldBefore);
-  });
-  return true;
-}
-
 /**
  * Tear down the app mounted at `root`: its content, lifetimes, and cleanup
  * callbacks, and its route registration.
@@ -417,50 +323,6 @@ export function cleanupApp(root: Element | string): void {
   if (!rootElement) return;
   const app = appRoots.get(rootElement);
   if (app) disposeAppRoot(app);
-}
-
-/** Replace a mounted app's data owner without replacing its component lifetime. */
-export function replaceDataRuntime(
-  root: Element | string,
-  next: DataRuntime
-): void {
-  const rootElement = resolveRootElement(root);
-  const app = rootElement ? appRoots.get(rootElement) : undefined;
-  if (!app)
-    throw new Error('[Askr] replaceDataRuntime requires a mounted app root.');
-  if (
-    getSessionAuthState(app.appRuntime?.routeAuth) &&
-    !isSessionDataRuntime(next)
-  ) {
-    throw new TypeError('[Askr] Session auth owns its data runtime.');
-  }
-  const state = findDataRuntimeState(next);
-  if (!state)
-    throw new Error(
-      '[Askr] data runtime was not created by createDataRuntime().'
-    );
-  assertDataRuntimeActive(state);
-  const previous = app.appRuntime;
-  if (previous?.dataRuntime === next) return;
-  app.appRuntime = previous
-    ? { ...previous, owner: {}, dataRuntime: next }
-    : createAppRenderRuntime({ dataRuntime: next });
-  let prepared: ReturnType<Root['prepare']> | undefined;
-  try {
-    prepared = app.root.prepare(app.view());
-    prepared.apply();
-  } catch (error) {
-    app.appRuntime = previous;
-    throw error;
-  }
-  const heldBefore = getHeldBatchCount();
-  try {
-    prepared.publish();
-  } catch (error) {
-    if (prepared.aborted) app.appRuntime = previous;
-    throw error;
-  }
-  flushCommit(app.routed, heldBefore);
 }
 
 /** Check whether an app is currently mounted at `root`. */

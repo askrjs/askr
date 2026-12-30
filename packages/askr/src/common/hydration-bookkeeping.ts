@@ -8,3 +8,5 @@ export const RENDERER_BOOKKEEPING_ATTRS: readonly string[] = [
   'data-key',
   'data-askr-key-kind',
 ];
+
+export const SSR_RENDER_DATA_ATTR = 'data-askr-render-data';

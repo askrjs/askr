@@ -1,4 +1,4 @@
-import { awaitsWriter, heldContainers } from '../core/dom/nodes';
+import { awaitsWriter, heldContainers } from '../core/dom/node-hydration';
 import { clarifyRenderOverflow } from '../common/render-depth';
 import { heldContent } from '../common/portal';
 import {

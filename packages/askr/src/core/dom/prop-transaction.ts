@@ -263,8 +263,8 @@ function captureRadioPeerState(
     : (control.getRootNode() as ParentNode).querySelectorAll?.('input');
   if (!candidates) return [];
   const peers: Array<readonly [HTMLInputElement, boolean]> = [];
-  for (const candidate of candidates) {
-    const peer = candidate as HTMLInputElement;
+  for (let index = 0; index < candidates.length; index++) {
+    const peer = candidates[index] as HTMLInputElement;
     if (
       peer !== control &&
       peer.type === 'radio' &&

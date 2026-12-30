@@ -1,6 +1,11 @@
 /**
  * App bootstrap and mount
  */
+
+import { ensureBrowserRuntime } from './composition';
+import { activateHydrationBoundary } from './hydration-boundary';
+import { createRoot } from '../core/dom/root';
+import { mountRoutedRoot, registerAppNavigation } from './routed-root';
 import { resetHydratedCsrfToken } from '../common/csrf-token';
 import { isProductionEnvironment } from '../common/env';
 import { beginWebMcpReadiness } from '../webmcp/readiness';
@@ -40,10 +45,7 @@ import {
   takeHydrationRenderData,
 } from './hydration';
 import {
-  activateHydrationBoundary,
   finishCommit,
-  mountOrUpdate,
-  registerAppNavigation,
   registerRootCleanupCallback,
   cleanupApp,
   getAppRoot,
@@ -93,6 +95,7 @@ import {
  * hydrateSPA: Hydrate server-rendered HTML with an explicit route registry.
  */
 export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
+  ensureBrowserRuntime();
   assertExecutionModel('spa');
   if (!config || typeof config !== 'object') {
     throw new Error('hydrateSPA requires a config object');
@@ -301,17 +304,20 @@ export async function hydrateSPA(config: HydrateSPAConfig): Promise<void> {
     // The mounted root, to tell whether `cleanupApp` took it down meanwhile.
     let mounted: AppRoot | undefined;
     const mountHydratedRoot = (
-      ...args: Parameters<typeof mountOrUpdate>
+      ...args: Parameters<typeof mountRoutedRoot>
     ): void => {
       boot.assertCurrent();
       mounted = firstMount.mount(() =>
         withHydrationRenderData(() =>
-          mountOrUpdate(args[0], args[1], {
+          mountRoutedRoot(args[0], args[1], {
             ...args[2],
-            routed: true,
             cspNonce: config.cspNonce,
-            hydrate: true,
-            hydrateOptions: hydrationOptions,
+            createRoot: (element) =>
+              createRoot(element, {
+                owner: null,
+                hydrate: true,
+                hydrateOptions: hydrationOptions,
+              }),
             onCommit: captureClientMarkup,
           })
         )

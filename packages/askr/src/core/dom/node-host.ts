@@ -3,7 +3,6 @@ import { warnInvalidNesting } from '../../common/dev-warnings';
 import type { Props } from '../../common/props';
 import type { Key } from '../view/children';
 import { CommitMutationError } from './pass';
-import { removeUnrenderedAttributes } from './hydration';
 import { isDangerousInnerHTMLPayload } from './prop-values';
 import {
   applyInitialProps,
@@ -30,7 +29,6 @@ import {
   namespaceOf,
   nearestInstance,
 } from './node-context';
-import { deferDormantHost } from './node-hydration';
 import { markSelectSynced, syncEnclosingSelect } from './node-select';
 
 declare const __ASKR_DEVELOPMENT_BUILD__: boolean;
@@ -74,7 +72,7 @@ export function createHost(
     listeners: null,
     owner: nearestInstance(ctx.owner),
   };
-  if (adopted && deferDormantHost(ctx, node, ns)) return node;
+  if (adopted && hydrate!.driver.deferDormantHost(ctx, node, ns)) return node;
   applyInitialProps(ctx.pass, node, adopted !== null);
   if (!adopted && isTextareaWithValue(el, props)) {
     // A textarea's initial value is its text content, which is what SSR
@@ -94,7 +92,7 @@ export function createHost(
   if (adopted) {
     ctx.pass.op(() => {
       try {
-        removeUnrenderedAttributes(
+        hydrate!.driver.removeUnrenderedAttributes(
           adopted,
           props,
           hydrate!.cursor.strict,
@@ -120,7 +118,7 @@ export function createHost(
         ctx,
         childNamespace(tag, ns),
         adopted && hydrate
-          ? { cursor: hydrate.cursor, container: hostContent(node) }
+          ? { ...hydrate, container: hostContent(node) }
           : null,
         childDocument(node, ctx.doc)
       ),

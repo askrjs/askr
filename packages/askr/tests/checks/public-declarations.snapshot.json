@@ -112,6 +112,18 @@
         "type SPAConfig = BootRouteSource & {\n    root: Element | string;\n    cspNonce?: string;\n    dataRuntime?: DataRuntime;\n    auth?: RouteAuthOptions;\n    scrollRestoration?: boolean | ScrollRestorationOptions;\n    focus?: false | {\n        target?: string | ((root: Element) => Element | null);\n        announce?: false | ((route: {\n            readonly pathname: string;\n            readonly search: string;\n            readonly hash: string;\n            readonly title: string;\n        }) => string);\n    };\n    viewTransitions?: boolean | ((from: string, to: string) => boolean);\n    cleanupStrict?: boolean;\n    component?: never;\n};"
       ]
     },
+    "./client": {
+      "cleanupApp": [
+        "declare function cleanupApp(root: Element | string): void;"
+      ],
+      "ClientIslandConfig": [
+        "export type ClientIslandConfig = Omit<IslandConfig, \"hydrate\"> & {\n    hydrate?: never;\n};"
+      ],
+      "createIsland": [
+        "export declare function createIsland$2(config: ClientIslandConfig): void;"
+      ],
+      "hasApp": ["declare function hasApp(root: Element | string): boolean;"]
+    },
     "./components": {
       "ErrorBoundary": [
         "declare function ErrorBoundary(props: ErrorBoundaryProps): JSXElement;"
@@ -1181,6 +1193,9 @@
       "declare function cleanupApp(root: Element | string): void;"
     ],
     "click": ["declare function click(element: Element): boolean;"],
+    "ClientIslandConfig": [
+      "export type ClientIslandConfig = Omit<IslandConfig, \"hydrate\"> & {\n    hydrate?: never;\n};"
+    ],
     "cloneElement": [
       "declare function cloneElement(element: JSXElement, props: Record<string, unknown>): JSXElement;"
     ],
@@ -1250,6 +1265,9 @@
     ],
     "createIsland": [
       "declare function createIsland(config: IslandConfig): void;"
+    ],
+    "createIsland$2": [
+      "export declare function createIsland$2(config: ClientIslandConfig): void;"
     ],
     "createIslands": [
       "declare function createIslands(config: IslandsConfig): void;"

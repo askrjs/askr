@@ -44,6 +44,7 @@
     "hydrateSPA",
     "replaceDataRuntime"
   ],
+  "./client": ["ClientIslandConfig", "cleanupApp", "createIsland", "hasApp"],
   "./components": [
     "ErrorBoundary",
     "ErrorBoundaryFallbackRender",

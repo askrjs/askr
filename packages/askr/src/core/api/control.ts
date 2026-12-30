@@ -12,7 +12,7 @@ import { ELEMENT_TYPE, Fragment, type JSXElement } from '../../common/jsx';
 import type { Props } from '../../common/props';
 import { recordUndo } from '../component/journal';
 import { isRendering } from '../component/render-state';
-import { Signal } from '../reactive/graph';
+import { notifySource, trackSource, type Source } from '../reactive/graph';
 import { currentComponent, hookSlot, onCommit } from './hooks';
 import type { RenderableChild } from '../../common/vnode';
 
@@ -175,8 +175,8 @@ function rowCallback<T>(
   return { deps: [...deps], render: (item, index) => render(item, index) };
 }
 
-interface RowRecord {
-  readonly index: Signal<number>;
+interface RowRecord extends Source {
+  position: number;
   readonly readIndex: () => number;
 }
 
@@ -186,7 +186,7 @@ interface RowProps<T> extends Props {
   render: (item: T, index: () => number) => Renderable;
 }
 
-/** One list row: re-renders only when its item or the row callback changes. */
+/** Each row tracks its own reactive reads, including optional index reads. */
 function ForRow<T>(props: RowProps<T>): Renderable {
   return props.render(props.item, props.row.readIndex);
 }
@@ -196,8 +196,21 @@ function recordRowUndo(undo: () => void): void {
 }
 
 function createRow(position: number): RowRecord {
-  const index = new Signal(position);
-  return { index, readIndex: () => index.read() };
+  // The row itself is the source. Only a tracked index read needs observers.
+  const row: RowRecord = {
+    position,
+    _observers: null,
+    readIndex: () => {
+      trackSource(row);
+      return row.position;
+    },
+  };
+  return row;
+}
+
+function moveRow(row: RowRecord, position: number): void {
+  row.position = position;
+  notifySource(row);
 }
 
 function validateKey(key: unknown, index: number): void {
@@ -261,36 +274,38 @@ export function For<T, K extends string | number = string | number>(
   const callback = rowCallback(props, slot?.callback);
   const render = callback?.render ?? props.children;
   const output: JSXElement[] = [];
-  const live = new Set<unknown>();
+  // Starting empty, the registry itself tracks duplicates and one journal
+  // entry can undo every insertion. Retained rows need independent undo.
+  const live = rows.size ? new Set<unknown>() : null;
+  if (!live) recordRowUndo(() => rows.clear());
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
     const key = by ? by(item, index) : index;
     validateKey(key, index);
-    if (live.has(key)) {
+    const retained = rows.get(key);
+    if (live ? live.has(key) : retained !== undefined) {
       throw new Error(
         `[askr] Duplicate For key detected: ${String(key)}. ` +
           'Keys should be stable, non-null, and unique within a For list.'
       );
     }
-    let row = rows.get(key);
-    if (!row) {
-      row = createRow(index);
+    const row = retained ?? createRow(index);
+    if (!retained) {
       rows.set(key, row);
-      recordRowUndo(() => rows.delete(key));
-    } else {
-      const indexSource = row.index;
-      const previous = indexSource.peek();
-      if (indexSource.write(index)) {
-        recordRowUndo(() => indexSource.write(previous));
-      }
+      if (live) recordRowUndo(() => rows.delete(key));
+    } else if (row.position !== index) {
+      const previous = row.position;
+      moveRow(row, index);
+      recordRowUndo(() => moveRow(row, previous));
     }
-    live.add(key);
+    live?.add(key);
     output.push(element(ForRow, { item, row, render }, key as string | number));
   }
 
   if (instance && slot) {
     onCommit(instance, () => {
       slot.callback = callback;
+      if (!live) return;
       for (const key of rows.keys()) if (!live.has(key)) rows.delete(key);
     });
   }
