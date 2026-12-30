@@ -76,8 +76,12 @@ export function lastApplied(binding: Computation<void> | undefined): unknown {
   return binding ? appliedByBinding.get(binding) : undefined;
 }
 
-export function setHandler(node: HostNode, key: string, value: unknown): void {
-  const event = parseEventProp(key)!;
+export function setHandler(
+  node: HostNode,
+  key: string,
+  value: unknown,
+  event = parseEventProp(key)!
+): void {
   if (typeof value === 'function') {
     if (
       (event.eventName === 'input' || event.eventName === 'change') &&

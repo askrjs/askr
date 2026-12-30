@@ -23,6 +23,7 @@ import {
   FRAGMENT,
   TEXT,
   PLACE_RADIX,
+  describeChildren,
   descriptorType,
   hasPlace,
   normalizeChildren,
@@ -183,6 +184,27 @@ function matches(node: RNode, child: ChildDescriptor): boolean {
   return node.kind === child.kind && typeOf(node) === descriptorType(child);
 }
 
+function createChild(
+  ctx: RenderContext,
+  parent: Parent,
+  child: ChildDescriptor,
+  index: number
+): RNode {
+  const node = ctx.nodes.create(ctx, parent, child);
+  node.index = index;
+  node.place = child.place;
+  return node;
+}
+
+function appendFresh(el: Element, node: RNode): void {
+  if (node.kind === HOST) el.appendChild(node.el);
+  else if (node.kind === TEXT || node.kind === NATIVE)
+    el.appendChild(node.node);
+  else {
+    for (const dom of collectDom(node)) el.appendChild(dom);
+  }
+}
+
 /**
  * Reconcile `parent`'s children against `value`.
  *
@@ -201,11 +223,26 @@ export function reconcileChildren(
   if (checkKeys && __ASKR_DEVELOPMENT_BUILD__ && !isProductionEnvironment()) {
     warnMissingKeys(value, ctx.owner);
   }
-  const next = normalizeChildren(value);
+  // Hydration needs the complete list even when it is empty: the server
+  // may have left extra children that must be removed during commit.
+  const next =
+    fresh && !ctx.hydrate ? describeChildren(value) : normalizeChildren(value);
+  if (!Array.isArray(next)) {
+    if (!next) return [];
+    const node = createChild(ctx, parent, next, 0);
+    if (parent.kind === HOST) appendFresh(hostContent(parent), node);
+    return [node];
+  }
   if (fresh) {
-    const seen = new Set<Key>();
+    let seen: Set<Key> | undefined;
+    let firstKey: Key | undefined;
     for (const child of next) {
       if (child.key === undefined) continue;
+      if (firstKey === undefined) {
+        firstKey = child.key;
+        continue;
+      }
+      seen ??= new Set<Key>().add(firstKey);
       if (seen.has(child.key)) {
         throw new Error(
           `[Askr] Duplicate key ${String(child.key)} among siblings.`
@@ -216,12 +253,10 @@ export function reconcileChildren(
     if (ctx.hydrate && ctx.hydrate.container === containerOf(parent)) {
       planHydration(ctx, parent, next);
     }
-    const result = next.map((child, index) => {
-      const node = ctx.nodes.create(ctx, parent, child);
-      node.index = index;
-      node.place = child.place;
-      return node;
-    });
+    const result: RNode[] = [];
+    for (let i = 0; i < next.length; i++) {
+      result.push(createChild(ctx, parent, next[i], i));
+    }
     if (parent.kind === HOST) {
       const el = hostContent(parent);
       if (ctx.hydrate?.container === el) {
@@ -235,9 +270,7 @@ export function reconcileChildren(
           )
         );
       } else {
-        for (const node of result) {
-          for (const dom of collectDom(node)) el.appendChild(dom);
-        }
+        for (const node of result) appendFresh(el, node);
       }
     }
     return result;

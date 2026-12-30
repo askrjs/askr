@@ -3,12 +3,10 @@ import type { Props } from '../../common/props';
 import { isSkippedProp } from '../../common/prop-classification';
 import { recordUndo } from '../component/journal';
 import { sameInnerHTMLPayload } from './prop-value-html';
+import { writeElementClassName } from './element-attributes';
 import { parseEventProp } from './events';
 import { CommitMutationError, type Pass } from './pass';
-import {
-  applyScalarPropValue,
-  applyStaticScalarPropsToElement,
-} from './prop-values';
+import { applyScalarPropValue, applyInitialScalar } from './prop-values';
 import {
   adoptSelectChoice,
   findHydrationChoice,
@@ -77,6 +75,58 @@ function writesValueEarly(props: Props): boolean {
   return false;
 }
 
+function queueInitialScalar(
+  pass: Pass,
+  node: HostNode,
+  key: string,
+  value: unknown
+): void {
+  if (isInputValue(node.tag, key)) {
+    writeInputValue(pass, node, value, undefined);
+  } else if (isBooleanControl(node.tag, key)) {
+    writeBooleanControl(
+      pass,
+      node,
+      key as 'checked' | 'selected',
+      value,
+      undefined
+    );
+  } else if (isSimpleAttribute(node.tag, key, value)) {
+    writeSimpleAttribute(pass, node, key, value, undefined);
+  } else if (key === 'class' || key === 'className' || key === 'style') {
+    writeReflectedProp(pass, node, key, () =>
+      applyInitialScalar(node.el, key, value, node.tag)
+    );
+  } else {
+    queueScalarProp(pass, node, key, value, () =>
+      applyInitialScalar(node.el, key, value, node.tag)
+    );
+  }
+}
+
+function flushScalars(
+  pass: Pass,
+  node: HostNode,
+  adopted: boolean,
+  first: string,
+  initial: unknown,
+  rest?: Record<string, unknown>
+): void {
+  if (adopted) queueInitialScalar(pass, node, first, initial);
+  else if (
+    (first === 'class' || first === 'className') &&
+    typeof initial === 'string'
+  )
+    writeElementClassName(node.el, initial);
+  else applyInitialScalar(node.el, first, initial, node.tag);
+  if (rest) {
+    for (const key in rest) {
+      if (adopted) queueInitialScalar(pass, node, key, rest[key]);
+      else applyInitialScalar(node.el, key, rest[key], node.tag);
+    }
+  }
+}
+
 /**
  * Write props to an element that has no committed props yet: a new, detached
  * element (written now) or an adopted server element (`adopted`: recorded as
@@ -88,63 +138,47 @@ export function applyInitialProps(
   adopted = false
 ): void {
   const props = orderedProps(node.tag, node.props);
-  let scalars: Record<string, unknown> | null = null;
-  const flushScalars = () => {
-    if (!scalars) return;
-    const batch = scalars;
-    scalars = null;
-    if (adopted) {
-      for (const key in batch) {
-        const value = batch[key];
-        if (isInputValue(node.tag, key)) {
-          writeInputValue(pass, node, value, undefined);
-        } else if (isBooleanControl(node.tag, key)) {
-          writeBooleanControl(
-            pass,
-            node,
-            key as 'checked' | 'selected',
-            value,
-            undefined
-          );
-        } else if (isSimpleAttribute(node.tag, key, value)) {
-          writeSimpleAttribute(pass, node, key, value, undefined);
-        } else if (key === 'class' || key === 'className' || key === 'style') {
-          writeReflectedProp(pass, node, key, () =>
-            applyStaticScalarPropsToElement(node.el, { [key]: value }, node.tag)
-          );
-        } else {
-          queueScalarProp(pass, node, key, value, () =>
-            applyStaticScalarPropsToElement(node.el, { [key]: value }, node.tag)
-          );
-        }
-      }
-    } else {
-      applyStaticScalarPropsToElement(node.el, batch, node.tag);
-    }
-  };
+  // Preserve the order of prop reads and writes around events and bindings.
+  // A single scalar between flushes needs no batch object.
+  let first: string | undefined;
+  let initial: unknown;
+  let rest: Record<string, unknown> | undefined;
   for (const key in props) {
     if (isSkippedProp(key)) continue;
     const value = props[key];
-    if (parseEventProp(key)) {
-      flushScalars();
+    const event = parseEventProp(key);
+    const binding = !event && isBinding(key, value, node.tag);
+    if (!event && !binding) {
+      if (followsChildren(node.tag, key)) continue;
+      if (first === undefined) {
+        first = key;
+        initial = value;
+      } else {
+        (rest ??= Object.create(null))[key] = value;
+      }
+      continue;
+    }
+
+    if (first !== undefined) {
+      flushScalars(pass, node, adopted, first, initial, rest);
+      first = undefined;
+      rest = undefined;
+    }
+    if (event) {
       if (adopted) {
         setHandlerForCommit(pass, node, key, value, undefined);
       } else {
-        setHandler(node, key, value);
+        setHandler(node, key, value, event);
         // Registering delegates the event type; a discarded or rewound render
         // releases it, or the delegation outlives every element using it.
-        recordUndo(() => setHandler(node, key, undefined));
+        recordUndo(() => setHandler(node, key, undefined, event));
       }
-    } else if (isBinding(key, value, node.tag)) {
-      flushScalars();
-      if (!followsChildren(node.tag, key)) {
-        bind(pass, node, key, value, undefined, !adopted);
-      }
-    } else if (!followsChildren(node.tag, key)) {
-      (scalars ??= {})[key] = value;
+    } else if (binding && !followsChildren(node.tag, key)) {
+      bind(pass, node, key, value, undefined, !adopted);
     }
   }
-  flushScalars();
+  if (first !== undefined)
+    flushScalars(pass, node, adopted, first, initial, rest);
 }
 
 export function applyTrailingProps(

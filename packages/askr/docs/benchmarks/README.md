@@ -16,6 +16,12 @@ every 10th row and swap rows are `tier1-hotpath-for-stable-update` and
 lane, so the timings measure the renderer and jsdom's DOM, not a browser's
 layout and paint, and are not comparable with js-framework-benchmark results.
 
+`tier1-hotpath-renderer-fresh` isolates initial DOM creation for empty elements,
+text, nested elements, static classes and mixed static and bound props. Each
+sample mounts 1,000 prebuilt JSX elements into an empty parent. The reset and
+DOM checks run outside the timed mount. Run the focused cases alongside the
+table workloads with `npm run bench:tier1 -- tier1-hotpath-renderer-fresh tier1-hotpath-jfb-operations`.
+
 The browser-backed `tier3` and `tier4` lanes were removed in 0.3.0. Evidence
 files below that mention them record captures made before that removal.
 
