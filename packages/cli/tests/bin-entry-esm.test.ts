@@ -114,9 +114,9 @@ function manifestDependencies(value: string): Record<string, string> {
 }
 
 beforeAll(async () => {
-  // Build inside node_modules so the bundle resolves the repository's real
-  // installed dependencies exactly as a consumer's node_modules would.
-  const cacheRoot = path.join(repository, "../../node_modules", ".cache");
+  // Build inside the package's node_modules so bare imports resolve from the
+  // same package dependency location used by an installed CLI.
+  const cacheRoot = path.join(repository, "node_modules", ".cache");
   await fs.mkdir(cacheRoot, { recursive: true });
   outDir = await fs.mkdtemp(path.join(cacheRoot, "askr-bin-esm-"));
   await execFileAsync(process.execPath, [vpBin, "pack", "--out-dir", outDir], {

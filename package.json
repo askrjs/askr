@@ -76,12 +76,14 @@
     "publint": "^0.3.25",
     "semver": "^7.8.6",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
-    "vite-plus": "1.11.1"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0",
+    "vitest": "5.1.2"
   },
   "overrides": {
     "dompurify": "3.5.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": ">=26.0.0"
