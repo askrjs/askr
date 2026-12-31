@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/vite",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Vite plugin for Askr JSX and template transforms",
   "homepage": "https://github.com/askrjs/askr/tree/main/packages/vite#readme",
   "bugs": {

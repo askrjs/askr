@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/charts",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Typed Canvas 2D plots and SVG export for Askr applications.",
   "keywords": [
     "askr",

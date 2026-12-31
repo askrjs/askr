@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/server",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Transport-neutral HTTP application core built on Web Request and Response",
   "keywords": [
     "askr",

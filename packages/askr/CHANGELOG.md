@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.9.2 - 2026-12-31
+
+### Added
+
+- Add the tree-shakable `@askrjs/askr/client` entry for client-only API imports.
+
+### Changed
+
+- Reduce temporary allocations when mounting DOM children and props, and when reconciling keyed rows.
+
 ## 0.9.1 - 2026-12-27
 
 - Align the package version with the coordinated Askr release.
