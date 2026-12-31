@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/orm",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Postgres-first, SQL-shaped micro-ORM for Askr",
   "keywords": [
     "askr",

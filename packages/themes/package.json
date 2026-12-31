@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/themes",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Default theme tokens, styles, and component presets for Askr apps.",
   "keywords": [
     "askr",

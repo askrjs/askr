@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/lucide",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Thin Askr wrappers for the Lucide SVG icon set",
   "keywords": [
     "askr",

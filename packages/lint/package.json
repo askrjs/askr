@@ -1,6 +1,6 @@
 {
   "name": "@askrjs/lint",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Askr-specific lint rules for Vite+ and Oxlint",
   "keywords": [
     "askr",
